@@ -1,0 +1,28 @@
+name: Bug report
+description: Report something that does not work.
+body:
+  - type: markdown
+    attributes:
+      value: "Use sample goals. Do not post private workspaces, passwords, or security vulnerabilities."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: Include what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open the app
+2. ..."
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser, operating system, Node version, and commit or version.
+    validations:
+      required: true

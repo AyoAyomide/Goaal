@@ -1,0 +1,42 @@
+{
+  "name": "goal-organogram",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "goal-org": "./bin/goal-org.js",
+    "goaal-mcp": "./server/mcp.js"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "playwright test",
+    "test:server": "node --test tests/server/*.test.js",
+    "cli": "node bin/goal-org.js",
+    "mcp": "node server/mcp.js",
+    "check": "npm run test:server && npm run build && npm test"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "commander": "^15.1.0",
+    "lucide": "^1.87.0",
+    "proper-lockfile": "^4.1.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.34",
+    "sharp": "^0.35.6",
+    "tailwindcss": "^3.4.19",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "description": "A local visual goal planner with offline support, a CLI, and an MCP server.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,36 @@
+# Dependencies and builds
+node_modules/
+dist/
+dev-dist/
+
+# Private workspaces, exports, and backups
+data/
+.test-data/
+/workspace*.json
+/backup*.json
+*.bak
+
+# Test output and logs
+test-results/
+playwright-report/
+coverage/
+*.log
+
+# Secrets and machine-specific settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude/
+.codex/
+.agents/
+.aws/
+.vscode/
+.idea/
+*.local
+.DS_Store
+Thumbs.db
+
+# Original prototype kept locally; the maintained app is index.html + src/
+/goal_organogram_pwa_mcp_cli_edition.html

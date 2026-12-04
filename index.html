@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#4f46e5">
+    <script src="/theme.js"></script>
+    <meta name="description" content="Multi-goal 2D organogram task map with PWA offline support, MCP tool bridge, and CLI agent commands.">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Goaal">
+    <title>Goal Organogram — Multi-Goal 2D Task Map</title>
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+</head>
+<body class="bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-sans antialiased overflow-hidden select-none h-screen w-screen flex flex-col">
+
+    <!-- Essential workspace controls -->
+    <header class="fixed top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-30 pointer-events-none">
+        <div class="pointer-events-auto bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/80 shadow-sm rounded-2xl workspace-header">
+            <div class="goal-tabs-row">
+                <div id="tabs-container" role="tablist" aria-label="Goals" class="no-scrollbar"></div>
+                <button type="button" id="btn-templates" aria-label="New goal" title="New goal" class="goal-tab-add">
+                    <i data-lucide="plus" class="w-4 h-4" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
+                <div class="min-w-0 flex items-center gap-2 sm:gap-3">
+                    <h1 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Goaal</h1>
+                    <span id="header-stats" class="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">0% complete</span>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                    <details id="workspace-menu" class="relative">
+                        <summary aria-label="More options" title="More options" class="workspace-menu-toggle flex items-center justify-center w-9 h-9 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                            <i data-lucide="ellipsis" class="w-4 h-4"></i>
+                        </summary>
+                        <div class="workspace-menu-panel absolute right-0 top-full mt-2 w-52 p-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-lg">
+                            <button type="button" id="btn-theme" aria-label="Dark mode" aria-pressed="false" title="Switch to dark mode" class="workspace-menu-action">
+                                <svg class="w-4 h-4 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z"/></svg>
+                                <svg class="hidden w-4 h-4 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+                                <span id="theme-label">Dark mode</span>
+                            </button>
+                            <button type="button" id="btn-edit-deadline" class="workspace-menu-action" title="Set or edit goal deadline">
+                                <i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i><span>Goal deadline</span>
+                            </button>
+                            <button type="button" id="btn-agent-bridge" class="workspace-menu-action" title="Open MCP JSON-RPC & CLI Agent Console">
+                                <i data-lucide="terminal" class="w-3.5 h-3.5"></i>
+                                <span>MCP / CLI</span>
+                            </button>
+                            <button type="button" id="btn-pwa-install" class="workspace-menu-action" title="Install Goal Organogram on this device">
+                                <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                                <span id="pwa-install-label">Get the app</span>
+                            </button>
+                            <button type="button" id="btn-export" class="workspace-menu-action" title="Export workspace or active goal as JSON">
+                                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                <span>Export</span>
+                            </button>
+                            <button type="button" id="btn-import" class="workspace-menu-action"><i data-lucide="upload" class="w-3.5 h-3.5"></i><span>Import</span></button>
+                            <input type="file" id="input-import" accept=".json" class="hidden">
+                            <p class="px-3 py-2 text-[11px] text-slate-500 dark:text-slate-400">Drag to pan · Scroll to zoom</p>
+                        </div>
+                    </details>
+                </div>
+            </div>
+            <p id="save-status" role="status" aria-live="polite" class="px-4 pb-2 text-[11px] text-amber-700 dark:text-amber-300">Connecting to saved goals…</p>
+        </div>
+    </header>
+
+    <!-- Main Interactive 2D Canvas Viewport -->
+    <main id="viewport" class="relative flex-1 w-full h-full overflow-hidden">
+        <!-- Transformed World Container -->
+        <div id="world" class="relative w-0 h-0">
+            <!-- SVG Bezier Connector Layer -->
+            <svg id="connectors-svg" class="absolute top-0 left-0 pointer-events-none overflow-visible"></svg>
+            <!-- HTML Organogram Node Cards Layer -->
+            <div id="nodes-layer" class="absolute top-0 left-0 pointer-events-none"></div>
+        </div>
+
+        <!-- Zoom & Navigation Floating Controls (Bottom Right) -->
+        <div class="fixed bottom-4 right-4 z-20 flex items-center gap-1 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/80 shadow-sm rounded-2xl p-1.5">
+            <button type="button" id="btn-zoom-out" aria-label="Zoom out" class="p-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors" title="Zoom out">
+                <i data-lucide="zoom-out" class="w-4 h-4"></i>
+            </button>
+            <span id="zoom-label" class="px-2 text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 min-w-[46px] text-center">100%</span>
+            <button type="button" id="btn-zoom-in" aria-label="Zoom in" class="p-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors" title="Zoom in">
+                <i data-lucide="zoom-in" class="w-4 h-4"></i>
+            </button>
+            <div class="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
+            <button type="button" id="btn-center" aria-label="Fit goal map" class="p-2 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 rounded-xl transition-colors" title="Center and fit goal map">
+                <i data-lucide="maximize-2" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </main>
+
+    <!-- Install App Instructions Modal -->
+    <div id="install-modal-backdrop" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+        <div class="relative bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl max-w-md w-full max-h-[88vh] overflow-y-auto p-6">
+            <button type="button" id="install-modal-close" aria-label="Close installation instructions" class="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
+                <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+            <img src="/icons/icon.svg" width="56" height="56" alt="" class="rounded-2xl shadow-sm">
+            <h3 id="install-modal-title" class="mt-4 text-base font-semibold text-slate-900 dark:text-slate-100">Keep your goals one tap away.</h3>
+            <p class="mt-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">Add Goal Organogram to your home screen or dock. It opens in its own window and keeps working offline after the first online visit.</p>
+            <ol class="mt-4 space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed list-decimal pl-4">
+                <li><strong class="text-slate-800 dark:text-slate-100">iPhone or iPad</strong><br>Open in Safari, tap Share, then Add to Home Screen.</li>
+                <li><strong class="text-slate-800 dark:text-slate-100">Android, or Chrome / Edge on a computer</strong><br>Use the browser menu’s Install app option, or the install icon in the address bar.</li>
+                <li><strong class="text-slate-800 dark:text-slate-100">Mac with Safari</strong><br>Choose File → Add to Dock.</li>
+            </ol>
+            <p class="mt-4 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">Viewing this inside another app? Open the same address in your regular browser to install. Installing needs HTTPS or localhost, so a plain http:// network address can’t be installed.</p>
+            <p id="install-modal-status" role="status" class="mt-3 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"></p>
+        </div>
+    </div>
+
+    <!-- Confirmation Modal -->
+    <div id="modal-backdrop" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs hidden items-center justify-center p-4 transition-opacity">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl max-w-sm w-full p-5 transform transition-all">
+            <h3 id="modal-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Confirm Action</h3>
+            <p id="modal-message" class="mt-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">Are you sure you want to continue?</p>
+            <div class="mt-5 flex items-center justify-end gap-2">
+                <button type="button" id="modal-cancel" class="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">Cancel</button>
+                <button type="button" id="modal-confirm" class="px-3.5 py-2 text-xs font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-xs transition-colors">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- New Goal / Starter Template Picker Modal -->
+    <div id="template-modal-backdrop" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs hidden items-center justify-center p-4 transition-opacity">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl max-w-lg w-full p-5 transform transition-all">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 flex items-center justify-center">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Create New Goal Tab</h3>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Choose a starter template or start from a blank goal</p>
+                    </div>
+                </div>
+                <button type="button" id="template-modal-close" class="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4">
+                <button type="button" data-template="blank" class="template-choice text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/80 transition-all group">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 group-hover:bg-indigo-100 text-slate-600 dark:text-slate-300 group-hover:text-indigo-600 flex items-center justify-center">
+                            <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+                        </span>
+                        <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">Blank Goal</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">Clean root goal with two starter milestones ready to customize.</p>
+                </button>
+
+                <button type="button" data-template="webapp" class="template-choice text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/80 transition-all group">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="w-6 h-6 rounded-lg bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 flex items-center justify-center">
+                            <i data-lucide="rocket" class="w-3.5 h-3.5"></i>
+                        </span>
+                        <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">Launch a Web App</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">Design, engineering, and go-to-market launch roadmap.</p>
+                </button>
+
+                <button type="button" data-template="skill" class="template-choice text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/80 transition-all group">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="w-6 h-6 rounded-lg bg-sky-100 text-sky-600 flex items-center justify-center">
+                            <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
+                        </span>
+                        <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">Learn a New Skill</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">Foundations, hands-on practice projects, and mastery review.</p>
+                </button>
+
+                <button type="button" data-template="fitness" class="template-choice text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/80 transition-all group">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="w-6 h-6 rounded-lg bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
+                            <i data-lucide="activity" class="w-3.5 h-3.5"></i>
+                        </span>
+                        <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">Fitness & Marathon</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">Base aerobic conditioning, speed endurance, and race taper.</p>
+                </button>
+            </div>
+
+            <!-- Optional Initial Deadline Picker for New Goal -->
+            <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <label for="new-goal-deadline" class="text-xs font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                    <i data-lucide="calendar-clock" class="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300"></i>
+                    <span>Optional Target Deadline</span>
+                </label>
+                <input type="datetime-local" id="new-goal-deadline" class="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-slate-700 dark:text-slate-200 focus:outline-none focus:border-indigo-400 dark:focus:border-indigo-500">
+            </div>
+        </div>
+    </div>
+
+    <!-- Goal Deadline Editor Modal -->
+    <div id="deadline-modal-backdrop" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl max-w-sm w-full p-5">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 flex items-center justify-center">
+                        <i data-lucide="calendar-clock" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Goal Deadline</h3>
+                        <p id="deadline-modal-goal-name" class="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[220px]">Active Goal</p>
+                    </div>
+                </div>
+                <button type="button" id="deadline-modal-close" class="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="mt-4 space-y-3">
+                <div>
+                    <label for="deadline-input" class="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">Target Date & Time</label>
+                    <input type="datetime-local" id="deadline-input" class="w-full text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-400 dark:focus:border-indigo-500">
+                </div>
+                <div id="deadline-live-preview" class="text-[11px] font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3 py-2 text-slate-600 dark:text-slate-300">
+                    No deadline set
+                </div>
+            </div>
+
+            <div class="mt-5 flex items-center justify-between gap-2">
+                <button type="button" id="deadline-clear" class="px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/80 rounded-xl transition-colors">Clear Deadline</button>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="deadline-cancel" class="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">Cancel</button>
+                    <button type="button" id="deadline-save" class="px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition-colors">Save Deadline</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Banner -->
+    <div id="toast" class="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg opacity-0 pointer-events-none transition-all duration-200 translate-y-2">
+        Action completed
+    </div>
+
+    <!-- MCP (Model Context Protocol) & CLI Agent Bridge Modal -->
+    <div id="agent-modal-backdrop" class="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs hidden items-center justify-center p-3 sm:p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+            <!-- Modal Header -->
+            <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/70">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
+                        <i data-lucide="cpu" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Agent Bridge — MCP & CLI Console</h3>
+                            <span id="pwa-status-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">PWA Ready</span>
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400">Execute MCP JSON-RPC 2.0 tool calls or CLI commands directly against live goal tabs</p>
+                    </div>
+                </div>
+                <button type="button" id="agent-modal-close" class="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Mode Tabs inside Agent Bridge -->
+            <div class="flex items-center justify-between gap-2 px-5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+                <div class="flex items-center gap-1.5">
+                    <button type="button" id="bridge-tab-cli" class="px-3 py-1.5 text-xs font-semibold rounded-xl bg-slate-900 text-white transition-colors">CLI Runner</button>
+                    <button type="button" id="bridge-tab-mcp" class="px-3 py-1.5 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">MCP JSON-RPC</button>
+                    <button type="button" id="bridge-tab-manifest" class="px-3 py-1.5 text-xs font-semibold rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">MCP Server Spec</button>
+                </div>
+                <button type="button" id="btn-copy-bridge-output" class="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors">
+                    <i data-lucide="copy" class="w-3 h-3"></i>
+                    <span>Copy Output</span>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-5 overflow-y-auto space-y-4 flex-1">
+                <!-- CLI Panel -->
+                <div id="bridge-panel-cli" class="space-y-3">
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" data-cli="goal-org list" class="cli-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 transition-colors">goal-org list</button>
+                        <button type="button" data-cli="goal-org tree" class="cli-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 transition-colors">goal-org tree</button>
+                        <button type="button" data-cli='goal-org goal create "Ship v2 Release" --template webapp' class="cli-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 transition-colors">+ goal tab</button>
+                        <button type="button" data-cli='goal-org task add "Write release notes"' class="cli-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 transition-colors">+ task</button>
+                        <button type="button" data-cli="goal-org view center" class="cli-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 transition-colors">view center</button>
+                        <button type="button" data-cli="goal-org help" class="cli-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-700 dark:text-slate-200 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-slate-700 transition-colors">help</button>
+                    </div>
+
+                    <form id="cli-form" class="flex items-center gap-2">
+                        <div class="flex-1 flex items-center bg-slate-900 text-emerald-400 font-mono text-xs rounded-xl px-3 py-2 border border-slate-800">
+                            <span class="text-slate-500 dark:text-slate-400 mr-2 select-none">$</span>
+                            <input id="cli-input" type="text" value="goal-org list" placeholder='e.g. goal-org task add "Audit security" --done' class="w-full bg-transparent text-emerald-300 focus:outline-none">
+                        </div>
+                        <button type="submit" class="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition-colors shrink-0">Run CLI</button>
+                    </form>
+                </div>
+
+                <!-- MCP JSON-RPC Panel -->
+                <div id="bridge-panel-mcp" class="hidden space-y-3">
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" data-mcp-preset="tools/list" class="mcp-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/80 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 border border-slate-200 dark:border-slate-700 transition-colors">tools/list</button>
+                        <button type="button" data-mcp-preset="list_goals" class="mcp-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/80 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 border border-slate-200 dark:border-slate-700 transition-colors">call: list_goals</button>
+                        <button type="button" data-mcp-preset="get_goal_map" class="mcp-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/80 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 border border-slate-200 dark:border-slate-700 transition-colors">call: get_goal_map</button>
+                        <button type="button" data-mcp-preset="create_goal" class="mcp-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/80 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 border border-slate-200 dark:border-slate-700 transition-colors">call: create_goal</button>
+                        <button type="button" data-mcp-preset="add_task" class="mcp-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/80 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 border border-slate-200 dark:border-slate-700 transition-colors">call: add_task</button>
+                        <button type="button" data-mcp-preset="set_view" class="mcp-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/80 text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 border border-slate-200 dark:border-slate-700 transition-colors">call: set_view</button>
+                    </div>
+
+                    <textarea id="mcp-json-input" rows="6" class="w-full font-mono text-xs bg-slate-900 text-sky-300 rounded-xl p-3 border border-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"></textarea>
+
+                    <div class="flex justify-end">
+                        <button type="button" id="btn-run-mcp" class="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors">Send JSON-RPC Request</button>
+                    </div>
+                </div>
+
+                <!-- MCP Server Spec / Agent Usage Panel -->
+                <div id="bridge-panel-manifest" class="hidden space-y-2">
+                    <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        External or in-page AI agents can call <code class="font-mono bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">window.GoalOrganogramAgent.handleMCP(rpcRequest)</code> or <code class="font-mono bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">window.GoalOrganogramAgent.execCLI(commandString)</code> directly. Below is the MCP tool schema:
+                    </p>
+                    <pre id="mcp-schema-preview" class="font-mono text-[11px] bg-slate-900 text-slate-200 rounded-xl p-3.5 overflow-x-auto leading-relaxed"></pre>
+                </div>
+
+                <!-- Shared Output Console -->
+                <div>
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Console Output</div>
+                    <pre id="bridge-output" class="font-mono text-xs bg-slate-950 text-emerald-300 rounded-xl p-3.5 max-h-60 overflow-auto leading-relaxed">Ready. Run a CLI command or MCP JSON-RPC call above.</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+</body>
+</html>
