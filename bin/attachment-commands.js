@@ -1,0 +1,36 @@
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { createWorkspaceRepository } from '../server/workspace-repository.js';
+import { callAttachmentTool } from '../server/attachment-tools.js';
+import { attachmentFormat, attachmentBytes, MAX_IMAGE_BYTES, MAX_TEXT_BYTES } from '../src/attachments.js';
+
+export function registerAttachmentCommands(program) {
+  const attachment = program.command('attachment').description('Attach, preview, download, or remove scripts, images, and Markdown on a goal/task');
+  const call = (name, args) => callAttachmentTool(createWorkspaceRepository(program.opts().dataDir), name, args);
+  const print = result => console.log(JSON.stringify(result, null, 2));
+  attachment.command('add <targetId> <file>').description('Copy a file into a task or goal')
+    .action(async (targetId, file) => {
+      const name = basename(file);
+      const format = attachmentFormat(name);
+      if ((await stat(file)).size > (format.kind === 'image' ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES)) throw new Error('File is too large. Images: 1 MB; text: 256 KB.');
+      const bytes = await readFile(file);
+      const content = format.encoding === 'base64' ? bytes.toString('base64') : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      print(await call('add_attachment', { targetId, name, content, encoding: format.encoding }));
+    });
+  attachment.command('list <targetId>').action(async targetId => print(await call('list_attachments', { targetId })));
+  attachment.command('read <targetId> <attachmentId>').description('Read content and metadata as JSON; --raw prints text exactly')
+    .option('--raw', 'Print script/Markdown text without JSON')
+    .action(async (targetId, attachmentId, options) => {
+      const result = await call('get_attachment', { targetId, attachmentId });
+      if (!options.raw) return print(result);
+      if (result.attachment.encoding !== 'utf8') throw new Error('Use attachment save to download an image.');
+      process.stdout.write(result.attachment.content);
+    });
+  attachment.command('save <targetId> <attachmentId> <file>').description('Download original bytes to a new file; refuses to overwrite')
+    .action(async (targetId, attachmentId, file) => {
+      const { attachment } = await call('get_attachment', { targetId, attachmentId });
+      await writeFile(file, attachmentBytes(attachment), { flag: 'wx', mode: 0o600 });
+      print({ saved: file, size: attachment.size });
+    });
+  attachment.command('remove <targetId> <attachmentId>').action(async (targetId, attachmentId) => print(await call('remove_attachment', { targetId, attachmentId })));
+}

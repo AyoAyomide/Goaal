@@ -9,7 +9,7 @@ test('saves a JSON file and syncs goals, edits, and deletions between separate b
   await page.goto('/');
   await saved(page);
   const title = `Shared goal ${Date.now()}`;
-  await cli(page, `goal-org goal create "${title}"`);
+  await cli(page, `goaal goal create "${title}"`);
   await saved(page);
   const disk = JSON.parse(await readFile('.test-data/workspace.json', 'utf8'));
   expect(disk.workspace.tabs.some(tab => tab.tree.title === title)).toBe(true);
@@ -20,12 +20,12 @@ test('saves a JSON file and syncs goals, edits, and deletions between separate b
   await saved(second);
   await expect(second.locator('#tabs-container')).toContainText(title);
   const goal = disk.workspace.tabs.find(tab => tab.tree.title === title);
-  await cli(second, `goal-org goal switch ${goal.id}`);
+  await cli(second, `goaal goal switch ${goal.id}`);
 
   // Independent clients add children to the same goal before either next poll.
   await Promise.all([
-    cli(page, 'goal-org task add "Task from first device"'),
-    cli(second, 'goal-org task add "Task from second device"'),
+    cli(page, 'goaal task add "Task from first device"'),
+    cli(second, 'goaal task add "Task from second device"'),
   ]);
   for (const target of [page, second]) {
     await expect(target.locator('#nodes-layer')).toContainText('Task from first device', { timeout: 12000 });
@@ -37,7 +37,7 @@ test('saves a JSON file and syncs goals, edits, and deletions between separate b
   // Deletion must propagate instead of being resurrected by a stale client.
   const state = await (await request.get('/api/workspace')).json();
   const task = state.workspace.tabs.find(tab => tab.id === goal.id).tree.children.find(node => node.title === 'Task from first device');
-  await cli(page, `goal-org task delete ${task.id}`);
+  await cli(page, `goaal task delete ${task.id}`);
   await saved(page);
   await expect(second.locator('#nodes-layer')).not.toContainText('Task from first device', { timeout: 12000 });
   await second.reload();
@@ -52,7 +52,7 @@ test('keeps offline edits through reload and sends them to the file after reconn
   await page.evaluate(() => navigator.serviceWorker.ready);
   const title = `Queued offline ${Date.now()}`;
   await context.setOffline(true);
-  await cli(page, `goal-org goal create "${title}"`);
+  await cli(page, `goaal goal create "${title}"`);
   await expect(page.locator('#save-status')).toContainText('Offline');
   await page.reload();
   await expect(page.locator('#tabs-container')).toContainText(title);
@@ -69,7 +69,7 @@ test('shares saved goals with another tab in the same browser', async ({ page, c
   await second.goto('/');
   await saved(second);
   const title = `Another tab ${Date.now()}`;
-  await cli(page, `goal-org goal create "${title}"`);
+  await cli(page, `goaal goal create "${title}"`);
   await expect(second.locator('#tabs-container')).toContainText(title, { timeout: 12000 });
   await saved(page);
   await second.close();
@@ -99,4 +99,43 @@ test('merges independent changes without reviving deleted tasks', () => {
   const merged = mergeWorkspace(base, local, remote);
   expect(merged.tabs[0].tree.title).toBe('Renamed remotely');
   expect(merged.tabs[0].tree.children.map(node => node.id).sort()).toEqual(['three', 'two']);
+});
+
+test('keeps saved attachment bodies out of browser storage and restores them from the file', async ({ page, context }) => {
+  await page.goto('/');
+  await saved(page);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const title = `Cached files ${Date.now()}`;
+  await cli(page, `goaal goal create "${title}"`);
+  await cli(page, 'goaal task add "Cached task"');
+  const card = page.locator('[data-node-card]', { has: page.locator('[data-node-title]', { hasText: 'Cached task' }) });
+  const chooserEvent = page.waitForEvent('filechooser');
+  await card.locator('[data-node-attach]').click();
+  const body = `console.log("cached body ${Date.now()}");\n`;
+  await (await chooserEvent).setFiles([{ name: 'cached.js', mimeType: 'text/javascript', buffer: Buffer.from(body) }]);
+  await saved(page);
+
+  // An old full-workspace copy is dropped once the sync cache holds the goals.
+  await page.evaluate(() => localStorage.setItem('goal_organogram_workspace_v2', '{"tabs":[]}'));
+  await page.reload();
+  await saved(page);
+  const storage = await page.evaluate(() => ({ ...localStorage }));
+  expect(storage.goal_organogram_workspace_v2).toBeUndefined();
+  const cache = JSON.parse(storage.goal_organogram_file_sync_v1);
+  expect(cache.baseIsLocal).toBe(true);
+  expect(cache.base).toBeUndefined();
+  expect(storage.goal_organogram_file_sync_v1).not.toContain('cached body');
+  expect(JSON.parse(storage.goal_organogram_view_v1).viewports).toBeTruthy();
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator('#tabs-container')).toContainText(title);
+  await card.locator('[data-node-title]').click();
+  const details = card.locator('[data-node-details]');
+  await expect(details).toContainText('Opens after reconnecting to the file');
+  await context.setOffline(false);
+  await saved(page);
+  if (!await details.isVisible()) await card.locator('[data-node-title]').click();
+  await details.getByRole('button', { name: 'Preview cached.js', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Preview cached.js', exact: true }).locator('pre code')).toHaveText(body);
 });

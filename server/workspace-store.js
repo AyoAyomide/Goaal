@@ -1,6 +1,9 @@
 import { createWorkspaceRepository, MAX_BYTES, validWorkspace } from './workspace-repository.js';
+import { imageMime, MAX_IMAGE_BYTES, SHA256_PATTERN } from '../src/attachments.js';
 
-// Connect-style handler for /api/workspace, shared by Vite and the MCP app server.
+const ATTACHMENT_PATH = /^\/api\/attachments(?:\/([^/]*))?$/;
+
+// Connect-style handler for /api/workspace and /api/attachments, shared by Vite and the MCP app server.
 export function createWorkspaceMiddleware({ directory } = {}) {
   const repository = createWorkspaceRepository(directory);
   let queue = Promise.resolve();
@@ -10,13 +13,54 @@ export function createWorkspaceMiddleware({ directory } = {}) {
     res.end(JSON.stringify(value));
   }
 
+  // The workspace is shared by users of this server. Reject writes from other sites.
+  const crossSite = req => {
+    const origin = req.headers.origin;
+    try { return Boolean(origin) && new URL(origin).host !== req.headers.host; }
+    catch { return true; }
+  };
+
+  async function handleAttachment(req, res, sha256) {
+    try {
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        if (!SHA256_PATTERN.test(sha256 || '')) return reply(res, 404, { error: 'Image not found.' });
+        let bytes;
+        try { bytes = await repository.attachments.read(sha256); }
+        catch { return reply(res, 404, { error: 'Image not found.' }); }
+        res.writeHead(200, {
+          'Content-Type': imageMime(bytes) || 'application/octet-stream',
+          'Content-Length': bytes.length,
+          // The name is the content hash, so a stored image never changes.
+          'Cache-Control': 'private, max-age=31536000, immutable',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        });
+        return res.end(req.method === 'HEAD' ? undefined : bytes);
+      }
+      if (req.method !== 'POST' || sha256 !== undefined) return reply(res, 405, { error: 'Use POST /api/attachments or GET /api/attachments/<sha256>.' });
+      if (crossSite(req)) return reply(res, 403, { error: 'Origin not allowed.' });
+      if (req.headers['content-type'] !== 'application/octet-stream') return reply(res, 415, { error: 'Send image bytes as application/octet-stream.' });
+      let length = 0;
+      const chunks = [];
+      for await (const chunk of req) {
+        length += chunk.length;
+        if (length > MAX_IMAGE_BYTES) return reply(res, 413, { error: 'Image is too large (1 MB maximum).' });
+        chunks.push(chunk);
+      }
+      const bytes = Buffer.concat(chunks);
+      if (!imageMime(bytes)) return reply(res, 400, { error: 'Unsupported image. Use PNG, JPEG, GIF, or WebP.' });
+      reply(res, 200, { sha256: await repository.attachments.save(bytes), size: bytes.length });
+    } catch (error) {
+      console.error('Attachment storage failed:', error);
+      reply(res, 500, { error: 'Could not read or save the image.' });
+    }
+  }
+
   async function handle(req, res) {
     try {
       if (req.method === 'GET') return reply(res, 200, await repository.read());
       if (req.method !== 'PUT') return reply(res, 405, { error: 'Use GET or PUT.' });
-      // The workspace is shared by users of this server. Reject writes from other sites.
-      const origin = req.headers.origin;
-      if (origin && new URL(origin).host !== req.headers.host) return reply(res, 403, { error: 'Origin not allowed.' });
+      if (crossSite(req)) return reply(res, 403, { error: 'Origin not allowed.' });
       if (!req.headers['content-type']?.startsWith('application/json')) return reply(res, 415, { error: 'JSON required.' });
       let length = 0;
       const chunks = [];
@@ -40,7 +84,11 @@ export function createWorkspaceMiddleware({ directory } = {}) {
   }
 
   function middleware(req, res, next) {
-    if (req.url?.split('?')[0] !== '/api/workspace') return next();
+    const path = req.url?.split('?')[0];
+    const attachment = path?.match(ATTACHMENT_PATH);
+    // Uploads are content-addressed and never change the workspace, so they skip the write queue.
+    if (attachment) return handleAttachment(req, res, attachment[1]);
+    if (path !== '/api/workspace') return next();
     // Serialize reads and writes so simultaneous clients cannot overwrite a revision.
     queue = queue.then(() => handle(req, res)).catch(error => console.error(error));
   }

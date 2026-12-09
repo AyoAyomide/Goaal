@@ -6,9 +6,11 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createWorkspaceMiddleware } from './workspace-store.js';
+import { createJsonEvents } from './json-events.js';
+import { createWorkspaceRepository } from './workspace-repository.js';
 
 export const DEFAULT_APP_PORT = 4173; // `vite preview` port the PWA was installed from
-const DIST_DIRECTORY = fileURLToPath(new URL('../dist/', import.meta.url));
+export const DIST_DIRECTORY = fileURLToPath(new URL('../dist/', import.meta.url));
 const LOOPBACK_HOSTS = ['127.0.0.1', '::1'];
 const RETRY_MS = 5000;
 
@@ -26,7 +28,7 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, port = DEFAULT_APP_PORT } = {}) {
+export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, port = DEFAULT_APP_PORT, events } = {}) {
   const { middleware } = createWorkspaceMiddleware({ directory });
   const root = normalize(distDirectory.endsWith(sep) ? distDirectory : distDirectory + sep);
   const allowedHosts = new Set(['localhost', '127.0.0.1', '[::1]'].map(host => `${host}:${port}`));
@@ -68,7 +70,11 @@ export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, po
       res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Host not allowed.');
     }
-    if (req.url?.split('?')[0] === '/api/workspace') return middleware(req, res, () => {});
+    const path = req.url?.split('?')[0];
+    if (path === '/api/workspace' || path === '/api/attachments' || path?.startsWith('/api/attachments/')) return middleware(req, res, () => {});
+    if (req.url?.split('?')[0] === '/api/events') {
+      return events ? events.handle(req, res) : res.writeHead(503).end('Event stream unavailable.');
+    }
     serveStatic(req, res).catch(error => {
       console.error('Goaal app server failed:', error.message);
       if (!res.headersSent) res.writeHead(500);
@@ -82,7 +88,9 @@ export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, po
 // Timers and sockets are unref'd so they never keep the MCP process alive.
 export function startAppServer({ port = Number(process.env.GOAAL_APP_PORT) || DEFAULT_APP_PORT, directory } = {}) {
   if (process.env.GOAAL_APP_SERVER === '0') return null;
-  const handler = createAppHandler({ directory, port });
+  directory = createWorkspaceRepository(directory).directory;
+  let events;
+  let handler;
   const servers = [];
   let timer;
   let stopped = false;
@@ -100,6 +108,11 @@ export function startAppServer({ port = Number(process.env.GOAAL_APP_PORT) || DE
 
   async function attempt() {
     if (stopped) return;
+    if (!events) {
+      events = await createJsonEvents(directory);
+      if (stopped) { events.close(); return; }
+      handler = createAppHandler({ directory, port, events });
+    }
     const first = await listen(LOOPBACK_HOSTS[0]);
     if (first.server) {
       servers.push(first.server);
@@ -117,13 +130,14 @@ export function startAppServer({ port = Number(process.env.GOAAL_APP_PORT) || DE
     timer.unref();
   }
 
-  const ready = attempt();
+  const ready = attempt().catch(error => console.error('Goaal app server failed:', error.message));
   return {
     ready,
     get listening() { return servers.length > 0; },
     async close() {
       stopped = true;
       clearTimeout(timer);
+      events?.close();
       await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve))));
     },
   };

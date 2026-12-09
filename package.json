@@ -1,27 +1,33 @@
 {
-  "name": "goal-organogram",
+  "name": "goaal",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "bin": {
+    "goaal": "./bin/goaal.js",
     "goal-org": "./bin/goal-org.js",
     "goaal-mcp": "./server/mcp.js"
   },
   "scripts": {
+    "start": "node bin/goaal.js",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "test": "playwright test",
     "test:server": "node --test tests/server/*.test.js",
-    "cli": "node bin/goal-org.js",
+    "cli": "node bin/goaal.js",
     "mcp": "node server/mcp.js",
-    "check": "npm run test:server && npm run build && npm test"
+    "check": "npm run test:server && npm run build && npm test",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "commander": "^15.1.0",
+    "dompurify": "^3.5.1",
+    "highlight.js": "^11.12.0",
     "lucide": "^1.87.0",
+    "marked": "^18.4.0",
     "proper-lockfile": "^4.1.2",
     "zod": "^4.6.7"
   },
@@ -34,9 +40,23 @@
     "vite": "^8.4.1",
     "vite-plugin-pwa": "^2.0.0"
   },
-  "description": "A local visual goal planner with offline support, a CLI, and an MCP server.",
+  "description": "Goaal: a command-line goal planner with a background web preview and MCP server.",
   "engines": {
     "node": ">=22.12.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "files": [
+    "bin/",
+    "server/",
+    "src/templates.js",
+    "src/short-ids.js",
+    "src/task-notes.js",
+    "THIRD_PARTY_NOTICES.md",
+    "public/licenses/",
+    "dist/",
+    "docs/chat-protocol.json",
+    "docs/chat.schema.json",
+    "docs/chat.example.json",
+    "src/attachments.js"
+  ]
 }

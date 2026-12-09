@@ -34,3 +34,6 @@ Thumbs.db
 
 # Original prototype kept locally; the maintained app is index.html + src/
 /goal_organogram_pwa_mcp_cli_edition.html
+
+# Local install packages
+*.tgz

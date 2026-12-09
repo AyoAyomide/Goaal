@@ -31,8 +31,39 @@ export function sharedWorkspace(workspace) {
     (key, value) => key.startsWith('_') ? undefined : value));
 }
 
+const isAttachment = value => typeof value?.id === 'string' && value.id.startsWith('attachment_');
+
+function attachmentsById(workspace) {
+  const found = new Map();
+  JSON.stringify(workspace ?? null, function (key, value) {
+    if (key === 'content' && typeof value === 'string' && isAttachment(this)) found.set(this.id, this);
+    return value;
+  });
+  return found;
+}
+
+// localStorage holds about 5 MB, so the cache leaves out attachment bodies the file already
+// has. Bodies not yet saved stay cached, so files attached offline survive a reload.
+function withoutSavedContent(workspace, saved) {
+  const files = attachmentsById(saved);
+  return JSON.parse(JSON.stringify(workspace ?? null, function (key, value) {
+    return key === 'content' && isAttachment(this) && files.get(this.id)?.content === value ? undefined : value;
+  }));
+}
+
+// Puts back bodies that were left out of the cache, keeping the file's key order.
+function withSavedContent(workspace, saved) {
+  const files = attachmentsById(saved);
+  return JSON.parse(JSON.stringify(workspace), (key, value) =>
+    isAttachment(value) && typeof value.content !== 'string' && files.has(value.id) ? { ...files.get(value.id), ...value } : value);
+}
+
 export function readSyncCache() {
-  try { return JSON.parse(localStorage.getItem(SYNC_KEY)); }
+  try {
+    const cached = JSON.parse(localStorage.getItem(SYNC_KEY));
+    // When the cache matches the file, base is stored once, as local.
+    return cached && { ...cached, base: cached.baseIsLocal ? cached.local : cached.base || null };
+  }
   catch { return null; }
 }
 
@@ -46,7 +77,10 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
 
   function persist() {
     try {
-      const value = JSON.stringify({ base, revision, local: getWorkspace() });
+      const local = getWorkspace();
+      const value = JSON.stringify(equal(local, base)
+        ? { revision, baseIsLocal: true, local: withoutSavedContent(local, base) }
+        : { base: withoutSavedContent(base, base), revision, local: withoutSavedContent(local, base) });
       if (localStorage.getItem(SYNC_KEY) !== value) localStorage.setItem(SYNC_KEY, value);
     } catch {
       onStatus('Browser storage full — keep this tab open', 'error');
@@ -75,6 +109,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         : current;
       // If concurrent deletions remove every goal, keep one valid goal.
       if (!merged.tabs.length) merged = { tabs: [remote.workspace?.tabs[0] || current.tabs[0]] };
+      if (remote.workspace) merged = withSavedContent(merged, remote.workspace);
       if (isEditing()) return;
       base = remote.workspace;
       revision = remote.revision;
@@ -133,8 +168,8 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         if (event.key !== SYNC_KEY || !event.newValue) return;
         // Share queued changes with other open tabs even when the server is offline.
         try {
-          const other = JSON.parse(event.newValue);
-          if (other.local && !isEditing()) {
+          const other = readSyncCache();
+          if (other?.local && !isEditing()) {
             const merged = mergeWorkspace(other.base, getWorkspace(), other.local);
             if (merged.tabs.length && !equal(merged, getWorkspace())) {
               applyWorkspace(merged);

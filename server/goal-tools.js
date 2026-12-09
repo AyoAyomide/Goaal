@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { TEMPLATES } from '../src/templates.js';
 import { resolveIdArgs } from '../src/short-ids.js';
 import { combinedProgress, editNotes, MAX_NOTES_LENGTH, parseNotes, setAllChecks } from '../src/task-notes.js';
+import { cloneAttachments } from '../src/attachments.js';
 
 const id = z.string().min(1);
 const title = z.string().trim().min(1).max(10000);
@@ -84,6 +85,7 @@ function freshTree(node, depth = 0) {
   return {
     id: `node_${randomUUID()}`, title: title.parse(node.title), completed: Boolean(node.completed),
     ...(node.notes ? { notes: notes.parse(String(node.notes)) } : {}),
+    ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments) } : {}),
     collapsed: Boolean(node.collapsed), deadline: node.deadline ? new Date(deadline.parse(node.deadline)).toISOString() : null,
     children: (node.children || []).map(child => freshTree(child, depth + 1)),
   };
@@ -99,7 +101,6 @@ function execute(workspace, name, input) {
   if (name === 'list_goals') {
     return { goals: workspace.tabs.map(tab => ({ tabId: tab.id, shortId: tab.tree.shortId, rootId: tab.tree.id, title: tab.tree.title, deadline: tab.tree.deadline || null, ...progress(tab.tree) })) };
   }
-  if (name === 'export_workspace') return { version: 2, exportedAt: new Date().toISOString(), workspace };
   if (name === 'create_goal') {
     const tree = freshTree(TEMPLATES[args.template]);
     if (args.title) tree.title = args.title;
@@ -174,6 +175,8 @@ export async function callGoalTool(repository, name, input = {}) {
   const tool = GOAL_TOOLS[name];
   if (!tool) throw new Error(`Unknown tool: ${name}`);
   const args = tool.schema.parse(input);
+  // Backups carry image bytes inline so they can be imported on another machine.
+  if (name === 'export_workspace') return { version: 2, exportedAt: new Date().toISOString(), workspace: await repository.attachments.inlineWorkspace((await repository.read()).workspace || { tabs: [] }) };
   if (tool.readOnly) return execute((await repository.read()).workspace || { tabs: [] }, name, args);
   return repository.update(workspace => execute(workspace, name, args));
 }

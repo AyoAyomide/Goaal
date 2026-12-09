@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "revision": 3,
+  "threads": [
+    {
+      "id": "chat_example",
+      "goalId": "tab_example",
+      "taskId": "node_example",
+      "title": "Example: add a completed-task filter",
+      "status": "ready",
+      "createdAt": "2026-12-04T09:00:00Z",
+      "updatedAt": "2026-12-04T09:10:00Z",
+      "request": {
+        "messageId": "msg_request",
+        "objective": "Let users hide completed tasks in the web preview.",
+        "acceptanceCriteria": [
+          "The filter hides completed tasks without deleting them.",
+          "Turning the filter off shows the tasks again.",
+          "The filter works in light and dark themes."
+        ],
+        "constraints": [
+          "Keep saved task data unchanged.",
+          "Do not publish or deploy this example."
+        ]
+      },
+      "context": {
+        "projectRoot": "/path/to/project",
+        "dataDirectory": "/path/to/goaal/data",
+        "branch": null,
+        "baseCommit": null,
+        "workingTreeSummary": "Example only: no edits have been made.",
+        "relatedFiles": []
+      },
+      "lease": null,
+      "checkpoint": {
+        "throughMessageId": "msg_handoff",
+        "summary": "The request and acceptance criteria are recorded. Implementation has not started.",
+        "completedSteps": [
+          "Recorded the requested behavior."
+        ],
+        "nextStep": "Locate the task-list rendering code and choose where to add the filter control.",
+        "blockers": [],
+        "decisions": [
+          "Filtering changes visibility only; it must not remove saved tasks."
+        ],
+        "checks": [
+          {
+            "name": "Filter behavior",
+            "command": null,
+            "result": "not_run",
+            "evidence": "Implementation has not started."
+          }
+        ],
+        "artifacts": [],
+        "pendingOperations": [],
+        "updatedAt": "2026-12-04T09:10:00Z"
+      },
+      "messages": [
+        {
+          "id": "msg_request",
+          "clientRequestId": "request_example_1",
+          "sequence": 1,
+          "author": {
+            "kind": "user",
+            "id": "user_example"
+          },
+          "type": "request",
+          "createdAt": "2026-12-04T09:00:00Z",
+          "replyTo": null,
+          "body": "Example request: add a switch that hides completed tasks in the web preview."
+        },
+        {
+          "id": "msg_decision",
+          "clientRequestId": "request_example_2",
+          "sequence": 2,
+          "author": {
+            "kind": "agent",
+            "id": "agent_example_session_a"
+          },
+          "type": "decision",
+          "createdAt": "2026-12-04T09:05:00Z",
+          "replyTo": "msg_request",
+          "body": "The filter should only change what is shown. Saved tasks will stay unchanged."
+        },
+        {
+          "id": "msg_handoff",
+          "clientRequestId": "request_example_3",
+          "sequence": 3,
+          "author": {
+            "kind": "agent",
+            "id": "agent_example_session_a"
+          },
+          "type": "handoff",
+          "createdAt": "2026-12-04T09:10:00Z",
+          "replyTo": null,
+          "body": "Requirements are recorded. No code has changed and no tests have run. Next: find the task-list rendering code and add a filter control. Claim the task before starting."
+        }
+      ]
+    }
+  ]
+}

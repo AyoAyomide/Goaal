@@ -1,0 +1,165 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { createChatRepository } from '../../server/chat-repository.js';
+import { callChatTool, CLAIM_SECONDS } from '../../server/chat-tools.js';
+import { callGoalTool } from '../../server/goal-tools.js';
+
+const exec = promisify(execFile);
+const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
+const mcpPath = fileURLToPath(new URL('../../server/mcp.js', import.meta.url));
+
+async function fixture(t, clock) {
+  const directory = await mkdtemp(join(tmpdir(), 'goaal-chats-'));
+  const env = { ...process.env, GOAAL_DATA_DIR: directory, GOAAL_APP_SERVER: '0' };
+  const repository = createChatRepository(directory, clock ? { now: clock } : {});
+  const cli = async (...args) => JSON.parse((await exec(process.execPath, [cliPath, ...args.map(String)], { env, cwd: tmpdir() })).stdout);
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const goal = await callGoalTool(repository.workspace, 'create_goal', { title: 'Chat goal' });
+  const { added } = await callGoalTool(repository.workspace, 'add_task', { tabId: goal.tabId, title: 'Task for agents' });
+  const call = (name, args = {}) => callChatTool(repository, `goaal_chat_${name}`, args);
+  const create = () => call('create_thread', { taskId: added.id, expectedRevision: 0, userId: 'user', request: 'Finish the assigned task.', acceptanceCriteria: ['Task verified'] });
+  return { directory, env, repository, cli, call, create, taskId: added.id };
+}
+
+async function connect(t, env, name) {
+  const client = new Client({ name, version: '1.0.0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [mcpPath], env, stderr: 'pipe', cwd: tmpdir() }));
+  t.after(() => client.close());
+  return client;
+}
+
+function owner(state, agentId) {
+  return { taskId: state.thread.taskId, expectedRevision: state.revision, agentId, leaseId: state.thread.lease?.id };
+}
+
+test('CLI agent hands off complete context to a fresh MCP agent, which resumes and finishes', async t => {
+  const { directory, env, repository, cli, taskId } = await fixture(t);
+  assert.deepEqual(await cli('chat', 'list'), { revision: 0, threads: [] });
+  await assert.rejects(readFile(repository.file), { code: 'ENOENT' });
+  let state = await cli('chat', 'create', taskId, '--request', 'Finish the assigned task.', '--accept', 'Task verified', '--constraint', 'Keep existing data.', '--revision', 0);
+  assert.equal(state.thread.request.constraints[0], 'Keep existing data.');
+  state = await cli('chat', 'start', taskId, '--agent', 'agent-a', '--revision', state.revision);
+  const oldLease = state.thread.lease.id;
+  const message = await cli('chat', 'send', taskId, '--agent', 'agent-a', '--lease', oldLease,
+    '--revision', state.revision, '--text', 'Found the implementation; preparing a change.', '--request-id', 'progress-a');
+  assert.equal(message.thread.messages.at(-1).author.id, 'agent-a');
+  const checkpoint = { ...message.checkpointDraft, summary: 'Implementation located. Patch is ready for review.', completedSteps: ['Located implementation.'], nextStep: 'Review the patch and run the task check.', decisions: ['Preserve existing data.'], artifacts: [{ path: 'src/example.js', description: 'Example task artifact for this isolated test.' }] };
+  const checkpointPath = join(directory, 'handoff.json');
+  await writeFile(checkpointPath, JSON.stringify(checkpoint));
+  state = await cli('chat', 'handoff', taskId, '--agent', 'agent-a', '--lease', oldLease, '--revision', message.revision, '--file', checkpointPath);
+  assert.equal(state.thread.status, 'ready');
+  assert.equal(state.thread.lease, null);
+  assert.equal(state.thread.checkpoint.nextStep, checkpoint.nextStep);
+  if (process.platform !== 'win32') assert.equal((await stat(repository.file)).mode & 0o777, 0o600);
+
+  const client = await connect(t, env, 'fresh-agent-b');
+  const invoke = async (name, args) => {
+    const response = await client.callTool({ name: `goaal_chat_${name}`, arguments: args });
+    assert.notEqual(response.isError, true, response.content?.[0]?.text);
+    return response.structuredContent;
+  };
+  const listed = await client.listTools();
+  assert.equal(listed.tools.filter(tool => tool.name.startsWith('goaal_chat_')).length, 13);
+  state = await invoke('get_thread', { taskId });
+  assert.equal(state.thread.checkpoint.artifacts[0].path, 'src/example.js');
+  assert.equal(state.thread.messages.at(-1).type, 'handoff');
+  state = await invoke('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-b' });
+  assert.equal(state.thread.checkpoint.summary, checkpoint.summary);
+  assert.equal(state.thread.lease.agentId, 'agent-b');
+  assert.notEqual(state.thread.lease.id, oldLease);
+  assert.equal(state.task.node.id, taskId);
+  await assert.rejects(cli('chat', 'send', taskId, '--agent', 'agent-a', '--lease', oldLease, '--revision', state.revision, '--text', 'Stale update'), /matching agent lease/);
+  state = await invoke('renew_claim', owner(state, 'agent-b'));
+  const completion = { ...state.checkpointDraft, summary: 'Reviewed and verified the work.', nextStep: null, checks: [{ name: 'Task verified', command: null, result: 'passed', evidence: 'Verified the expected output in this isolated fixture.' }] };
+  state = await invoke('complete_task', { ...owner(state, 'agent-b'), checkpoint: completion });
+  assert.equal(state.thread.status, 'done');
+  assert.equal(state.thread.lease, null);
+  assert.equal(state.thread.messages.at(-1).type, 'completion');
+  assert.equal((await cli('chat', 'show', taskId)).thread.checkpoint.summary, completion.summary);
+  assert.equal(state.task.node.completed, false, 'Chat completion must not silently toggle task descendants');
+});
+
+test('competing CLI claims have one winner; messages deduplicate and reject stale or changed retries', async t => {
+  const { cli, call, create, taskId, repository } = await fixture(t);
+  let state = await create();
+  const claims = await Promise.allSettled(['agent-a', 'agent-b'].map(agent => cli('chat', 'resume', taskId, '--agent', agent, '--revision', state.revision)));
+  assert.equal(claims.filter(result => result.status === 'fulfilled').length, 1);
+  assert.match(claims.find(result => result.status === 'rejected').reason.message, /revision conflict|cannot be claimed/);
+  state = claims.find(result => result.status === 'fulfilled').value;
+  const args = { taskId, expectedRevision: state.revision, authorId: 'user', authorKind: 'user', clientRequestId: 'user-question-1', type: 'question', body: 'Can you also check the saved output?' };
+  const sent = await call('append_message', args);
+  const beforeReplay = await readFile(repository.file, 'utf8');
+  const replay = await call('append_message', args);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.message.id, sent.message.id);
+  assert.equal(replay.revision, sent.revision);
+  assert.equal(await readFile(repository.file, 'utf8'), beforeReplay);
+  await assert.rejects(call('append_message', { ...args, body: 'Changed content.' }), /different message content/);
+  await assert.rejects(call('append_message', { ...args, clientRequestId: 'different-message' }), /revision conflict/);
+  await assert.rejects(call('append_message', { ...args, expectedRevision: sent.revision, clientRequestId: 'invalid-reply', replyTo: 'missing' }), /Reply message not found/);
+  assert.equal((await repository.read()).revision, sent.revision);
+  const staleCheckpoint = state.checkpointDraft;
+  await assert.rejects(call('save_checkpoint', { ...owner(sent, state.thread.lease.agentId), checkpoint: staleCheckpoint }), /Unread messages/);
+  assert.equal((await call('get_thread', { taskId })).unreadMessages.at(-1).id, sent.message.id);
+});
+
+test('expired claims recover safely and user pause, unblock, and cancellation revoke old owners', async t => {
+  let now = Date.parse('2026-12-04T12:00:00Z');
+  const { call, create, taskId } = await fixture(t, () => now);
+  let state = await create();
+  state = await call('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-a' });
+  const staleOwner = owner(state, 'agent-a');
+  now += (CLAIM_SECONDS + 1) * 1000;
+  await assert.rejects(call('renew_claim', staleOwner), /matching agent lease/);
+  assert.equal((await call('get_thread', { taskId })).leaseExpired, true);
+  state = await call('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-b' });
+  assert.match(state.message.body, /expired claim/);
+  await assert.rejects(call('renew_claim', { ...staleOwner, expectedRevision: state.revision }), /matching agent lease/);
+  const currentOwner = owner(state, 'agent-b');
+  state = await call('pause_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Wait for my review.' });
+  assert.equal(state.thread.status, 'paused');
+  await assert.rejects(call('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-c' }), /cannot be claimed/);
+  await assert.rejects(call('renew_claim', { ...currentOwner, expectedRevision: state.revision }), /matching agent lease/);
+  state = await call('resume_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Review finished; continue.' });
+  state = await call('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-c' });
+  const blocked = { ...state.checkpointDraft, summary: 'Waiting on a required fixture.', nextStep: 'Use the fixture once it is supplied.', blockers: ['User needs to supply the fixture.'] };
+  state = await call('release_task', { ...owner(state, 'agent-c'), checkpoint: blocked, status: 'blocked' });
+  await assert.rejects(call('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-d' }), /cannot be claimed/);
+  state = await call('resume_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Fixture is ready.' });
+  assert.deepEqual(state.thread.checkpoint.blockers, []);
+  state = await call('cancel_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Task is no longer needed.' });
+  assert.equal(state.thread.status, 'cancelled');
+  assert.equal(state.thread.checkpoint.nextStep, null);
+  await assert.rejects(call('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-e' }), /cannot be claimed/);
+});
+
+test('invalid checkpoints, missing tasks, and corrupt chat files cannot erase history', async t => {
+  const { call, create, taskId, repository } = await fixture(t);
+  let state = await create();
+  state = await call('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-a' });
+  const before = await readFile(repository.file, 'utf8');
+  await assert.rejects(call('complete_task', { ...owner(state, 'agent-a'), checkpoint: { ...state.checkpointDraft, nextStep: null } }), /acceptance criterion/);
+  await assert.rejects(call('release_task', { ...owner(state, 'agent-a'), checkpoint: state.checkpointDraft, status: 'blocked' }), /explain its blockers/);
+  assert.equal(await readFile(repository.file, 'utf8'), before);
+  await callGoalTool(repository.workspace, 'delete_node', { nodeId: taskId });
+  let read = await call('get_thread', { taskId });
+  assert.equal(read.task.exists, false);
+  assert.equal(read.thread.messages.length, state.thread.messages.length);
+  state = await call('release_task', { ...owner(state, 'agent-a'), checkpoint: { ...state.checkpointDraft, summary: 'Task was removed.', blockers: ['Task no longer exists.'], nextStep: 'Ask the user how to proceed.' }, status: 'blocked' });
+  state = await call('resume_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Attempting recovery.' });
+  await assert.rejects(call('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-b' }), /task was deleted/);
+  await writeFile(repository.file, '{broken');
+  await assert.rejects(call('list_threads'), /file was not changed/);
+  await assert.rejects(call('append_message', { taskId, expectedRevision: state.revision, authorId: 'user', authorKind: 'user', clientRequestId: 'no-overwrite', body: 'Keep the file.' }), /file was not changed/);
+  assert.equal(await readFile(repository.file, 'utf8'), '{broken');
+  await writeFile(repository.file, JSON.stringify({ schemaVersion: 999, revision: 0, threads: [] }));
+  await assert.rejects(repository.read(), /file was not changed/);
+});

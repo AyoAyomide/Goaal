@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { checklistStats, combinedProgress, formatNotes, parseNotes, setAllChecks } from '../../src/task-notes.js';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../bin/goal-org.js', import.meta.url));
+const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
 
 test('notes parse into bullets and checkboxes, and ticked boxes count toward progress', () => {
   const notes = '- Why this matters\n- [x] Draft\n\n* [ ] Review\nplain sentence';

@@ -3,8 +3,8 @@ import { test, expect } from '@playwright/test';
 test('copies a task ID from its card and full details from its dropdown', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');
-  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goal-org goal create "Copy test goal"'));
-  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goal-org task add "Copy me please"'));
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Copy test goal"'));
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Copy me please"'));
   const card = page.locator('[data-node-card]', { hasText: 'Copy me please' });
   const nodeId = await card.getAttribute('data-node-card');
   const chip = card.locator('button[data-copy-text^="id_"]');
@@ -16,8 +16,8 @@ test('copies a task ID from its card and full details from its dropdown', async 
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(shortId);
 
   // The short ID works in the console just like the internal ID.
-  await page.evaluate(id => window.GoalOrganogramAgent.execCLI(`goal-org task add "Child via short id" --parent ${id}`), shortId);
-  await page.evaluate(id => window.GoalOrganogramAgent.execCLI(`goal-org task toggle ${id} --done`), shortId);
+  await page.evaluate(id => window.GoalOrganogramAgent.execCLI(`goaal task add "Child via short id" --parent ${id}`), shortId);
+  await page.evaluate(id => window.GoalOrganogramAgent.execCLI(`goaal task toggle ${id} --done`), shortId);
   await expect(card).toContainText('100%');
 
   await card.locator(`[data-node-title="${nodeId}"]`).click();

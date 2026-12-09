@@ -15,10 +15,10 @@ test('loads bundled styles and icons, and keeps goals after reloading offline', 
   await expect(page.locator('#btn-agent-bridge')).toHaveCSS('display', 'flex');
 
   await page.getByRole('button', { name: 'MCP / CLI' }).click();
-  await page.locator('#cli-input').fill('goal-org goal create "Offline test goal"');
+  await page.locator('#cli-input').fill('goaal goal create "Offline test goal"');
   await page.locator('#cli-input').press('Enter');
   await expect(page.locator('#bridge-output')).toContainText('Created goal tab "Offline test goal"');
-  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goal-org task add "Offline test task"'));
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Offline test task"'));
 
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
@@ -35,7 +35,7 @@ test('loads bundled styles and icons, and keeps goals after reloading offline', 
   await page.getByLabel('More options', { exact: true }).click();
   await expect(page.locator('#btn-agent-bridge svg')).toBeVisible();
   expect(await page.evaluate(() => document.fonts.check('400 16px Inter'))).toBe(true);
-  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goal-org task add "Created offline"'));
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Created offline"'));
   await page.reload();
   await expect(page.locator('#nodes-layer')).toContainText('Created offline');
   expect(errors).toEqual([]);

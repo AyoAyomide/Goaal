@@ -11,8 +11,8 @@ export default defineConfig({
       includeAssets: ['icons/*.png', 'icons/*.svg'],
       manifest: {
         id: '/',
-        name: 'Goal Organogram — 2D Task Map',
-        short_name: 'Goal Organogram',
+        name: 'Goaal — 2D Task Map',
+        short_name: 'Goaal',
         description: 'Plan goals and tasks in an offline-ready visual workspace.',
         lang: 'en',
         categories: ['productivity', 'utilities'],
@@ -28,10 +28,19 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Activate new builds without requiring every Goaal window to close.
+        // Open pages keep their current code until the user refreshes.
+        skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api\//],
+        // Image files are named by content hash and never change, so viewed images work offline.
+        runtimeCaching: [{
+          urlPattern: /\/api\/attachments\/[a-f0-9]{64}$/,
+          handler: 'CacheFirst',
+          options: { cacheName: 'goaal-images', expiration: { maxEntries: 300 }, cacheableResponse: { statuses: [200] } },
+        }],
         cleanupOutdatedCaches: true,
       },
       // Offline caching is tested with the production build; caching source files

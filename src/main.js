@@ -1,15 +1,17 @@
 import { TEMPLATES } from './templates.js';
 import './styles.css';
-import { createWorkspaceSync, readSyncCache, sharedWorkspace } from './workspace-sync.js';
+import { createWorkspaceSync, readSyncCache, sharedWorkspace, SYNC_KEY } from './workspace-sync.js';
 import { assignShortIds, resolveIdArgs } from './short-ids.js';
 import { checklistStats, combinedProgress, editNotes, formatNotes, MAX_NOTES_LENGTH, parseNotes, setAllChecks } from './task-notes.js';
+import { attachmentLoaded, cloneAttachments, validAttachments, validateTreeAttachments, MAX_WORKSPACE_BYTES } from './attachments.js';
+import { bindAttachments, inlineImages } from './attachment-ui.js';
 import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-700.css';
-import { createIcons, Activity, BookOpen, CalendarClock, Check, Copy, Cpu, List, ListChecks, Download, Ellipsis, FilePlus2, Maximize2, Network, Plus, PlusCircle, Rocket, Smartphone, Sparkles, Terminal, Trash2, Upload, X, ZoomIn, ZoomOut } from 'lucide';
+import { createIcons, Activity, BookOpen, CalendarClock, Check, Copy, Cpu, List, ListChecks, Download, Ellipsis, FilePlus2, Maximize2, Network, Paperclip, Plus, PlusCircle, Rocket, Smartphone, Sparkles, Terminal, Trash2, Upload, X, ZoomIn, ZoomOut } from 'lucide';
 
-const lucide = { createIcons: () => createIcons({ icons: { Activity, BookOpen, CalendarClock, Check, Copy, Cpu, List, ListChecks, Download, Ellipsis, FilePlus2, Maximize2, Network, Plus, PlusCircle, Rocket, Smartphone, Sparkles, Terminal, Trash2, Upload, X, ZoomIn, ZoomOut } }) };
+const lucide = { createIcons: () => createIcons({ icons: { Activity, BookOpen, CalendarClock, Check, Copy, Cpu, List, ListChecks, Download, Ellipsis, FilePlus2, Maximize2, Network, Paperclip, Plus, PlusCircle, Rocket, Smartphone, Sparkles, Terminal, Trash2, Upload, X, ZoomIn, ZoomOut } }) };
 
 /**
  * ============================================================================
@@ -24,12 +26,15 @@ const lucide = { createIcons: () => createIcons({ icons: { Activity, BookOpen, C
  * ============================================================================
  */
 
+// Older builds cached the whole workspace here; it is read once, then removed.
 const WORKSPACE_STORAGE_KEY = 'goal_organogram_workspace_v2';
+// Per-device camera positions and selected goal. Goals themselves live in the sync cache.
+const VIEW_STORAGE_KEY = 'goal_organogram_view_v1';
 const LEGACY_STORAGE_KEY = 'goal_organogram_data_v1';
 
 // Layout Constants (in logical pixels)
 const NODE_WIDTH = 240;
-const NODE_HEIGHT = 104;
+const NODE_HEIGHT = 184;
 const SIBLING_GAP = 36;
 const LEVEL_GAP = 84;
 const TOP_OFFSET = 144; // Accounts for floating header + multi-goal tab bar
@@ -141,6 +146,7 @@ function cloneWithFreshIds(node) {
         id: generateId(),
         title: node.title,
         ...(node.notes ? { notes: String(node.notes).slice(0, MAX_NOTES_LENGTH) } : {}),
+        ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments) } : {}),
         completed: Boolean(node.completed),
         collapsed: Boolean(node.collapsed),
         deadline: node.deadline || null,
@@ -267,6 +273,21 @@ let workspace = loadInitialWorkspace();
 assignShortIds(workspace);
 let workspaceSync;
 const hasLocalWorkspace = Boolean(localStorage.getItem(WORKSPACE_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY));
+const storedView = (() => {
+    try { return JSON.parse(localStorage.getItem(VIEW_STORAGE_KEY)) || {}; }
+    catch { return {}; }
+})();
+
+function saveViewState() {
+    try {
+        localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify({
+            activeTabId: workspace.activeTabId,
+            viewports: Object.fromEntries(workspace.tabs.map(tab => [tab.id, tab.viewport])),
+        }));
+    } catch (err) {
+        console.warn('Failed to save view state:', err);
+    }
+}
 
 function applySharedWorkspace(incoming) {
     const shared = JSON.parse(JSON.stringify(incoming));
@@ -275,12 +296,11 @@ function applySharedWorkspace(incoming) {
     workspace = {
         tabs: shared.tabs.map(tab => ({
             ...tab,
-            viewport: existing.get(tab.id)?.viewport || { x: 0, y: 0, scale: 1, initialized: false },
+            viewport: existing.get(tab.id)?.viewport || storedView.viewports?.[tab.id] || { x: 0, y: 0, scale: 1, initialized: false },
         })),
-        activeTabId: shared.tabs.some(tab => tab.id === workspace.activeTabId) ? workspace.activeTabId : shared.tabs[0].id,
+        activeTabId: [workspace.activeTabId, storedView.activeTabId].find(id => shared.tabs.some(tab => tab.id === id)) || shared.tabs[0].id,
     };
-    try { localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace)); }
-    catch (error) { console.warn('Local workspace cache failed:', error); }
+    saveViewState();
     if (viewportEl) {
         renderWorkspace();
         applyTransform();
@@ -292,11 +312,7 @@ if (syncCache?.local?.tabs?.length) applySharedWorkspace(syncCache.local);
 
 function saveWorkspace() {
     assignShortIds(workspace);
-    try {
-        localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
-    } catch (err) {
-        console.warn('Failed to save workspace:', err);
-    }
+    saveViewState();
     workspaceSync?.changed();
 }
 
@@ -601,6 +617,24 @@ function focusTaskField(nodeId, selector, caret = 'end') {
 // (ticking, adding, removing) re-render because they change progress.
 function bindTaskEditor(panel, node, isRoot) {
     const nodeId = node.id;
+    const currentNode = () => workspace.tabs.map(tab => findNodeAndParent(tab.tree, nodeId)?.node).find(Boolean);
+    bindAttachments(panel, {
+        getNode: currentNode,
+        notify: showToast,
+        commit(attachments) {
+            const current = currentNode();
+            if (!current) throw new Error('This task or goal no longer exists.');
+            if (!validAttachments(attachments.filter(attachmentLoaded))) throw new Error('Invalid attachments.');
+            const before = current.attachments;
+            current.attachments = attachments;
+            if (new TextEncoder().encode(JSON.stringify(sharedWorkspace(workspace))).length > MAX_WORKSPACE_BYTES - 1024) {
+                if (before === undefined) delete current.attachments; else current.attachments = before;
+                throw new Error('Workspace is full (5 MB). Remove an attachment before adding more.');
+            }
+            saveWorkspace();
+            renderWorkspace();
+        },
+    });
     const items = () => parseNotes(node.notes);
     const setItems = (list) => {
         const notes = formatNotes(list);
@@ -830,7 +864,7 @@ function renderOrganogram() {
                             <button type="button" data-item-remove="${index}" class="shrink-0 p-0.5 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 opacity-0 group-hover/item:opacity-100 focus:opacity-100" title="Remove item" aria-label="Remove item"><i data-lucide="x" class="w-3 h-3"></i></button>
                         </div>`).join('');
             detailsHtml = `
-                <div data-node-details="${node.id}" class="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-[320px] z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-3 cursor-auto select-text">
+                <div data-node-details="${node.id}" class="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-[320px] max-h-[70vh] overflow-y-auto z-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-3 cursor-auto select-text">
                     <textarea data-node-title-input="${node.id}" rows="1" maxlength="10000" aria-label="Task title" class="w-full resize-none overflow-hidden bg-transparent text-sm font-semibold leading-snug text-slate-900 dark:text-slate-100 rounded-md px-1 -mx-1 py-0.5 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 focus:border-indigo-400 dark:focus:border-indigo-500 focus:outline-none">${escapeHtml(node.title)}</textarea>
                     <div data-node-items class="mt-2 space-y-0.5 max-h-72 overflow-y-auto">${itemsHtml}</div>
                     <div class="mt-2 flex items-center gap-1.5">
@@ -874,6 +908,8 @@ function renderOrganogram() {
                 ${titleHtml}
                 ${detailsHtml}
 
+                <button type="button" data-node-attach="${node.id}" class="attachment-card-button" aria-label="Attach files to ${node.shortId}" title="Attach an image, script, or Markdown file"><i data-lucide="paperclip" class="w-3 h-3"></i>Attach files</button>
+
                 ${isRoot ? `
                     <div data-node-countdown="${node.id}" class="${rootCd ? '' : 'hidden '}text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border ${rootCd ? rootCd.badgeClass : ''}">${rootCd ? escapeHtml(rootCd.label) : ''}</div>
                 ` : ''}
@@ -885,6 +921,7 @@ function renderOrganogram() {
                             <i data-lucide="copy" class="w-3 h-3 shrink-0 opacity-60 group-hover:opacity-100"></i>
                         </button>
                         <span class="shrink-0 inline-flex items-center gap-2">
+                            ${node.attachments?.length ? `<span class="text-[10px]" title="Attached files">${node.attachments.length} file${node.attachments.length === 1 ? '' : 's'}</span>` : ''}
                             ${checks.total ? `<span data-node-checks="${node.id}" class="inline-flex items-center gap-0.5 font-mono text-[10px] ${checks.done === checks.total ? 'text-emerald-600 dark:text-emerald-400' : ''}" title="${checks.done} of ${checks.total} checkboxes ticked"><i data-lucide="list-checks" class="w-3 h-3"></i>${checks.done}/${checks.total}</span>` : ''}
                             <span class="font-mono font-semibold text-slate-700 dark:text-slate-200">${pct}%</span>
                         </span>
@@ -939,6 +976,16 @@ function renderOrganogram() {
         const nodeId = panel.getAttribute('data-node-details');
         const node = findNodeAndParent(root, nodeId)?.node;
         if (node) bindTaskEditor(panel, node, node === root);
+    });
+
+    nodesLayerEl.querySelectorAll('[data-node-attach]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const nodeId = btn.getAttribute('data-node-attach');
+            openDetailIds.add(nodeId);
+            renderOrganogram();
+            nodesLayerEl.querySelector(`[data-node-details="${nodeId}"] input[type="file"]`)?.click();
+        });
     });
 
     nodesLayerEl.querySelectorAll('[data-node-toggle]').forEach((btn) => {
@@ -1312,17 +1359,19 @@ function setupViewportInteractions() {
         });
     });
 
-    bindClick('btn-export', () => {
-        const payload = {
-            version: 2,
-            exportedAt: new Date().toISOString(),
-            workspace
-        };
+    bindClick('btn-export', async () => {
+        let payload;
+        try {
+            payload = { version: 2, exportedAt: new Date().toISOString(), workspace: await inlineImages(workspace) };
+        } catch (error) {
+            showToast(error.message);
+            return;
+        }
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'goal-organogram-workspace.json';
+        a.download = 'goaal-workspace.json';
         a.click();
         URL.revokeObjectURL(url);
         showToast('Workspace exported as JSON');
@@ -1338,6 +1387,7 @@ function setupViewportInteractions() {
                 try {
                     const parsed = JSON.parse(String(reader.result || ''));
                     if (parsed.workspace && Array.isArray(parsed.workspace.tabs) && parsed.workspace.tabs.length > 0) {
+                        parsed.workspace.tabs.forEach(tab => validateTreeAttachments(tab.tree));
                         workspace = parsed.workspace;
                     } else if (parsed.title) {
                         const importedTab = createTabObject(cloneWithFreshIds(parsed), false);
@@ -1418,7 +1468,7 @@ function setupPWA() {
     const closeInstallModal = () => { installModal?.classList.add('hidden'); installModal?.classList.remove('flex'); };
 
     const statusText = () => {
-        if (updateReady) return 'Update ready. Close all app windows, then reopen.';
+        if (updateReady) return 'Update ready. Refresh the page to use it.';
         if (offlineState === 'ready') return navigator.onLine ? 'Ready to work offline' : 'Offline. Keep working.';
         if (offlineState === 'failed') return 'Offline setup failed. Reopen while online to retry.';
         if (offlineState === 'dev') return navigator.onLine ? 'Offline mode works in the installed build' : 'Offline. Keep working.';
@@ -1457,7 +1507,7 @@ function setupPWA() {
         try {
             await event.prompt();
             const choice = await event.userChoice;
-            if (choice?.outcome === 'accepted') showToast('Goal Organogram installed');
+            if (choice?.outcome === 'accepted') showToast('Goaal installed');
         } catch {
             openInstallModal();
         }
@@ -1491,7 +1541,7 @@ function setupPWA() {
                     if (worker.state === 'installed' && navigator.serviceWorker.controller) {
                         updateReady = true;
                         update();
-                        showToast('Update ready. Close all app windows, then reopen.');
+                        showToast('Update ready. Refresh the page to use it.');
                     }
                 });
                 if (registration.waiting && navigator.serviceWorker.controller) updateReady = true;
@@ -1990,6 +2040,7 @@ function executeMCPTool(toolName, input = {}) {
                 throw new Error('Import data must be a JSON object');
             }
             if (payload.workspace && Array.isArray(payload.workspace.tabs) && payload.workspace.tabs.length > 0) {
+                payload.workspace.tabs.forEach(tab => validateTreeAttachments(tab.tree));
                 if (args.mode === 'append_tab') {
                     payload.workspace.tabs.forEach((t) => {
                         const appended = createTabObject(cloneWithFreshIds(t.tree || TEMPLATES.blank), false);
@@ -2036,7 +2087,7 @@ function handleMCPRequest(rpcPayload) {
                 id,
                 result: {
                     protocolVersion: '2024-11-05',
-                    serverInfo: { name: 'goal-organogram-mcp', version: '1.0.0' },
+                    serverInfo: { name: 'goaal-mcp', version: '1.0.0' },
                     capabilities: { tools: {} }
                 }
             };
@@ -2104,7 +2155,7 @@ function execCLICommand(rawInput) {
     if (!trimmed) return '';
 
     const tokens = tokenizeCLI(trimmed);
-    if (tokens[0] === 'goal-org') {
+    if (tokens[0] === 'goaal' || tokens[0] === 'goal-org') {
         tokens.shift();
     }
 
@@ -2112,22 +2163,22 @@ function execCLICommand(rawInput) {
 
     if (sub === 'help') {
         return [
-            'Goal Organogram CLI Commands:',
-            '  goal-org list                                                 List all goal tabs',
-            '  goal-org tree [tabId]                                         Print ASCII task organogram',
-            '  goal-org goal create "<title>" [--template key] [--deadline iso]  Create & switch to goal tab',
-            '  goal-org goal switch <tabId>                                  Switch active goal tab',
-            '  goal-org goal rename "<title>" [--tab id]                     Rename goal tab & root node',
-            '  goal-org goal close <tabId>                                   Close a goal tab',
-            '  goal-org deadline set <iso-or-datetime> [--tab id]            Set goal deadline',
-            '  goal-org deadline clear [--tab id]                            Clear goal deadline',
-            '  goal-org task add "<title>" [--parent id] [--done]            Add a task or milestone',
-            '  goal-org task rename <nodeId> "<title>"                       Rename any node',
-            '  goal-org task collapse <nodeId> [--expand]                    Collapse/expand a branch',
-            '  goal-org task toggle <nodeId> [--done|--undone]               Toggle task completion',
-            '  goal-org task delete <nodeId>                                 Delete a task node',
-            '  goal-org view center | zoom <scale> | pan <x> <y>             Control 2D viewport',
-            '  goal-org export                                               Output workspace JSON'
+            'Goaal CLI Commands:',
+            '  goaal list                                                 List all goal tabs',
+            '  goaal tree [tabId]                                         Print ASCII task organogram',
+            '  goaal goal create "<title>" [--template key] [--deadline iso]  Create & switch to goal tab',
+            '  goaal goal switch <tabId>                                  Switch active goal tab',
+            '  goaal goal rename "<title>" [--tab id]                     Rename goal tab & root node',
+            '  goaal goal close <tabId>                                   Close a goal tab',
+            '  goaal deadline set <iso-or-datetime> [--tab id]            Set goal deadline',
+            '  goaal deadline clear [--tab id]                            Clear goal deadline',
+            '  goaal task add "<title>" [--parent id] [--done]            Add a task or milestone',
+            '  goaal task rename <nodeId> "<title>"                       Rename any node',
+            '  goaal task collapse <nodeId> [--expand]                    Collapse/expand a branch',
+            '  goaal task toggle <nodeId> [--done|--undone]               Toggle task completion',
+            '  goaal task delete <nodeId>                                 Delete a task node',
+            '  goaal view center | zoom <scale> | pan <x> <y>             Control 2D viewport',
+            '  goaal export                                               Output workspace JSON'
         ].join('\n');
     }
 
@@ -2165,14 +2216,14 @@ function execCLICommand(rawInput) {
 
     if (sub === 'goal' && tokens[1] === 'switch') {
         const tabId = tokens[2];
-        if (!tabId) return 'Error: tabId required. Example: goal-org goal switch <tabId>';
+        if (!tabId) return 'Error: tabId required. Example: goaal goal switch <tabId>';
         const switched = executeMCPTool('switch_goal', { tabId });
         return `Switched to goal "${switched.title}" (${switched.activeTabId})`;
     }
 
     if (sub === 'goal' && tokens[1] === 'rename') {
         const title = tokens[2];
-        if (!title) return 'Error: new title required. Example: goal-org goal rename "New Goal Title"';
+        if (!title) return 'Error: new title required. Example: goaal goal rename "New Goal Title"';
         let tabId;
         for (let i = 3; i < tokens.length; i++) {
             if (tokens[i] === '--tab' && tokens[i + 1]) {
@@ -2186,7 +2237,7 @@ function execCLICommand(rawInput) {
 
     if (sub === 'goal' && tokens[1] === 'close') {
         const tabId = tokens[2];
-        if (!tabId) return 'Error: tabId required. Example: goal-org goal close <tabId>';
+        if (!tabId) return 'Error: tabId required. Example: goaal goal close <tabId>';
         const closed = executeMCPTool('close_goal', { tabId });
         return `Closed goal tab ${closed.closedTabId}; active tab is now ${closed.activeTabId}`;
     }
@@ -2206,16 +2257,16 @@ function execCLICommand(rawInput) {
         }
         if (action === 'set') {
             const val = tokens[2];
-            if (!val) return 'Error: provide a deadline date/time. Example: goal-org deadline set 2026-12-31T23:59:00';
+            if (!val) return 'Error: provide a deadline date/time. Example: goaal deadline set 2026-12-31T23:59:00';
             const updated = executeMCPTool('set_deadline', { deadline: val, tabId });
             return `Set deadline for "${updated.title}" -> ${updated.deadline} (${updated.countdown})`;
         }
-        return 'Usage: goal-org deadline set <iso-datetime> | goal-org deadline clear';
+        return 'Usage: goaal deadline set <iso-datetime> | goaal deadline clear';
     }
 
     if (sub === 'task' && tokens[1] === 'add') {
         const title = tokens[2];
-        if (!title) return 'Error: task title required. Example: goal-org task add "Draft spec"';
+        if (!title) return 'Error: task title required. Example: goaal task add "Draft spec"';
         let parentId;
         let completed = false;
         for (let i = 3; i < tokens.length; i++) {
@@ -2233,14 +2284,14 @@ function execCLICommand(rawInput) {
     if (sub === 'task' && tokens[1] === 'rename') {
         const nodeId = tokens[2];
         const title = tokens[3];
-        if (!nodeId || !title) return 'Error: usage is goal-org task rename <nodeId> "<title>"';
+        if (!nodeId || !title) return 'Error: usage is goaal task rename <nodeId> "<title>"';
         const renamed = executeMCPTool('rename_node', { nodeId, title });
         return `Renamed node ${renamed.nodeId} to "${renamed.title}"`;
     }
 
     if (sub === 'task' && tokens[1] === 'collapse') {
         const nodeId = tokens[2];
-        if (!nodeId) return 'Error: nodeId required. Example: goal-org task collapse <nodeId> [--expand]';
+        if (!nodeId) return 'Error: nodeId required. Example: goaal task collapse <nodeId> [--expand]';
         const collapsed = tokens.includes('--expand') ? false : true;
         const state = executeMCPTool('set_collapsed', { nodeId, collapsed });
         return `Node ${state.nodeId} ${state.collapsed ? 'collapsed' : 'expanded'}`;
@@ -2248,7 +2299,7 @@ function execCLICommand(rawInput) {
 
     if (sub === 'task' && tokens[1] === 'toggle') {
         const nodeId = tokens[2];
-        if (!nodeId) return 'Error: nodeId required. Example: goal-org task toggle <nodeId>';
+        if (!nodeId) return 'Error: nodeId required. Example: goaal task toggle <nodeId>';
         let completed;
         if (tokens.includes('--done')) completed = true;
         if (tokens.includes('--undone')) completed = false;
@@ -2260,7 +2311,7 @@ function execCLICommand(rawInput) {
         const action = tokens[2];
         const nodeId = tokens[3];
         const value = tokens[4];
-        const usage = 'Usage: goal-org task note add <id> "<text>" [--check] [--done] | task note check <id> <n> [--done|--undone] | task note set <id> "<notes>"';
+        const usage = 'Usage: goaal task note add <id> "<text>" [--check] [--done] | task note check <id> <n> [--done|--undone] | task note set <id> "<notes>"';
         if (!nodeId || value === undefined) return usage;
         let result;
         if (action === 'add') {
@@ -2292,25 +2343,25 @@ function execCLICommand(rawInput) {
         }
         if (action === 'zoom') {
             const scale = Number(tokens[2]);
-            if (Number.isNaN(scale)) return 'Error: provide a numeric scale (e.g. goal-org view zoom 1.25)';
+            if (Number.isNaN(scale)) return 'Error: provide a numeric scale (e.g. goaal view zoom 1.25)';
             const res = executeMCPTool('set_view', { action: 'zoom', scale });
             return `Zoom set to ${Math.round(res.viewport.scale * 100)}%`;
         }
         if (action === 'pan') {
             const x = Number(tokens[2]);
             const y = Number(tokens[3]);
-            if (Number.isNaN(x) || Number.isNaN(y)) return 'Error: usage is goal-org view pan <x> <y>';
+            if (Number.isNaN(x) || Number.isNaN(y)) return 'Error: usage is goaal view pan <x> <y>';
             const res = executeMCPTool('set_view', { action: 'pan', x, y });
             return `Panned viewport to (${res.viewport.x}, ${res.viewport.y})`;
         }
-        return 'Usage: goal-org view center | zoom <scale> | pan <x> <y>';
+        return 'Usage: goaal view center | zoom <scale> | pan <x> <y>';
     }
 
     if (sub === 'export') {
         return JSON.stringify(executeMCPTool('export_workspace', {}), null, 2);
     }
 
-    return `Unknown command: "${trimmed}". Type "goal-org help" for available commands.`;
+    return `Unknown command: "${trimmed}". Type "goaal help" for available commands.`;
 }
 
 // Expose programmatic Agent API on window
@@ -2339,7 +2390,7 @@ function setupAgentBridgeUI() {
 
     if (schemaPreview) {
         schemaPreview.textContent = JSON.stringify({
-            server: 'goal-organogram-mcp',
+            server: 'goaal-mcp',
             protocol: 'MCP / JSON-RPC 2.0',
             tools: MCP_TOOLS
         }, null, 2);
@@ -2506,6 +2557,8 @@ async function initApp() {
         },
     });
     await workspaceSync.start();
+    // The sync cache now holds the goals, so the old full copy only wastes quota.
+    if (localStorage.getItem(SYNC_KEY) !== null) localStorage.removeItem(WORKSPACE_STORAGE_KEY);
 
     const menu = document.getElementById('workspace-menu');
     menu.addEventListener('click', (event) => {

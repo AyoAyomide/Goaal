@@ -2,12 +2,19 @@ import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import lockfile from 'proper-lockfile';
 import { assignShortIds } from '../src/short-ids.js';
 import { MAX_NOTES_LENGTH } from '../src/task-notes.js';
+import { validAttachments, MAX_WORKSPACE_BYTES } from '../src/attachments.js';
+import { createAttachmentStore } from './attachment-store.js';
 
-export const MAX_BYTES = 5 * 1024 * 1024;
-export const DEFAULT_DATA_DIRECTORY = fileURLToPath(new URL('../data/', import.meta.url));
+export const MAX_BYTES = MAX_WORKSPACE_BYTES;
+// Source checkouts keep their existing workspace; installed packages use a stable user folder.
+export const DEFAULT_DATA_DIRECTORY = existsSync(new URL('../index.html', import.meta.url))
+  ? fileURLToPath(new URL('../data/', import.meta.url))
+  : join(homedir(), '.goaal');
 
 export function validWorkspace(workspace) {
   if (!workspace || !Array.isArray(workspace.tabs) || !workspace.tabs.length || workspace.tabs.length > 500) return false;
@@ -17,6 +24,7 @@ export function validWorkspace(workspace) {
     if (!node || depth > 100 || ++count > 20000 || typeof node.id !== 'string' || !node.id ||
       typeof node.title !== 'string' || node.title.length > 10000 || ids.has(node.id) ||
       (node.notes !== undefined && (typeof node.notes !== 'string' || node.notes.length > MAX_NOTES_LENGTH))) return false;
+    if (node.attachments !== undefined && !validAttachments(node.attachments)) return false;
     ids.add(node.id);
     return node.children === undefined || (Array.isArray(node.children) && node.children.every(child => nodeValid(child, depth + 1)));
   }
@@ -30,6 +38,7 @@ export function validWorkspace(workspace) {
 export function createWorkspaceRepository(directory = process.env.GOAAL_DATA_DIR || DEFAULT_DATA_DIRECTORY) {
   const dataDirectory = resolve(directory);
   const file = join(dataDirectory, 'workspace.json');
+  const attachments = createAttachmentStore(dataDirectory);
 
   async function read() {
     try {
@@ -47,6 +56,7 @@ export function createWorkspaceRepository(directory = process.env.GOAAL_DATA_DIR
 
   async function write(saved) {
     if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, and task trees.');
+    await attachments.externalize(saved.workspace);
     assignShortIds(saved.workspace);
     const json = JSON.stringify(saved, null, 2) + '\n';
     if (Buffer.byteLength(json) > MAX_BYTES) throw new Error('Workspace exceeds 5 MB.');
@@ -63,6 +73,7 @@ export function createWorkspaceRepository(directory = process.env.GOAAL_DATA_DIR
     } finally {
       await unlink(temporary).catch(() => {});
     }
+    await attachments.sweep(saved.workspace).catch(error => console.error('Attachment cleanup failed:', error.message));
   }
 
   async function locked(action) {
@@ -81,6 +92,7 @@ export function createWorkspaceRepository(directory = process.env.GOAAL_DATA_DIR
   return {
     directory: dataDirectory,
     file,
+    attachments,
     read,
     async compareAndSwap(revision, workspace) {
       return locked(async current => {

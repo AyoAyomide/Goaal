@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test';
 
 test('the open dropdown edits the title and a list of bullets and checkboxes that drive progress', async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goal-org goal create "Editor goal"'));
-  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goal-org task add "Plain task"'));
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Editor goal"'));
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Plain task"'));
   const nodeId = await page.locator('[data-node-card]', { hasText: 'Plain task' }).getAttribute('data-node-card');
   const card = page.locator(`[data-node-card="${nodeId}"]`);
   const details = page.locator(`[data-node-details="${nodeId}"]`);

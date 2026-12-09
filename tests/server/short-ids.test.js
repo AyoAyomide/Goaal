@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { assignShortIds, resolveIdArgs } from '../../src/short-ids.js';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../bin/goal-org.js', import.meta.url));
+const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
 
 test('every task gets a unique short ID, and duplicates from merges are renumbered', () => {
   const workspace = { tabs: [

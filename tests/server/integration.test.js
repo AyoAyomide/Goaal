@@ -14,7 +14,7 @@ import { createWorkspaceRepository } from '../../server/workspace-repository.js'
 import { workspaceStore } from '../../server/workspace-store.js';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../bin/goal-org.js', import.meta.url));
+const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
 const mcpPath = fileURLToPath(new URL('../../server/mcp.js', import.meta.url));
 
 async function fixture(t) {
@@ -27,6 +27,22 @@ async function fixture(t) {
   };
   return { directory, env, cli, repository: createWorkspaceRepository(directory) };
 }
+
+test('Goaal shows help and keeps the old CLI alias working', async t => {
+  const { env, cli, repository } = await fixture(t);
+  const help = await exec(process.execPath, [cliPath, '--help'], { env, cwd: tmpdir() });
+  assert.match(help.stdout, /Usage: goaal/);
+  assert.equal(help.stderr, '');
+  assert.equal((await repository.read()).workspace, null);
+  await assert.rejects(exec(process.execPath, [cliPath, 'unknown-command'], { env }), error => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /unknown command|too many arguments/);
+    return true;
+  });
+  const legacyPath = fileURLToPath(new URL('../../bin/goal-org.js', import.meta.url));
+  await exec(process.execPath, [legacyPath, 'goal', 'create', 'Existing script'], { env, cwd: tmpdir() });
+  assert.equal((await cli('list')).goals[0].title, 'Existing script');
+});
 
 test('CLI works without Vite, persists across processes, and validates before writing', async t => {
   const { cli, repository, directory, env } = await fixture(t);
@@ -66,7 +82,7 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
   t.after(() => client.close());
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 16);
+  assert.equal(tools.length, 33);
   assert.equal(tools.find(tool => tool.name === 'list_goals').annotations.readOnlyHint, true);
   assert.equal(tools.find(tool => tool.name === 'delete_node').annotations.destructiveHint, true);
   const created = await client.callTool({ name: 'create_goal', arguments: { title: 'MCP goal', template: 'skill' } });
