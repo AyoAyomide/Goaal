@@ -130,6 +130,10 @@ button, select, label { touch-action: manipulation; }
     background: currentColor;
     opacity: .2;
 }
+.goal-tab[draggable="true"] { cursor: grab; }
+.goal-tab.is-dragging { opacity: .45; }
+.goal-tab.drop-before { box-shadow: inset 2px 0 0 #6366f1; }
+.goal-tab.drop-after { box-shadow: inset -2px 0 0 #6366f1; }
 .goal-tab-title, .goal-tab-rename {
     flex: 1;
     min-width: 0;

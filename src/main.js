@@ -475,6 +475,24 @@ function updateDeadlineCountdowns() {
     }
 }
 
+function moveTab(tabId, toIndex) {
+    const fromIndex = workspace.tabs.findIndex(tab => tab.id === tabId);
+    if (fromIndex < 0) return false;
+    const target = Math.max(0, Math.min(toIndex, workspace.tabs.length - 1));
+    if (target === fromIndex) return false;
+    const [tab] = workspace.tabs.splice(fromIndex, 1);
+    workspace.tabs.splice(target, 0, tab);
+    saveWorkspace();
+    renderTabs();
+    return true;
+}
+
+let draggedTabId = null;
+
+function clearTabDropMarkers() {
+    tabsContainerEl?.querySelectorAll('.drop-before, .drop-after').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+}
+
 function renderTabs() {
     if (!tabsContainerEl) return;
     const canClose = workspace.tabs.length > 1;
@@ -484,10 +502,10 @@ function renderTabs() {
         const title = escapeHtml(tab.tree.title);
         const titleContent = editingTabId === tab.id
             ? `<input type="text" data-tab-rename="${tab.id}" aria-label="Goal name" value="${title}" class="goal-tab-rename">`
-            : `<button type="button" role="tab" data-select-tab="${tab.id}" aria-selected="${isActive}" tabindex="${isActive ? 0 : -1}" class="goal-tab-title" title="${title} (Double-click to rename)">${title}</button>`;
+            : `<button type="button" role="tab" data-select-tab="${tab.id}" aria-selected="${isActive}" tabindex="${isActive ? 0 : -1}" class="goal-tab-title" title="${title} (Double-click to rename, drag or Alt+Shift+Arrow to move)">${title}</button>`;
 
         return `
-            <div data-tab-id="${tab.id}" role="presentation" class="goal-tab${isActive ? ' is-active' : ''}">
+            <div data-tab-id="${tab.id}" role="presentation" draggable="${editingTabId !== tab.id}" class="goal-tab${isActive ? ' is-active' : ''}">
                 ${titleContent}
                 ${canClose ? `
                     <button type="button" data-close-tab="${tab.id}" class="goal-tab-close" aria-label="Close ${title}" title="Close goal tab">
@@ -517,9 +535,57 @@ function renderTabs() {
             }
         });
 
+        tabEl.addEventListener('dragstart', (e) => {
+            if (editingTabId === tabId) return e.preventDefault();
+            draggedTabId = tabId;
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', tabId);
+            tabEl.classList.add('is-dragging');
+        });
+
+        tabEl.addEventListener('dragend', () => {
+            draggedTabId = null;
+            tabEl.classList.remove('is-dragging');
+            clearTabDropMarkers();
+        });
+
+        tabEl.addEventListener('dragover', (e) => {
+            if (!draggedTabId || draggedTabId === tabId) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            const rect = tabEl.getBoundingClientRect();
+            const after = e.clientX > rect.left + rect.width / 2;
+            clearTabDropMarkers();
+            tabEl.classList.add(after ? 'drop-after' : 'drop-before');
+        });
+
+        tabEl.addEventListener('dragleave', (e) => {
+            if (!tabEl.contains(e.relatedTarget)) tabEl.classList.remove('drop-before', 'drop-after');
+        });
+
+        tabEl.addEventListener('drop', (e) => {
+            if (!draggedTabId || draggedTabId === tabId) return;
+            e.preventDefault();
+            const after = tabEl.classList.contains('drop-after');
+            const fromIndex = workspace.tabs.findIndex(tab => tab.id === draggedTabId);
+            let toIndex = workspace.tabs.findIndex(tab => tab.id === tabId) + (after ? 1 : 0);
+            if (fromIndex < toIndex) toIndex -= 1;
+            const movedId = draggedTabId;
+            draggedTabId = null;
+            clearTabDropMarkers();
+            if (moveTab(movedId, toIndex)) showToast('Goal tab moved');
+        });
+
         tabEl.addEventListener('keydown', (e) => {
             if (!e.target.matches('[data-select-tab]')) return;
             const index = workspace.tabs.findIndex(tab => tab.id === tabId);
+            if (e.altKey && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                e.preventDefault();
+                if (moveTab(tabId, index + (e.key === 'ArrowRight' ? 1 : -1))) {
+                    tabsContainerEl.querySelector(`[data-select-tab="${tabId}"]`)?.focus();
+                }
+                return;
+            }
             let nextIndex;
             if (e.key === 'ArrowRight') nextIndex = (index + 1) % workspace.tabs.length;
             else if (e.key === 'ArrowLeft') nextIndex = (index - 1 + workspace.tabs.length) % workspace.tabs.length;
