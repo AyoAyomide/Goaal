@@ -54,7 +54,7 @@ test('task attachments render Markdown and highlighted scripts, preview images, 
   expect(await page.evaluate(() => window.executed)).toBeUndefined();
   expect(external).toEqual([]);
   await page.evaluate(() => document.documentElement.classList.add('dark'));
-  await expect(dialog).toHaveCSS('background-color', 'rgb(15, 23, 42)');
+  await expect(dialog).toHaveCSS('background-color', 'rgb(23, 23, 23)');
   await page.keyboard.press('Escape');
   await details.getByRole('button', { name: 'Preview pixel.png', exact: true }).click();
   dialog = page.getByRole('dialog', { name: 'Preview pixel.png', exact: true });

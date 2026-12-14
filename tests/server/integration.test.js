@@ -10,12 +10,12 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { createWorkspaceRepository } from '../../server/workspace-repository.js';
-import { workspaceStore } from '../../server/workspace-store.js';
+import { createWorkspaceRepository } from '../../server/workspace-repository.ts';
+import { workspaceStore } from '../../server/workspace-store.ts';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
-const mcpPath = fileURLToPath(new URL('../../server/mcp.js', import.meta.url));
+const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
+const mcpPath = fileURLToPath(new URL('../../server/mcp.ts', import.meta.url));
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-test-'));
@@ -39,7 +39,7 @@ test('Goaal shows help and keeps the old CLI alias working', async t => {
     assert.match(error.stderr, /unknown command|too many arguments/);
     return true;
   });
-  const legacyPath = fileURLToPath(new URL('../../bin/goal-org.js', import.meta.url));
+  const legacyPath = fileURLToPath(new URL('../../bin/goal-org.ts', import.meta.url));
   await exec(process.execPath, [legacyPath, 'goal', 'create', 'Existing script'], { env, cwd: tmpdir() });
   assert.equal((await cli('list')).goals[0].title, 'Existing script');
 });

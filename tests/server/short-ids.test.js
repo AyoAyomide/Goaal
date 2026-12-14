@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { assignShortIds, resolveIdArgs } from '../../src/short-ids.js';
+import { assignShortIds, resolveIdArgs } from '../../src/short-ids.ts';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
+const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
 
 test('every task gets a unique short ID, and duplicates from merges are renumbered', () => {
   const workspace = { tabs: [

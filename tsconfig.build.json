@@ -1,0 +1,15 @@
+{
+  // Compiles the Node side (CLI, MCP server, local server, and the src/ files they
+  // share) to build/ for the npm package. The browser app is built by Vite into dist/.
+  // The DOM lib stays on because src/workspace-sync.ts is shared with the browser.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "build",
+    "types": ["node"],
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["bin", "server"]
+}

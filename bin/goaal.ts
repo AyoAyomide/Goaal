@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+import { Command } from 'commander';
+import { readFile } from 'node:fs/promises';
+import { createWorkspaceRepository } from '../server/workspace-repository.ts';
+import { callGoalTool } from '../server/goal-tools.ts';
+import { startPreview, stopPreview, previewStatus, openPreview, parsePort } from '../server/preview.ts';
+import { listenEvents } from '../server/listen-events.ts';
+import { registerChatCommands } from './chat-commands.ts';
+import { registerAttachmentCommands } from './attachment-commands.ts';
+import { registerShareCommands } from './share-commands.ts';
+import { VERSION } from '../server/version.ts';
+import type { GoalSummary } from '../server/goal-tools.ts';
+
+interface GlobalOptions { dataDir?: string; port?: number; open: boolean }
+interface LaunchOptions { port?: number; open?: boolean }
+interface TabOption { tab?: string }
+interface CompletionOptions { done?: boolean; undone?: boolean }
+
+const program = new Command()
+  .name('goaal')
+  .description('Goaal — goals and tasks in your terminal, with a background web preview. Run goaal to open the app.')
+  .version(VERSION)
+  .option('--data-dir <directory>', 'Use another workspace folder (or set GOAAL_DATA_DIR)')
+  .option('--port <number>', 'Web preview port (default: GOAAL_APP_PORT or 4317)', parsePort)
+  .option('--no-open', 'Start the web preview without opening a browser');
+
+async function launch(options: LaunchOptions) {
+  const state = await startPreview({ directory: program.opts<GlobalOptions>().dataDir, port: options.port });
+  console.log(`Goaal ${state.alreadyRunning ? 'is already running' : 'is running in the background'} at ${state.url}`);
+  console.log('Use goaal status to check it, or goaal stop to shut it down.');
+  if (options.open !== false) {
+    try { await openPreview(state.url); }
+    catch { console.error(`Could not open a browser. Open ${state.url} yourself.`); }
+  }
+}
+
+program.action(() => launch(program.opts<GlobalOptions>()));
+program.command('start').alias('preview').description('Start the background app and open its web preview')
+  .option('--port <number>', 'Web preview port', parsePort)
+  .option('--no-open', 'Do not open a browser')
+  .action((options: { port?: number; open: boolean }) => launch({ port: options.port ?? program.opts<GlobalOptions>().port, open: options.open && program.opts<GlobalOptions>().open }));
+program.command('status').description('Show whether the background app is running')
+  .action(async () => console.log(JSON.stringify(await previewStatus({ directory: program.opts<GlobalOptions>().dataDir }), null, 2)));
+program.command('stop').description('Stop the background app without deleting goals')
+  .action(async () => console.log(JSON.stringify(await stopPreview({ directory: program.opts<GlobalOptions>().dataDir }), null, 2)));
+program.command('mcp').description('Run the MCP server over stdio (for Claude, Cursor, Codex, and other MCP clients)')
+  .action(async () => {
+    // stdout belongs to the MCP protocol from here on, so print nothing else.
+    if (program.opts<GlobalOptions>().dataDir) process.env.GOAAL_DATA_DIR = program.opts<GlobalOptions>().dataDir;
+    await import('../server/mcp.ts');
+  });
+program.command('events').description('Listen for JSON file writes; print one JSON event per line')
+  .option('--once', 'Exit after the first file-change tick')
+  .action((options: { once?: boolean }) => listenEvents({ directory: program.opts<GlobalOptions>().dataDir, once: options.once }));
+
+const run = async (name: string, args: Record<string, unknown> = {}) => {
+  const result = await callGoalTool(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir), name, args);
+  console.log(JSON.stringify(result, null, 2));
+};
+const withTab = (command: Command) => command.option('--tab <id>', 'Goal ID from list, or any task ID in it (id_12)');
+const completion = (options: CompletionOptions) => {
+  if (options.done && options.undone) throw new Error('Use either --done or --undone.');
+  return options.done ? true : options.undone ? false : undefined;
+};
+
+program.command('list').description('List saved goals and their IDs').action(() => run('list_goals'));
+withTab(program.command('tree [tabId]').description('Print a goal’s task tree'))
+  .action(async (tabId: string | undefined, options: TabOption) => {
+    const { tree } = await callGoalTool(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir), 'get_goal_map', { tabId: tabId || options.tab });
+    function print(node: GoalSummary, indent = '') {
+      console.log(`${indent}${node.progress === 100 ? '[x]' : '[ ]'} ${node.title} (${node.progress}%) [${node.shortId}]`);
+      for (const item of node.items || []) {
+        console.log(`${indent}    ${item.item}. ${item.type === 'check' ? (item.done ? '☑' : '☐') : '•'} ${item.text}`);
+      }
+      node.children.forEach(child => print(child, `${indent}  `));
+    }
+    print(tree);
+  });
+
+const goal = program.command('goal').description('Create, rename, or close goals');
+goal.command('create <title>').option('--template <name>', 'blank, webapp, skill, or fitness', 'blank')
+  .option('--deadline <iso>', 'Deadline with timezone')
+  .action((title: string, options: { template: string; deadline?: string }) => run('create_goal', { title, template: options.template, deadline: options.deadline }));
+withTab(goal.command('rename <title>')).action((title: string, options: TabOption) => run('rename_goal', { title, tabId: options.tab }));
+goal.command('close <tabId>').description('Delete a goal and all its tasks').action((tabId: string) => run('close_goal', { tabId }));
+
+const task = program.command('task').description('Manage tasks and milestones');
+withTab(task.command('add <title>')).option('--parent <id>', 'Parent task ID, such as id_12').option('--done', 'Create as completed')
+  .option('--notes <text>', 'Notes: one item per line, "- text" or "- [ ] text"')
+  .action((title: string, options: TabOption & { parent?: string; done?: boolean; notes?: string }) => run('add_task', { title, tabId: options.tab, parentId: options.parent, completed: Boolean(options.done), notes: options.notes }));
+withTab(task.command('rename <nodeId> <title>'))
+  .action((nodeId: string, title: string, options: TabOption) => run('rename_node', { nodeId, title, tabId: options.tab }));
+withTab(task.command('toggle <nodeId>')).option('--done', 'Mark complete').option('--undone', 'Mark incomplete')
+  .action((nodeId: string, options: TabOption & CompletionOptions) => run('toggle_task', { nodeId, tabId: options.tab, completed: completion(options) }));
+withTab(task.command('collapse <nodeId>')).option('--expand', 'Expand instead')
+  .action((nodeId: string, options: TabOption & { expand?: boolean }) => run('set_collapsed', { nodeId, tabId: options.tab, collapsed: !options.expand }));
+const note = task.command('note').description('Edit a task’s bullet sentences and checkboxes (ticked boxes count toward progress)');
+withTab(note.command('add <nodeId> <text>')).option('--check', 'Add a checkbox instead of a bullet').option('--done', 'Add the checkbox already ticked')
+  .action((nodeId: string, text: string, options: TabOption & { check?: boolean; done?: boolean }) => run('add_note', { nodeId, text, checkbox: Boolean(options.check), done: Boolean(options.done), tabId: options.tab }));
+withTab(note.command('check <nodeId> <item>')).description('Tick or untick checkbox number <item> (1 = first)')
+  .option('--done', 'Tick it').option('--undone', 'Untick it')
+  .action((nodeId: string, item: string, options: TabOption & CompletionOptions) => run('check_note', { nodeId, item: Number(item), done: completion(options), tabId: options.tab }));
+withTab(note.command('set <nodeId> <notes>')).description('Replace all notes; use "-" to read them from stdin, "" to clear')
+  .action(async (nodeId: string, value: string, options: TabOption) => {
+    let notes = value;
+    if (value === '-') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of process.stdin) chunks.push(chunk);
+      notes = Buffer.concat(chunks).toString('utf8');
+    }
+    await run('set_notes', { nodeId, notes, tabId: options.tab });
+  });
+withTab(task.command('delete <nodeId>')).description('Delete a task and all descendants')
+  .action((nodeId: string, options: TabOption) => run('delete_node', { nodeId, tabId: options.tab }));
+
+const deadline = program.command('deadline').description('Set or clear a goal deadline');
+withTab(deadline.command('set <iso>')).action((value: string, options: TabOption) => run('set_deadline', { deadline: value, tabId: options.tab }));
+withTab(deadline.command('clear')).action((options: TabOption) => run('set_deadline', { deadline: null, tabId: options.tab }));
+program.command('export').description('Print an importable workspace JSON backup').action(() => run('export_workspace'));
+program.command('import <file>').description('Append goals from a JSON backup or a single goal file').option('--replace', 'Replace all existing goals')
+  .action(async (file: string, options: { replace?: boolean }) => run('import_workspace', {
+    data: JSON.parse(await readFile(file, 'utf8')) as unknown, mode: options.replace ? 'replace' : 'append_tab',
+  }));
+
+registerChatCommands(program);
+registerAttachmentCommands(program);
+registerShareCommands(program);
+
+try { await program.parseAsync(); }
+catch (error) {
+  console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
+}

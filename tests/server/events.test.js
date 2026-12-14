@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
-import { startPreview, stopPreview } from '../../server/preview.js';
+import { startPreview, stopPreview } from '../../server/preview.ts';
 
 const exec = promisify(execFile);
-const cli = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
+const cli = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'goaal-events-'));

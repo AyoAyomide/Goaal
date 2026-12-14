@@ -1,0 +1,1007 @@
+/**
+ * ============================================================================
+ * GOAAL APP STORE — the contract between app logic and the Vue components
+ * ============================================================================
+ *
+ * One Vue `reactive` object (`state`) plus plain functions (actions) and `computed` getters.
+ * Components READ `state`/getters and CALL actions; they never mutate `state.workspace`
+ * directly (actions also recompute progress/short IDs, persist the view state and notify the
+ * file sync). No DOM rendering happens here: dialogs, toasts and confirms are requested by
+ * setting state that the UI renders.
+ *
+ * Related modules (all under src/app/):
+ *   model.ts            pure helpers & types: layoutTree, getDepthTheme, formatCountdown,
+ *                       deadlinePreview, toDatetimeLocalValue, describeNode, NODE_WIDTH/HEIGHT,
+ *                       TEMPLATE_KEYS, AppNode/AppTab/AppWorkspace types ...
+ *   sync.ts             storage keys, legacy migration, view-state persistence, file-sync wiring.
+ *   agent.ts            MCP tools / CLI / window.GoalOrganogramAgent + agent-console helpers.
+ *   pwa.ts              install prompt, service worker status (`pwaStatusText`, `pwaBadge`, `installApp`).
+ *   sharing.ts          /api/shares client (`sharing` state, create/stop/leave/join, indicator text).
+ *   attachments-view.ts reading files, previews (renderMarkdown / highlightCode: SAFE for v-html),
+ *                       downloads, labels.
+ *   boot.ts             startApp(): starts everything; called from src/main.ts.
+ *
+ * ----------------------------------------------------------------------------
+ * STATE  (`state`, reactive)
+ * ----------------------------------------------------------------------------
+ *   state.workspace: AppWorkspace
+ *       .tabs: AppTab[]            each { id, tree: AppNode, viewport: { x, y, scale, initialized } }
+ *       .activeTabId?: string
+ *     AppNode = GoalNode (id, title, completed, collapsed, children, notes, deadline, attachments,
+ *     shortId) + computed figures _progress (0-100), _completedLeaves, _totalLeaves.
+ *   state.ui.ready: boolean                 false until the first file sync attempt finished (legacy
+ *                                           rendered nothing before that; the agent API works earlier).
+ *   state.ui.openDetailIds: string[]        node IDs whose editor dropdown is open, oldest first (the
+ *                                           newest sits on top: z-index 30 + index). Many can be open.
+ *   state.ui.editingTabId: string | null    tab whose title is being renamed inline.
+ *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'install' | 'share' | 'join'.
+ *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
+ *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel } — show a confirm dialog;
+ *                                           call confirmAccept() / confirmCancel().
+ *   state.ui.toast: Toast | null            { id, message } — the single toast (#toast); auto-clears after
+ *                                           2200 ms, a new message replaces the old one. Also onNotify().
+ *   state.ui.saveStatus: { message, state } #save-status text; state 'connecting' | 'saved' | 'pending' | 'error'.
+ *                                           Starts as 'Connecting to saved goals…'.
+ *   state.ui.attachRequestNodeId            set by requestAttach(): the open editor of that node should click
+ *                                           its hidden file input, then call clearAttachRequest().
+ *   state.ui.attachingNodeIds: string[]     nodes with an attach in progress (button shows 'Attaching…').
+ *   state.ui.viewportSize: { width, height } size of the map viewport; the canvas must keep it updated
+ *                                           (setViewportSize) — centerTree() fits the tree into it.
+ *   state.ui.panning: boolean               a mouse/touch pan is in progress (pauses the file sync).
+ *   state.ui.now: number                    Date.now(), ticking every second (for live countdowns).
+ *   state.ui.theme: 'light' | 'dark'        current theme (class "dark" on <html>).
+ *   state.pwa: { online, installed, offlineState, updateReady, canPrompt } — see pwa.ts for derived text.
+ *
+ * ----------------------------------------------------------------------------
+ * GETTERS  (Vue computed refs; use `.value` in script, auto-unwrapped in templates if exposed)
+ * ----------------------------------------------------------------------------
+ *   activeTab            ComputedRef<AppTab>          active goal tab (falls back to the first tab).
+ *   activeLayout         ComputedRef<TreeLayout>      card positions {node,x,y,depth} + connectors {key,d,stroke}
+ *                                                     + svg width/height, for the active tree.
+ *   activeStats          ComputedRef<ProgressStats>   root progress; header shows `${progress}% complete`.
+ *   rootCountdown        ComputedRef<Countdown|null>  active goal deadline countdown (label, badgeClass), live.
+ *   canCloseTabs         ComputedRef<boolean>         more than one tab (close buttons are hidden otherwise).
+ *   zoomLabel            ComputedRef<string>          e.g. '100%'.
+ *   worldTransform       ComputedRef<string>          CSS transform for the world layer.
+ *   isDark               ComputedRef<boolean>
+ *   noteItems(nodeId)    NoteItem[]                   parsed notes of a node ({ type: 'check'|'bullet', done, text }).
+ *   findNode(nodeId)     FoundNode | null             { node, parent } in any tab.
+ *   isDetailsOpen(id) / detailsLayer(id)              dropdown open? and its z-index (30 + order).
+ *
+ * ----------------------------------------------------------------------------
+ * ACTIONS
+ * ----------------------------------------------------------------------------
+ * Feedback
+ *   showToast(message)                        show the toast (also used by every module for notices).
+ *   onNotify(listener) -> unsubscribe         listen to every toast message (e.g. to mirror into PrimeVue Toast).
+ *   copyText(text, label = 'Copied')          clipboard with execCommand fallback; toasts label or failure text.
+ *   requestConfirm(title, message, onConfirm, confirmLabel?)   ask before a destructive action.
+ *   confirmAccept() / confirmCancel()         answer the pending confirm.
+ *   openDialog(name) / closeDialog()          show/hide a dialog (only one at a time).
+ *   toggleTheme()                             flip light/dark, persisted in localStorage 'goal_organogram_theme'.
+ * Goal tabs
+ *   selectTab(tabId)                          activate a tab (centers it if never fitted).
+ *   moveTab(tabId, toIndex) -> boolean        reorder; false if nothing moved.
+ *   moveTabBy(tabId, delta) -> boolean        Alt+Shift+ArrowLeft/Right (delta -1/+1). Re-focus the tab after.
+ *   dropTab(draggedId, targetId, after)       drag & drop onto target (after = dropped on its right half);
+ *                                             toasts 'Goal tab moved'.
+ *   startRenameTab(tabId) / commitRenameTab(tabId, value) / cancelRenameTab()
+ *                                             inline rename (dblclick; Enter/blur commits, Escape cancels).
+ *   closeTab(tabId)                           confirm 'Close Goal Tab', then remove; toast 'Goal tab closed'.
+ *   createGoal({ template?, title?, deadline? }) -> CreateGoalResult   (agent create_goal)
+ *   createGoalFromTemplate(templateKey, deadlineInput)   template dialog choice (deadlineInput = the
+ *                                             datetime-local value or ''); closes dialog, toast 'New goal tab created'.
+ * Deadline dialog
+ *   openDeadlineDialog()                      open for the active goal (card calendar button / menu).
+ *   saveDeadline(inputValue) / clearDeadline()   save from the datetime-local value or clear; closes + toasts.
+ * Tasks (cards)
+ *   toggleNodeDetails(nodeId) / openNodeDetails(nodeId) / closeNodeDetails(nodeId) / closeAllNodeDetails()
+ *                                             editor dropdowns; Escape (global keydown) → closeAllNodeDetails().
+ *   toggleNodeCompletion(nodeId)              mark node + subtree (incl. checkboxes) done/open.
+ *   addChildTask(parentId) -> string | null   adds 'New Action Item', expands parent, opens its editor; returns
+ *                                             the new id (focus + select its title field).
+ *   deleteNode(nodeId)                        confirm 'Delete Branch' when it has sub-tasks; toast 'Task removed'.
+ *   toggleCollapsed(nodeId)                   collapse / expand a branch.
+ *   copyShortId(nodeId)                       copies e.g. 'id_12', toast 'id_12 copied'.
+ *   copyNodeDetails(nodeId)                   copies describeNode() text, toast 'Task details copied'.
+ *   requestAttach(nodeId) / clearAttachRequest()   card "Attach files" button (opens editor + file picker).
+ * Task editor (notes = bullet sentences and checkboxes)
+ *   setNodeTitle(nodeId, value) -> string     typed title; line breaks collapsed (return value = what the field
+ *                                             should show); ignored while blank (on blur, reset field to node.title).
+ *   setNoteItemText(nodeId, index, value) -> string   typed item text (same single-line rule).
+ *   splitNoteItem(nodeId, index, before, after) -> number | null   Enter in an item: keeps `before`, inserts a new
+ *                                             item of the same kind with `after`; returns new index (caret at start).
+ *   addNoteItem(nodeId, 'bullet' | 'check') -> number   append an empty item; returns its index (focus it).
+ *   removeNoteItem(nodeId, index) -> number | 'title'    remove; returns where to put the caret (end).
+ *   setNoteItemDone(nodeId, index, done)      tick / untick a checkbox.
+ *   toggleNoteItemType(nodeId, index)         bullet <-> checkbox (unticks).
+ *   setAllNoteItemsDone(nodeId, done)         tick / clear every checkbox of the node.
+ * Attachments
+ *   attachFiles(nodeId, files: File[]) -> Promise<void>  validate count, read/upload, commit; toasts result or error.
+ *   removeAttachment(nodeId, attachmentId)    remove one; toasts errors.
+ *   commitAttachments(nodeId, list)           low level: validate + 5 MB goal limit, then save (throws).
+ * Map viewport
+ *   setViewportSize(width, height)            keep in sync with the viewport element (ResizeObserver).
+ *   zoomIn() / zoomOut()                      ±0.15.
+ *   setZoom(scale, anchor?)                   clamp 0.25–2.2; anchor {x, y} in viewport-local px keeps that point.
+ *   centerTree(markInitialized = false)       fit + center the active tree.
+ *   startPan(clientX, clientY) / movePan(clientX, clientY) / endPan()   mouse or one-finger drag on the background.
+ *   panTo(x, y)                               set the pan offset (saves).
+ *   ensureViewInitialized()                   center the active tab if it was never fitted (after mount / ready).
+ * Workspace
+ *   exportWorkspaceFile() -> Promise<void>    download goaal-workspace.json (images inlined).
+ *   importWorkspaceFile(file: File)           import a backup (32 MB max, ID + attachment validation); toasts.
+ *   applySharedWorkspace(workspace)           goals from file sync / other tabs (keeps local cameras).
+ *   replaceWorkspace(workspace)               replace everything (import), then save.
+ *   startSync() -> Promise<void>              begin file sync (called by boot.ts).
+ * ============================================================================
+ */
+import { computed, reactive } from 'vue';
+import { assignShortIds } from '../short-ids.ts';
+import { formatNotes, parseNotes, setAllChecks } from '../task-notes.ts';
+import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../attachments.ts';
+import { sharedWorkspace } from '../workspace-sync.ts';
+import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
+import type { Attachment, Workspace } from '../types.ts';
+import {
+    TEMPLATE_TREES, NODE_HEIGHT, NODE_WIDTH, TOP_OFFSET, MIN_SCALE, MAX_SCALE, ZOOM_STEP,
+    cloneWithFreshIds, computeProgress, countDescendants, createTabObject, describeNode, findNodeAndParent,
+    formatCountdown, generateId, isGoalTree, layoutTree, normalizeDeadline, setSubtreeCompletion, singleLine,
+    validateTreeIds,
+} from './model.ts';
+import type { AppNode, AppTab, AppWorkspace, Countdown, FoundNode, ImportPayload, NoteItem, ProgressStats, TreeLayout } from './model.ts';
+import { cachedWorkspace, loadInitialWorkspace, mergeSharedWorkspace, saveViewState, startWorkspaceSync } from './sync.ts';
+import { inlineImages, readAttachment } from './attachments-view.ts';
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'install' | 'share' | 'join';
+
+export interface ConfirmRequest {
+    id: number;
+    title: string;
+    message: string;
+    confirmLabel: string;
+}
+
+export interface Toast {
+    id: number;
+    message: string;
+}
+
+export type SaveState = SyncState | 'connecting';
+export type ThemeName = 'light' | 'dark';
+export type OfflineState = 'pending' | 'dev' | 'ready' | 'failed' | 'insecure';
+
+export interface PwaState {
+    online: boolean;
+    // Running as an installed app (display-mode: standalone or iOS home screen).
+    installed: boolean;
+    offlineState: OfflineState;
+    updateReady: boolean;
+    // The browser offered an install prompt (beforeinstallprompt); the install button says 'Install app'.
+    canPrompt: boolean;
+}
+
+export interface UiState {
+    ready: boolean;
+    openDetailIds: string[];
+    editingTabId: string | null;
+    dialog: DialogName | null;
+    deadlineTabId: string | null;
+    confirm: ConfirmRequest | null;
+    toast: Toast | null;
+    saveStatus: { message: string; state: SaveState };
+    attachRequestNodeId: string | null;
+    attachingNodeIds: string[];
+    viewportSize: { width: number; height: number };
+    panning: boolean;
+    now: number;
+    theme: ThemeName;
+}
+
+export interface AppState {
+    workspace: AppWorkspace;
+    ui: UiState;
+    pwa: PwaState;
+}
+
+export interface CreateGoalArgs {
+    template?: string;
+    title?: string;
+    deadline?: string | null;
+}
+
+export interface CreateGoalResult { tabId: string; rootId: string; title: string; deadline?: string | null }
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+const THEME_KEY = 'goal_organogram_theme';
+const TOAST_MS = 2200;
+
+function initialWorkspace(): AppWorkspace {
+    let workspace = loadInitialWorkspace();
+    assignShortIds(workspace);
+    const cached = cachedWorkspace();
+    if (cached) workspace = mergeSharedWorkspace(workspace, cached);
+    for (const tab of workspace.tabs) computeProgress(tab.tree);
+    return workspace;
+}
+
+function initialTheme(): ThemeName {
+    return typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+}
+
+export const state: AppState = reactive<AppState>({
+    workspace: initialWorkspace(),
+    ui: {
+        ready: false,
+        openDetailIds: [],
+        editingTabId: null,
+        dialog: null,
+        deadlineTabId: null,
+        confirm: null,
+        toast: null,
+        saveStatus: { message: 'Connecting to saved goals…', state: 'connecting' },
+        attachRequestNodeId: null,
+        attachingNodeIds: [],
+        viewportSize: { width: window.innerWidth, height: window.innerHeight },
+        panning: false,
+        now: Date.now(),
+        theme: initialTheme(),
+    },
+    pwa: {
+        online: navigator.onLine,
+        installed: false,
+        offlineState: import.meta.env.PROD ? 'pending' : 'dev',
+        updateReady: false,
+        canPrompt: false,
+    },
+});
+
+let workspaceSync: WorkspaceSync | undefined;
+
+// ---------------------------------------------------------------------------
+// Getters
+// ---------------------------------------------------------------------------
+
+export const activeTab = computed<AppTab>(() =>
+    state.workspace.tabs.find((t) => t.id === state.workspace.activeTabId) || state.workspace.tabs[0]);
+
+export const activeLayout = computed<TreeLayout>(() => layoutTree(activeTab.value.tree));
+
+export const activeStats = computed<ProgressStats>(() => {
+    const root = activeTab.value.tree;
+    return { progress: root._progress ?? 0, completedLeaves: root._completedLeaves ?? 0, totalLeaves: root._totalLeaves ?? 0 };
+});
+
+export const rootCountdown = computed<Countdown | null>(() => formatCountdown(activeTab.value.tree.deadline, state.ui.now));
+
+export const canCloseTabs = computed(() => state.workspace.tabs.length > 1);
+
+export const zoomLabel = computed(() => `${Math.round(activeTab.value.viewport.scale * 100)}%`);
+
+export const worldTransform = computed(() => {
+    const vp = activeTab.value.viewport;
+    return `translate3d(${vp.x}px, ${vp.y}px, 0) scale(${vp.scale})`;
+});
+
+export const isDark = computed(() => state.ui.theme === 'dark');
+
+export function findNode(nodeId: string | null | undefined): FoundNode | null {
+    for (const tab of state.workspace.tabs) {
+        const found = findNodeAndParent(tab.tree, nodeId);
+        if (found) return found;
+    }
+    return null;
+}
+
+function findTabOf(nodeId: string): AppTab | undefined {
+    return state.workspace.tabs.find(tab => findNodeAndParent(tab.tree, nodeId));
+}
+
+export function noteItems(nodeId: string): NoteItem[] {
+    return parseNotes(findNode(nodeId)?.node.notes);
+}
+
+export function isDetailsOpen(nodeId: string): boolean {
+    return state.ui.openDetailIds.includes(nodeId);
+}
+
+// z-index of an open editor dropdown's card: the most recently opened sits on top.
+export function detailsLayer(nodeId: string): number {
+    const index = state.ui.openDetailIds.indexOf(nodeId);
+    return index < 0 ? 0 : 30 + index;
+}
+
+// The active tab, repairing activeTabId if it points nowhere (legacy getActiveTab).
+export function getActiveTab(): AppTab {
+    const found = state.workspace.tabs.find((t) => t.id === state.workspace.activeTabId);
+    if (found) return found;
+    state.workspace.activeTabId = state.workspace.tabs[0].id;
+    return state.workspace.tabs[0];
+}
+
+// ---------------------------------------------------------------------------
+// Persistence
+// ---------------------------------------------------------------------------
+
+// Recomputes progress and short IDs for every goal.
+function refreshDerived(): void {
+    assignShortIds(state.workspace);
+    for (const tab of state.workspace.tabs) computeProgress(tab.tree);
+}
+
+// After every change: derived figures, view state, and the file sync.
+export function saveWorkspace(): void {
+    refreshDerived();
+    saveViewState(state.workspace);
+    workspaceSync?.changed();
+}
+
+export function applySharedWorkspace(incoming: Workspace): void {
+    state.workspace = mergeSharedWorkspace(state.workspace, incoming);
+    refreshDerived();
+    saveViewState(state.workspace);
+}
+
+export function replaceWorkspace(workspace: AppWorkspace): void {
+    state.workspace = workspace;
+    saveWorkspace();
+}
+
+export async function startSync(): Promise<void> {
+    workspaceSync = await startWorkspaceSync({
+        getWorkspace: () => state.workspace,
+        applyWorkspace: applySharedWorkspace,
+        // Legacy also listed an editing node ID, which was never set.
+        isEditing: () => Boolean(state.ui.editingTabId || state.ui.panning),
+        onStatus: (message, syncState) => {
+            state.ui.saveStatus = { message, state: syncState };
+        },
+    });
+    // Assigning short IDs to synced goals may have changed them.
+    refreshDerived();
+    state.ui.ready = true;
+    // Live 1-second countdown tick for deadlines
+    setInterval(() => { state.ui.now = Date.now(); }, 1000);
+}
+
+// ---------------------------------------------------------------------------
+// Feedback: toasts, clipboard, confirms, dialogs, theme
+// ---------------------------------------------------------------------------
+
+type NotifyListener = (message: string) => void;
+const notifyListeners = new Set<NotifyListener>();
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let toastId = 0;
+
+export function showToast(message: string): void {
+    state.ui.toast = { id: ++toastId, message };
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { state.ui.toast = null; }, TOAST_MS);
+    notifyListeners.forEach(listener => listener(message));
+}
+
+export function onNotify(listener: NotifyListener): () => void {
+    notifyListeners.add(listener);
+    return () => notifyListeners.delete(listener);
+}
+
+export async function copyText(text: string, label = 'Copied'): Promise<boolean> {
+    let ok = false;
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+        }
+    } catch { /* fall back below */ }
+    if (!ok) {
+        const helper = document.createElement('textarea');
+        helper.value = text;
+        helper.setAttribute('readonly', '');
+        helper.style.position = 'fixed';
+        helper.style.opacity = '0';
+        document.body.appendChild(helper);
+        helper.select();
+        try { ok = document.execCommand('copy'); } catch { ok = false; }
+        document.body.removeChild(helper);
+    }
+    showToast(ok ? label : 'Could not copy. Select the text and copy it manually.');
+    return ok;
+}
+
+let confirmId = 0;
+let pendingConfirm: (() => void) | null = null;
+
+export function requestConfirm(title: string, message: string, onConfirm: () => void, confirmLabel = 'Confirm'): void {
+    pendingConfirm = onConfirm;
+    state.ui.confirm = { id: ++confirmId, title, message, confirmLabel };
+}
+
+export function confirmAccept(): void {
+    const callback = pendingConfirm;
+    pendingConfirm = null;
+    state.ui.confirm = null;
+    if (callback) callback();
+}
+
+export function confirmCancel(): void {
+    pendingConfirm = null;
+    state.ui.confirm = null;
+}
+
+export function openDialog(name: DialogName): void {
+    state.ui.dialog = name;
+}
+
+export function closeDialog(): void {
+    state.ui.dialog = null;
+    state.ui.deadlineTabId = null;
+}
+
+let themePreference: string | null = null;
+
+function applyTheme(): void {
+    const system = window.matchMedia('(prefers-color-scheme: dark)');
+    const dark = themePreference === 'dark' || (themePreference !== 'light' && system.matches);
+    document.documentElement.classList.toggle('dark', dark);
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#171717' : '#4f46e5');
+    state.ui.theme = dark ? 'dark' : 'light';
+}
+
+// Same rules as public/theme.js (which applies the theme before first paint): a stored
+// 'light'/'dark' preference wins, otherwise follow the system; other tabs' changes apply too.
+export function initTheme(): void {
+    try { themePreference = localStorage.getItem(THEME_KEY); } catch { /* Use the system theme. */ }
+    applyTheme();
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+    window.addEventListener('storage', event => {
+        if (event.key === THEME_KEY || event.key === null) {
+            themePreference = event.newValue;
+            applyTheme();
+        }
+    });
+}
+
+export function toggleTheme(): void {
+    themePreference = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+    try { localStorage.setItem(THEME_KEY, themePreference); } catch { /* Keep the choice for this visit. */ }
+    applyTheme();
+}
+
+// ---------------------------------------------------------------------------
+// Viewport
+// ---------------------------------------------------------------------------
+
+export function setViewportSize(width: number, height: number): void {
+    state.ui.viewportSize = { width, height };
+}
+
+export function centerTree(markInitialized = false): void {
+    const tab = getActiveTab();
+    const { minX, maxX, minY, maxY } = layoutTree(tab.tree).bounds;
+    const vw = state.ui.viewportSize.width;
+    const vh = state.ui.viewportSize.height;
+    const treeW = Math.max(1, maxX - minX);
+    const treeH = Math.max(1, maxY - minY);
+
+    const availW = Math.max(240, vw - 80);
+    const availH = Math.max(200, vh - TOP_OFFSET - 80);
+    const fitScale = Math.min(1, Math.max(0.35, Math.min(availW / treeW, availH / treeH)));
+
+    tab.viewport.scale = Number(fitScale.toFixed(2));
+    tab.viewport.x = Math.round((vw - treeW * tab.viewport.scale) / 2 - minX * tab.viewport.scale);
+    tab.viewport.y = Math.round(TOP_OFFSET + Math.max(16, (availH - treeH * tab.viewport.scale) / 2) - minY * tab.viewport.scale);
+    if (markInitialized) {
+        tab.viewport.initialized = true;
+    }
+    saveWorkspace();
+}
+
+// anchor: a point in viewport-local pixels (clientX - viewportRect.left, clientY - rect.top)
+// that stays put while zooming (mouse wheel position, pinch midpoint).
+export function setZoom(nextScale: number, anchor?: { x: number; y: number }): void {
+    const vp = getActiveTab().viewport;
+    const clamped = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number(nextScale.toFixed(2))));
+    if (anchor) {
+        const worldX = (anchor.x - vp.x) / vp.scale;
+        const worldY = (anchor.y - vp.y) / vp.scale;
+        vp.scale = clamped;
+        vp.x = anchor.x - worldX * vp.scale;
+        vp.y = anchor.y - worldY * vp.scale;
+    } else {
+        vp.scale = clamped;
+    }
+    vp.initialized = true;
+    saveWorkspace();
+}
+
+export function zoomIn(): void { setZoom(getActiveTab().viewport.scale + ZOOM_STEP); }
+export function zoomOut(): void { setZoom(getActiveTab().viewport.scale - ZOOM_STEP); }
+
+const panStart = { x: 0, y: 0 };
+
+export function startPan(clientX: number, clientY: number): void {
+    const vp = getActiveTab().viewport;
+    state.ui.panning = true;
+    panStart.x = clientX - vp.x;
+    panStart.y = clientY - vp.y;
+}
+
+export function movePan(clientX: number, clientY: number): void {
+    if (!state.ui.panning) return;
+    const vp = getActiveTab().viewport;
+    vp.x = clientX - panStart.x;
+    vp.y = clientY - panStart.y;
+    vp.initialized = true;
+}
+
+export function endPan(): void {
+    if (!state.ui.panning) return;
+    state.ui.panning = false;
+    saveWorkspace();
+}
+
+export function panTo(x: number | undefined, y: number | undefined): void {
+    const vp = getActiveTab().viewport;
+    if (typeof x === 'number') vp.x = x;
+    if (typeof y === 'number') vp.y = y;
+    vp.initialized = true;
+    saveWorkspace();
+}
+
+export function ensureViewInitialized(): void {
+    if (!getActiveTab().viewport.initialized) centerTree(true);
+}
+
+// ---------------------------------------------------------------------------
+// Goal tabs
+// ---------------------------------------------------------------------------
+
+// Activates a tab (agent switch_goal and tab clicks). Returns the tab, or undefined if unknown.
+export function activateTab(tabId: string | undefined): AppTab | undefined {
+    const target = state.workspace.tabs.find((t) => t.id === tabId);
+    if (!target) return undefined;
+    state.workspace.activeTabId = target.id;
+    state.ui.editingTabId = null;
+    saveWorkspace();
+    if (!target.viewport.initialized) centerTree(true);
+    return target;
+}
+
+export function selectTab(tabId: string): void {
+    if (state.workspace.activeTabId === tabId) return;
+    activateTab(tabId);
+}
+
+export function moveTab(tabId: string, toIndex: number): boolean {
+    const tabs = state.workspace.tabs;
+    const fromIndex = tabs.findIndex(tab => tab.id === tabId);
+    if (fromIndex < 0) return false;
+    const target = Math.max(0, Math.min(toIndex, tabs.length - 1));
+    if (target === fromIndex) return false;
+    const [tab] = tabs.splice(fromIndex, 1);
+    tabs.splice(target, 0, tab);
+    saveWorkspace();
+    return true;
+}
+
+export function moveTabBy(tabId: string, delta: number): boolean {
+    const index = state.workspace.tabs.findIndex(tab => tab.id === tabId);
+    return moveTab(tabId, index + delta);
+}
+
+export function dropTab(draggedId: string, targetId: string, after: boolean): void {
+    if (!draggedId || draggedId === targetId) return;
+    const fromIndex = state.workspace.tabs.findIndex(tab => tab.id === draggedId);
+    let toIndex = state.workspace.tabs.findIndex(tab => tab.id === targetId) + (after ? 1 : 0);
+    if (fromIndex < toIndex) toIndex -= 1;
+    if (moveTab(draggedId, toIndex)) showToast('Goal tab moved');
+}
+
+export function startRenameTab(tabId: string): void {
+    state.ui.editingTabId = tabId;
+}
+
+export function commitRenameTab(tabId: string, value: string): void {
+    const tab = state.workspace.tabs.find((t) => t.id === tabId);
+    if (tab) {
+        const val = value.trim();
+        if (val) tab.tree.title = val;
+    }
+    state.ui.editingTabId = null;
+    saveWorkspace();
+}
+
+export function cancelRenameTab(): void {
+    state.ui.editingTabId = null;
+}
+
+// Removes a tab (at least one must remain). Returns false if it was not removed.
+export function removeTab(tabId: string | undefined): boolean {
+    if (state.workspace.tabs.length <= 1) return false;
+    if (!state.workspace.tabs.some((t) => t.id === tabId)) return false;
+    state.workspace.tabs = state.workspace.tabs.filter((t) => t.id !== tabId);
+    if (state.workspace.activeTabId === tabId) {
+        state.workspace.activeTabId = state.workspace.tabs[0].id;
+    }
+    saveWorkspace();
+    ensureViewInitialized();
+    return true;
+}
+
+export function closeTab(tabId: string): void {
+    const tab = state.workspace.tabs.find((t) => t.id === tabId);
+    if (!tab || state.workspace.tabs.length <= 1) return;
+    requestConfirm(
+        'Close Goal Tab',
+        `Remove "${tab.tree.title}" and all of its tasks from your workspace?`,
+        () => {
+            if (removeTab(tabId)) showToast('Goal tab closed');
+        }
+    );
+}
+
+export function createGoal(args: CreateGoalArgs): CreateGoalResult {
+    const tplKey = TEMPLATE_TREES[String(args.template)] ? String(args.template) : 'blank';
+    const freshTree = cloneWithFreshIds(TEMPLATE_TREES[tplKey]);
+    if (args.title && String(args.title).trim()) {
+        freshTree.title = String(args.title).trim();
+    }
+    freshTree.deadline = normalizeDeadline(args.deadline);
+    const newTab = createTabObject(freshTree, false);
+    state.workspace.tabs.push(newTab);
+    state.workspace.activeTabId = newTab.id;
+    saveWorkspace();
+    centerTree(true);
+    return {
+        tabId: newTab.id,
+        rootId: freshTree.id,
+        title: freshTree.title,
+        deadline: freshTree.deadline
+    };
+}
+
+export function createGoalFromTemplate(templateKey: string, deadlineInput: string): void {
+    const deadline = deadlineInput ? normalizeDeadline(deadlineInput) : null;
+    createGoal({ template: templateKey || 'blank', deadline });
+    closeDialog();
+    showToast('New goal tab created');
+}
+
+// ---------------------------------------------------------------------------
+// Deadline dialog
+// ---------------------------------------------------------------------------
+
+export function openDeadlineDialog(): void {
+    state.ui.deadlineTabId = getActiveTab().id;
+    state.ui.dialog = 'deadline';
+}
+
+function deadlineTab(): AppTab | undefined {
+    return state.workspace.tabs.find(tab => tab.id === state.ui.deadlineTabId) || undefined;
+}
+
+export function saveDeadline(inputValue: string): void {
+    const tab = deadlineTab();
+    const normalized = normalizeDeadline(inputValue);
+    if (tab) {
+        tab.tree.deadline = normalized;
+        saveWorkspace();
+    }
+    closeDialog();
+    showToast(normalized ? 'Goal deadline saved' : 'Goal deadline cleared');
+}
+
+export function clearDeadline(): void {
+    const tab = deadlineTab();
+    if (tab) {
+        tab.tree.deadline = null;
+        saveWorkspace();
+    }
+    closeDialog();
+    showToast('Goal deadline cleared');
+}
+
+// ---------------------------------------------------------------------------
+// Task cards
+// ---------------------------------------------------------------------------
+
+export function openNodeDetails(nodeId: string): void {
+    if (!state.ui.openDetailIds.includes(nodeId)) state.ui.openDetailIds.push(nodeId);
+}
+
+export function closeNodeDetails(nodeId: string): void {
+    state.ui.openDetailIds = state.ui.openDetailIds.filter(id => id !== nodeId);
+}
+
+export function toggleNodeDetails(nodeId: string): void {
+    if (isDetailsOpen(nodeId)) closeNodeDetails(nodeId);
+    else openNodeDetails(nodeId);
+}
+
+export function closeAllNodeDetails(): void {
+    if (state.ui.openDetailIds.length) state.ui.openDetailIds = [];
+}
+
+export function toggleNodeCompletion(nodeId: string): void {
+    const found = findNode(nodeId);
+    if (!found) return;
+    const nextDone = (found.node._progress ?? 0) < 100;
+    setSubtreeCompletion(found.node, nextDone);
+    saveWorkspace();
+}
+
+export function addChildTask(parentId: string): string | null {
+    const found = findNode(parentId);
+    if (!found) return null;
+    found.node.collapsed = false;
+    const newChild: AppNode = {
+        id: generateId(),
+        title: 'New Action Item',
+        completed: false,
+        collapsed: false,
+        children: []
+    };
+    if (!found.node.children) found.node.children = [];
+    found.node.children.push(newChild);
+    openNodeDetails(newChild.id);
+    saveWorkspace();
+    return newChild.id;
+}
+
+export function deleteNode(nodeId: string): void {
+    const found = findNode(nodeId);
+    if (!found || !found.parent) return;
+    const parent = found.parent;
+    const descCount = countDescendants(found.node);
+    const performDelete = () => {
+        parent.children = (parent.children || []).filter((c) => c.id !== nodeId);
+        saveWorkspace();
+        showToast('Task removed');
+    };
+    if (descCount > 0) {
+        requestConfirm(
+            'Delete Branch',
+            `Delete "${found.node.title}" and ${descCount} nested sub-task${descCount > 1 ? 's' : ''}?`,
+            performDelete
+        );
+    } else {
+        performDelete();
+    }
+}
+
+export function toggleCollapsed(nodeId: string): void {
+    const found = findNode(nodeId);
+    if (!found) return;
+    found.node.collapsed = !found.node.collapsed;
+    saveWorkspace();
+}
+
+export function copyShortId(nodeId: string): void {
+    const shortId = findNode(nodeId)?.node.shortId || '';
+    void copyText(shortId, `${shortId} copied`);
+}
+
+export function copyNodeDetails(nodeId: string): void {
+    const tab = findTabOf(nodeId) || getActiveTab();
+    void copyText(describeNode(tab, nodeId), 'Task details copied');
+}
+
+export function requestAttach(nodeId: string): void {
+    openNodeDetails(nodeId);
+    state.ui.attachRequestNodeId = nodeId;
+}
+
+export function clearAttachRequest(): void {
+    state.ui.attachRequestNodeId = null;
+}
+
+// ---------------------------------------------------------------------------
+// Task editor: title and notes (bullets + checkboxes)
+// ---------------------------------------------------------------------------
+
+function setItems(node: AppNode, list: NoteItem[]): void {
+    const notes = formatNotes(list);
+    if (notes) node.notes = notes;
+    else delete node.notes;
+}
+
+export function setNodeTitle(nodeId: string, value: string): string {
+    const shown = singleLine(value);
+    const title = shown.trim();
+    const node = findNode(nodeId)?.node;
+    if (!title || !node) return shown;
+    node.title = title;
+    saveWorkspace();
+    return shown;
+}
+
+export function setNoteItemText(nodeId: string, index: number, value: string): string {
+    const shown = singleLine(value);
+    const node = findNode(nodeId)?.node;
+    if (!node) return shown;
+    const list = parseNotes(node.notes);
+    if (!list[index]) return shown;
+    list[index].text = shown;
+    setItems(node, list);
+    saveWorkspace();
+    return shown;
+}
+
+export function splitNoteItem(nodeId: string, index: number, before: string, after: string): number | null {
+    const node = findNode(nodeId)?.node;
+    if (!node) return null;
+    const list = parseNotes(node.notes);
+    const current = list[index];
+    if (!current) return null;
+    current.text = before.trim();
+    list.splice(index + 1, 0, { type: current.type, done: false, text: after.trim() });
+    setItems(node, list);
+    saveWorkspace();
+    return index + 1;
+}
+
+export function addNoteItem(nodeId: string, type: NoteItem['type']): number {
+    const node = findNode(nodeId)?.node;
+    if (!node) return -1;
+    const list = parseNotes(node.notes);
+    list.push({ type: type === 'check' ? 'check' : 'bullet', done: false, text: '' });
+    setItems(node, list);
+    saveWorkspace();
+    return list.length - 1;
+}
+
+export function removeNoteItem(nodeId: string, index: number): number | 'title' {
+    const node = findNode(nodeId)?.node;
+    if (node) {
+        const list = parseNotes(node.notes);
+        list.splice(index, 1);
+        setItems(node, list);
+        saveWorkspace();
+    }
+    return index > 0 ? index - 1 : 'title';
+}
+
+export function setNoteItemDone(nodeId: string, index: number, done: boolean): void {
+    const node = findNode(nodeId)?.node;
+    if (!node) return;
+    const list = parseNotes(node.notes);
+    const item = list[index];
+    if (!item) return;
+    item.done = done;
+    setItems(node, list);
+    saveWorkspace();
+}
+
+export function toggleNoteItemType(nodeId: string, index: number): void {
+    const node = findNode(nodeId)?.node;
+    if (!node) return;
+    const list = parseNotes(node.notes);
+    const item = list[index];
+    if (!item) return;
+    item.type = item.type === 'check' ? 'bullet' : 'check';
+    item.done = false;
+    setItems(node, list);
+    saveWorkspace();
+}
+
+export function setAllNoteItemsDone(nodeId: string, done: boolean): void {
+    const node = findNode(nodeId)?.node;
+    if (!node?.notes) return;
+    node.notes = setAllChecks(node.notes, done);
+    saveWorkspace();
+}
+
+// ---------------------------------------------------------------------------
+// Attachments
+// ---------------------------------------------------------------------------
+
+// Replaces a node's attachments. Throws (with a user-facing message) when invalid or when the
+// goal would exceed its 5 MB file.
+export function commitAttachments(nodeId: string, attachments: Attachment[]): void {
+    const current = findNode(nodeId)?.node;
+    if (!current) throw new Error('This task or goal no longer exists.');
+    if (!validAttachments(attachments.filter(attachmentLoaded))) throw new Error('Invalid attachments.');
+    const before = current.attachments;
+    current.attachments = attachments;
+    // Each goal is saved in its own file of up to 5 MB.
+    const goal = sharedWorkspace(state.workspace).tabs.find(tab => findNodeAndParent(tab.tree, nodeId));
+    if (goal && new TextEncoder().encode(JSON.stringify(goal)).length > MAX_GOAL_BYTES - 1024) {
+        if (before === undefined) delete current.attachments; else current.attachments = before;
+        throw new Error('This goal is full (5 MB). Remove an attachment before adding more.');
+    }
+    saveWorkspace();
+}
+
+export async function attachFiles(nodeId: string, files: File[]): Promise<void> {
+    if (!files.length) return;
+    state.ui.attachingNodeIds.push(nodeId);
+    try {
+        if (files.length + (findNode(nodeId)?.node.attachments?.length || 0) > MAX_ATTACHMENTS) throw new Error(`Up to ${MAX_ATTACHMENTS} attachments per task or goal.`);
+        const attachments = await Promise.all(files.map(readAttachment));
+        const current = findNode(nodeId)?.node;
+        if (!current) throw new Error('This task or goal no longer exists.');
+        if ((current.attachments?.length || 0) + attachments.length > MAX_ATTACHMENTS) throw new Error(`Up to ${MAX_ATTACHMENTS} attachments per task or goal.`);
+        commitAttachments(nodeId, [...(current.attachments || []), ...attachments]);
+        showToast(`${files.length === 1 ? 'File' : 'Files'} attached`);
+    } catch (error) {
+        showToast((error as Error).message);
+    } finally {
+        const index = state.ui.attachingNodeIds.indexOf(nodeId);
+        if (index >= 0) state.ui.attachingNodeIds.splice(index, 1);
+    }
+}
+
+export function removeAttachment(nodeId: string, attachmentId: string): void {
+    try {
+        commitAttachments(nodeId, (findNode(nodeId)?.node.attachments || []).filter(item => item.id !== attachmentId));
+    } catch (error) {
+        showToast((error as Error).message);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Import / export
+// ---------------------------------------------------------------------------
+
+export async function exportWorkspaceFile(): Promise<void> {
+    let payload;
+    try {
+        payload = { version: 2, exportedAt: new Date().toISOString(), workspace: await inlineImages(state.workspace) };
+    } catch (error) {
+        showToast((error as Error).message);
+        return;
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'goaal-workspace.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Workspace exported as JSON');
+}
+
+// Import a backup picked in the hidden file input (the UI clears the input's value afterwards).
+export function importWorkspaceFile(file: File): void {
+    if (file.size > MAX_WORKSPACE_BYTES) {
+        showToast('Backup is too large to import (32 MB maximum)');
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+        try {
+            const parsed: ImportPayload = JSON.parse(String(reader.result || ''));
+            if (parsed.workspace && Array.isArray(parsed.workspace.tabs) && parsed.workspace.tabs.length > 0) {
+                parsed.workspace.tabs.forEach(tab => {
+                    validateTreeIds(tab);
+                    validateTreeAttachments(tab.tree);
+                });
+                state.workspace = parsed.workspace;
+            } else if (isGoalTree(parsed)) {
+                const importedTab = createTabObject(cloneWithFreshIds(parsed), false);
+                state.workspace.tabs.push(importedTab);
+                state.workspace.activeTabId = importedTab.id;
+            } else {
+                showToast('Unrecognized JSON format');
+                return;
+            }
+            saveWorkspace();
+            centerTree(true);
+            showToast('Imported goal data');
+        } catch {
+            showToast('Invalid JSON file');
+        }
+    };
+    reader.readAsText(file);
+}
+
+// Exposed for the layout constants some components need.
+export { NODE_WIDTH, NODE_HEIGHT };

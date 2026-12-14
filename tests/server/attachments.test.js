@@ -8,13 +8,13 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { createWorkspaceRepository, validWorkspace } from '../../server/workspace-repository.js';
-import { callAttachmentTool } from '../../server/attachment-tools.js';
-import { callGoalTool } from '../../server/goal-tools.js';
-import { createAttachment, MAX_IMAGE_BYTES } from '../../src/attachments.js';
+import { createWorkspaceRepository, validWorkspace } from '../../server/workspace-repository.ts';
+import { callAttachmentTool } from '../../server/attachment-tools.ts';
+import { callGoalTool } from '../../server/goal-tools.ts';
+import { createAttachment, MAX_IMAGE_BYTES } from '../../src/attachments.ts';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
+const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9XcAAAAASUVORK5CYII=';
 
 async function fixture(t) {
@@ -71,7 +71,7 @@ test('CLI attaches exact text and image bytes to goals/tasks; backups and downlo
 test('MCP can attach/read scripts and return image content to agents', async t => {
   const { env, task, cli } = await fixture(t);
   const client = new Client({ name: 'attachment-test', version: '1.0.0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL('../../server/mcp.js', import.meta.url))], env, stderr: 'pipe' }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL('../../server/mcp.ts', import.meta.url))], env, stderr: 'pipe' }));
   t.after(() => client.close());
   const added = await client.callTool({ name: 'add_attachment', arguments: { targetId: task.id, name: 'example.js', content: 'const x = "<script>";\n' } });
   assert.notEqual(added.isError, true, added.content?.[0]?.text);
@@ -139,6 +139,12 @@ test('older inline images move to files on the next save, and unused files are c
   assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'), 'recently used files are kept');
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
   await utimes(file, old, old);
+  await repository.update(() => {});
+  assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'), 'an image is kept for a day after it stops being used');
+  const record = join(directory, 'attachments', 'unused.json');
+  const unused = JSON.parse(await readFile(record, 'utf8'));
+  assert.ok(unused[image.sha256], 'the time it became unused is recorded');
+  await writeFile(record, JSON.stringify({ [image.sha256]: old.getTime() }));
   await repository.update(() => {});
   await assert.rejects(readFile(file), { code: 'ENOENT' });
 });

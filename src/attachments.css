@@ -6,20 +6,20 @@
 .attachment-heading { flex: 1; min-width: 0; }
 .attachment-name { display: block; max-width: 100%; font-size: 12px; font-weight: 600; color: #4f46e5; text-align: left; overflow-wrap: anywhere; }
 .attachment-meta { display: block; font-size: 11px; color: #64748b; margin-top: 3px; }
-.attachment-button { border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px; font-size: 11px; color: inherit; white-space: nowrap; }
-.attachment-button:hover { background: #f1f5f9; }
-.attachment-button:disabled { opacity: .55; cursor: wait; }
+.attachment-button { font-size: 11px; white-space: nowrap; gap: 5px; }
+.attachment-button:disabled { cursor: wait; }
+.attachment-section.attachment-dropping { outline: 2px dashed #818cf8; outline-offset: 4px; border-radius: 6px; background: #eef2ff80; }
 .attachment-card-button { display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; font-size: 11px; font-weight: 600; color: #4f46e5; border-radius: 5px; padding: 2px 4px; }
 .attachment-card-button:hover { background: #eef2ff; }
 .attachment-card-button:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
 .dark .attachment-card-button { color: #a5b4fc; }
-.dark .attachment-card-button:hover { background: #1e293b; }
-.attachment-button:focus-visible, .attachment-name:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
-.attachment-dialog { width: min(900px, 94vw); max-height: 88vh; padding: 0; margin: auto; border: 1px solid #cbd5e1; border-radius: 16px; color: #0f172a; background: #fff; box-shadow: 0 24px 80px #0004; }
-.attachment-dialog::backdrop { background: #0f172a99; }
-.attachment-dialog-header { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; align-items: center; padding: 16px 20px; border-bottom: 1px solid #e2e8f0; background: inherit; }
+.dark .attachment-card-button:hover { background: #262626; }
+.attachment-name:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+.attachment-dialog { width: min(900px, 94vw); max-height: 88vh; border: 1px solid #cbd5e1; border-radius: 16px; color: #0f172a; background: #fff; box-shadow: 0 24px 80px #0004; overflow: hidden; }
+.attachment-dialog .attachment-dialog-header { display: flex; gap: 12px; align-items: center; justify-content: flex-start; padding: 16px 20px; border-bottom: 1px solid #e2e8f0; }
 .attachment-dialog-header h2 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.attachment-preview { padding: 24px; overflow: auto; max-height: 70vh; }
+.attachment-dialog .attachment-dialog-content { padding: 0; overflow: auto; }
+.attachment-preview { padding: 24px; }
 .attachment-image { display: block; max-width: 100%; height: auto; margin: auto; object-fit: contain; }
 .attachment-code, .attachment-markdown pre { overflow-x: auto; padding: 16px; background: #f1f5f9; border-radius: 8px; }
 .attachment-preview pre, .attachment-preview code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.65; tab-size: 4; }
@@ -42,14 +42,14 @@
 .attachment-preview .hljs-number, .attachment-preview .hljs-literal { color: #b45309; }
 .attachment-preview .hljs-comment { color: #64748b; font-style: italic; }
 .attachment-preview .hljs-title, .attachment-preview .hljs-built_in { color: #2563eb; }
-.dark .attachment-section, .dark .attachment-dialog { color: #e2e8f0; border-color: #334155; }
-.dark .attachment-dialog { background: #0f172a; }
-.dark .attachment-section, .dark .attachment-row, .dark .attachment-dialog-header { border-color: #334155; }
-.dark .attachment-meta, .dark .attachment-markdown blockquote, .dark .attachment-preview .hljs-comment { color: #94a3b8; }
-.dark .attachment-button { border-color: #475569; }
-.dark .attachment-button:hover, .dark .attachment-code, .dark .attachment-markdown pre, .dark .attachment-markdown :not(pre) > code, .dark .attachment-markdown th { background: #1e293b; }
+.dark .attachment-section, .dark .attachment-dialog { color: #e5e5e5; border-color: #404040; }
+.dark .attachment-dialog { background: #171717; }
+.dark .attachment-section, .dark .attachment-row, .dark .attachment-dialog-header { border-color: #404040; }
+.dark .attachment-meta, .dark .attachment-markdown blockquote, .dark .attachment-preview .hljs-comment { color: #a3a3a3; }
+.dark .attachment-section.attachment-dropping { background: #26262680; }
+.dark .attachment-code, .dark .attachment-markdown pre, .dark .attachment-markdown :not(pre) > code, .dark .attachment-markdown th { background: #262626; }
 .dark .attachment-name, .dark .attachment-markdown a { color: #a5b4fc; }
-.dark .attachment-markdown th, .dark .attachment-markdown td { border-color: #475569; }
+.dark .attachment-markdown th, .dark .attachment-markdown td { border-color: #525252; }
 .dark .attachment-preview .hljs-keyword, .dark .attachment-preview .hljs-selector-tag { color: #c4b5fd; }
 .dark .attachment-preview .hljs-string, .dark .attachment-preview .hljs-attr { color: #6ee7b7; }
 .dark .attachment-preview .hljs-number, .dark .attachment-preview .hljs-literal { color: #fcd34d; }

@@ -1,6 +1,16 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { mergeWorkspace } from '../src/workspace-sync.js';
+import { mergeWorkspace } from '../src/workspace-sync.ts';
+
+// The data folder keeps an index in workspace.json and one file per goal in goals/.
+async function readDisk() {
+  const index = JSON.parse(await readFile('.test-data/workspace.json', 'utf8'));
+  const tabs = await Promise.all(index.goals.map(async ({ id }) => {
+    const { tree } = JSON.parse(await readFile(`.test-data/goals/${id}.json`, 'utf8'));
+    return { id, tree };
+  }));
+  return { revision: index.revision, workspace: { tabs } };
+}
 
 const saved = page => expect(page.locator('#save-status')).toHaveText('Saved to file');
 const cli = (page, command) => page.evaluate(command => window.GoalOrganogramAgent.execCLI(command), command);
@@ -11,7 +21,7 @@ test('saves a JSON file and syncs goals, edits, and deletions between separate b
   const title = `Shared goal ${Date.now()}`;
   await cli(page, `goaal goal create "${title}"`);
   await saved(page);
-  const disk = JSON.parse(await readFile('.test-data/workspace.json', 'utf8'));
+  const disk = await readDisk();
   expect(disk.workspace.tabs.some(tab => tab.tree.title === title)).toBe(true);
 
   const other = await browser.newContext();

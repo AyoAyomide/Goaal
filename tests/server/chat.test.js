@@ -8,13 +8,13 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { createChatRepository } from '../../server/chat-repository.js';
-import { callChatTool, CLAIM_SECONDS } from '../../server/chat-tools.js';
-import { callGoalTool } from '../../server/goal-tools.js';
+import { createChatRepository } from '../../server/chat-repository.ts';
+import { callChatTool, CLAIM_SECONDS } from '../../server/chat-tools.ts';
+import { callGoalTool } from '../../server/goal-tools.ts';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
-const mcpPath = fileURLToPath(new URL('../../server/mcp.js', import.meta.url));
+const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
+const mcpPath = fileURLToPath(new URL('../../server/mcp.ts', import.meta.url));
 
 async function fixture(t, clock) {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-chats-'));

@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { checklistStats, combinedProgress, formatNotes, parseNotes, setAllChecks } from '../../src/task-notes.js';
+import { checklistStats, combinedProgress, formatNotes, parseNotes, setAllChecks } from '../../src/task-notes.ts';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
+const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
 
 test('notes parse into bullets and checkboxes, and ticked boxes count toward progress', () => {
   const notes = '- Why this matters\n- [x] Draft\n\n* [ ] Review\nplain sentence';

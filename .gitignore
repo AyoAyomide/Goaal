@@ -37,3 +37,9 @@ Thumbs.db
 
 # Local install packages
 *.tgz
+
+# Local share relay data
+goaal-relay-data/
+
+# Compiled Node code for the npm package
+build/

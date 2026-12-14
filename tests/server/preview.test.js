@@ -8,10 +8,10 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer, get } from 'node:http';
 import { once } from 'node:events';
-import { startPreview, stopPreview, previewStatus } from '../../server/preview.js';
+import { startPreview, stopPreview, previewStatus } from '../../server/preview.ts';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../bin/goaal.js', import.meta.url));
+const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'goaal preview '));

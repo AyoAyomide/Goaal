@@ -10,6 +10,8 @@ Goaal's source license does not replace the licenses of its dependencies.
 - **Marked (Markdown rendering):** MIT; see [public/licenses/marked.txt](public/licenses/marked.txt).
 - **DOMPurify (HTML sanitizing):** distributed under Apache-2.0; see [public/licenses/dompurify.txt](public/licenses/dompurify.txt).
 - **highlight.js (code highlighting):** BSD-3-Clause; see [public/licenses/highlightjs.txt](public/licenses/highlightjs.txt).
+- **Vue (web app framework):** MIT; see [public/licenses/vue.txt](public/licenses/vue.txt).
+- **PrimeVue 4 and its Aura theme (`primevue`, `@primevue/core`, `@primeuix/*`):** MIT; see [public/licenses/primevue.txt](public/licenses/primevue.txt).
 
 These notice files are copied into `dist/licenses/` during a build.
 When updating these packages, copy their current `LICENSE` files into those paths.

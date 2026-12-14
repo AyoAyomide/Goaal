@@ -1,6 +1,6 @@
 export default {
   darkMode: 'class',
-  content: ['./index.html', './src/**/*.{js,css}'],
+  content: ['./index.html', './src/**/*.{vue,ts,js,css}'],
   theme: {
     extend: {
       fontFamily: {

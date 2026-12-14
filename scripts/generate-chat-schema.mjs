@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { databaseSchema } from '../server/chat-schema.js';
+import { databaseSchema } from '../server/chat-schema.ts';
 
 const schema = z.toJSONSchema(databaseSchema, { target: 'draft-2020-12' });
 schema.title = 'Goaal task chat database, version 1';
