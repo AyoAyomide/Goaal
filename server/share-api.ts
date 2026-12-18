@@ -1,5 +1,6 @@
 // /api/shares for the web app: list shared goals, share, join, stop, and leave.
 // Same-origin only, like the workspace API; links include keys, so they are never cached.
+import { isPaired } from './trusted-requests.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createWorkspaceRepository } from './workspace-repository.ts';
 import { createShares } from './share-sync.ts';
@@ -15,6 +16,7 @@ export function createShareApi({ directory }: { directory?: string }) {
   }
 
   const crossSite = (req: IncomingMessage): boolean => {
+    if (isPaired(req)) return false;
     const origin = req.headers.origin;
     try { return !!origin && new URL(origin).host !== req.headers.host; }
     catch { return true; }

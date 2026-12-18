@@ -8,6 +8,8 @@ import { closeDialog, state } from '../../app/store.ts';
 import { installApp, installLabel, pwaStatusText, showInstallButton } from '../../app/pwa.ts';
 
 const visible = computed(() => state.ui.dialog === 'install');
+// Public files live under the site's base path (/Goaal/ on the hosted site).
+const baseUrl = import.meta.env.BASE_URL;
 // The dialog only offers a button when the browser can show its own install prompt.
 const canInstall = computed(() => showInstallButton.value && state.pwa.canPrompt);
 
@@ -30,7 +32,7 @@ function onVisible(value: boolean): void {
     @update:visible="onVisible"
   >
     <template #header>
-      <img src="/icons/icon.svg" width="56" height="56" alt="" class="rounded-2xl shadow-sm">
+      <img :src="`${baseUrl}icons/icon.svg`" width="56" height="56" alt="" class="rounded-2xl shadow-sm">
     </template>
 
     <h3 id="install-modal-title" class="text-base font-semibold text-slate-900 dark:text-neutral-100">Keep your goals one tap away.</h3>

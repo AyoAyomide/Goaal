@@ -1,0 +1,132 @@
+// Hosted mode only (see src/local-api.ts): before syncing, make sure the goaal app on this
+// computer is running, new enough, and paired with this browser. LocalConnect.vue shows
+// `connection` while it is not ready. Opened from localhost, none of this runs.
+//
+// Pairing: `goaal start --hosted` or `goaal pair --open` opens this site with
+// #pair=<code>&port=<port>. The fragment never reaches the web server; the code is traded
+// with the local app for a token kept in this browser, then removed from the address bar.
+import { reactive } from 'vue';
+import { apiFetch, forgetPairing, hosted, localOrigin, MIN_API_VERSION, savePairing, savePort, whenUnpaired } from '../local-api.ts';
+
+export type ConnectionStatus = 'checking' | 'not-running' | 'update-needed' | 'not-paired' | 'ready';
+export type Platform = 'mac' | 'windows' | 'linux' | 'mobile';
+
+interface LocalInfo { app: string; version: string; apiVersion: number; paired: boolean }
+
+export const connection = reactive({
+  status: (hosted ? 'checking' : 'ready') as ConnectionStatus,
+  version: '',
+  pairError: '',
+  pairing: false,
+});
+
+const RETRY_MS = 3000;
+let wake: (() => void) | null = null;
+let listening = false;
+
+export function detectPlatform(): Platform {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } };
+  const text = `${nav.userAgentData?.platform || ''} ${navigator.platform || ''} ${navigator.userAgent}`.toLowerCase();
+  if (nav.userAgentData?.mobile || /iphone|ipad|android|mobile/.test(text)) return 'mobile';
+  if (text.includes('win')) return 'windows';
+  if (text.includes('mac')) return 'mac';
+  return 'linux';
+}
+
+// Safari (WebKit) blocks https pages from calling http://127.0.0.1 or http://localhost, so
+// the hosted site cannot reach goaal there; Safari users use goaal's own copy instead.
+export function blocksLocalApps(): boolean {
+  const agent = navigator.userAgent;
+  return /Safari\//.test(agent) && !/(Chrome|Chromium|CriOS|Edg|EdgiOS|Firefox|FxiOS|OPR)\//.test(agent);
+}
+
+// The install scripts are served next to this page (public/install.sh, public/install.ps1).
+export function installCommand(platform: Platform): string {
+  const site = new URL(import.meta.env.BASE_URL, location.href);
+  return platform === 'windows'
+    ? `irm ${new URL('install.ps1', site).href} | iex`
+    : `curl -fsSL ${new URL('install.sh', site).href} | sh`;
+}
+
+async function info(): Promise<LocalInfo | null> {
+  try {
+    const response = await apiFetch('/api/info', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+    const data = await response.json() as LocalInfo;
+    return data.app === 'goaal' ? data : null;
+  } catch { return null; }
+}
+
+function takePairingFragment(): { code: string; port?: number } | null {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const code = params.get('pair');
+  if (!code) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  const port = Number(params.get('port'));
+  return { code, port: Number.isInteger(port) && port > 0 && port < 65536 ? port : undefined };
+}
+
+export async function pairWithCode(code: string, port?: number): Promise<boolean> {
+  connection.pairing = true;
+  connection.pairError = '';
+  try {
+    if (port) savePort(port);
+    const response = await fetch(`${localOrigin()}/api/pair`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit',
+      body: JSON.stringify({ code: code.trim() }), signal: AbortSignal.timeout(5000),
+    });
+    const data = await response.json().catch(() => ({})) as { token?: string; error?: string };
+    if (!response.ok || !data.token) { connection.pairError = data.error || 'Pairing failed. Run goaal pair for a new code.'; return false; }
+    savePairing(data.token, port);
+    retryNow();
+    return true;
+  } catch {
+    connection.pairError = 'Could not reach Goaal on this computer. Is it running? Run goaal start.';
+    return false;
+  } finally { connection.pairing = false; }
+}
+
+// Ask again now instead of waiting for the next retry (Retry button, after pairing).
+export function retryNow(): void {
+  const resume = wake;
+  wake = null;
+  resume?.();
+}
+
+const pause = (ms: number): Promise<void> => new Promise(resolve => {
+  const timer = setTimeout(() => { wake = null; resolve(); }, ms);
+  wake = () => { clearTimeout(timer); resolve(); };
+});
+
+// Resolves once the local app is running, new enough, and paired.
+export async function connectLocal(): Promise<void> {
+  if (!hosted) return;
+  const fragment = takePairingFragment();
+  if (fragment) await pairWithCode(fragment.code, fragment.port);
+  // Another tab may pair; check again when it saves the token.
+  if (!listening) {
+    addEventListener('storage', event => { if (event.key?.startsWith('goaal.pairing')) retryNow(); });
+    // A pairing link opened in a tab that already shows this page only changes the fragment.
+    addEventListener('hashchange', () => {
+      const link = takePairingFragment();
+      if (link) void pairWithCode(link.code, link.port);
+    });
+  }
+  listening = true;
+  for (;;) {
+    const local = await info();
+    if (!local) connection.status = 'not-running';
+    else if (!(local.apiVersion >= MIN_API_VERSION)) { connection.status = 'update-needed'; connection.version = local.version; }
+    else if (!local.paired) { connection.status = 'not-paired'; connection.version = local.version; }
+    else { connection.status = 'ready'; connection.version = local.version; return; }
+    await pause(connection.status === 'not-paired' ? 10 * RETRY_MS : RETRY_MS);
+  }
+}
+
+// Called when the local app rejects this browser's token (for example after goaal unpair).
+function lostPairing(): void {
+  if (!hosted || connection.status !== 'ready') return;
+  forgetPairing();
+  connection.status = 'not-paired';
+  void connectLocal();
+}
+whenUnpaired(lostPairing);

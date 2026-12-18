@@ -6,39 +6,47 @@ share one workspace. No account, API key, or cloud service is needed.
 
 ## Install
 
-Requires Node.js 22.12 or later (24 recommended).
+No Node.js needed. On macOS or Linux:
 
 ```sh
-npm install --global goaal
-goaal
+curl -fsSL https://raw.githubusercontent.com/AyoAyomide/Goaal/main/public/install.sh | sh
 ```
 
-`goaal` starts the app in the background and opens it at
-[127.0.0.1:4317](http://127.0.0.1:4317). To install it as an app, use
-**More (⋯) → Get the app** or your browser's install option.
+On Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/AyoAyomide/Goaal/main/public/install.ps1 | iex
+```
+
+The installer downloads the `goaal` program for your computer from the latest
+[release](https://github.com/AyoAyomide/Goaal/releases), checks its SHA-256 checksum,
+and adds it to your PATH. Run it again to update; `goaal uninstall` removes Goaal and
+keeps your goals. With Node.js 22.12 or later you can also `npm install --global goaal`.
+
+Then:
+
+```sh
+goaal start
+```
+
+This starts the app in the background and opens it in your browser, either on this
+computer at [127.0.0.1:4317](http://127.0.0.1:4317) or on the hosted site. Both
+show the same goals, which never leave your computer. See [The web app](docs/web-app.md).
 
 ## Connect your AI assistant
 
-Claude Code and Codex:
-
 ```sh
-claude mcp add goaal -- goaal mcp
-codex mcp add goaal -- goaal mcp
+goaal connect claude      # Claude Code and Claude Desktop
+goaal connect cursor
+goaal connect codex
+goaal connect             # every supported agent found on this computer
 ```
 
-Claude Desktop, Cursor, and other clients with a JSON config:
-
-```json
-{
-  "mcpServers": {
-    "goaal": { "command": "goaal", "args": ["mcp"] }
-  }
-}
-```
-
-Without a global install, use `"command": "npx", "args": ["-y", "goaal", "mcp"]`.
-If your client says `goaal` was not found (common with nvm), use the full path
-that `which goaal` prints. Restart the client after upgrading Goaal to load new tools.
+This adds Goaal's MCP server to the agent's settings, pointing at the installed
+`goaal`, so updates keep working. For any other client, `goaal connect --print` shows
+the settings to paste. Claude Desktop users can instead open `goaal.mcpb` from a
+release for a one-click install. Restart the agent after connecting or upgrading.
+`goaal disconnect` removes Goaal again.
 
 Your assistant can then create goals, add and complete tasks, edit checklists,
 attach files, and coordinate work through [task chats](docs/chats.md). Changes
@@ -73,10 +81,12 @@ and only you can stop sharing. See [Sharing](docs/sharing.md).
 
 Goals are saved in `~/.goaal/`, one JSON file per goal in `goals/`, so updates keep
 your data. Use `--data-dir` or `GOAAL_DATA_DIR` to choose another folder. The app is
-only reachable from your own computer and has no login, so don't expose it to a network.
+only reachable from your own computer: other websites are refused, and the hosted
+site must be paired with `goaal pair` first. Don't expose it to a network.
 
 ## More
 
+- [The web app](docs/web-app.md): the hosted site and this computer's copy, pairing
 - [Sharing](docs/sharing.md): work on one goal with people on other computers
 - [Attachments](docs/attachments.md): scripts, Markdown, and images on tasks
 - [Task chats](docs/chats.md): hand work between people and AI agents

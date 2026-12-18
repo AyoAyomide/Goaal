@@ -43,3 +43,8 @@ goaal-relay-data/
 
 # Compiled Node code for the npm package
 build/
+
+# Single-file binaries (npm run build:binary)
+.binary/
+.mcpb/
+release/

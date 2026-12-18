@@ -1,3 +1,4 @@
+import { isPaired } from './trusted-requests.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { createWorkspaceRepository, validWorkspace } from './workspace-repository.ts';
@@ -25,8 +26,10 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
     res.end(JSON.stringify(value));
   }
 
-  // The workspace is shared by users of this server. Reject writes from other sites.
+  // The workspace is shared by users of this server. Reject writes from other sites,
+  // except the paired hosted Goaal site.
   const crossSite = (req: IncomingMessage): boolean => {
+    if (isPaired(req)) return false;
     const origin = req.headers.origin;
     try { return Boolean(origin) && new URL(origin!).host !== req.headers.host; }
     catch { return true; }

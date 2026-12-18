@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import lockfile from 'proper-lockfile';
 import { createWorkspaceRepository } from './workspace-repository.ts';
 import { DEFAULT_APP_PORT, DIST_DIRECTORY } from './app-server.ts';
-import { SCRIPT_EXTENSION } from './paths.ts';
+import { BINARY_ROOT, SCRIPT_EXTENSION } from './paths.ts';
 
 // preview.json: the running worker and the token that controls it.
 export interface PreviewState {
@@ -45,6 +45,8 @@ export type WorkerMessage =
 const isInteger = (value: unknown): value is number => Number.isInteger(value);
 
 const workerPath = fileURLToPath(new URL(`./preview-worker${SCRIPT_EXTENSION}`, import.meta.url));
+// The binary has no separate worker file: it runs itself with this marker instead.
+export const WORKER_FLAG = '__goaal-preview-worker';
 const statePath = (directory: string): string => join(directory, 'preview.json');
 const urlFor = (state: { port: number }): string => `http://127.0.0.1:${state.port}`;
 
@@ -125,7 +127,8 @@ export async function startPreview({ directory, port, distDirectory = DIST_DIREC
     let child: ChildProcess | undefined;
     const temporary = `${statePath(directory)}.${randomUUID()}.tmp`;
     try {
-      child = spawn(process.execPath, [workerPath, JSON.stringify({ directory, port: requestedPort, distDirectory, token })], {
+      const config = JSON.stringify({ directory, port: requestedPort, distDirectory, token });
+      child = spawn(process.execPath, BINARY_ROOT ? [WORKER_FLAG, config] : [workerPath, config], {
         detached: true, windowsHide: true, cwd: directory,
         stdio: ['ignore', log.fd, log.fd, 'ipc'],
       });

@@ -11,6 +11,8 @@ choose another folder. The folder is created readable only by you.
   attachments/          Images, one file each, named by SHA-256
   chats.json            Task chats
   shares.json           Shared goals: links and keys (private, never exported)
+  settings.json         Which web app goaal start opens, and the hosted site's address
+  pairing.json          Browsers paired with goaal pair (SHA-256 hashes only)
   backups/              Earlier workspaces, saved before goals or tasks are removed
 ```
 
@@ -37,8 +39,10 @@ Independent changes merge by ID; deletion wins over edits to a deleted item, and
 later write wins for competing changes to the same field. Camera position and the
 selected tab stay local. Save warnings appear in the header only when needed.
 
-Goaal has **one shared workspace and no authentication**. Commands bind to localhost
-by default. Do not expose the storage API publicly without access control and HTTPS.
+Goaal has **one shared workspace and no accounts**. Commands bind to localhost
+by default. Pages from this computer's own copy of the app may use the API; other
+websites are refused, except the hosted Goaal site after `goaal pair` (see
+[The web app](web-app.md)). Do not expose the storage API publicly without access control and HTTPS.
 Vite development and preview servers are for local use, not production hosting.
 For a trusted local network, you can explicitly opt in with
 `npm run dev -- --host 0.0.0.0`; everyone who can reach it can edit the workspace.
@@ -56,6 +60,9 @@ MCP server do not automatically load a `.env` file.
 | `GOAAL_DATA_DIR` | Source: `data/`; installed: `~/.goaal/` | Choose the workspace storage folder. |
 | `GOAAL_APP_PORT` | `4317` | Default web preview port; `--port` overrides it. |
 | `GOAAL_APP_SERVER` | Disabled | Set to `1` to opt into the older MCP-hosted preview. |
+| `GOAAL_HOSTED_URL` | `https://ayoayomide.github.io/Goaal/` | The hosted web app allowed to pair with this computer; overrides `goaal config set hosted-url`. |
+| `GOAAL_CACHE_DIR` | OS cache folder | Where the `goaal` binary unpacks its web app. |
+| `GOAAL_VERSION`, `GOAAL_INSTALL_DIR`, `GOAAL_NO_MODIFY_PATH`, `GOAAL_DOWNLOAD_URL` | | Options for `install.sh` and `install.ps1`; see the top of each script. |
 | `PLAYWRIGHT_PORT` | `4175` | Port for the separate browser-test server. |
 | `PLAYWRIGHT_CHANNEL` | Bundled Chromium | Optional browser channel, such as `chrome`. |
 

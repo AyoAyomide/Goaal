@@ -10,8 +10,8 @@ import { createJsonEvents } from './json-events.ts';
 import { createWorkspaceRepository } from './workspace-repository.ts';
 import { createShares } from './share-sync.ts';
 
-// Written by startPreview in preview.ts.
-const { directory, port, distDirectory, token }: { directory: string; port: number; distDirectory: string; token: string } = JSON.parse(process.argv[2]);
+// Written by startPreview in preview.ts, always as the last argument (the binary puts a marker before it).
+const { directory, port, distDirectory, token }: { directory: string; port: number; distDirectory: string; token: string } = JSON.parse(process.argv.at(-1)!);
 let committed = false;
 let handler: AppHandler | undefined;
 let state: Omit<PreviewState, 'token'> | undefined;

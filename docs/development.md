@@ -120,6 +120,36 @@ npm version patch
 npm publish
 ```
 
+## Single-file binary and releases
+
+Most users install the `goaal` binary, which needs no Node.js. It is built with
+[Bun](https://bun.sh) (`bun build --compile`) and embeds the web app:
+
+```sh
+npm run build:binary                            # this computer's platform, in release/
+node scripts/build-binary.mjs --all             # every platform (macOS ones only on a Mac)
+node scripts/smoke-binary.mjs release/goaal-darwin-arm64
+npm run build:mcpb                              # release/goaal.mcpb for Claude Desktop
+```
+
+On first run the binary unpacks its web app to a per-build cache folder and points
+`GOAAL_BINARY_ROOT` at it; `goaal start` relaunches the binary itself for the
+background app. macOS binaries are re-signed after building because Bun's output
+fails the linker's signature; set `GOAAL_CODESIGN_IDENTITY` to sign with a Developer ID.
+
+To release, set the version in `package.json`, commit, and push a matching tag:
+
+```sh
+npm version patch
+git push --follow-tags
+```
+
+`.github/workflows/release.yml` builds every binary and the `.mcpb`, smoke-tests the
+binaries and both installers on Linux, macOS, and Windows, then publishes a GitHub
+Release with `SHA256SUMS`. `.github/workflows/pages.yml` deploys the hosted web app to
+GitHub Pages (enable Pages with source "GitHub Actions" once). The install scripts
+live in `public/`, so they are served by the hosted site too.
+
 ## Share relay service
 
 `relay/` is the hosted share relay, a separate TypeScript service with its own

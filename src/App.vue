@@ -11,6 +11,7 @@ import AgentDialog from './components/dialogs/AgentDialog.vue';
 import InstallDialog from './components/dialogs/InstallDialog.vue';
 import ShareDialog from './components/sharing/ShareDialog.vue';
 import JoinDialog from './components/sharing/JoinDialog.vue';
+import LocalConnect from './components/shell/LocalConnect.vue';
 import { closeAllNodeDetails, state } from './app/store.ts';
 
 // Escape closes every open task editor (as before), unless a dialog is open: then Escape
@@ -37,4 +38,5 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
   <JoinDialog />
   <AppConfirm />
   <AppToast />
+  <LocalConnect />
 </template>

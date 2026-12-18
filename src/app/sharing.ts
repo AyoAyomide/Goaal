@@ -15,6 +15,7 @@
 //   joinShare(link)                'Join' (closes the dialog).
 //   copyInviteLink(link) -> bool   copies; false means the UI should select the link input.
 // Helpers: ago(iso), relayHost(url), SHARE_TEXT (static copy used by the dialog).
+import { apiFetch } from '../local-api.ts';
 import { computed, reactive } from 'vue';
 import { activeTab, closeDialog, openDialog, showToast } from './store.ts';
 import '../share.css';
@@ -80,7 +81,7 @@ export const SHARE_TEXT = {
 };
 
 async function api<T>(body?: Record<string, unknown>): Promise<T> {
-  const response = await fetch('/api/shares', body
+  const response = await apiFetch('/api/shares', body
     ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) }
     : { cache: 'no-store', signal: AbortSignal.timeout(15000) });
   const data: T & { error?: string } = await response.json().catch(() => ({}));

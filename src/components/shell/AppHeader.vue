@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { CalendarClock, Download, Ellipsis, Link, Moon, Plus, Smartphone, Sun, Terminal, Upload, Users, X } from '@lucide/vue';
+import { CalendarClock, Download, Ellipsis, Globe, Laptop, Link, Moon, Plus, Smartphone, Sun, Terminal, Upload, Users, X } from '@lucide/vue';
 import {
     activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportWorkspaceFile,
     importWorkspaceFile, isDark, moveTabBy, openDeadlineDialog, openDialog, rootCountdown, selectTab,
@@ -14,6 +14,7 @@ import {
 } from '../../app/store.ts';
 import { installApp, installLabel, pwaBadge, showInstallButton } from '../../app/pwa.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
+import { OPEN_LABELS, openPreference, toggleOpenPreference } from '../../app/open-preference.ts';
 
 const tabs = computed(() => state.workspace.tabs);
 const activeId = computed(() => state.workspace.activeTabId ?? state.workspace.tabs[0]?.id);
@@ -395,6 +396,19 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
                 @click="chooseImport"
               >
                 <Upload class="w-3.5 h-3.5" aria-hidden="true" /><span>Import</span>
+              </Button>
+              <Button
+                v-if="openPreference.value"
+                id="btn-open-preference"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                :title="`Which web app goaal start opens: the hosted site or this computer’s own copy. Both show the same goals. Click to switch to ${openPreference.value === 'hosted' ? OPEN_LABELS.local : OPEN_LABELS.hosted}.`"
+                @click="toggleOpenPreference"
+              >
+                <Globe v-if="openPreference.value === 'hosted'" class="w-3.5 h-3.5" aria-hidden="true" />
+                <Laptop v-else class="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Opens: {{ OPEN_LABELS[openPreference.value] }}</span>
               </Button>
               <input id="input-import" ref="importInput" type="file" accept=".json" class="hidden" @change="onImportChange">
               <p class="px-3 py-2 text-[11px] text-slate-500 dark:text-neutral-400">Drag to pan · Scroll to zoom</p>

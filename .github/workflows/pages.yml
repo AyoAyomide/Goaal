@@ -1,0 +1,56 @@
+name: Deploy the hosted web app
+
+# Publishes the web app (plus install.sh and install.ps1) to GitHub Pages on every release
+# tag. The site holds no data: it talks to the goaal app on each visitor's computer.
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+# With a custom domain, set GOAAL_BASE to / below and DEFAULT_HOSTED_URL in server/settings.ts.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build the site for https://<owner>.github.io/<repo>/
+        run: npm run build:web
+        env:
+          GOAAL_BASE: /${{ github.event.repository.name }}/
+      - name: Check the build points at the hosted address goaal opens
+        run: |
+          expected="https://$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]').github.io/${{ github.event.repository.name }}/"
+          grep -q "DEFAULT_HOSTED_URL = '$expected'" server/settings.ts || { echo "server/settings.ts DEFAULT_HOSTED_URL should be $expected"; exit 1; }
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

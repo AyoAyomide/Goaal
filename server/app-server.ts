@@ -12,6 +12,10 @@ import type { JsonEvents } from './json-events.ts';
 import { createWorkspaceRepository } from './workspace-repository.ts';
 import { createShareApi } from './share-api.ts';
 import { fromRoot } from './paths.ts';
+import { createPairing } from './pairing.ts';
+import { markPaired } from './trusted-requests.ts';
+import { API_VERSION, createSettings } from './settings.ts';
+import { VERSION } from './version.ts';
 
 // Not Vite's default 4173: other local Vite apps installed from that origin would share
 // Goaal's app identity, so installing or opening Goaal could launch one of them instead.
@@ -70,8 +74,10 @@ export interface AppServer {
 type ListenResult = { server: Server; error?: undefined } | { server?: undefined; error: NodeJS.ErrnoException };
 
 export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, port = DEFAULT_APP_PORT, events }: AppHandlerOptions = {}): AppHandler {
-  const { middleware } = createWorkspaceMiddleware({ directory });
+  const { middleware, dataDirectory } = createWorkspaceMiddleware({ directory });
   const shareApi = createShareApi({ directory });
+  const settings = createSettings(dataDirectory);
+  const pairing = createPairing(dataDirectory);
   const root = normalize(distDirectory.endsWith(sep) ? distDirectory : distDirectory + sep);
   const allowedHosts = new Set<string | undefined>(['localhost', '127.0.0.1', '[::1]'].map(host => `${host}:${port}`));
 
@@ -111,6 +117,73 @@ export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, po
     }
   }
 
+  const json = (res: ServerResponse, status: number, value: unknown): void => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(value));
+  };
+  async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+    let text = '';
+    for await (const chunk of req) {
+      text += chunk;
+      if (text.length > 4096) throw new Error('Request too large.');
+    }
+    const value: unknown = JSON.parse(text || '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  }
+  const bearer = (req: IncomingMessage): string | undefined => /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+
+  // The local API, for this computer's own pages and (once paired) the hosted site.
+  async function api(req: IncomingMessage, res: ServerResponse, path: string | undefined, paired: boolean): Promise<unknown> {
+    if (path === '/api/info') {
+      return json(res, 200, { app: 'goaal', version: VERSION, apiVersion: API_VERSION, paired });
+    }
+    if (path === '/api/settings') {
+      if (req.method === 'PUT') {
+        // The hosted address is not changeable from a web page, only from the CLI.
+        const { open } = await body(req);
+        if (open !== 'local' && open !== 'hosted') return json(res, 400, { error: 'open must be local or hosted.' });
+        return json(res, 200, await settings.write({ open }));
+      }
+      return req.method === 'GET' ? json(res, 200, await settings.read()) : json(res, 405, { error: 'Use GET or PUT.' });
+    }
+    if (path === '/api/workspace' || path === '/api/attachments' || path?.startsWith('/api/attachments/')) return middleware(req, res, () => {});
+    if (path === '/api/shares') return shareApi(req, res);
+    if (path === '/api/events') {
+      return events ? events.handle(req, res) : res.writeHead(503).end('Event stream unavailable.');
+    }
+    return json(res, 404, { error: 'Not found.' });
+  }
+
+  // Requests from another site. Only the hosted Goaal site may call the API, and only
+  // with a pairing token, apart from /api/info (is Goaal running?) and /api/pair.
+  async function crossOrigin(req: IncomingMessage, res: ServerResponse, path: string | undefined, origin: string): Promise<unknown> {
+    if (origin !== await settings.hostedOrigin() || !path?.startsWith('/api/')) {
+      return json(res, 403, { error: 'This site may not use Goaal on this computer.' });
+    }
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Max-Age', '600');
+      // Chrome asks before a public site may reach this computer (Private Network Access).
+      if (req.headers['access-control-request-private-network'] === 'true') res.setHeader('Access-Control-Allow-Private-Network', 'true');
+      res.writeHead(204);
+      return res.end();
+    }
+    if (path === '/api/pair') {
+      if (req.method !== 'POST') return json(res, 405, { error: 'Use POST.' });
+      const { code } = await body(req);
+      const token = typeof code === 'string' ? await pairing.redeem(code, origin) : null;
+      return token ? json(res, 200, { token }) : json(res, 403, { error: 'That pairing code is wrong or has expired. Run goaal pair for a new one.' });
+    }
+    const paired = await pairing.verify(bearer(req));
+    if (path === '/api/info') return api(req, res, path, paired);
+    if (!paired) return json(res, 401, { error: 'not-paired' });
+    markPaired(req);
+    return api(req, res, path, true);
+  }
+
   return (req, res) => {
     // Only answer loopback host names, so other sites cannot reach the workspace via DNS rebinding.
     if (!allowedHosts.has(req.headers.host)) {
@@ -118,16 +191,22 @@ export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, po
       return res.end('Host not allowed.');
     }
     const path = req.url?.split('?')[0];
-    if (path === '/api/workspace' || path === '/api/attachments' || path?.startsWith('/api/attachments/')) return middleware(req, res, () => {});
-    if (path === '/api/shares') return shareApi(req, res);
-    if (req.url?.split('?')[0] === '/api/events') {
-      return events ? events.handle(req, res) : res.writeHead(503).end('Event stream unavailable.');
-    }
-    serveStatic(req, res).catch(error => {
+    const origin = req.headers.origin;
+    const failed = (error: Error) => {
       console.error('Goaal app server failed:', error.message);
-      if (!res.headersSent) res.writeHead(500);
-      res.end();
-    });
+      if (!res.headersSent) json(res, error instanceof SyntaxError ? 400 : 500, { error: error instanceof SyntaxError ? 'Invalid JSON.' : 'Goaal could not answer.' });
+      else res.end();
+    };
+    // Browsers send Origin on cross-site requests (and same-site writes); this computer's own pages pass.
+    if (origin && !allowedHosts.has(origin.replace(/^http:\/\//, ''))) {
+      crossOrigin(req, res, path, origin).catch(failed);
+      return;
+    }
+    if (path?.startsWith('/api/')) {
+      api(req, res, path, true).catch(failed);
+      return;
+    }
+    serveStatic(req, res).catch(failed);
   };
 }
 

@@ -8,11 +8,14 @@ import { listenEvents } from '../server/listen-events.ts';
 import { registerChatCommands } from './chat-commands.ts';
 import { registerAttachmentCommands } from './attachment-commands.ts';
 import { registerShareCommands } from './share-commands.ts';
+import { registerInstallCommands } from './install-commands.ts';
 import { VERSION } from '../server/version.ts';
+import { createPairing } from '../server/pairing.ts';
+import { createSettings } from '../server/settings.ts';
 import type { GoalSummary } from '../server/goal-tools.ts';
 
 interface GlobalOptions { dataDir?: string; port?: number; open: boolean }
-interface LaunchOptions { port?: number; open?: boolean }
+interface LaunchOptions { port?: number; open?: boolean; hosted?: boolean; local?: boolean }
 interface TabOption { tab?: string }
 interface CompletionOptions { done?: boolean; undone?: boolean }
 
@@ -25,20 +28,65 @@ const program = new Command()
   .option('--no-open', 'Start the web preview without opening a browser');
 
 async function launch(options: LaunchOptions) {
-  const state = await startPreview({ directory: program.opts<GlobalOptions>().dataDir, port: options.port });
+  if (options.hosted && options.local) throw new Error('Use either --hosted or --local.');
+  const directory = program.opts<GlobalOptions>().dataDir;
+  const state = await startPreview({ directory, port: options.port });
   console.log(`Goaal ${state.alreadyRunning ? 'is already running' : 'is running in the background'} at ${state.url}`);
   console.log('Use goaal status to check it, or goaal stop to shut it down.');
-  if (options.open !== false) {
-    try { await openPreview(state.url); }
-    catch { console.error(`Could not open a browser. Open ${state.url} yourself.`); }
-  }
+  if (options.open === false) return;
+  const settings = await createSettings(createWorkspaceRepository(directory).directory).read();
+  const hosted = options.hosted || (!options.local && settings.open === 'hosted');
+  // The hosted site gets a one-time pairing code in the #fragment, which browsers never send to it.
+  const url = hosted ? await pairingLink(directory, state.url, settings.hostedUrl) : state.url;
+  try { await openPreview(url); }
+  catch { console.error(`Could not open a browser. Open ${hosted ? settings.hostedUrl : state.url} yourself.`); }
 }
 
+async function pairingLink(directory: string | undefined, localUrl: string, hostedUrl: string): Promise<string> {
+  const { code } = await createPairing(createWorkspaceRepository(directory).directory).createCode();
+  return `${hostedUrl}#pair=${code}&port=${new URL(localUrl).port}`;
+}
+
+const launchOptions = (command: Command) => command
+  .option('--hosted', 'Open the hosted web app (it uses the goals on this computer)')
+  .option('--local', 'Open this computer\u2019s copy of the web app');
 program.action(() => launch(program.opts<GlobalOptions>()));
-program.command('start').alias('preview').description('Start the background app and open its web preview')
+launchOptions(program.command('start').alias('preview').description('Start the background app and open the web app (goaal config set open hosted|local picks which)')
   .option('--port <number>', 'Web preview port', parsePort)
-  .option('--no-open', 'Do not open a browser')
-  .action((options: { port?: number; open: boolean }) => launch({ port: options.port ?? program.opts<GlobalOptions>().port, open: options.open && program.opts<GlobalOptions>().open }));
+  .option('--no-open', 'Do not open a browser'))
+  .action((options: { port?: number; open: boolean; hosted?: boolean; local?: boolean }) => launch({ ...options, port: options.port ?? program.opts<GlobalOptions>().port, open: options.open && program.opts<GlobalOptions>().open }));
+
+program.command('pair').description('Pair a browser with this computer\u2019s Goaal so the hosted web app can use your goals')
+  .option('--open', 'Open the hosted web app with the code filled in')
+  .action(async (options: { open?: boolean }) => {
+    const directory = program.opts<GlobalOptions>().dataDir;
+    const state = await startPreview({ directory, port: program.opts<GlobalOptions>().port });
+    const settings = await createSettings(createWorkspaceRepository(directory).directory).read();
+    const link = await pairingLink(directory, state.url, settings.hostedUrl);
+    const code = /#pair=([^&]+)/.exec(link)![1];
+    console.log(`Pairing code: ${code} (works once, for 10 minutes)`);
+    console.log(`Or open: ${link}`);
+    if (options.open) await openPreview(link).catch(() => console.error('Could not open a browser.'));
+  });
+program.command('unpair').description('Unpair every browser; the hosted web app must pair again')
+  .action(async () => {
+    const count = await createPairing(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir).directory).revokeAll();
+    console.log(`Unpaired ${count} browser${count === 1 ? '' : 's'}.`);
+  });
+
+const config = program.command('config').description('Show or change settings: open (hosted or local), hosted-url');
+const settingsStore = () => createSettings(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir).directory);
+const SETTING_KEYS: Record<string, 'open' | 'hostedUrl'> = { open: 'open', 'hosted-url': 'hostedUrl' };
+config.command('get [key]').action(async (key?: string) => {
+  const settings = await settingsStore().read();
+  if (!key) { console.log(JSON.stringify(settings, null, 2)); return; }
+  if (!SETTING_KEYS[key]) throw new Error(`Unknown setting ${key}. Use: ${Object.keys(SETTING_KEYS).join(', ')}`);
+  console.log(settings[SETTING_KEYS[key]]);
+});
+config.command('set <key> <value>').action(async (key: string, value: string) => {
+  if (!SETTING_KEYS[key]) throw new Error(`Unknown setting ${key}. Use: ${Object.keys(SETTING_KEYS).join(', ')}`);
+  console.log(JSON.stringify(await settingsStore().write({ [SETTING_KEYS[key]]: value }), null, 2));
+});
 program.command('status').description('Show whether the background app is running')
   .action(async () => console.log(JSON.stringify(await previewStatus({ directory: program.opts<GlobalOptions>().dataDir }), null, 2)));
 program.command('stop').description('Stop the background app without deleting goals')
@@ -125,6 +173,7 @@ program.command('import <file>').description('Append goals from a JSON backup or
 registerChatCommands(program);
 registerAttachmentCommands(program);
 registerShareCommands(program);
+registerInstallCommands(program);
 
 try { await program.parseAsync(); }
 catch (error) {

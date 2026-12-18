@@ -9,6 +9,7 @@
 //                                    for a known language, otherwise the escaped text.
 //
 // Both results may be bound with v-html. Never v-html any other attachment, note or title text.
+import { apiFetch, apiUrl } from '../local-api.ts';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
@@ -33,7 +34,7 @@ const markdown = new Marked({
 export const attachmentLabel = (file: Attachment): string => `${file.kind === 'script' ? file.language : file.kind} · ${file.size < 1024 ? `${file.size} B` : `${(file.size / 1024).toFixed(1)} KB`}`;
 
 export function downloadAttachment(file: Attachment): void {
-  const url = isStoredImage(file) ? imagePath(file.sha256) : URL.createObjectURL(new Blob([attachmentBytes(file)], { type: 'application/octet-stream' }));
+  const url = isStoredImage(file) ? apiUrl(imagePath(file.sha256)) : URL.createObjectURL(new Blob([attachmentBytes(file)], { type: 'application/octet-stream' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = file.name;
@@ -73,7 +74,7 @@ export function renderMarkdown(content: string): string {
 // An object URL for showing an image attachment, and how to release it. Stored images use
 // their /api/attachments/<sha256> path (nothing to release).
 export function attachmentImageUrl(file: Attachment): { url: string; revoke: () => void } {
-  if (isStoredImage(file)) return { url: imagePath(file.sha256), revoke: () => {} };
+  if (isStoredImage(file)) return { url: apiUrl(imagePath(file.sha256)), revoke: () => {} };
   const url = URL.createObjectURL(new Blob([attachmentBytes(file)], { type: file.mime }));
   return { url, revoke: () => URL.revokeObjectURL(url) };
 }
@@ -118,7 +119,7 @@ function toBase64(bytes: Uint8Array): string {
 async function uploadImage(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   let response;
   try {
-    response = await fetch('/api/attachments', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes, signal: AbortSignal.timeout(30000) });
+    response = await apiFetch('/api/attachments', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes, signal: AbortSignal.timeout(30000) });
   } catch {
     throw new Error('Images are saved to the Goaal file. Reconnect, then attach the image again.');
   }
@@ -139,7 +140,7 @@ export async function inlineImages(workspace: Workspace): Promise<Workspace> {
     // Only nodes with attachments were collected.
     node.attachments = await Promise.all(node.attachments!.map(async attachment => {
       if (!isStoredImage(attachment)) return attachment;
-      const response = await fetch(imagePath(attachment.sha256));
+      const response = await apiFetch(imagePath(attachment.sha256));
       if (response.status === 404) return attachment;
       if (!response.ok) throw new Error(`Could not read ${attachment.name} for the backup.`);
       return inlineImage(attachment, toBase64(new Uint8Array(await response.arrayBuffer())));

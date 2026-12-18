@@ -46,7 +46,10 @@
   "scripts": {
     "start": "node bin/goaal.ts",
     "dev": "vite",
-    "build": "vite build && npm run build:node",
+    "build": "npm run build:web && npm run build:node",
+    "build:web": "vite build",
+    "build:binary": "npm run build:web && node scripts/build-binary.mjs",
+    "build:mcpb": "node scripts/build-mcpb.mjs",
     "preview": "vite preview",
     "test": "playwright test",
     "test:server": "node --test tests/server/*.test.js",

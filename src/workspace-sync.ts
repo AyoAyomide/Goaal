@@ -1,3 +1,4 @@
+import { apiFetch } from './local-api.ts';
 import type { Workspace } from './types.ts';
 
 export const SYNC_KEY = 'goal_organogram_file_sync_v1';
@@ -145,7 +146,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   }
 
   async function request(options: RequestInit = {}): Promise<{ data: WorkspaceResponse; conflict: boolean }> {
-    const response = await fetch('/api/workspace', { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
+    const response = await apiFetch('/api/workspace', { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
     if (!response.ok && response.status !== 409) throw new Error(`Storage returned ${response.status}`);
     const data: WorkspaceResponse = await response.json();
     if (!Number.isSafeInteger(data.revision) || (data.workspace && !Array.isArray(data.workspace.tabs))) {
