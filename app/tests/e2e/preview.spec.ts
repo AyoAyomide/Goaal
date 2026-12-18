@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { mkdtemp, rm, cp, writeFile, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import type { RequestListener } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,8 +14,8 @@ import { createAppHandler, DIST_DIRECTORY } from '../../../cli/server/app-server
 test('a new build replaces an old offline cache while the app stays open', async ({ page }) => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-update-'));
   const site = join(directory, 'site');
-  let handler;
-  const server = createServer((req, res) => handler(req, res));
+  let handler: RequestListener | undefined;
+  const server = createServer((req, res) => handler!(req, res));
   try {
     await cp(DIST_DIRECTORY, site, { recursive: true });
     const currentWorker = await readFile(join(site, 'sw.js'));
@@ -24,9 +26,10 @@ test('a new build replaces an old offline cache while the app stays open', async
         if (event.request.mode === 'navigate') event.respondWith(Promise.resolve(new Response('<h1>Old Goaal</h1>', { headers: { 'Content-Type': 'text/html' } })));
       });
     `);
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    handler = createAppHandler({ directory, distDirectory: site, port: server.address().port });
-    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    handler = createAppHandler({ directory, distDirectory: site, port });
+    await page.goto(`http://127.0.0.1:${port}/`);
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
       if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
@@ -37,7 +40,7 @@ test('a new build replaces an old offline cache while the app stays open', async
     await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       const changed = new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
-      await registration.update();
+      await registration!.update();
       await changed;
     });
     await page.reload();
@@ -60,11 +63,11 @@ test('the detached preview renders the app and receives terminal changes', async
     await page.goto(url);
     await expect(page.getByRole('heading', { name: 'Goaal', exact: true })).toBeVisible();
     await expect(page.locator('#nodes-layer')).toContainText('Preview goal');
-    await page.evaluate(() => new Promise(resolve => {
+    await page.evaluate(() => new Promise<void>(resolve => {
       window.goaalTicks = [];
       window.goaalEvents = new EventSource('/api/events');
-      window.goaalEvents.addEventListener('tick', event => window.goaalTicks.push(JSON.parse(event.data)));
-      window.goaalEvents.addEventListener('ready', resolve, { once: true });
+      window.goaalEvents.addEventListener('tick', event => window.goaalTicks.push(JSON.parse((event as MessageEvent<string>).data)));
+      window.goaalEvents.addEventListener('ready', () => resolve(), { once: true });
     }));
     await exec(process.execPath, [cliPath, '--data-dir', directory, 'task', 'add', 'Added from terminal']);
     await expect(page.locator('#nodes-layer')).toContainText('Added from terminal');

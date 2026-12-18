@@ -2,7 +2,12 @@ import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import tailwindcss from 'tailwindcss';
+import autoprefixer from 'autoprefixer';
+import ts from 'typescript';
+import tailwindConfig from './tailwind.config.ts';
 import { workspaceStore } from '../cli/server/workspace-store.ts';
 
 // The hosted site is served from a sub-path (GOAAL_BASE=/sub-path/);
@@ -25,6 +30,26 @@ const contentSecurityPolicy = (): Plugin => ({
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
+// src/theme.ts must run as a plain (non-module) script before the page paints, so it is
+// compiled on its own to /theme.js instead of joining the app bundle.
+const themeSource = fileURLToPath(new URL('./src/theme.ts', import.meta.url));
+const compileTheme = (): string => ts.transpileModule(readFileSync(themeSource, 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, removeComments: true },
+}).outputText;
+const themeScript = (): Plugin => ({
+  name: 'goaal-theme-script',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      if (req.url?.split('?')[0] !== `${base}theme.js`) return next();
+      res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+      res.end(compileTheme());
+    });
+  },
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'theme.js', source: compileTheme() });
+  },
+});
+
 export default defineConfig({
   root: here,
   base,
@@ -33,7 +58,9 @@ export default defineConfig({
   build: { outDir: fileURLToPath(new URL('../dist', import.meta.url)), emptyOutDir: true },
   // Same port as the goaal server (DEFAULT_APP_PORT), so both serve one installed app.
   preview: { port: 4317, strictPort: true },
+  css: { postcss: { plugins: [tailwindcss(tailwindConfig), autoprefixer()] } },
   plugins: [
+    themeScript(),
     vue(),
     workspaceStore(),
     contentSecurityPolicy(),

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import type { GoalNode, Workspace } from '../../src/types.ts';
 
 test('the open dropdown edits the title and a list of bullets and checkboxes that drive progress', async ({ page }) => {
   await page.goto('/');
@@ -54,12 +55,12 @@ test('the open dropdown edits the title and a list of bullets and checkboxes tha
 
   // Notes are saved with the task.
   const saved = await page.evaluate(id => {
-    const ws = JSON.parse(localStorage.getItem('goal_organogram_file_sync_v1')).local;
-    const find = (node) => node.id === id ? node : (node.children || []).map(find).find(Boolean);
+    const ws: Workspace = JSON.parse(localStorage.getItem('goal_organogram_file_sync_v1')!).local;
+    const find = (node: GoalNode): GoalNode | undefined => node.id === id ? node : (node.children || []).map(find).find(Boolean);
     return ws.tabs.map(tab => find(tab.tree)).find(Boolean);
   }, nodeId);
-  expect(saved.title).toBe('Renamed in the dropdown');
-  expect(saved.notes).toBe('- [ ] Why this task matters\n- [x] First step\n- [x] Second step');
+  expect(saved?.title).toBe('Renamed in the dropdown');
+  expect(saved?.notes).toBe('- [ ] Why this task matters\n- [x] First step\n- [x] Second step');
 
   // Completing the task from its card ticks every box.
   await card.locator(`[data-node-toggle="${nodeId}"]`).click();

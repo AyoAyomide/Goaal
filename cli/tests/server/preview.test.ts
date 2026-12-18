@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,12 +8,13 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer, get } from 'node:http';
 import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import { startPreview, stopPreview, previewStatus } from '../../server/preview.ts';
 
 const exec = promisify(execFile);
 const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
 
-async function fixture(t) {
+async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'goaal preview '));
   const directory = join(root, 'goals');
   const distDirectory = join(root, 'dist');
@@ -21,7 +22,7 @@ async function fixture(t) {
   await writeFile(join(distDirectory, 'index.html'), '<h1>Goaal preview</h1>');
   await writeFile(join(distDirectory, 'app.js'), 'console.log("Goaal");');
   const env = { ...process.env, GOAAL_DATA_DIR: directory, GOAAL_APP_SERVER: '0' };
-  const cli = async (...args) => {
+  const cli = async (...args: string[]) => {
     const result = await exec(process.execPath, [cliPath, ...args], { env, cwd: tmpdir(), timeout: 20000 });
     return result.stdout;
   };
@@ -45,7 +46,7 @@ test('background preview serves files, shares CLI/browser edits, reuses one proc
   assert.equal(status.running, true);
   assert.equal(status.token, undefined);
   assert.equal(await (await fetch(status.url)).text(), '<h1>Goaal preview</h1>');
-  assert.match((await fetch(`${status.url}/app.js`)).headers.get('content-type'), /javascript/);
+  assert.match((await fetch(`${status.url}/app.js`)).headers.get('content-type')!, /javascript/);
   assert.equal((await fetch(`${status.url}/missing.js`)).status, 404);
   assert.equal((await fetch(`${status.url}/preview.json`)).status, 404);
 
@@ -91,11 +92,11 @@ test('stale state never stops an unrelated server and can be replaced', async t 
   t.after(() => new Promise(resolve => server.close(resolve)));
   await mkdir(options.directory);
   await writeFile(join(options.directory, 'preview.json'), JSON.stringify({
-    pid: process.pid, port: server.address().port, token: 'stale', directory: options.directory,
+    pid: process.pid, port: (server.address() as AddressInfo).port, token: 'stale', directory: options.directory,
   }));
   assert.equal((await previewStatus(options)).running, false);
   await stopPreview(options);
-  assert.equal((await fetch(`http://127.0.0.1:${server.address().port}`)).status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)).status, 200);
   await writeFile(join(options.directory, 'preview.json'), '{broken');
   assert.equal((await startPreview({ ...options, port: 0 })).running, true);
 });
@@ -106,7 +107,7 @@ test('preview reports busy ports, missing assets, and invalid CLI ports without 
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
-  await assert.rejects(startPreview({ ...options, port: server.address().port }), /already in use/);
+  await assert.rejects(startPreview({ ...options, port: (server.address() as AddressInfo).port }), /already in use/);
   assert.equal((await previewStatus(options)).running, false);
   await assert.rejects(startPreview({ ...options, port: 0, distDirectory: join(options.directory, 'missing') }), /preview is missing/);
   for (const value of ['0', '65536', 'bad', '4.5']) {

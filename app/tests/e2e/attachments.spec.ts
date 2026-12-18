@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import type { Workspace } from '../../src/types.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9XcAAAAASUVORK5CYII=', 'base64');
-async function editor(page, title) {
+async function editor(page: Page, title: string) {
   const card = page.locator('[data-node-card]', { has: page.locator('[data-node-title]', { hasText: title }) });
   const id = await card.getAttribute('data-node-card');
   await card.locator('[data-node-title]').click();
@@ -20,7 +22,7 @@ test('task attachments render Markdown and highlighted scripts, preview images, 
   let details = card.locator('[data-node-details]');
   const code = 'const message = "<script>window.executed = true</script>";\n\tconsole.log(message);\n';
   const markdown = '# Project plan\n\n**Important** and _clear_.\n\n- [x] Done\n- Next\n\n| Task | State |\n| --- | --- |\n| Build | Ready |\n\n```js\nconst result = 42;\n```\n\n<script>window.executed = true</script>\n\n[Bad](javascript:alert(1))\n\n![Remote](https://untrusted.example/track.png)';
-  const external = [];
+  const external: string[] = [];
   page.on('request', request => { if (request.url().startsWith('https://untrusted.example')) external.push(request.url()); });
   await chooser.setFiles([
     { name: 'script.js', mimeType: 'text/javascript', buffer: Buffer.from(code) },
@@ -38,7 +40,7 @@ test('task attachments render Markdown and highlighted scripts, preview images, 
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe('script.js');
   const stream = await download.createReadStream();
-  const chunks = [];
+  const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(chunk);
   expect(Buffer.concat(chunks).toString()).toBe(code);
   await dialog.getByRole('button', { name: 'Close preview' }).click();
@@ -58,7 +60,7 @@ test('task attachments render Markdown and highlighted scripts, preview images, 
   await page.keyboard.press('Escape');
   await details.getByRole('button', { name: 'Preview pixel.png', exact: true }).click();
   dialog = page.getByRole('dialog', { name: 'Preview pixel.png', exact: true });
-  await expect.poll(() => dialog.locator('img').evaluate(image => image.naturalWidth)).toBe(1);
+  await expect.poll(() => dialog.locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
   await dialog.getByRole('button', { name: 'Close preview' }).click();
   await page.reload();
   details = await editor(page, 'Files task');
@@ -88,8 +90,8 @@ test('images are saved as their own files, served back, and included in exports'
   await expect(details.locator('[data-attachment-id]')).toHaveCount(1);
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
 
-  const { workspace } = await (await request.get('/api/workspace')).json();
-  const [image] = workspace.tabs.find(tab => tab.tree.title === title).tree.attachments;
+  const { workspace }: { workspace: Workspace } = await (await request.get('/api/workspace')).json();
+  const [image] = workspace.tabs.find(tab => tab.tree.title === title)!.tree.attachments!;
   expect(image.content).toBeUndefined();
   expect(image.sha256).toMatch(/^[a-f0-9]{64}$/);
   const served = await request.get(`/api/attachments/${image.sha256}`);
@@ -100,7 +102,7 @@ test('images are saved as their own files, served back, and included in exports'
   await details.getByRole('button', { name: 'Download pixel.png', exact: true }).click();
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe('pixel.png');
-  const chunks = [];
+  const chunks: Buffer[] = [];
   for await (const chunk of await download.createReadStream()) chunks.push(chunk);
   expect(Buffer.concat(chunks)).toEqual(png);
 
@@ -108,14 +110,14 @@ test('images are saved as their own files, served back, and included in exports'
   await page.locator('#workspace-menu summary').click();
   const exportEvent = page.waitForEvent('download');
   await page.locator('#btn-export').click();
-  const exported = [];
+  const exported: Buffer[] = [];
   for await (const chunk of await (await exportEvent).createReadStream()) exported.push(chunk);
-  const backup = JSON.parse(Buffer.concat(exported).toString());
-  const [inline] = backup.workspace.tabs.find(tab => tab.tree.title === title).tree.attachments;
+  const backup: { workspace: Workspace } = JSON.parse(Buffer.concat(exported).toString());
+  const [inline] = backup.workspace.tabs.find(tab => tab.tree.title === title)!.tree.attachments!;
   expect(inline.sha256).toBeUndefined();
   expect(inline.content).toBe(png.toString('base64'));
 
-  const upload = data => ({ headers: { 'Content-Type': 'application/octet-stream' }, data });
+  const upload = (data: Buffer) => ({ headers: { 'Content-Type': 'application/octet-stream' }, data });
   expect((await request.post('/api/attachments', upload(Buffer.from('<svg/>')))).status()).toBe(400);
   expect((await request.post('/api/attachments', { ...upload(png), headers: { 'Content-Type': 'application/octet-stream', Origin: 'https://example.com' } })).status()).toBe(403);
   expect((await request.get(`/api/attachments/${'0'.repeat(64)}`)).status()).toBe(404);

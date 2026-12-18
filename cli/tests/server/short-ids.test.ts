@@ -31,7 +31,7 @@ test('the CLI shows and accepts short IDs', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-short-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
-  const cli = async (...args) => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout);
+  const cli = async (...args: string[]) => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout);
 
   const goal = await cli('goal', 'create', 'Short goal', '--template', 'blank');
   const [listed] = (await cli('list')).goals;

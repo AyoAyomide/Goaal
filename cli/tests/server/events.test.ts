@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,10 +10,21 @@ import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { startPreview, stopPreview } from '../../server/preview.ts';
 
+interface StreamEvent {
+  type: string;
+  id: string;
+  file?: string;
+  files?: string[];
+  change?: string;
+  reason?: string;
+  token?: unknown;
+  content?: unknown;
+}
+
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
 
-async function fixture(t) {
+async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'goaal-events-'));
   const directory = join(root, 'data');
   const distDirectory = join(root, 'dist');
@@ -24,33 +36,34 @@ async function fixture(t) {
   return { ...options, ...state };
 }
 
-async function listen(t, url, cursor) {
+async function listen(t: TestContext, url: string, cursor?: string) {
   const controller = new AbortController();
   const response = await fetch(`${url}/api/events`, {
     headers: cursor ? { 'Last-Event-ID': cursor } : {},
     signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
   });
   assert.equal(response.status, 200);
-  assert.match(response.headers.get('content-type'), /text\/event-stream/);
+  assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
   t.after(() => controller.abort());
-  async function* parse() {
+  const body = response.body!;
+  async function* parse(): AsyncGenerator<StreamEvent> {
     const decoder = new TextDecoder();
     let buffer = '';
-    for await (const chunk of response.body) {
+    for await (const chunk of body) {
       buffer += decoder.decode(chunk, { stream: true });
-      let end;
+      let end: number;
       while ((end = buffer.indexOf('\n\n')) >= 0) {
         const frame = buffer.slice(0, end);
         buffer = buffer.slice(end + 2);
         const data = frame.split('\n').find(line => line.startsWith('data: '));
-        if (data) yield JSON.parse(data.slice(6));
+        if (data) yield JSON.parse(data.slice(6)) as StreamEvent;
       }
     }
   }
   const iterator = parse();
   return {
     close: () => controller.abort(),
-    async next(type, file) {
+    async next(type: string, file?: string): Promise<StreamEvent> {
       for (;;) {
         const { value, done } = await iterator.next();
         assert.equal(done, false, 'Stream ended before the expected event');
@@ -110,7 +123,7 @@ test('goaal events --once prints JSON and exits on a file tick', async t => {
   let stderr = '';
   child.stderr.on('data', chunk => { stderr += chunk; });
   const exited = once(child, 'exit', { signal: AbortSignal.timeout(15000) });
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`CLI listener did not connect: ${stderr}`)), 5000);
     child.stdout.on('data', chunk => {
       stdout += chunk;
@@ -121,10 +134,10 @@ test('goaal events --once prints JSON and exits on a file tick', async t => {
   await writeFile(join(state.directory, 'chats.json'), '{}');
   const [code] = await exited;
   assert.equal(code, 0, stderr);
-  const messages = stdout.trim().split('\n').map(line => JSON.parse(line));
+  const messages = stdout.trim().split('\n').map(line => JSON.parse(line) as StreamEvent);
   assert.equal(messages[0].type, 'ready');
-  assert.equal(messages.at(-1).type, 'tick');
-  assert.equal(messages.at(-1).file, 'chats.json');
+  assert.equal(messages.at(-1)!.type, 'tick');
+  assert.equal(messages.at(-1)!.file, 'chats.json');
   await stopPreview(state);
   await assert.rejects(exec(process.execPath, [cli, '--data-dir', state.directory, 'events', '--once']), /not running/);
 });

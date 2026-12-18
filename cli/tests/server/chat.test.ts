@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,32 +12,46 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { createChatRepository } from '../../server/chat-repository.ts';
 import { callChatTool, CLAIM_SECONDS } from '../../server/chat-tools.ts';
 import { callGoalTool } from '../../server/goal-tools.ts';
+import type { ChatCheckpoint, ChatMessage, ChatThread } from '../../server/chat-schema.ts';
+import type { GoalNode } from '../../../app/src/types.ts';
+
+// The chat view returned by the chat tools, the CLI, and MCP (fields present depend on the call).
+interface ChatState {
+  revision: number;
+  thread: ChatThread;
+  task: { exists: boolean; node: GoalNode };
+  leaseExpired: boolean;
+  unreadMessages: ChatMessage[];
+  checkpointDraft: ChatCheckpoint;
+  message: ChatMessage;
+  replayed?: boolean;
+}
 
 const exec = promisify(execFile);
 const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
 const mcpPath = fileURLToPath(new URL('../../server/mcp.ts', import.meta.url));
 
-async function fixture(t, clock) {
+async function fixture(t: TestContext, clock?: () => number) {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-chats-'));
   const env = { ...process.env, GOAAL_DATA_DIR: directory, GOAAL_APP_SERVER: '0' };
   const repository = createChatRepository(directory, clock ? { now: clock } : {});
-  const cli = async (...args) => JSON.parse((await exec(process.execPath, [cliPath, ...args.map(String)], { env, cwd: tmpdir() })).stdout);
+  const cli = async <T = ChatState>(...args: (string | number)[]): Promise<T> => JSON.parse((await exec(process.execPath, [cliPath, ...args.map(String)], { env, cwd: tmpdir() })).stdout);
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const goal = await callGoalTool(repository.workspace, 'create_goal', { title: 'Chat goal' });
-  const { added } = await callGoalTool(repository.workspace, 'add_task', { tabId: goal.tabId, title: 'Task for agents' });
-  const call = (name, args = {}) => callChatTool(repository, `goaal_chat_${name}`, args);
+  const goal = await callGoalTool(repository.workspace, 'create_goal', { title: 'Chat goal' }) as { tabId: string };
+  const { added } = await callGoalTool(repository.workspace, 'add_task', { tabId: goal.tabId, title: 'Task for agents' }) as { added: GoalNode };
+  const call = async (name: string, args: Record<string, unknown> = {}) => await callChatTool(repository, `goaal_chat_${name}`, args) as unknown as ChatState;
   const create = () => call('create_thread', { taskId: added.id, expectedRevision: 0, userId: 'user', request: 'Finish the assigned task.', acceptanceCriteria: ['Task verified'] });
   return { directory, env, repository, cli, call, create, taskId: added.id };
 }
 
-async function connect(t, env, name) {
+async function connect(t: TestContext, env: Record<string, string>, name: string) {
   const client = new Client({ name, version: '1.0.0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [mcpPath], env, stderr: 'pipe', cwd: tmpdir() }));
   t.after(() => client.close());
   return client;
 }
 
-function owner(state, agentId) {
+function owner(state: ChatState, agentId: string) {
   return { taskId: state.thread.taskId, expectedRevision: state.revision, agentId, leaseId: state.thread.lease?.id };
 }
 
@@ -47,10 +62,10 @@ test('CLI agent hands off complete context to a fresh MCP agent, which resumes a
   let state = await cli('chat', 'create', taskId, '--request', 'Finish the assigned task.', '--accept', 'Task verified', '--constraint', 'Keep existing data.', '--revision', 0);
   assert.equal(state.thread.request.constraints[0], 'Keep existing data.');
   state = await cli('chat', 'start', taskId, '--agent', 'agent-a', '--revision', state.revision);
-  const oldLease = state.thread.lease.id;
+  const oldLease = state.thread.lease!.id;
   const message = await cli('chat', 'send', taskId, '--agent', 'agent-a', '--lease', oldLease,
     '--revision', state.revision, '--text', 'Found the implementation; preparing a change.', '--request-id', 'progress-a');
-  assert.equal(message.thread.messages.at(-1).author.id, 'agent-a');
+  assert.equal(message.thread.messages.at(-1)!.author.id, 'agent-a');
   const checkpoint = { ...message.checkpointDraft, summary: 'Implementation located. Patch is ready for review.', completedSteps: ['Located implementation.'], nextStep: 'Review the patch and run the task check.', decisions: ['Preserve existing data.'], artifacts: [{ path: 'src/example.js', description: 'Example task artifact for this isolated test.' }] };
   const checkpointPath = join(directory, 'handoff.json');
   await writeFile(checkpointPath, JSON.stringify(checkpoint));
@@ -61,20 +76,20 @@ test('CLI agent hands off complete context to a fresh MCP agent, which resumes a
   if (process.platform !== 'win32') assert.equal((await stat(repository.file)).mode & 0o777, 0o600);
 
   const client = await connect(t, env, 'fresh-agent-b');
-  const invoke = async (name, args) => {
+  const invoke = async (name: string, args: Record<string, unknown>) => {
     const response = await client.callTool({ name: `goaal_chat_${name}`, arguments: args });
-    assert.notEqual(response.isError, true, response.content?.[0]?.text);
-    return response.structuredContent;
+    assert.notEqual(response.isError, true, (response.content as { text?: string }[] | undefined)?.[0]?.text);
+    return response.structuredContent as ChatState;
   };
   const listed = await client.listTools();
   assert.equal(listed.tools.filter(tool => tool.name.startsWith('goaal_chat_')).length, 13);
   state = await invoke('get_thread', { taskId });
   assert.equal(state.thread.checkpoint.artifacts[0].path, 'src/example.js');
-  assert.equal(state.thread.messages.at(-1).type, 'handoff');
+  assert.equal(state.thread.messages.at(-1)!.type, 'handoff');
   state = await invoke('claim_task', { taskId, expectedRevision: state.revision, agentId: 'agent-b' });
   assert.equal(state.thread.checkpoint.summary, checkpoint.summary);
-  assert.equal(state.thread.lease.agentId, 'agent-b');
-  assert.notEqual(state.thread.lease.id, oldLease);
+  assert.equal(state.thread.lease!.agentId, 'agent-b');
+  assert.notEqual(state.thread.lease!.id, oldLease);
   assert.equal(state.task.node.id, taskId);
   await assert.rejects(cli('chat', 'send', taskId, '--agent', 'agent-a', '--lease', oldLease, '--revision', state.revision, '--text', 'Stale update'), /matching agent lease/);
   state = await invoke('renew_claim', owner(state, 'agent-b'));
@@ -82,7 +97,7 @@ test('CLI agent hands off complete context to a fresh MCP agent, which resumes a
   state = await invoke('complete_task', { ...owner(state, 'agent-b'), checkpoint: completion });
   assert.equal(state.thread.status, 'done');
   assert.equal(state.thread.lease, null);
-  assert.equal(state.thread.messages.at(-1).type, 'completion');
+  assert.equal(state.thread.messages.at(-1)!.type, 'completion');
   assert.equal((await cli('chat', 'show', taskId)).thread.checkpoint.summary, completion.summary);
   assert.equal(state.task.node.completed, false, 'Chat completion must not silently toggle task descendants');
 });
@@ -92,8 +107,8 @@ test('competing CLI claims have one winner; messages deduplicate and reject stal
   let state = await create();
   const claims = await Promise.allSettled(['agent-a', 'agent-b'].map(agent => cli('chat', 'resume', taskId, '--agent', agent, '--revision', state.revision)));
   assert.equal(claims.filter(result => result.status === 'fulfilled').length, 1);
-  assert.match(claims.find(result => result.status === 'rejected').reason.message, /revision conflict|cannot be claimed/);
-  state = claims.find(result => result.status === 'fulfilled').value;
+  assert.match(claims.find((result): result is PromiseRejectedResult => result.status === 'rejected')!.reason.message, /revision conflict|cannot be claimed/);
+  state = claims.find((result): result is PromiseFulfilledResult<ChatState> => result.status === 'fulfilled')!.value;
   const args = { taskId, expectedRevision: state.revision, authorId: 'user', authorKind: 'user', clientRequestId: 'user-question-1', type: 'question', body: 'Can you also check the saved output?' };
   const sent = await call('append_message', args);
   const beforeReplay = await readFile(repository.file, 'utf8');
@@ -107,8 +122,8 @@ test('competing CLI claims have one winner; messages deduplicate and reject stal
   await assert.rejects(call('append_message', { ...args, expectedRevision: sent.revision, clientRequestId: 'invalid-reply', replyTo: 'missing' }), /Reply message not found/);
   assert.equal((await repository.read()).revision, sent.revision);
   const staleCheckpoint = state.checkpointDraft;
-  await assert.rejects(call('save_checkpoint', { ...owner(sent, state.thread.lease.agentId), checkpoint: staleCheckpoint }), /Unread messages/);
-  assert.equal((await call('get_thread', { taskId })).unreadMessages.at(-1).id, sent.message.id);
+  await assert.rejects(call('save_checkpoint', { ...owner(sent, state.thread.lease!.agentId), checkpoint: staleCheckpoint }), /Unread messages/);
+  assert.equal((await call('get_thread', { taskId })).unreadMessages.at(-1)!.id, sent.message.id);
 });
 
 test('expired claims recover safely and user pause, unblock, and cancellation revoke old owners', async t => {

@@ -1,9 +1,12 @@
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorkspaceRepository } from '../../server/workspace-repository.ts';
+import type { WorkspaceRepository } from '../../server/workspace-repository.ts';
 import { callGoalTool } from '../../server/goal-tools.ts';
 import { callAttachmentTool } from '../../server/attachment-tools.ts';
 import { createShares } from '../../server/share-sync.ts';
@@ -12,24 +15,24 @@ import { parseLink } from '../../server/share-crypto.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-async function computer(t, name) {
+async function computer(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `goaal-${name}-`));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const repository = createWorkspaceRepository(directory);
-  return { directory, repository, shares: createShares(repository), call: (tool, args = {}) => callGoalTool(repository, tool, args) };
+  return { directory, repository, shares: createShares(repository), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
 }
 
 // GOAAL_TEST_RELAY_URL runs these tests against another relay, such as the relay/ service.
-async function relay(t) {
+async function relay(t: TestContext) {
   if (process.env.GOAAL_TEST_RELAY_URL) return { url: process.env.GOAAL_TEST_RELAY_URL, directory: null };
   const directory = await mkdtemp(join(tmpdir(), 'goaal-relay-'));
   const server = await startRelay({ port: 0, directory });
   t.after(async () => { server.close(); await rm(directory, { recursive: true, force: true }); });
-  return { url: `http://127.0.0.1:${server.address().port}`, directory };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, directory };
 }
 
-const titles = async (repository, tabId) => {
-  const tab = (await repository.read()).workspace.tabs.find(item => item.id === tabId);
+const titles = async (repository: WorkspaceRepository, tabId: string) => {
+  const tab = (await repository.read()).workspace!.tabs.find(item => item.id === tabId);
   // New goals start with template milestones; compare only the tasks the tests add.
   return tab ? (tab.tree.children ?? []).map(node => node.title).filter(title => !title.startsWith('Milestone')).sort() : null;
 };
@@ -49,13 +52,13 @@ test('two people share one goal: edits merge both ways and the host sees who joi
 
   const joined = await ben.shares.join(shared.link);
   assert.deepEqual(await titles(ben.repository, joined.tabId), ['Write plan']);
-  assert.equal((await ben.repository.read()).workspace.tabs.length, 1, 'only the shared goal reaches Ben');
+  assert.equal((await ben.repository.read()).workspace!.tabs.length, 1, 'only the shared goal reaches Ben');
   assert.deepEqual((await ada.shares.status()).shares[0].members, { joined: 1, online: 1 });
 
   // Both edit the same goal before syncing; both tasks survive.
   await ada.call('add_task', { tabId: goal.tabId, title: 'Ada task' });
   await ben.call('add_task', { tabId: joined.tabId, title: 'Ben task' });
-  const image = await callAttachmentTool(ben.repository, 'add_attachment', { targetId: joined.tabId, name: 'pixel.png', encoding: 'base64', content: png });
+  const image = await callAttachmentTool(ben.repository, 'add_attachment', { targetId: joined.tabId, name: 'pixel.png', encoding: 'base64', content: png }) as { attachment: { id: string } };
   await ada.shares.sync();
   await ben.shares.sync();
   await ada.shares.sync();
@@ -93,10 +96,10 @@ test('a member can leave, and the host count drops', async t => {
   const { link } = await ada.shares.share(goal.tabId, hub.url);
   const benGoal = await ben.shares.join(link);
   await cy.shares.join(link);
-  assert.equal((await ada.shares.status()).shares[0].members.joined, 2);
+  assert.equal((await ada.shares.status()).shares[0]!.members!.joined, 2);
   await assert.rejects(ada.shares.leave(goal.tabId), /Use stop/);
   await ben.shares.leave(benGoal.tabId);
-  assert.equal((await ada.shares.status()).shares[0].members.joined, 1);
+  assert.equal((await ada.shares.status()).shares[0]!.members!.joined, 1);
   assert.ok(await titles(ben.repository, benGoal.tabId), 'Ben keeps his copy after leaving');
 });
 

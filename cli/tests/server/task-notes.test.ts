@@ -24,14 +24,14 @@ test('notes parse into bullets and checkboxes, and ticked boxes count toward pro
   assert.equal(combinedProgress({ notes }, []), 50);
   assert.equal(combinedProgress({ notes }, [100]), 67);
   assert.equal(combinedProgress({ notes: '- only bullets' }, []), null);
-  assert.equal(setAllChecks(notes, true).match(/\[x\]/g).length, 2);
+  assert.equal(setAllChecks(notes, true).match(/\[x\]/g)!.length, 2);
 });
 
 test('the CLI edits notes and checkbox progress rolls up to the goal', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-notes-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
-  const cli = async (...args) => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout);
+  const cli = async (...args: string[]) => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout);
 
   await cli('goal', 'create', 'Notes goal', '--template', 'blank');
   const task = (await cli('task', 'add', 'Leaf task', '--tab', 'id_1')).added.shortId;

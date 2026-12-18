@@ -455,7 +455,7 @@ function applyTheme(): void {
     state.ui.theme = dark ? 'dark' : 'light';
 }
 
-// Same rules as public/theme.js (which applies the theme before first paint): a stored
+// Same rules as src/theme.ts (which applies the theme before first paint): a stored
 // 'light'/'dark' preference wins, otherwise follow the system; other tabs' changes apply too.
 export function initTheme(): void {
     try { themePreference = localStorage.getItem(THEME_KEY); } catch { /* Use the system theme. */ }

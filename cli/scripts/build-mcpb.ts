@@ -4,7 +4,7 @@
 // (macOS and Windows), so users need neither Node nor the goaal binary for it.
 // It uses the same data folder as the installed app (~/.goaal) unless the user picks another.
 //
-//   node scripts/build-mcpb.mjs
+//   node scripts/build-mcpb.ts
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,10 +16,10 @@ const OUT = join(ROOT, 'release', 'goaal.mcpb');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
 // Tool names and descriptions, straight from the server's own definitions.
-const load = async file => import(pathToFileURL(join(ROOT, 'cli', 'server', file)).href);
+const load = async (file: string) => import(pathToFileURL(join(ROOT, 'cli', 'server', file)).href);
 const [{ GOAL_TOOLS }, { CHAT_TOOLS }, { ATTACHMENT_TOOLS }] = await Promise.all([load('goal-tools.ts'), load('chat-tools.ts'), load('attachment-tools.ts')]);
 const tools = Object.entries({ ...GOAL_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS })
-  .map(([name, tool]) => ({ name, description: tool.description }));
+  .map(([name, tool]) => ({ name, description: (tool as { description: string }).description }));
 
 rmSync(WORK, { recursive: true, force: true });
 mkdirSync(join(WORK, 'server'), { recursive: true });

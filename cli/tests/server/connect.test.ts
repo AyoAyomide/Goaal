@@ -1,22 +1,22 @@
 // goaal connect / disconnect: agent settings files get a goaal entry that starts this exact
 // goaal, other entries and settings are kept, and broken files are never overwritten.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { connectAgents, disconnectAgents, resolveAgents, AGENTS } from '../../server/agent-connect.ts';
+import { connectAgents, disconnectAgents, resolveAgents, AGENTS, type ConnectOptions } from '../../server/agent-connect.ts';
 
 const command = { command: '/opt/goaal/bin/goaal', args: ['mcp'] };
 const other = { command: '/usr/local/bin/goaal', args: ['mcp'] };
 
-async function home(t) {
+async function home(t: TestContext): Promise<{ root: string; options: ConnectOptions }> {
   const root = await mkdtemp(join(tmpdir(), 'goaal connect '));
   t.after(() => rm(root, { recursive: true, force: true }));
   // No `claude` on PATH, so Claude Code's file is edited directly.
   return { root, options: { home: root, env: { PATH: '' }, platform: 'darwin' } };
 }
-const json = async file => JSON.parse(await readFile(file, 'utf8'));
+const json = async (file: string) => JSON.parse(await readFile(file, 'utf8'));
 
 test('connect adds goaal to every agent found and keeps their other settings', async t => {
   const { root, options } = await home(t);

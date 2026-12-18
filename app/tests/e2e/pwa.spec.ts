@@ -1,11 +1,11 @@
 import { test, expect } from '@playwright/test';
 
 test('loads bundled styles and icons, and keeps goals after reloading offline', async ({ page, context }) => {
-  const errors = [];
-  const externalRequests = [];
+  const errors: string[] = [];
+  const externalRequests: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => {
-    if (new URL(request.url()).origin !== new URL(test.info().project.use.baseURL).origin) externalRequests.push(request.url());
+    if (new URL(request.url()).origin !== new URL(test.info().project.use.baseURL!).origin) externalRequests.push(request.url());
   });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Goaal', exact: true })).toBeVisible();
@@ -45,9 +45,9 @@ test('loads bundled styles and icons, and keeps goals after reloading offline', 
 test('serves an installable manifest and all icon sizes', async ({ page, request }) => {
   await page.goto('/');
   const manifestURL = await page.locator('link[rel="manifest"]').getAttribute('href');
-  const response = await request.get(manifestURL);
+  const response = await request.get(manifestURL!);
   expect(response.ok()).toBe(true);
-  const manifest = await response.json();
+  const manifest: { display: string; start_url: string; icons: { src: string; sizes: string }[] } = await response.json();
   expect(manifest.display).toBe('standalone');
   expect(manifest.start_url).toBe('/');
   expect(manifest.icons.map(icon => icon.sizes)).toEqual(['192x192', '512x512', '512x512']);

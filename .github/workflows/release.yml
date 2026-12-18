@@ -32,7 +32,7 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # macOS binaries must be signed on macOS (cli/scripts/build-binary.mjs).
+          # macOS binaries must be signed on macOS (cli/scripts/build-binary.ts).
           - name: macOS
             os: macos-latest
             targets: bun-darwin-arm64 bun-darwin-x64
@@ -83,7 +83,7 @@ jobs:
           rm "$RUNNER_TEMP/certificate.p12"
           echo "GOAAL_CODESIGN_IDENTITY=$MACOS_SIGNING_IDENTITY" >> "$GITHUB_ENV"
       - name: Build binaries
-        run: for target in ${{ matrix.targets }}; do node cli/scripts/build-binary.mjs --target "$target"; done
+        run: for target in ${{ matrix.targets }}; do node cli/scripts/build-binary.ts --target "$target"; done
       - name: Notarize the macOS binaries
         if: runner.os == 'macOS' && env.APPLE_API_KEY_P8 != '' && env.GOAAL_CODESIGN_IDENTITY != ''
         env:
@@ -155,7 +155,7 @@ jobs:
         shell: bash
         run: |
           chmod +x release/goaal-* || true
-          node cli/scripts/smoke-binary.mjs "release/${{ matrix.asset }}"
+          node cli/scripts/smoke-binary.ts "release/${{ matrix.asset }}"
       - name: Test install.sh, update, and uninstall
         if: runner.os != 'Windows'
         run: |

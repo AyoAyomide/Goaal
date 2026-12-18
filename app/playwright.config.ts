@@ -5,7 +5,7 @@ const baseURL = `http://localhost:${port}`;
 
 export default defineConfig({
   testDir: './tests/e2e',
-  testMatch: '**/*.spec.js',
+  testMatch: '**/*.spec.ts',
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
   use: {
@@ -17,6 +17,6 @@ export default defineConfig({
     command: `npm run preview -- --port ${port} --strictPort`,
     url: baseURL,
     reuseExistingServer: false,
-    env: { GOAAL_DATA_DIR: '.test-data' }, // app/.test-data
+    env: { GOAAL_DATA_DIR: '.test-data' }, // relative to where Playwright runs: the repo root
   },
 });

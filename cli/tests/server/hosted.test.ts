@@ -1,40 +1,43 @@
 // The hosted site talking to this computer's goaal: CORS, pairing, settings, and that no
 // other site can read or write the workspace.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { once } from 'node:events';
-import { createAppHandler } from '../../server/app-server.ts';
+import { createAppHandler, type AppHandler } from '../../server/app-server.ts';
 import { createPairing, CODE_TTL_MS } from '../../server/pairing.ts';
 import { createSettings, DEFAULT_HOSTED_URL, validHostedUrl } from '../../server/settings.ts';
 
 const SITE = 'https://goals.example';
 
-async function fixture(t) {
+interface CallInit extends RequestInit { origin?: string; token?: string }
+
+async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'goaal hosted '));
   const directory = join(root, 'data');
   const distDirectory = join(root, 'dist');
   await mkdir(distDirectory, { recursive: true });
   await writeFile(join(distDirectory, 'index.html'), '<div id="app"></div>');
   await createSettings(directory).write({ hostedUrl: `${SITE}/app/` });
-  let handler;
+  let handler!: AppHandler;
   const server = createServer((req, res) => handler(req, res));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const { port } = server.address();
+  const { port } = server.address() as AddressInfo;
   handler = createAppHandler({ directory, distDirectory, port });
   t.after(async () => { server.closeAllConnections(); server.close(); await rm(root, { recursive: true, force: true }); });
-  const call = (path, { origin, token, ...init } = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
+  const call = (path: string, { origin, token, ...init }: CallInit = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
     ...init,
-    headers: { ...(origin && { Origin: origin }), ...(token && { Authorization: `Bearer ${token}` }), ...init.headers },
+    headers: { ...(origin && { Origin: origin }), ...(token && { Authorization: `Bearer ${token}` }), ...(init.headers as Record<string, string> | undefined) },
   });
   return { directory, port, call, pairing: createPairing(directory) };
 }
 
-async function pair(f) {
+async function pair(f: Awaited<ReturnType<typeof fixture>>): Promise<string> {
   const { code } = await f.pairing.createCode();
   const response = await f.call('/api/pair', { origin: SITE, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
   assert.equal(response.status, 200);
@@ -47,7 +50,7 @@ test('the hosted site needs a pairing token for data, and other sites are refuse
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('access-control-allow-origin'), SITE);
   assert.equal(preflight.headers.get('access-control-allow-private-network'), 'true');
-  assert.match(preflight.headers.get('access-control-allow-headers'), /Authorization/);
+  assert.match(preflight.headers.get('access-control-allow-headers')!, /Authorization/);
 
   const info = await f.call('/api/info', { origin: SITE });
   assert.equal(info.status, 200);
@@ -70,7 +73,7 @@ test('the hosted site needs a pairing token for data, and other sites are refuse
 test('a pairing code works once; the token reads and writes until goaal unpair', async t => {
   const f = await fixture(t);
   const { code } = await f.pairing.createCode();
-  const redeem = value => f.call('/api/pair', { origin: SITE, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: value }) });
+  const redeem = (value: string) => f.call('/api/pair', { origin: SITE, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: value }) });
   assert.equal((await redeem('WRONGCODE')).status, 403);
   const first = await redeem(code.toLowerCase().replace(/(.{4})/, '$1-'));
   assert.equal(first.status, 200, 'codes are case- and dash-insensitive');
@@ -107,7 +110,7 @@ test('the open setting is shared with the web app, but the hosted address is not
   const token = await pair(f);
   const read = await (await f.call('/api/settings', { origin: SITE, token })).json();
   assert.deepEqual(read, { open: 'local', hostedUrl: `${SITE}/app/` });
-  const put = (body, origin) => f.call('/api/settings', { origin, token: origin && token, method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const put = (body: Record<string, unknown>, origin?: string) => f.call('/api/settings', { origin, token: origin && token, method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await (await put({ open: 'hosted' }, SITE)).json()).open, 'hosted');
   assert.equal((await put({ open: 'sideways' })).status, 400);
   const changed = await (await put({ open: 'local', hostedUrl: 'https://evil.example/' })).json();
