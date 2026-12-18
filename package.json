@@ -24,15 +24,14 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "goaal": "./build/bin/goaal.js",
-    "goaal-mcp": "./build/server/mcp.js"
+    "goaal": "./build/cli/bin/goaal.js",
+    "goaal-mcp": "./build/cli/server/mcp.js"
   },
   "files": [
     "build/",
-    "THIRD_PARTY_NOTICES.md",
-    "public/licenses/",
     "dist/",
-    "protocol/"
+    "cli/protocol/",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22.12.0"
@@ -41,22 +40,22 @@
     "access": "public"
   },
   "scripts": {
-    "start": "node bin/goaal.ts",
-    "dev": "vite",
+    "start": "node cli/bin/goaal.ts",
+    "cli": "node cli/bin/goaal.ts",
+    "mcp": "node cli/server/mcp.ts",
+    "dev": "vite --config app/vite.config.ts",
+    "preview": "vite preview --config app/vite.config.ts",
     "build": "npm run build:web && npm run build:node",
-    "build:web": "vite build",
-    "build:binary": "npm run build:web && node scripts/build-binary.mjs",
-    "build:mcpb": "node scripts/build-mcpb.mjs",
-    "preview": "vite preview",
-    "test": "playwright test",
-    "test:server": "node --test tests/server/*.test.js",
-    "cli": "node bin/goaal.ts",
-    "mcp": "node server/mcp.ts",
+    "build:web": "vite build --config app/vite.config.ts",
+    "build:node": "rm -rf build && tsc -p cli/tsconfig.build.json",
+    "build:binary": "npm run build:web && node cli/scripts/build-binary.mjs",
+    "build:mcpb": "node cli/scripts/build-mcpb.mjs",
+    "typecheck": "vue-tsc --noEmit -p cli/tsconfig.json && vue-tsc --noEmit -p app/tsconfig.json",
+    "test": "playwright test -c app/playwright.config.ts",
+    "test:server": "node --test cli/tests/server/*.test.js",
     "check": "npm run typecheck && npm run test:server && npm run build && npm test",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run typecheck && npm run test:server",
-    "build:node": "rm -rf build && tsc -p tsconfig.build.json",
-    "typecheck": "vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.app.json"
+    "prepublishOnly": "npm run typecheck && npm run test:server"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

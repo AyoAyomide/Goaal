@@ -78,7 +78,7 @@ npm run test-emulator   # Firestore and Storage emulators; needs the Firebase CL
 Goaal's own sharing tests can run against a running relay:
 
 ```bash
-GOAAL_TEST_RELAY_URL=http://localhost:8000 node --test tests/server/sharing.test.js
+GOAAL_TEST_RELAY_URL=http://localhost:8000 node --test cli/tests/server/sharing.test.js
 ```
 
 ## Deploy to Cloud Run

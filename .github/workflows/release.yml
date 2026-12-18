@@ -32,7 +32,7 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # macOS binaries must be signed on macOS (scripts/build-binary.mjs).
+          # macOS binaries must be signed on macOS (cli/scripts/build-binary.mjs).
           - name: macOS
             os: macos-latest
             targets: bun-darwin-arm64 bun-darwin-x64
@@ -83,7 +83,7 @@ jobs:
           rm "$RUNNER_TEMP/certificate.p12"
           echo "GOAAL_CODESIGN_IDENTITY=$MACOS_SIGNING_IDENTITY" >> "$GITHUB_ENV"
       - name: Build binaries
-        run: for target in ${{ matrix.targets }}; do node scripts/build-binary.mjs --target "$target"; done
+        run: for target in ${{ matrix.targets }}; do node cli/scripts/build-binary.mjs --target "$target"; done
       - name: Notarize the macOS binaries
         if: runner.os == 'macOS' && env.APPLE_API_KEY_P8 != '' && env.GOAAL_CODESIGN_IDENTITY != ''
         env:
@@ -155,15 +155,15 @@ jobs:
         shell: bash
         run: |
           chmod +x release/goaal-* || true
-          node scripts/smoke-binary.mjs "release/${{ matrix.asset }}"
+          node cli/scripts/smoke-binary.mjs "release/${{ matrix.asset }}"
       - name: Test install.sh, update, and uninstall
         if: runner.os != 'Windows'
         run: |
           export HOME="$RUNNER_TEMP/home" SHELL=/bin/bash GOAAL_DOWNLOAD_URL="file://$PWD/release" GOAAL_APP_PORT=4398
           mkdir -p "$HOME"
-          sh public/install.sh
+          sh app/public/install.sh
           "$HOME/.local/bin/goaal" start --no-open
-          sh public/install.sh | tee update.log
+          sh app/public/install.sh | tee update.log
           grep -q 'Restarted the Goaal app' update.log
           "$HOME/.local/bin/goaal" uninstall --yes
           test ! -e "$HOME/.local/bin/goaal"
@@ -175,10 +175,10 @@ jobs:
           $env:GOAAL_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'goaal-bin'
           $env:GOAAL_APP_PORT = '4398'
           $env:GOAAL_NO_MODIFY_PATH = '1'
-          ./public/install.ps1
+          ./app/public/install.ps1
           $goaal = Join-Path $env:GOAAL_INSTALL_DIR 'goaal.exe'
           & $goaal start --no-open
-          $log = ./public/install.ps1 *>&1 | Out-String
+          $log = ./app/public/install.ps1 *>&1 | Out-String
           Write-Host $log
           if ($log -notmatch 'Restarted the Goaal app') { throw 'install.ps1 did not restart the running app' }
           & $goaal uninstall --yes

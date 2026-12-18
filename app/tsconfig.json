@@ -1,0 +1,13 @@
+{
+  // Type-checks the browser app (src/ and its .vue components) the way Vite bundles it:
+  // "Bundler" resolution, so packages such as PrimeVue (ESM files with CommonJS-style
+  // .d.ts) get their real default-export types. cli/tsconfig.json checks the Node side
+  // (cli/bin/, cli/server/, and the app/src/ modules they share) with Node's own resolution.
+  "extends": "../cli/tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["vite/client"]
+  },
+  "include": ["src", "src/**/*.vue"]
+}

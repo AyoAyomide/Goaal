@@ -36,7 +36,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Check the build points at the hosted address goaal opens
-        run: grep -q "DEFAULT_HOSTED_URL = 'https://goaal.app/'" server/settings.ts || { echo "DEFAULT_HOSTED_URL in server/settings.ts must be https://goaal.app/"; exit 1; }
+        run: grep -q "DEFAULT_HOSTED_URL = 'https://goaal.app/'" cli/server/settings.ts || { echo "DEFAULT_HOSTED_URL in cli/server/settings.ts must be https://goaal.app/"; exit 1; }
       - run: npm run build:web
       - name: Deploy to Cloudflare Pages
         run: npx -y wrangler@4 pages deploy dist --project-name=goaal --branch=main --commit-dirty=true
