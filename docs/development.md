@@ -150,8 +150,8 @@ git push --follow-tags
 
 `.github/workflows/release.yml` builds every binary and the `.mcpb`, smoke-tests the
 binaries and both installers on Linux, macOS, and Windows, then publishes a GitHub
-Release with `SHA256SUMS`. `.github/workflows/pages.yml` deploys the hosted web app to
-GitHub Pages (enable Pages with source "GitHub Actions" once). The install scripts
+Release with `SHA256SUMS`. `.github/workflows/site.yml` deploys the hosted web app to
+Cloudflare Pages at goaal.app (setup steps are at the top of that file). The install scripts
 live in `public/`, so they are served by the hosted site too.
 
 ## Share relay service
