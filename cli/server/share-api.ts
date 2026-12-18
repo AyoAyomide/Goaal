@@ -1,0 +1,53 @@
+// /api/shares for the web app: list shared goals, share, join, stop, and leave.
+// Same-origin only, like the workspace API; links include keys, so they are never cached.
+import { isPaired } from './trusted-requests.ts';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createWorkspaceRepository } from './workspace-repository.ts';
+import { createShares } from './share-sync.ts';
+
+const MAX_BODY = 16 * 1024;
+
+export function createShareApi({ directory }: { directory?: string }) {
+  const shares = createShares(createWorkspaceRepository(directory));
+
+  function reply(res: ServerResponse, status: number, value: unknown): void {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.end(JSON.stringify(value));
+  }
+
+  const crossSite = (req: IncomingMessage): boolean => {
+    if (isPaired(req)) return false;
+    const origin = req.headers.origin;
+    try { return !!origin && new URL(origin).host !== req.headers.host; }
+    catch { return true; }
+  };
+
+  return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    try {
+      if (req.method === 'GET') return reply(res, 200, await shares.status());
+      if (req.method !== 'POST') return reply(res, 405, { error: 'Use GET or POST.' });
+      if (crossSite(req)) return reply(res, 403, { error: 'Origin not allowed.' });
+      if (!req.headers['content-type']?.startsWith('application/json')) return reply(res, 415, { error: 'JSON required.' });
+      let length = 0;
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        length += chunk.length;
+        if (length > MAX_BODY) return reply(res, 413, { error: 'Request too large.' });
+        chunks.push(chunk);
+      }
+      // A body that is not an object fails below and is answered with 400, as before.
+      let body: Record<string, unknown>;
+      try { body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>; }
+      catch { return reply(res, 400, { error: 'Invalid JSON.' }); }
+      const text = (value: unknown): string => (typeof value === 'string' && value.length <= 4096 ? value : '');
+      if (body.action === 'create') return reply(res, 200, await shares.share(text(body.tabId), text(body.relay) || undefined));
+      if (body.action === 'join') return reply(res, 200, await shares.join(text(body.link)));
+      if (body.action === 'stop') return reply(res, 200, await shares.stop(text(body.tabId)));
+      if (body.action === 'leave') return reply(res, 200, await shares.leave(text(body.tabId)));
+      if (body.action === 'dismiss') return reply(res, 200, await shares.dismissNotices());
+      return reply(res, 400, { error: 'Unknown action.' });
+    } catch (error) {
+      reply(res, 400, { error: (error as Error).message });
+    }
+  };
+}

@@ -1,0 +1,37 @@
+// Web app entry: Vue 3 + PrimeVue bootstrap. All app logic lives in src/app/ (see store.ts).
+import { createApp } from 'vue';
+import PrimeVue from 'primevue/config';
+import ToastService from 'primevue/toastservice';
+import ConfirmationService from 'primevue/confirmationservice';
+import Tooltip from 'primevue/tooltip';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/inter/latin-700.css';
+import './styles/app.css';
+import App from './App.vue';
+import { GoaalPreset } from './app/preset.ts';
+import { installAgentApi, removeDevelopmentWorkers, startApp } from './app/boot.ts';
+
+async function main(): Promise<void> {
+    if (await removeDevelopmentWorkers()) return;
+    // As before, the agent API is available before the first file sync finishes.
+    installAgentApi();
+    const app = createApp(App);
+    app.use(PrimeVue, {
+        theme: {
+            preset: GoaalPreset,
+            options: {
+                darkModeSelector: '.dark',
+                cssLayer: { name: 'primevue', order: 'tailwind-base, primevue, tailwind-utilities' },
+            },
+        },
+    });
+    app.use(ToastService);
+    app.use(ConfirmationService);
+    app.directive('tooltip', Tooltip);
+    app.mount('#app');
+    await startApp();
+}
+
+void main();

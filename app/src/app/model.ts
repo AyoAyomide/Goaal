@@ -1,0 +1,479 @@
+// Pure data helpers for the web app: types, ID generation, deadlines, progress, tree layout
+// and card themes. Nothing here touches the DOM or app state; the store (store.ts), the agent
+// API (agent.ts) and Vue components all build on these. Moved unchanged from the legacy
+// src/main.ts, except that the layout no longer writes `_subtreeWidth` onto nodes (it keeps
+// the widths in a local map so it can run inside a Vue `computed`).
+import { MAX_NOTES_LENGTH, formatNotes, parseNotes, combinedProgress, setAllChecks } from '../task-notes.ts';
+import type { NoteItem } from '../task-notes.ts';
+import { cloneAttachments } from '../attachments.ts';
+import { isSafeId } from '../short-ids.ts';
+import { TEMPLATES } from '../templates.ts';
+import type { Attachment, GoalNode, Tab, Viewport, Workspace } from '../types.ts';
+
+export type { NoteItem };
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+// The app keeps progress figures on each node (recomputed after every change).
+export interface AppNode extends GoalNode {
+    children?: AppNode[];
+    _progress?: number;
+    _completedLeaves?: number;
+    _totalLeaves?: number;
+}
+
+// Each tab's camera remembers whether it has been fitted to the tree yet.
+export interface AppViewport extends Viewport {
+    initialized?: boolean;
+}
+
+export interface AppTab extends Tab {
+    tree: AppNode;
+    viewport: AppViewport;
+}
+
+export interface AppWorkspace extends Workspace {
+    tabs: AppTab[];
+}
+
+// A tree to copy with fresh IDs: a template, an imported goal, or an existing node.
+export interface CloneSource {
+    title: string;
+    notes?: string;
+    attachments?: Attachment[];
+    completed?: boolean;
+    collapsed?: boolean;
+    deadline?: string | null;
+    children?: CloneSource[];
+}
+
+// A backup file or import_workspace payload: a whole workspace or a single goal tree.
+export type ImportPayload = Partial<CloneSource> & { workspace?: AppWorkspace };
+
+export interface FoundNode {
+    node: AppNode;
+    parent: AppNode | null;
+}
+
+export interface ProgressStats {
+    progress: number;
+    completedLeaves: number;
+    totalLeaves: number;
+}
+
+export type TemplateKey = keyof typeof TEMPLATES;
+export const TEMPLATE_TREES: Record<string, CloneSource> = TEMPLATES;
+// The templates offered in the "New goal" dialog, in the legacy order.
+export const TEMPLATE_KEYS: TemplateKey[] = ['blank', 'webapp', 'skill', 'fitness'];
+
+export function isGoalTree(value: ImportPayload): value is ImportPayload & CloneSource {
+    return Boolean(value.title);
+}
+
+// ---------------------------------------------------------------------------
+// Layout constants (logical pixels) — identical to the legacy app.
+// ---------------------------------------------------------------------------
+export const NODE_WIDTH = 240;
+export const NODE_HEIGHT = 184;
+export const SIBLING_GAP = 36;
+export const LEVEL_GAP = 84;
+export const TOP_OFFSET = 144; // Accounts for floating header + multi-goal tab bar
+export const MIN_SCALE = 0.25;
+export const MAX_SCALE = 2.2;
+export const ZOOM_STEP = 0.15;
+
+// ---------------------------------------------------------------------------
+// IDs and cloning
+// ---------------------------------------------------------------------------
+
+export function generateId(): string {
+    return 'node_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+}
+
+export function cloneWithFreshIds(node: CloneSource): AppNode {
+    return {
+        id: generateId(),
+        title: node.title,
+        ...(node.notes ? { notes: String(node.notes).slice(0, MAX_NOTES_LENGTH) } : {}),
+        ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments) } : {}),
+        completed: Boolean(node.completed),
+        collapsed: Boolean(node.collapsed),
+        deadline: node.deadline || null,
+        children: (node.children || []).map(cloneWithFreshIds)
+    };
+}
+
+export function createTabObject(tree: AppNode, setInitialized = false): AppTab {
+    return {
+        id: 'tab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+        tree,
+        viewport: {
+            x: 0,
+            y: 0,
+            scale: 1,
+            initialized: setInitialized
+        }
+    };
+}
+
+// Imported backups come from outside the app: refuse IDs that are not plain tokens.
+export function validateTreeIds(tab: AppTab): void {
+    const walk = (node: AppNode, depth: number) => {
+        if (!node || typeof node !== 'object' || depth > 100 || !isSafeId(node.id)) throw new Error('Backup contains an invalid task ID.');
+        (Array.isArray(node.children) ? node.children : []).forEach(child => walk(child, depth + 1));
+    };
+    if (!tab || !isSafeId(tab.id)) throw new Error('Backup contains an invalid goal ID.');
+    walk(tab.tree, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Deadlines
+// ---------------------------------------------------------------------------
+
+export function normalizeDeadline(value: string | null | undefined): string | null {
+    if (!value) return null;
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toISOString();
+}
+
+export interface Countdown {
+    iso: string;
+    isOverdue: boolean;
+    diffMs: number;
+    // "3d 4h 5m left" / "Overdue by 2h 3m 4s"
+    label: string;
+    // "3d 4h" / "-2h"
+    compactLabel: string;
+    // Tailwind classes for the countdown badge (indigo, amber within 24h, rose when overdue).
+    badgeClass: string;
+}
+
+export function formatCountdown(deadlineIso: string | null | undefined, nowMs = Date.now()): Countdown | null {
+    const iso = normalizeDeadline(deadlineIso);
+    if (!iso) return null;
+    const targetMs = new Date(iso).getTime();
+    const diffMs = targetMs - nowMs;
+    const isOverdue = diffMs < 0;
+    const absMs = Math.abs(diffMs);
+
+    const totalSeconds = Math.floor(absMs / 1000);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    let summary = '';
+    if (days > 0) {
+        summary = `${days}d ${hours}h ${minutes}m`;
+    } else if (hours > 0) {
+        summary = `${hours}h ${minutes}m ${seconds}s`;
+    } else {
+        summary = `${minutes}m ${seconds}s`;
+    }
+
+    let badgeClass = 'bg-indigo-50 dark:bg-indigo-500/10/80 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800';
+    if (isOverdue) {
+        badgeClass = 'bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
+    } else if (diffMs <= 86400000) {
+        badgeClass = 'bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+    }
+
+    return {
+        iso,
+        isOverdue,
+        diffMs,
+        label: isOverdue ? `Overdue by ${summary}` : `${summary} left`,
+        compactLabel: isOverdue ? `-${days > 0 ? days + 'd' : hours + 'h'}` : `${days > 0 ? days + 'd ' + hours + 'h' : hours + 'h ' + minutes + 'm'}`,
+        badgeClass
+    };
+}
+
+// Value for an <input type="datetime-local"> showing the deadline in local time ('' if none).
+export function toDatetimeLocalValue(isoString: string | null | undefined): string {
+    const iso = normalizeDeadline(isoString);
+    if (!iso) return '';
+    const d = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// The live preview line of the deadline dialog, for the value typed into its input.
+export function deadlinePreview(value: string | null | undefined, nowMs = Date.now()): { text: string; className: string } {
+    const cd = formatCountdown(value, nowMs);
+    if (!cd) {
+        return {
+            text: 'No deadline set',
+            className: 'text-[11px] font-mono bg-slate-50 dark:bg-neutral-800 border border-slate-200/80 dark:border-neutral-700/80 rounded-xl px-3 py-2 text-slate-500 dark:text-neutral-400',
+        };
+    }
+    return {
+        text: `${cd.label} • ${new Date(cd.iso).toLocaleString()}`,
+        className: `text-[11px] font-mono font-semibold rounded-xl px-3 py-2 border ${cd.badgeClass}`,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Tree queries and progress
+// ---------------------------------------------------------------------------
+
+// Fills in _progress/_completedLeaves/_totalLeaves on every node, and sets `completed` on
+// nodes whose progress comes from sub-tasks or checkboxes. Mutates the tree.
+export function computeProgress(node: AppNode): ProgressStats {
+    const children = node.children || [];
+    let completedLeaves = 0;
+    let totalLeaves = 0;
+    const childProgresses = children.map((child) => {
+        const childStats = computeProgress(child);
+        completedLeaves += childStats.completedLeaves;
+        totalLeaves += childStats.totalLeaves;
+        return childStats.progress;
+    });
+
+    // Sub-tasks and ticked checkboxes both count; a task with neither uses its own flag.
+    const combined = combinedProgress(node, childProgresses);
+    const progress = combined ?? (node.completed ? 100 : 0);
+    if (node._progress !== progress) node._progress = progress;
+    if (combined !== null && node.completed !== (progress === 100)) node.completed = progress === 100;
+    if (!children.length) {
+        completedLeaves = progress === 100 ? 1 : 0;
+        totalLeaves = 1;
+    }
+    if (node._completedLeaves !== completedLeaves) node._completedLeaves = completedLeaves;
+    if (node._totalLeaves !== totalLeaves) node._totalLeaves = totalLeaves;
+    return { progress, completedLeaves, totalLeaves };
+}
+
+export function findNodeAndParent(root: AppNode | null | undefined, targetId: string | null | undefined, parent: AppNode | null = null): FoundNode | null {
+    if (!root) return null;
+    if (root.id === targetId) {
+        return { node: root, parent };
+    }
+    for (const child of root.children || []) {
+        const res = findNodeAndParent(child, targetId, root);
+        if (res) return res;
+    }
+    return null;
+}
+
+// Marks a node and everything under it done or open, ticking/clearing all their checkboxes.
+export function setSubtreeCompletion(node: AppNode, completed: boolean): void {
+    node.completed = completed;
+    if (node.notes) node.notes = setAllChecks(node.notes, completed);
+    node._progress = completed ? 100 : 0;
+    for (const child of node.children || []) {
+        setSubtreeCompletion(child, completed);
+    }
+}
+
+export function countDescendants(node: AppNode): number {
+    let count = 0;
+    for (const child of node.children || []) {
+        count += 1 + countDescendants(child);
+    }
+    return count;
+}
+
+// The text copied by a task editor's "Copy" button.
+export function describeNode(tab: AppTab, nodeId: string): string {
+    const found = findNodeAndParent(tab.tree, nodeId);
+    if (!found) return '';
+    const { node, parent } = found;
+    const pct = node._progress ?? 0;
+    const children = node.children || [];
+    const lines = [
+        `Task: ${node.title}`,
+        `ID: ${node.shortId}`,
+        `Status: ${pct === 100 ? 'Done' : 'Open'} (${pct}%)`,
+        `Goal: ${tab.tree.title} (${tab.tree.shortId})`,
+    ];
+    if (parent) lines.push(`Parent: ${parent.title} (${parent.shortId})`);
+    const items = parseNotes(node.notes);
+    if (items.length) {
+        lines.push('Notes:');
+        for (const item of formatNotes(items).split('\n')) lines.push(`  ${item}`);
+    }
+    if (children.length) {
+        lines.push(`Sub-tasks (${children.length}):`);
+        for (const child of children) {
+            lines.push(`  - [${(child._progress ?? 0) === 100 ? 'x' : ' '}] ${child.title} (${child.shortId})`);
+        }
+    }
+    return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Layout engine: recursive subtree widths for an overlap-free top-down tree.
+// ---------------------------------------------------------------------------
+
+export interface PositionedNode {
+    node: AppNode;
+    x: number;
+    y: number;
+    depth: number;
+}
+
+export interface Connector {
+    // Stable key for v-for: "<parentId>-><childId>".
+    key: string;
+    // SVG path data: a cubic bezier from the bottom centre of the parent to the top centre of the child.
+    d: string;
+    // True when the child is 100% done; draw it with stroke '#6366f1', else 'var(--connector-color)'.
+    done: boolean;
+    stroke: string;
+}
+
+export interface TreeLayout {
+    nodes: PositionedNode[];
+    connectors: Connector[];
+    // Size for the connectors <svg> (legacy: max extent + 80).
+    width: number;
+    height: number;
+    // Bounding box of all cards, in world coordinates.
+    bounds: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+function childrenShown(node: AppNode): AppNode[] {
+    return (!node.collapsed && Array.isArray(node.children)) ? node.children : [];
+}
+
+function measureSubtree(node: AppNode, widths: Map<AppNode, number>): number {
+    const children = childrenShown(node);
+    if (children.length === 0) {
+        widths.set(node, NODE_WIDTH);
+        return NODE_WIDTH;
+    }
+    let total = 0;
+    children.forEach((child, idx) => {
+        total += measureSubtree(child, widths);
+        if (idx > 0) total += SIBLING_GAP;
+    });
+    const width = Math.max(NODE_WIDTH, total);
+    widths.set(node, width);
+    return width;
+}
+
+function layoutSubtree(node: AppNode, leftX: number, topY: number, depth: number, positioned: PositionedNode[], widths: Map<AppNode, number>): PositionedNode[] {
+    measureSubtree(node, widths);
+    const x = leftX + (widths.get(node)! - NODE_WIDTH) / 2;
+    const y = topY;
+    positioned.push({ node, x, y, depth });
+
+    const children = childrenShown(node);
+    if (children.length > 0) {
+        let childrenSpan = 0;
+        children.forEach((child, idx) => {
+            childrenSpan += widths.get(child) || NODE_WIDTH;
+            if (idx > 0) childrenSpan += SIBLING_GAP;
+        });
+
+        let cursorX = (x + NODE_WIDTH / 2) - (childrenSpan / 2);
+        const childTopY = y + NODE_HEIGHT + LEVEL_GAP;
+
+        for (const child of children) {
+            const cw = widths.get(child) || NODE_WIDTH;
+            layoutSubtree(child, cursorX, childTopY, depth + 1, positioned, widths);
+            cursorX += cw + SIBLING_GAP;
+        }
+    }
+
+    return positioned;
+}
+
+// Positions every visible card (collapsed branches hide their children) and the connectors
+// between them. Pure: safe to call from a Vue computed.
+export function layoutTree(root: AppNode): TreeLayout {
+    const positioned = layoutSubtree(root, 0, 0, 0, [], new Map());
+    const posMap = new Map<string, PositionedNode>();
+    let maxX = NODE_WIDTH;
+    let maxY = NODE_HEIGHT;
+    let minX = Infinity, bMaxX = -Infinity, minY = Infinity, bMaxY = -Infinity;
+    for (const item of positioned) {
+        posMap.set(item.node.id, item);
+        maxX = Math.max(maxX, item.x + NODE_WIDTH);
+        maxY = Math.max(maxY, item.y + NODE_HEIGHT);
+        minX = Math.min(minX, item.x);
+        bMaxX = Math.max(bMaxX, item.x + NODE_WIDTH);
+        minY = Math.min(minY, item.y);
+        bMaxY = Math.max(bMaxY, item.y + NODE_HEIGHT);
+    }
+    if (!Number.isFinite(minX)) {
+        minX = 0; bMaxX = NODE_WIDTH; minY = 0; bMaxY = NODE_HEIGHT;
+    }
+
+    const connectors: Connector[] = [];
+    for (const item of positioned) {
+        if (item.node.collapsed) continue;
+        const startX = item.x + NODE_WIDTH / 2;
+        const startY = item.y + NODE_HEIGHT;
+        for (const child of item.node.children || []) {
+            const childPos = posMap.get(child.id);
+            if (!childPos) continue;
+            const endX = childPos.x + NODE_WIDTH / 2;
+            const endY = childPos.y;
+            const midY = (startY + endY) / 2;
+            const done = child._progress === 100;
+            connectors.push({
+                key: `${item.node.id}->${child.id}`,
+                d: `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`,
+                done,
+                stroke: done ? '#6366f1' : 'var(--connector-color)',
+            });
+        }
+    }
+
+    return {
+        nodes: positioned,
+        connectors,
+        width: maxX + 80,
+        height: maxY + 80,
+        bounds: { minX, minY, maxX: bMaxX, maxY: bMaxY },
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Card theme by depth
+// ---------------------------------------------------------------------------
+
+export interface DepthTheme {
+    // Classes for the small label badge at the top of the card.
+    badge: string;
+    label: 'MAIN GOAL' | 'MILESTONE' | 'TASK';
+    // Classes for the card border.
+    border: string;
+    // Class for the progress bar fill.
+    bar: string;
+}
+
+export function getDepthTheme(depth: number): DepthTheme {
+    if (depth === 0) {
+        return {
+            badge: 'bg-indigo-600 text-white',
+            label: 'MAIN GOAL',
+            border: 'border-indigo-300 dark:border-indigo-500 ring-2 ring-indigo-500/15',
+            bar: 'bg-indigo-600'
+        };
+    }
+    if (depth === 1) {
+        return {
+            badge: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
+            label: 'MILESTONE',
+            border: 'border-indigo-200 dark:border-indigo-500/40',
+            bar: 'bg-indigo-500'
+        };
+    }
+    return {
+        badge: 'bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-neutral-200',
+        label: 'TASK',
+        border: 'border-slate-200 dark:border-neutral-700',
+        bar: 'bg-indigo-400'
+    };
+}
+
+// Collapses line breaks in a single-line editor field (task title, note item), as the legacy
+// editor did on every keystroke.
+export function singleLine(value: string): string {
+    return value.replace(/\s*\r?\n\s*/g, ' ');
+}

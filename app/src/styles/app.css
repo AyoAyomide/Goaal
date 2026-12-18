@@ -1,0 +1,62 @@
+@layer tailwind-base, primevue, tailwind-utilities;
+
+@layer tailwind-base {
+    @tailwind base;
+}
+
+@layer tailwind-utilities {
+    @tailwind components;
+    @tailwind utilities;
+}
+
+
+body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+:root {
+    --connector-color: #cbd5e1;
+}
+
+:root.dark {
+    --connector-color: #525252;
+}
+
+.dark #viewport {
+    background-color: #171717;
+    background-image: radial-gradient(#404040 1.2px, transparent 0);
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+    color: #a3a3a3;
+}
+
+/* Dot-grid 2D canvas background */
+#viewport {
+    background-color: #f8fafc;
+    background-image: radial-gradient(#cbd5e1 1.2px, transparent 0);
+    background-size: 24px 24px;
+    cursor: grab;
+}
+
+#viewport:active {
+    cursor: grabbing;
+}
+
+/* Transform origin at top-left for exact screen-to-world math */
+#world {
+    transform-origin: 0 0;
+    will-change: transform;
+}
+
+/* Keep floating controls clear of notches and home indicators (viewport-fit=cover). */
+.fixed.bottom-4 { bottom: calc(1rem + env(safe-area-inset-bottom)); }
+.fixed.bottom-4.left-4 { left: calc(1rem + env(safe-area-inset-left)); }
+.fixed.bottom-4.right-4 { right: calc(1rem + env(safe-area-inset-right)); }
+button, select, label { touch-action: manipulation; }
+@media (display-mode: standalone) {
+    body { overscroll-behavior: none; }
+}
+
+/* Header, tab strip and "More options" menu styles live in src/components/shell/AppHeader.vue. */

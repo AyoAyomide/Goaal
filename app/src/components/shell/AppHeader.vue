@@ -1,0 +1,555 @@
+<!--
+  Floating workspace header: the browser / VS Code style goal tab strip (#tabs-container),
+  the title row (h1 'Goaal', progress, share and deadline chips) and the "More options" menu.
+  The menu stays a <details id="workspace-menu"> because tests open it via its <summary>.
+-->
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import Button from 'primevue/button';
+import { CalendarClock, Download, Ellipsis, Globe, Laptop, Link, Moon, Plus, Smartphone, Sun, Terminal, Upload, Users, X } from '@lucide/vue';
+import {
+    activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportWorkspaceFile,
+    importWorkspaceFile, isDark, moveTabBy, openDeadlineDialog, openDialog, rootCountdown, selectTab,
+    startRenameTab, state, toggleTheme,
+} from '../../app/store.ts';
+import { installApp, installLabel, pwaBadge, showInstallButton } from '../../app/pwa.ts';
+import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
+import { OPEN_LABELS, openPreference, toggleOpenPreference } from '../../app/open-preference.ts';
+
+const tabs = computed(() => state.workspace.tabs);
+const activeId = computed(() => state.workspace.activeTabId ?? state.workspace.tabs[0]?.id);
+
+const tabsContainer = ref<HTMLElement | null>(null);
+const menu = ref<HTMLDetailsElement | null>(null);
+const importInput = ref<HTMLInputElement | null>(null);
+
+function selectButton(tabId: string): HTMLElement | null {
+    return tabsContainer.value?.querySelector<HTMLElement>(`[data-select-tab="${CSS.escape(tabId)}"]`) ?? null;
+}
+
+// ---------------------------------------------------------------- tab selection & keyboard
+
+function onTabClick(event: MouseEvent, tabId: string): void {
+    const target = event.target as Element;
+    if (target.closest('[data-close-tab]') || target.closest('[data-tab-rename]')) return;
+    selectTab(tabId);
+}
+
+function onTabKeydown(event: KeyboardEvent, tabId: string): void {
+    if (!(event.target as Element).matches('[data-select-tab]')) return;
+    const list = state.workspace.tabs;
+    const index = list.findIndex(tab => tab.id === tabId);
+    if (event.altKey && event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault();
+        if (moveTabBy(tabId, event.key === 'ArrowRight' ? 1 : -1)) {
+            void nextTick(() => selectButton(tabId)?.focus());
+        }
+        return;
+    }
+    let nextIndex: number;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % list.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + list.length) % list.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = list.length - 1;
+    else return;
+    event.preventDefault();
+    const nextId = list[nextIndex].id;
+    selectTab(nextId);
+    void nextTick(() => selectButton(nextId)?.focus());
+}
+
+// Keep the active tab visible when the strip overflows.
+watch(activeId, () => {
+    void nextTick(() => {
+        const id = activeId.value;
+        if (!id) return;
+        tabsContainer.value
+            ?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`)
+            ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+});
+
+// A vertical mouse wheel scrolls the overflowing strip sideways.
+function onStripWheel(event: WheelEvent): void {
+    const el = tabsContainer.value;
+    if (!el || el.scrollWidth <= el.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    el.scrollLeft += event.deltaY;
+    event.preventDefault();
+}
+
+// ---------------------------------------------------------------- rename
+
+function onTabDblclick(event: MouseEvent, tabId: string): void {
+    if ((event.target as Element).closest('[data-close-tab]')) return;
+    startRenameTab(tabId);
+    void nextTick(() => {
+        const input = tabsContainer.value?.querySelector<HTMLInputElement>(`[data-tab-rename="${CSS.escape(tabId)}"]`);
+        input?.focus();
+        input?.select();
+    });
+}
+
+function commitRename(tabId: string, event: Event): void {
+    // Enter / Escape already ended the rename; the blur that follows must not commit again.
+    if (state.ui.editingTabId !== tabId) return;
+    commitRenameTab(tabId, (event.target as HTMLInputElement).value);
+}
+
+function onRenameKeydown(event: KeyboardEvent, tabId: string): void {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        commitRename(tabId, event);
+        void nextTick(() => selectButton(tabId)?.focus());
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelRenameTab();
+        void nextTick(() => selectButton(tabId)?.focus());
+    }
+}
+
+// ---------------------------------------------------------------- drag to reorder
+
+const draggedTabId = ref<string | null>(null);
+const dropMarker = ref<{ id: string; after: boolean } | null>(null);
+
+function onDragStart(event: DragEvent, tabId: string): void {
+    if (state.ui.editingTabId === tabId) { event.preventDefault(); return; }
+    draggedTabId.value = tabId;
+    if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', tabId);
+    }
+}
+
+function onDragEnd(): void {
+    draggedTabId.value = null;
+    dropMarker.value = null;
+}
+
+function onDragOver(event: DragEvent, tabId: string): void {
+    if (!draggedTabId.value || draggedTabId.value === tabId) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    dropMarker.value = { id: tabId, after: event.clientX > rect.left + rect.width / 2 };
+}
+
+function onDragLeave(event: DragEvent, tabId: string): void {
+    const el = event.currentTarget as HTMLElement;
+    if (!el.contains(event.relatedTarget as Node | null) && dropMarker.value?.id === tabId) dropMarker.value = null;
+}
+
+function onDrop(event: DragEvent, tabId: string): void {
+    const dragged = draggedTabId.value;
+    if (!dragged || dragged === tabId) return;
+    event.preventDefault();
+    const after = dropMarker.value?.id === tabId ? dropMarker.value.after : false;
+    draggedTabId.value = null;
+    dropMarker.value = null;
+    dropTab(dragged, tabId, after);
+}
+
+function tabClasses(tabId: string): Record<string, boolean> {
+    return {
+        'is-active': tabId === activeId.value,
+        'is-dragging': tabId === draggedTabId.value,
+        'drop-before': dropMarker.value?.id === tabId && !dropMarker.value.after,
+        'drop-after': dropMarker.value?.id === tabId && dropMarker.value.after,
+    };
+}
+
+// ---------------------------------------------------------------- "More options" menu
+
+function closeMenu(focusToggle = false): void {
+    const el = menu.value;
+    if (!el?.open) return;
+    el.open = false;
+    if (focusToggle) el.querySelector('summary')?.focus();
+}
+
+// Any menu button closes the menu (its action still runs).
+function onMenuClick(event: MouseEvent): void {
+    if ((event.target as Element).closest('button')) closeMenu();
+}
+
+function onDocumentClick(event: MouseEvent): void {
+    if (menu.value && !menu.value.contains(event.target as Node | null)) closeMenu();
+}
+
+function onDocumentKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && menu.value?.open) closeMenu(true);
+}
+
+onMounted(() => {
+    document.addEventListener('click', onDocumentClick);
+    document.addEventListener('keydown', onDocumentKeydown);
+});
+onBeforeUnmount(() => {
+    document.removeEventListener('click', onDocumentClick);
+    document.removeEventListener('keydown', onDocumentKeydown);
+});
+
+function chooseImport(): void {
+    importInput.value?.click();
+}
+
+function onImportChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) importWorkspaceFile(file);
+}
+
+const themeLabel = computed(() => isDark.value ? 'Light mode' : 'Dark mode');
+const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switch to dark mode');
+</script>
+
+<template>
+  <header class="app-header fixed top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-30 pointer-events-none">
+    <div class="workspace-header pointer-events-auto bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border border-slate-200/80 dark:border-neutral-700/80 shadow-sm rounded-2xl">
+      <div class="goal-tabs-row">
+        <div
+          id="tabs-container"
+          ref="tabsContainer"
+          role="tablist"
+          aria-label="Goals"
+          class="no-scrollbar"
+          @wheel="onStripWheel"
+        >
+          <div
+            v-for="tab in tabs"
+            :key="tab.id"
+            :data-tab-id="tab.id"
+            role="presentation"
+            :draggable="state.ui.editingTabId !== tab.id"
+            class="goal-tab"
+            :class="tabClasses(tab.id)"
+            @click="onTabClick($event, tab.id)"
+            @dblclick="onTabDblclick($event, tab.id)"
+            @keydown="onTabKeydown($event, tab.id)"
+            @dragstart="onDragStart($event, tab.id)"
+            @dragend="onDragEnd"
+            @dragover="onDragOver($event, tab.id)"
+            @dragleave="onDragLeave($event, tab.id)"
+            @drop="onDrop($event, tab.id)"
+          >
+            <input
+              v-if="state.ui.editingTabId === tab.id"
+              type="text"
+              :data-tab-rename="tab.id"
+              aria-label="Goal name"
+              :value="tab.tree.title"
+              class="goal-tab-rename"
+              @keydown="onRenameKeydown($event, tab.id)"
+              @blur="commitRename(tab.id, $event)"
+            >
+            <button
+              v-else
+              type="button"
+              role="tab"
+              :data-select-tab="tab.id"
+              :aria-selected="tab.id === activeId"
+              :tabindex="tab.id === activeId ? 0 : -1"
+              class="goal-tab-title"
+              :title="`${tab.tree.title} (Double-click to rename, drag or Alt+Shift+Arrow to move)`"
+            >{{ tab.tree.title }}</button>
+            <button
+              v-if="canCloseTabs"
+              type="button"
+              :data-close-tab="tab.id"
+              class="goal-tab-close"
+              :aria-label="`Close ${tab.tree.title}`"
+              title="Close goal tab"
+              @click.stop="closeTab(tab.id)"
+            >
+              <X class="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <button
+          id="btn-templates"
+          type="button"
+          aria-label="New goal"
+          title="New goal"
+          class="goal-tab-add"
+          @click="openDialog('templates')"
+        >
+          <Plus class="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
+        <div class="min-w-0 flex items-center gap-2 sm:gap-3">
+          <h1 class="text-sm font-semibold text-slate-800 dark:text-neutral-100">Goaal</h1>
+          <span id="header-stats" class="text-xs text-slate-500 dark:text-neutral-400 whitespace-nowrap">{{ activeStats.progress }}% complete</span>
+          <span
+            v-if="rootCountdown"
+            class="header-countdown hidden sm:inline-block text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap"
+            :class="rootCountdown.badgeClass"
+            :title="`Goal deadline: ${rootCountdown.label}`"
+          >{{ rootCountdown.compactLabel }}</span>
+          <span
+            id="share-indicator"
+            class="share-indicator truncate text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 whitespace-nowrap"
+            :hidden="!shareIndicator"
+            :title="shareIndicator?.title"
+          >{{ shareIndicator?.text }}</span>
+          <!-- #pwa-status-badge itself lives in AgentDialog; this is only a visible offline hint. -->
+          <span
+            v-if="!state.pwa.online"
+            class="header-offline whitespace-nowrap"
+            :class="pwaBadge.className"
+            :title="pwaBadge.title"
+          >{{ pwaBadge.text }}</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <details id="workspace-menu" ref="menu" class="relative" @click="onMenuClick">
+            <summary
+              aria-label="More options"
+              title="More options"
+              class="workspace-menu-toggle flex items-center justify-center w-9 h-9 rounded-xl text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800 cursor-pointer"
+            >
+              <Ellipsis class="w-4 h-4" aria-hidden="true" />
+            </summary>
+            <div class="workspace-menu-panel absolute right-0 top-full mt-2 w-52 p-1.5 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-lg z-10">
+              <Button
+                id="btn-theme"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                :aria-pressed="isDark"
+                :title="themeTitle"
+                @click="toggleTheme"
+              >
+                <Sun v-if="isDark" class="w-4 h-4" aria-hidden="true" />
+                <Moon v-else class="w-4 h-4" aria-hidden="true" />
+                <span id="theme-label">{{ themeLabel }}</span>
+              </Button>
+              <Button
+                id="btn-edit-deadline"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                title="Set or edit goal deadline"
+                @click="openDeadlineDialog"
+              >
+                <CalendarClock class="w-3.5 h-3.5" aria-hidden="true" /><span>Goal deadline</span>
+              </Button>
+              <Button
+                id="btn-agent-bridge"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                title="Open MCP JSON-RPC & CLI Agent Console"
+                @click="openDialog('agent')"
+              >
+                <Terminal class="w-3.5 h-3.5" aria-hidden="true" /><span>MCP / CLI</span>
+              </Button>
+              <Button
+                v-show="showInstallButton"
+                id="btn-pwa-install"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                title="Install Goaal on this device"
+                @click="installApp"
+              >
+                <Smartphone class="w-3.5 h-3.5" aria-hidden="true" /><span id="pwa-install-label">{{ installLabel }}</span>
+              </Button>
+              <Button
+                id="btn-share"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                title="Share this goal with people on other computers"
+                @click="openShare"
+              >
+                <Users class="w-3.5 h-3.5" aria-hidden="true" /><span>Share goal</span>
+              </Button>
+              <Button
+                id="btn-join-share"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                title="Add a goal someone shared with you"
+                @click="openJoin"
+              >
+                <Link class="w-3.5 h-3.5" aria-hidden="true" /><span>Join shared goal</span>
+              </Button>
+              <Button
+                id="btn-export"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                title="Export workspace or active goal as JSON"
+                @click="exportWorkspaceFile"
+              >
+                <Download class="w-3.5 h-3.5" aria-hidden="true" /><span>Export</span>
+              </Button>
+              <Button
+                id="btn-import"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                title="Import a workspace or goal JSON backup"
+                @click="chooseImport"
+              >
+                <Upload class="w-3.5 h-3.5" aria-hidden="true" /><span>Import</span>
+              </Button>
+              <Button
+                v-if="openPreference.value"
+                id="btn-open-preference"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                :title="`Which web app goaal start opens: the hosted site or this computer’s own copy. Both show the same goals. Click to switch to ${openPreference.value === 'hosted' ? OPEN_LABELS.local : OPEN_LABELS.hosted}.`"
+                @click="toggleOpenPreference"
+              >
+                <Globe v-if="openPreference.value === 'hosted'" class="w-3.5 h-3.5" aria-hidden="true" />
+                <Laptop v-else class="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Opens: {{ OPEN_LABELS[openPreference.value] }}</span>
+              </Button>
+              <input id="input-import" ref="importInput" type="file" accept=".json" class="hidden" @change="onImportChange">
+              <p class="px-3 py-2 text-[11px] text-slate-500 dark:text-neutral-400">Drag to pan · Scroll to zoom</p>
+            </div>
+          </details>
+        </div>
+      </div>
+      <p
+        id="save-status"
+        role="status"
+        aria-live="polite"
+        :data-state="state.ui.saveStatus.state"
+        class="px-4 pb-2 text-[11px]"
+        :class="state.ui.saveStatus.state === 'error' ? 'text-rose-700 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'"
+      >{{ state.ui.saveStatus.message }}</p>
+    </div>
+  </header>
+</template>
+
+<style>
+/* Keep the floating header clear of notches (viewport-fit=cover). */
+header.app-header {
+    top: calc(0.75rem + env(safe-area-inset-top));
+    left: calc(0.75rem + env(safe-area-inset-left));
+    right: calc(0.75rem + env(safe-area-inset-right));
+}
+@media (min-width: 640px) {
+    header.app-header {
+        top: calc(1rem + env(safe-area-inset-top));
+        left: calc(1rem + env(safe-area-inset-left));
+        right: calc(1rem + env(safe-area-inset-right));
+    }
+}
+
+/* Tab strip: scrollable without a visible scrollbar. */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* "More options" menu (a <details>). */
+.workspace-menu-toggle { list-style: none; }
+.workspace-menu-toggle::-webkit-details-marker { display: none; }
+.workspace-menu-panel { max-height: calc(100dvh - 100px); overflow-y: auto; }
+.workspace-menu-action.p-button {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-align: left;
+}
+.workspace-menu-action:focus-visible,
+.workspace-menu-toggle:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+#save-status[data-state="saved"] { display: none; }
+
+/* Browser / VS Code style goal tabs: a flush strip of square tabs with dividers. The
+   active tab takes the toolbar's colour and joins it, marked by an indigo top line;
+   inactive tabs show their close button on hover. */
+.workspace-header { --tab-surface: #fff; --tab-strip: #f1f5f9; --tab-line: #e2e8f0; --tab-hover: #e8edf3; }
+.dark .workspace-header { --tab-surface: #171717; --tab-strip: #0d0d0d; --tab-line: #262626; --tab-hover: #1c1c1c; }
+.goal-tabs-row {
+    display: flex;
+    align-items: stretch;
+    border-radius: 1rem 1rem 0 0;
+    overflow: hidden;
+    background: var(--tab-strip);
+    box-shadow: inset 0 -1px 0 var(--tab-line);
+}
+#tabs-container {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+}
+.goal-tab {
+    display: flex;
+    align-items: center;
+    flex: 0 1 200px;
+    min-width: 110px;
+    height: 38px;
+    padding: 0 6px 0 12px;
+    color: #64748b;
+    border-right: 1px solid var(--tab-line);
+    border-bottom: 1px solid var(--tab-line);
+    position: relative;
+}
+.goal-tab:not(.is-active):hover { background: var(--tab-hover); color: #334155; }
+.dark .goal-tab { color: #a3a3a3; }
+.dark .goal-tab:not(.is-active):hover { color: #e5e5e5; }
+.goal-tab.is-active {
+    background: var(--tab-surface);
+    color: #0f172a;
+    border-bottom-color: transparent;
+}
+.dark .goal-tab.is-active { color: #f5f5f5; }
+.goal-tab.is-active::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: #6366f1;
+}
+.goal-tab[draggable="true"] { cursor: grab; }
+.goal-tab.is-dragging { opacity: .45; }
+.goal-tab.drop-before { box-shadow: inset 2px 0 0 #6366f1; }
+.goal-tab.drop-after { box-shadow: inset -2px 0 0 #6366f1; }
+.goal-tab-title, .goal-tab-rename {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    font-size: 12px;
+    text-align: left;
+}
+.goal-tab-title {
+    height: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.goal-tab.is-active .goal-tab-title { font-weight: 500; }
+.goal-tab-rename { background: var(--tab-surface); border-radius: 4px; padding: 3px; outline: 1px solid #6366f1; }
+.goal-tab-close, .goal-tab-add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.goal-tab-close { width: 22px; height: 22px; margin-left: 4px; border-radius: 4px; }
+/* Like VS Code: close shows on the active tab, and on others when hovered or focused. */
+.goal-tab:not(.is-active) .goal-tab-close { opacity: 0; }
+.goal-tab:not(.is-active):hover .goal-tab-close,
+.goal-tab:not(.is-active):focus-within .goal-tab-close { opacity: 1; }
+.goal-tab-add { width: 38px; color: #64748b; border-bottom: 1px solid var(--tab-line); }
+.dark .goal-tab-add { color: #d4d4d4; }
+.goal-tab-close:hover, .goal-tab-add:hover { background: #94a3b833; }
+.goal-tab-title:focus-visible, .goal-tab-close:focus-visible, .goal-tab-add:focus-visible {
+    outline: 2px solid #6366f1;
+    outline-offset: -2px;
+}
+</style>

@@ -1,0 +1,208 @@
+name: Release
+
+# Push a tag such as v1.2.0 (matching package.json's version) to build the goaal binaries
+# and the Claude Desktop bundle, test them on each system, and publish a GitHub Release.
+# install.sh and install.ps1 download from the latest release.
+# Run it by hand (workflow_dispatch) to build and test without publishing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BUN_VERSION: 1.3.13
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # macOS binaries must be signed on macOS (cli/scripts/build-binary.ts).
+          - name: macOS
+            os: macos-latest
+            targets: bun-darwin-arm64 bun-darwin-x64
+          - name: Linux and Windows
+            os: ubuntu-latest
+            targets: bun-linux-x64 bun-linux-arm64 bun-windows-x64
+            mcpb: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Check the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json version $version"; exit 1; }
+      - run: npm ci
+      - run: npm run build:web
+      # Optional signing. Without these secrets, macOS binaries are signed ad hoc and the
+      # Windows binary is unsigned; both still install and run.
+      #   MACOS_CERTIFICATE_P12 (base64), MACOS_CERTIFICATE_PASSWORD, MACOS_SIGNING_IDENTITY
+      #     ("Developer ID Application: Name (TEAMID)"), and for notarization
+      #     APPLE_API_KEY_P8 (base64), APPLE_API_KEY_ID, APPLE_API_ISSUER
+      #   WINDOWS_CERTIFICATE_PFX (base64), WINDOWS_CERTIFICATE_PASSWORD
+      - name: Import the Developer ID certificate
+        if: runner.os == 'macOS' && env.MACOS_CERTIFICATE_P12 != ''
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -hex 16)"
+          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+          echo "GOAAL_CODESIGN_IDENTITY=$MACOS_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+      - name: Build binaries
+        run: for target in ${{ matrix.targets }}; do node cli/scripts/build-binary.ts --target "$target"; done
+      - name: Notarize the macOS binaries
+        if: runner.os == 'macOS' && env.APPLE_API_KEY_P8 != '' && env.GOAAL_CODESIGN_IDENTITY != ''
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          echo "$APPLE_API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/key.p8"
+          for binary in release/goaal-darwin-*; do
+            ditto -c -k "$binary" "$RUNNER_TEMP/notarize.zip"
+            xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$RUNNER_TEMP/key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          done
+          rm "$RUNNER_TEMP/key.p8"
+      - name: Sign the Windows binary
+        if: runner.os == 'Linux' && env.WINDOWS_CERTIFICATE_PFX != ''
+        env:
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          sudo apt-get install -y osslsigncode
+          echo "$WINDOWS_CERTIFICATE_PFX" | base64 --decode > "$RUNNER_TEMP/certificate.pfx"
+          osslsigncode sign -pkcs12 "$RUNNER_TEMP/certificate.pfx" -pass "$WINDOWS_CERTIFICATE_PASSWORD" \
+            -n Goaal -i https://github.com/AyoAyomide/Goaal -t http://timestamp.digicert.com \
+            -in release/goaal-windows-x64.exe -out release/goaal-windows-x64.signed.exe
+          mv release/goaal-windows-x64.signed.exe release/goaal-windows-x64.exe
+          rm "$RUNNER_TEMP/certificate.pfx"
+      - name: Build the Claude Desktop bundle
+        if: matrix.mcpb
+        run: npm run build:mcpb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          path: |
+            release/goaal-*
+            release/goaal.mcpb
+          if-no-files-found: error
+
+  test:
+    name: Test on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: goaal-linux-x64
+          - os: macos-latest
+            asset: goaal-darwin-arm64
+          - os: windows-latest
+            asset: goaal-windows-x64.exe
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - name: Write SHA256SUMS
+        shell: bash
+        run: node -e "const fs=require('fs'),c=require('crypto');fs.writeFileSync('release/SHA256SUMS',fs.readdirSync('release').filter(f=>f.startsWith('goaal')).map(f=>c.createHash('sha256').update(fs.readFileSync('release/'+f)).digest('hex')+'  '+f).join('\n')+'\n')"
+      - name: Smoke-test the binary
+        shell: bash
+        run: |
+          chmod +x release/goaal-* || true
+          node cli/scripts/smoke-binary.ts "release/${{ matrix.asset }}"
+      - name: Test install.sh, update, and uninstall
+        if: runner.os != 'Windows'
+        run: |
+          export HOME="$RUNNER_TEMP/home" SHELL=/bin/bash GOAAL_DOWNLOAD_URL="file://$PWD/release" GOAAL_APP_PORT=4398
+          mkdir -p "$HOME"
+          sh app/public/install.sh
+          "$HOME/.local/bin/goaal" start --no-open
+          sh app/public/install.sh | tee update.log
+          grep -q 'Restarted the Goaal app' update.log
+          "$HOME/.local/bin/goaal" uninstall --yes
+          test ! -e "$HOME/.local/bin/goaal"
+      - name: Test install.ps1, update, and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:GOAAL_DOWNLOAD_URL = "file:///" + ((Resolve-Path release).Path -replace '\\', '/')
+          $env:GOAAL_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'goaal-bin'
+          $env:GOAAL_APP_PORT = '4398'
+          $env:GOAAL_NO_MODIFY_PATH = '1'
+          ./app/public/install.ps1
+          $goaal = Join-Path $env:GOAAL_INSTALL_DIR 'goaal.exe'
+          & $goaal start --no-open
+          $log = ./app/public/install.ps1 *>&1 | Out-String
+          Write-Host $log
+          if ($log -notmatch 'Restarted the Goaal app') { throw 'install.ps1 did not restart the running app' }
+          & $goaal uninstall --yes
+          Start-Sleep -Seconds 5
+          if (Test-Path $goaal) { throw 'goaal.exe was not removed' }
+
+  publish:
+    name: Publish the release
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - name: Write SHA256SUMS
+        working-directory: release
+        run: sha256sum goaal-* goaal.mcpb > SHA256SUMS && cat SHA256SUMS
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "Goaal $GITHUB_REF_NAME" --generate-notes --verify-tag
