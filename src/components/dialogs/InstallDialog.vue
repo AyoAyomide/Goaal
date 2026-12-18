@@ -8,7 +8,7 @@ import { closeDialog, state } from '../../app/store.ts';
 import { installApp, installLabel, pwaStatusText, showInstallButton } from '../../app/pwa.ts';
 
 const visible = computed(() => state.ui.dialog === 'install');
-// Public files live under the site's base path (/Goaal/ on the hosted site).
+// Public files live under the site's base path (/ on goaal.app).
 const baseUrl = import.meta.env.BASE_URL;
 // The dialog only offers a button when the browser can show its own install prompt.
 const canInstall = computed(() => showInstallButton.value && state.pwa.canPrompt);

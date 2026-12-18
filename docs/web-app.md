@@ -4,7 +4,7 @@ Goaal's web app comes in two copies that show the same goals:
 
 - **This computer's copy** at [127.0.0.1:4317](http://127.0.0.1:4317), served by the
   `goaal` app itself. It works without internet, and needs no pairing.
-- **The hosted site** at [ayoayomide.github.io/Goaal](https://ayoayomide.github.io/Goaal/).
+- **The hosted site** at [goaal.app](https://goaal.app/).
   It always has the newest version of the app, but keeps no goals: it reads and saves
   them through the goaal app on your computer.
 

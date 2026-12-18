@@ -2,8 +2,8 @@ name: Deploy the hosted web app
 
 # Publishes the web app (plus install.sh and install.ps1) to GitHub Pages on every release
 # tag. The site holds no data: it talks to the goaal app on each visitor's computer.
-# One-time setup: Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
-# With a custom domain, set GOAAL_BASE to / below and DEFAULT_HOSTED_URL in server/settings.ts.
+# Served at https://goaal.app (custom domain; DNS on Cloudflare points at GitHub Pages).
+# One-time setup: Settings -> Pages -> Source: GitHub Actions, Custom domain: goaal.app.
 on:
   push:
     tags: ['v*']
@@ -29,14 +29,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Build the site for https://<owner>.github.io/<repo>/
-        run: npm run build:web
-        env:
-          GOAAL_BASE: /${{ github.event.repository.name }}/
       - name: Check the build points at the hosted address goaal opens
-        run: |
-          expected="https://$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]').github.io/${{ github.event.repository.name }}/"
-          grep -q "DEFAULT_HOSTED_URL = '$expected'" server/settings.ts || { echo "server/settings.ts DEFAULT_HOSTED_URL should be $expected"; exit 1; }
+        run: grep -q "DEFAULT_HOSTED_URL = 'https://goaal.app/'" server/settings.ts || { echo "DEFAULT_HOSTED_URL in server/settings.ts must be https://goaal.app/"; exit 1; }
+      - name: Build the site for https://goaal.app/
+        run: npm run build:web
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

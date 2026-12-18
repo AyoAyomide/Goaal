@@ -60,7 +60,7 @@ MCP server do not automatically load a `.env` file.
 | `GOAAL_DATA_DIR` | Source: `data/`; installed: `~/.goaal/` | Choose the workspace storage folder. |
 | `GOAAL_APP_PORT` | `4317` | Default web preview port; `--port` overrides it. |
 | `GOAAL_APP_SERVER` | Disabled | Set to `1` to opt into the older MCP-hosted preview. |
-| `GOAAL_HOSTED_URL` | `https://ayoayomide.github.io/Goaal/` | The hosted web app allowed to pair with this computer; overrides `goaal config set hosted-url`. |
+| `GOAAL_HOSTED_URL` | `https://goaal.app/` | The hosted web app allowed to pair with this computer; overrides `goaal config set hosted-url`. |
 | `GOAAL_CACHE_DIR` | OS cache folder | Where the `goaal` binary unpacks its web app. |
 | `GOAAL_VERSION`, `GOAAL_INSTALL_DIR`, `GOAAL_NO_MODIFY_PATH`, `GOAAL_DOWNLOAD_URL` | | Options for `install.sh` and `install.ps1`; see the top of each script. |
 | `PLAYWRIGHT_PORT` | `4175` | Port for the separate browser-test server. |

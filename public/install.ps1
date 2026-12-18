@@ -1,6 +1,6 @@
 # Install or update Goaal on Windows. No Node or npm needed.
 #
-#   irm https://raw.githubusercontent.com/AyoAyomide/Goaal/main/public/install.ps1 | iex
+#   irm https://goaal.app/install.ps1 | iex
 #
 # Options (environment variables):
 #   GOAAL_VERSION       a release such as 1.2.0 (default: the latest release)

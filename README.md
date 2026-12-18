@@ -9,13 +9,13 @@ share one workspace. No account, API key, or cloud service is needed.
 No Node.js needed. On macOS or Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/AyoAyomide/Goaal/main/public/install.sh | sh
+curl -fsSL https://goaal.app/install.sh | sh
 ```
 
 On Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/AyoAyomide/Goaal/main/public/install.ps1 | iex
+irm https://goaal.app/install.ps1 | iex
 ```
 
 The installer downloads the `goaal` program for your computer from the latest

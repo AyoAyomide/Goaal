@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install or update Goaal on macOS or Linux. No Node or npm needed.
 #
-#   curl -fsSL https://raw.githubusercontent.com/AyoAyomide/Goaal/main/public/install.sh | sh
+#   curl -fsSL https://goaal.app/install.sh | sh
 #
 # Options (environment variables):
 #   GOAAL_VERSION       a release such as 1.2.0 (default: the latest release)
@@ -21,7 +21,7 @@ fail() { printf 'goaal install: %s\n' "$*" >&2; exit 1; }
 case "$(uname -s)" in
   Darwin) os=darwin ;;
   Linux) os=linux ;;
-  MINGW*|MSYS*|CYGWIN*) fail "on Windows, run in PowerShell: irm https://raw.githubusercontent.com/$REPO/main/public/install.ps1 | iex" ;;
+  MINGW*|MSYS*|CYGWIN*) fail "on Windows, run in PowerShell: irm https://goaal.app/install.ps1 | iex" ;;
   *) fail "unsupported system: $(uname -s)" ;;
 esac
 case "$(uname -m)" in

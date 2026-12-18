@@ -7,7 +7,7 @@ import { join } from 'node:path';
 // The hosted web app. It holds no data: it talks to the goaal app on each user's computer.
 // To serve it from your own domain, change this (and the site's deploy workflow), or set
 // GOAAL_HOSTED_URL / `goaal config set hosted-url`.
-export const DEFAULT_HOSTED_URL = 'https://ayoayomide.github.io/Goaal/';
+export const DEFAULT_HOSTED_URL = 'https://goaal.app/';
 // Bump when the local API changes in a way the hosted app must know about. The hosted
 // app asks users to update goaal when their computer's version is older than it needs.
 export const API_VERSION = 1;

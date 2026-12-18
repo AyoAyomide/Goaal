@@ -4,7 +4,7 @@ import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
 import { workspaceStore } from './server/workspace-store.ts';
 
-// The hosted site is served from a sub-path (GOAAL_BASE=/Goaal/ on GitHub Pages);
+// The hosted site is served from a sub-path (GOAAL_BASE=/sub-path/);
 // goaal's own copy is served from /.
 const base = process.env.GOAAL_BASE || '/';
 
