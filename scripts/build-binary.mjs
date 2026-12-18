@@ -51,7 +51,7 @@ if (!existsSync(join(ROOT, 'dist', 'index.html'))) throw new Error('dist/ is mis
 const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
 // Everything the binary needs from the package folder at run time.
-const assets = [...filesIn(join(ROOT, 'dist')), join(ROOT, 'docs', 'chat-protocol.json')]
+const assets = [...filesIn(join(ROOT, 'dist')), join(ROOT, 'protocol', 'chat-protocol.json')]
   .map(path => relative(ROOT, path).split(sep).join('/'))
   .sort();
 const hash = createHash('sha256').update(version);
@@ -127,4 +127,5 @@ for (const target of targets) {
     execFileSync('codesign', ['--force', '--sign', identity, ...options, outfile], { stdio: 'inherit' });
   }
 }
+rmSync(WORK, { recursive: true, force: true });
 console.log(`Done: ${targets.map(target => join('release', TARGETS[target])).join(', ')}`);

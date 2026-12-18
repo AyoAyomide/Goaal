@@ -9,4 +9,4 @@ schema.properties.threads.items.allOf = [
   { if: { properties: { status: { const: 'in_progress' } } }, then: { properties: { lease: { type: 'object' } } }, else: { properties: { lease: { type: 'null' } } } },
   { if: { properties: { status: { enum: ['done', 'cancelled'] } } }, then: { properties: { checkpoint: { properties: { nextStep: { type: 'null' } } } } }, else: { properties: { checkpoint: { properties: { nextStep: { type: 'string', minLength: 1 } } } } } },
 ];
-await writeFile(new URL('../docs/chat.schema.json', import.meta.url), JSON.stringify(schema, null, 2) + '\n');
+await writeFile(new URL('../protocol/chat.schema.json', import.meta.url), JSON.stringify(schema, null, 2) + '\n');

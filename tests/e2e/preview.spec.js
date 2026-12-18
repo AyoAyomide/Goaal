@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
-import { startPreview, stopPreview } from '../server/preview.ts';
-import { createAppHandler, DIST_DIRECTORY } from '../server/app-server.ts';
+import { startPreview, stopPreview } from '../../server/preview.ts';
+import { createAppHandler, DIST_DIRECTORY } from '../../server/app-server.ts';
 
 test('a new build replaces an old offline cache while the app stays open', async ({ page }) => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-update-'));
@@ -52,7 +52,7 @@ test('a new build replaces an old offline cache while the app stays open', async
 
 test('the detached preview renders the app and receives terminal changes', async ({ page }) => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-web-preview-'));
-  const cliPath = fileURLToPath(new URL('../bin/goaal.ts', import.meta.url));
+  const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
   const exec = promisify(execFile);
   try {
     const { url } = await startPreview({ directory, port: 0 });

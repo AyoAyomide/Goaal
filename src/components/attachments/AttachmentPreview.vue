@@ -27,19 +27,22 @@ function releaseImage(): void {
   imageUrl.value = null;
 }
 
-watch(() => props.file, file => {
+watch(() => props.file, async file => {
   releaseImage();
   imageFailed.value = false;
   preview.value = null;
   if (!file) return;
+  let next: AttachmentPreview;
   try {
-    preview.value = attachmentPreview(file);
+    next = await attachmentPreview(file);
   } catch (error) {
     showToast((error as Error).message);
     emit('close');
     return;
   }
-  if (preview.value.kind === 'image') {
+  if (props.file !== file) return; // another file was opened meanwhile
+  preview.value = next;
+  if (next.kind === 'image') {
     const image = attachmentImageUrl(file);
     imageUrl.value = image.url;
     revokeImage = image.revoke;

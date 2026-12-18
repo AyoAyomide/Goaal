@@ -684,7 +684,7 @@ export function execCLICommand(rawInput: unknown) {
     if (!trimmed) return '';
 
     const tokens = tokenizeCLI(trimmed);
-    if (tokens[0] === 'goaal' || tokens[0] === 'goal-org') {
+    if (tokens[0] === 'goaal') {
         tokens.shift();
     }
 

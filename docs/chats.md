@@ -5,8 +5,8 @@ messages, ownership, decisions, checkpoints, and next steps. They work even when
 the web preview is stopped. While the preview runs, chat writes emit `tick` events.
 
 Start with `goaal chat protocol` or the MCP tool `goaal_chat_get_protocol`. The
-[JSON protocol](chat-protocol.json), [storage schema](chat.schema.json),
-and [sample conversation](chat.example.json) are included in install packages.
+[JSON protocol](../protocol/chat-protocol.json), [storage schema](../protocol/chat.schema.json),
+and [sample conversation](../protocol/chat.example.json) are included in install packages.
 The sample is fictional; it is not live work.
 
 ## Create a task chat

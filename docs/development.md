@@ -16,8 +16,7 @@ goaal
 in `bin/`, `server/`, or `src/`.
 
 `npm start` and `npm run cli -- <command>` run the TypeScript source directly
-(Node 24 strips the types), so they need no rebuild. The old `goal-org` command
-remains an alias. A source checkout keeps its goals in `data/` instead of `~/.goaal/`.
+(Node 24 strips the types), so they need no rebuild. A source checkout keeps its goals in `data/` instead of `~/.goaal/`.
 
 To use the MCP server from a source checkout, run Node 24 directly on the source with
 absolute paths. stdio is reserved for JSON-RPC, so avoid wrappers such as `npm run`
@@ -61,12 +60,17 @@ and pushes to `main`, using [checkout](https://github.com/actions/checkout) and
 
 | Folder | Contents |
 | --- | --- |
-| `src/` | Browser app. `src/app/` holds its state and logic (store, sync, agent API, PWA, sharing), `src/components/` its Vue components, and the top level the modules shared with the server (templates, notes, attachments, sync). `src/types.ts` holds the shared data types. |
-| `server/` | File storage, CLI/MCP operations, and local HTTP server. |
-| `bin/` | Terminal command entry point. |
+| `src/` | Browser app. `src/app/` holds its state and logic (store, sync, agent API, PWA, sharing, local connection), `src/components/` its Vue components, `src/styles/` its CSS, and the top level the modules shared with the server (templates, notes, attachments, sync). `src/types.ts` holds the shared data types. |
+| `server/` | File storage, CLI/MCP operations, pairing, and the local HTTP server. |
+| `bin/` | Terminal commands. |
+| `protocol/` | Task chat protocol, JSON schema, and example, shipped with every install. |
+| `public/` | Icons, theme script, install scripts, and third-party notices. |
+| `scripts/` | Binary, `.mcpb`, icon, and schema builders, and the binary smoke test. |
+| `tests/` | `tests/server/` Node tests, `tests/e2e/` Playwright browser tests. |
 | `relay/` | Hosted share relay service (separate package). |
-| `public/` | Icons, theme script, and third-party notices. |
-| `tests/` | Browser and server tests. |
+
+Build output (`dist/`, `build/`, `release/`) and your source-checkout goals (`data/`)
+are not committed.
 
 Regenerate app icons with `node scripts/generate-icons.mjs`.
 

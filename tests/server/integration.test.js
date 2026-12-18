@@ -39,9 +39,6 @@ test('Goaal shows help and keeps the old CLI alias working', async t => {
     assert.match(error.stderr, /unknown command|too many arguments/);
     return true;
   });
-  const legacyPath = fileURLToPath(new URL('../../bin/goal-org.ts', import.meta.url));
-  await exec(process.execPath, [legacyPath, 'goal', 'create', 'Existing script'], { env, cwd: tmpdir() });
-  assert.equal((await cli('list')).goals[0].title, 'Existing script');
 });
 
 test('CLI works without Vite, persists across processes, and validates before writing', async t => {

@@ -4,7 +4,7 @@ const port = Number(process.env.PLAYWRIGHT_PORT || 4175);
 const baseURL = `http://localhost:${port}`;
 
 export default defineConfig({
-  testDir: './tests',
+  testDir: './tests/e2e',
   testMatch: '**/*.spec.js',
   workers: 1,
   forbidOnly: Boolean(process.env.CI),

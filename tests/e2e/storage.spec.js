@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { mergeWorkspace } from '../src/workspace-sync.ts';
+import { mergeWorkspace } from '../../src/workspace-sync.ts';
 
 // The data folder keeps an index in workspace.json and one file per goal in goals/.
 async function readDisk() {

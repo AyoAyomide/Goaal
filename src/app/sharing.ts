@@ -18,7 +18,7 @@
 import { apiFetch } from '../local-api.ts';
 import { computed, reactive } from 'vue';
 import { activeTab, closeDialog, openDialog, showToast } from './store.ts';
-import '../share.css';
+import '../styles/share.css';
 
 const POLL_MS = 5000;
 

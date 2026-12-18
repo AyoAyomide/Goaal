@@ -7,7 +7,7 @@ hands the newest version to everyone in the share, counts who joined and who is 
 for the host, and deletes everything when the host stops sharing.
 
 Routes are mounted under `/v2`, use only GET and POST, and answer with the `Echo`
-envelope. Detailed agent rules live in `AGENTS.md`.
+envelope.
 
 ## Service provided
 

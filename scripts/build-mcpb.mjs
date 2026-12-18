@@ -23,11 +23,11 @@ const tools = Object.entries({ ...GOAL_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS
 
 rmSync(WORK, { recursive: true, force: true });
 mkdirSync(join(WORK, 'server'), { recursive: true });
-mkdirSync(join(WORK, 'docs'), { recursive: true });
+mkdirSync(join(WORK, 'protocol'), { recursive: true });
 execFileSync('bun', ['build', join(ROOT, 'server', 'mcp.ts'), '--target=node', '--format=esm', '--minify', '--outfile', join(WORK, 'server', 'index.js')], { cwd: ROOT, stdio: 'inherit' });
 // server/paths.ts finds the package root by its package.json, and reads these files from it.
 writeFileSync(join(WORK, 'package.json'), JSON.stringify({ name: 'goaal', version: pkg.version, type: 'module', private: true }, null, 2) + '\n');
-copyFileSync(join(ROOT, 'docs', 'chat-protocol.json'), join(WORK, 'docs', 'chat-protocol.json'));
+copyFileSync(join(ROOT, 'protocol', 'chat-protocol.json'), join(WORK, 'protocol', 'chat-protocol.json'));
 copyFileSync(join(ROOT, 'public', 'icons', 'icon-512.png'), join(WORK, 'icon.png'));
 copyFileSync(join(ROOT, 'LICENSE'), join(WORK, 'LICENSE'));
 
@@ -73,4 +73,5 @@ mkdirSync(join(ROOT, 'release'), { recursive: true });
 const mcpb = ['-y', '@anthropic-ai/mcpb'];
 execFileSync('npx', [...mcpb, 'validate', join(WORK, 'manifest.json')], { stdio: 'inherit', shell: process.platform === 'win32' });
 execFileSync('npx', [...mcpb, 'pack', WORK, OUT], { stdio: 'inherit', shell: process.platform === 'win32' });
+rmSync(WORK, { recursive: true, force: true });
 console.log(`Done: ${OUT} (${tools.length} tools)`);

@@ -1,34 +1,15 @@
 // Non-visual attachment logic for the web app, moved from the legacy src/attachment-ui.ts:
 // reading picked files into attachments (uploading images to /api/attachments), inlining
 // image bytes for backups, downloads, size labels, and SAFE HTML for previews:
-//
-//   renderMarkdown(text)          -> sanitized HTML (marked + DOMPurify, same allow-list as
-//                                    before; links open in a new tab with noopener; task-list
-//                                    inputs become disabled checkboxes; fenced code highlighted).
-//   highlightCode(text, language) -> HTML for a <code class="hljs"> element: highlight.js output
-//                                    for a known language, otherwise the escaped text.
-//
-// Both results may be bound with v-html. Never v-html any other attachment, note or title text.
+// Safe preview HTML comes from rich-text.ts, which loads only when a preview opens.
 import { apiFetch, apiUrl } from '../local-api.ts';
-import { Marked } from 'marked';
-import DOMPurify from 'dompurify';
-import hljs from 'highlight.js/lib/common';
 import { attachmentFormat, attachmentBytes, createAttachment, imagePath, inlineImage, isStoredImage, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, storedImage, validAttachments, attachmentLoaded, ATTACHMENT_ACCEPT } from '../attachments.ts';
 import type { Attachment, GoalNode, Workspace } from '../types.ts';
-import '../attachments.css';
+import '../styles/attachments.css';
 
 export { ATTACHMENT_ACCEPT, MAX_ATTACHMENTS, attachmentLoaded, validAttachments, isStoredImage, imagePath };
 
 export const escapeHtml = (text: unknown): string => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char]);
-
-const markdown = new Marked({
-  gfm: true,
-  renderer: {
-    html: ({ text }) => escapeHtml(text),
-    // Remote images stay explicit links; attached images have their own local preview.
-    image: ({ href, text }) => `<a href="${escapeHtml(href)}">Image: ${escapeHtml(text || href)}</a>`,
-  },
-});
 
 // "script-language · 1.2 KB", "image · 300 B", "markdown · 4.0 KB"
 export const attachmentLabel = (file: Attachment): string => `${file.kind === 'script' ? file.language : file.kind} · ${file.size < 1024 ? `${file.size} B` : `${(file.size / 1024).toFixed(1)} KB`}`;
@@ -40,35 +21,6 @@ export function downloadAttachment(file: Attachment): void {
   link.download = file.name;
   link.click();
   if (!isStoredImage(file)) setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-// Highlighted HTML for code text. Safe for v-html: highlight.js escapes the source, and
-// unknown languages fall back to the escaped text. Put the result in <code class="hljs">.
-export function highlightCode(text: string, language: string | null | undefined): string {
-  if (language && hljs.getLanguage(language)) return hljs.highlight(text, { language, ignoreIllegals: true }).value;
-  return escapeHtml(text);
-}
-
-// Sanitized HTML for a Markdown attachment's content. Safe for v-html inside an element with
-// class "attachment-markdown".
-export function renderMarkdown(content: string): string {
-  // Without async extensions, parse returns a string.
-  const clean = DOMPurify.sanitize(markdown.parse(content.replace(/^﻿/, '')) as string, {
-    ALLOWED_TAGS: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'strong', 'em', 'del', 'a', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'input'],
-    ALLOWED_ATTR: ['href', 'title', 'class', 'align', 'start', 'type', 'checked', 'disabled'],
-  });
-  // Post-process in a detached template, exactly as the legacy preview did on its live element.
-  const body = document.createElement('template');
-  body.innerHTML = clean;
-  body.content.querySelectorAll('a').forEach(link => { link.target = '_blank'; link.rel = 'noopener noreferrer'; });
-  body.content.querySelectorAll('input').forEach(input => { input.type = 'checkbox'; input.disabled = true; });
-  body.content.querySelectorAll('pre code').forEach(code => {
-    const language = [...code.classList].find(name => name.startsWith('language-'))?.slice(9);
-    // An element's textContent is never null.
-    if (language && hljs.getLanguage(language)) code.innerHTML = hljs.highlight(code.textContent!, { language, ignoreIllegals: true }).value;
-    code.classList.add('hljs');
-  });
-  return body.innerHTML;
 }
 
 // An object URL for showing an image attachment, and how to release it. Stored images use
@@ -86,11 +38,12 @@ export type AttachmentPreview =
   | { kind: 'markdown'; file: Attachment; label: string; html: string }
   | { kind: 'script'; file: Attachment; label: string; html: string };
 
-export function attachmentPreview(value: Attachment): AttachmentPreview {
+export async function attachmentPreview(value: Attachment): Promise<AttachmentPreview> {
   if (!validAttachments([value])) throw new Error('Invalid attachment.');
   const file = value;
   const label = attachmentLabel(file);
   if (file.kind === 'image') return { kind: 'image', file, label };
+  const { highlightCode, renderMarkdown } = await import('./rich-text.ts');
   // Markdown and script attachments always carry content.
   if (file.kind === 'markdown') return { kind: 'markdown', file, label, html: renderMarkdown(file.content!) };
   return { kind: 'script', file, label, html: highlightCode(file.content!, file.language) };
