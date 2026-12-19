@@ -28,7 +28,7 @@ export function registerChatCommands(program: Command) {
   };
   const withRevision = (command: Command) => command.requiredOption('--revision <number>', 'Latest chat database revision from list/show', revision);
   const withOwner = (command: Command) => withRevision(command)
-    .requiredOption('--agent <id>', 'Unique agent session ID')
+    .requiredOption('--agent <id>', 'Agent ID from start/resume (thread.lease.agentId)')
     .requiredOption('--lease <id>', 'Current lease ID from start/resume');
   const ownership = (taskId: string, options: OwnerOptions) => ({ taskId, expectedRevision: options.revision, agentId: options.agent, leaseId: options.lease });
   const collect = (value: string, previous: string[]) => [...previous, value];
@@ -68,8 +68,11 @@ export function registerChatCommands(program: Command) {
       });
     });
   withRevision(chat.command('start <taskId>').aliases(['claim', 'resume']).description('Claim ready work or recover an expired claim, returning the last handoff and all messages'))
-    .requiredOption('--agent <id>', 'Unique agent session ID')
-    .action((taskId: string, options: RevisionOptions & { agent: string }) => run('claim_task', { taskId, expectedRevision: options.revision, agentId: options.agent }));
+    .requiredOption('--provider <handle>', 'AI provider the agent runs on, such as claude')
+    .requiredOption('--name <name>', 'Agent name, such as max')
+    .action((taskId: string, options: RevisionOptions & { provider: string; name: string }) => run('claim_task', {
+      taskId, expectedRevision: options.revision, providerHandle: options.provider, agentName: options.name,
+    }));
   withOwner(chat.command('renew <taskId>').description('Renew ownership for 120 seconds; call about every 30 seconds'))
     .action((taskId: string, options: OwnerOptions) => run('renew_claim', ownership(taskId, options)));
 

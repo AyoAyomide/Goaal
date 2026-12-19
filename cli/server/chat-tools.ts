@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { resolveNodeId } from '../../app/src/short-ids.ts';
+import { AGENT_NAME_PATTERN, agentSessionId, PROVIDER_PATTERN } from '../../app/src/agent-identity.ts';
 import { fromRoot } from './paths.ts';
 import { identifier, text, statusSchema, contextSchema, checkpointInput } from './chat-schema.ts';
 import type { ChatDatabase, ChatMessage, ChatThread, CheckpointInput } from './chat-schema.ts';
@@ -11,7 +12,8 @@ import type { GoalNode, Workspace } from '../../app/src/types.ts';
 export const CLAIM_SECONDS = 120;
 const reference = { taskId: identifier.describe('Full task ID, short id_N, or chat ID.') };
 const revision = { expectedRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).describe('Database revision returned by the latest chat read. Conflicts require rereading.') };
-const owner = { ...reference, ...revision, agentId: identifier, leaseId: identifier.describe('Lease ID returned when this agent claimed the task.') };
+const agentId = identifier.describe('Your agent ID: thread.lease.agentId from your claim_task response.');
+const owner = { ...reference, ...revision, agentId, leaseId: identifier.describe('Lease ID returned when this agent claimed the task.') };
 const user = { ...reference, ...revision, userId: identifier, reason: text };
 const definition = <Fields extends z.ZodRawShape>(description: string, fields: Fields, readOnly = false, destructive = false) => ({
   description, schema: z.object(fields).strict(), readOnly, destructive,
@@ -30,8 +32,10 @@ export const CHAT_TOOLS = {
     clientRequestId: identifier, body: text, type: z.enum(['progress', 'decision', 'question', 'answer', 'error']).default('progress'),
     replyTo: identifier.nullable().default(null), agentId: identifier.optional(), leaseId: identifier.optional(),
   }),
-  goaal_chat_claim_task: definition('Start or resume an authorized ready task, or recover an expired claim. Returns all messages and the last handoff. Renew every 30 seconds. Does not launch an agent process.', {
-    ...reference, ...revision, agentId: identifier,
+  goaal_chat_claim_task: definition('Start or resume an authorized ready task, or recover an expired claim. Identify yourself with providerHandle and agentName; use the returned thread.lease.agentId and lease ID in every later call. Returns all messages and the last handoff. Renew every 30 seconds. Does not launch an agent process.', {
+    ...reference, ...revision,
+    providerHandle: z.string().regex(PROVIDER_PATTERN, 'Use lowercase letters, digits and dashes, such as claude.').describe('The AI provider you run on, in lowercase: claude, codex, gemini.'),
+    agentName: z.string().regex(AGENT_NAME_PATTERN, 'Use up to 40 letters, digits, spaces, dots, dashes or underscores, such as max.').describe('Your own name, such as max. Use the name the user gave you, and keep it for the whole task.'),
   }),
   goaal_chat_renew_claim: definition('Renew the current agent lease for 120 seconds. Reread on revision conflicts.', owner),
   goaal_chat_save_checkpoint: definition('Save progress with a precise next step. throughMessageId must equal latestMessageId from the latest chat response.', {
@@ -202,8 +206,9 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
       if (!current.task.exists) throw new Error('The linked task was deleted. Chat history is preserved, but this task cannot be claimed.');
       if (!current.claimable) throw new Error(`Task cannot be claimed: ${thread.status}${thread.lease ? `, owned by ${thread.lease.agentId}` : ''}. Read its messages and status.`);
       thread.status = 'in_progress';
-      thread.lease = { id: `lease_${randomUUID()}`, agentId: args.agentId!, heartbeatAt: time, expiresAt: new Date(now + CLAIM_SECONDS * 1000).toISOString() };
-      message = append(thread, { author: { kind: 'agent', id: args.agentId! }, type: 'progress', body: current.leaseExpired ? 'Recovered an expired claim. Review uncertain operations before repeating any actions.' : 'Claimed this task. Read the checkpoint and newer messages before starting.' }, time);
+      const agentId = agentSessionId({ provider: args.providerHandle!, name: args.agentName! }, randomUUID().slice(0, 8));
+      thread.lease = { id: `lease_${randomUUID()}`, agentId, heartbeatAt: time, expiresAt: new Date(now + CLAIM_SECONDS * 1000).toISOString() };
+      message = append(thread, { author: { kind: 'agent', id: agentId }, type: 'progress', body: current.leaseExpired ? 'Recovered an expired claim. Review uncertain operations before repeating any actions.' : 'Claimed this task. Read the checkpoint and newer messages before starting.' }, time);
     } else if (['goaal_chat_pause_task', 'goaal_chat_resume_task', 'goaal_chat_cancel_task'].includes(name)) {
       if (['done', 'cancelled'].includes(thread.status)) throw new Error(`Cannot change a ${thread.status} task.`);
       if (name === 'goaal_chat_resume_task' && !['blocked', 'paused'].includes(thread.status)) throw new Error('Only paused or blocked tasks can be returned to ready. Use claim to start ready work.');

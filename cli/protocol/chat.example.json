@@ -75,7 +75,7 @@
           "sequence": 2,
           "author": {
             "kind": "agent",
-            "id": "agent_example_session_a"
+            "id": "claude:max:1f9c04ab"
           },
           "type": "decision",
           "createdAt": "2026-12-04T09:05:00Z",
@@ -88,7 +88,7 @@
           "sequence": 3,
           "author": {
             "kind": "agent",
-            "id": "agent_example_session_a"
+            "id": "claude:max:1f9c04ab"
           },
           "type": "handoff",
           "createdAt": "2026-12-04T09:10:00Z",
