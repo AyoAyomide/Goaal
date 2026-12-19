@@ -55,6 +55,16 @@ export function firstInstallCommand(platform: Platform): string {
   return platform === 'windows' ? `${install}; ${startCommand()}` : `${install} && ~/.local/bin/${startCommand()}`;
 }
 
+// For an assistant that can run commands. It carries the commands itself, because an assistant
+// that fetches this site gets a page without its text. `goaal connect` alone would connect
+// every assistant on the computer, so each one is told its own name.
+export function agentPrompt(platform: Platform): string {
+  const goaal = platform === 'windows' ? 'goaal' : '~/.local/bin/goaal';
+  return `Install Goaal, a goal planner, on this computer by running: ${firstInstallCommand(platform)}\n` +
+    `Then connect yourself to it. Claude: ${goaal} connect claude. Cursor: ${goaal} connect cursor. Codex: ${goaal} connect codex.\n` +
+    'If you need a restart before you can use Goaal, tell me how. Otherwise, ask me what goal I want to plan first.';
+}
+
 // Safari cannot use the hosted site, so it opens goaal's own copy.
 export const startCommand = (): string => `goaal start ${blocksLocalApps() ? '--local' : '--hosted'}`;
 

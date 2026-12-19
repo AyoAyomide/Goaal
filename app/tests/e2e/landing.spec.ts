@@ -25,7 +25,7 @@ for (const width of [320, 1280]) {
     await visit(page, baseURL!);
     const landing = page.locator('#landing');
     expect(await landing.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
-    await page.getByRole('link', { name: 'Get Goaal free' }).click();
+    await page.getByRole('link', { name: 'Get Goaal' }).click();
     await expect(page.locator('#get-goaal')).toBeInViewport();
   });
 }
@@ -46,9 +46,13 @@ for (const [name, userAgent, platform, app, command] of [
     if (command) {
       await expect(page.getByRole('heading', { name: `Open ${app}` })).toBeVisible();
       await expect(page.locator('#landing-install')).toHaveText(command);
+      // The prompt works on its own: assistants cannot read this page by fetching it.
+      const prompt = page.locator('#landing-agent-prompt');
+      await expect(prompt).toContainText(command);
+      for (const agent of ['claude', 'cursor', 'codex']) await expect(prompt).toContainText(`goaal connect ${agent}`);
     } else {
       await expect(page.getByRole('heading', { name: 'Open this page on your computer' })).toBeVisible();
-      await expect(page.locator('#landing-install')).toHaveCount(0);
+      await expect(page.locator('#landing-install, #landing-agent-prompt')).toHaveCount(0);
     }
   });
 }
