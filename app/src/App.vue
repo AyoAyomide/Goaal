@@ -14,6 +14,7 @@ import JoinDialog from './components/sharing/JoinDialog.vue';
 import ChatHistory from './components/chat/ChatHistory.vue';
 import LocalConnect from './components/shell/LocalConnect.vue';
 import { chat, closeChat } from './app/chat.ts';
+import { connection } from './app/local-connect.ts';
 import { closeAllNodeDetails, state } from './app/store.ts';
 
 // Escape closes the chat history, then every open task editor (as before), unless a dialog is open: then Escape
@@ -31,16 +32,19 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 </script>
 
 <template>
-  <GoalMap />
-  <AppHeader />
-  <ChatHistory />
-  <TemplatesDialog />
-  <DeadlineDialog />
-  <AgentDialog />
-  <InstallDialog />
-  <ShareDialog />
-  <JoinDialog />
-  <AppConfirm />
-  <AppToast />
+  <!-- Behind the landing page the app is out of reach for the keyboard and screen readers. -->
+  <div class="contents" :inert="connection.status !== 'ready'">
+    <GoalMap />
+    <AppHeader />
+    <ChatHistory />
+    <TemplatesDialog />
+    <DeadlineDialog />
+    <AgentDialog />
+    <InstallDialog />
+    <ShareDialog />
+    <JoinDialog />
+    <AppConfirm />
+    <AppToast />
+  </div>
   <LocalConnect />
 </template>
