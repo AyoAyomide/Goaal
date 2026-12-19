@@ -3,6 +3,8 @@ import { test, expect } from '@playwright/test';
 test('copies a task ID from its card and full details from its dropdown', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');
+  // Until the saved goals have loaded, loading them can switch back to another goal.
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Copy test goal"'));
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Copy me please"'));
   const card = page.locator('[data-node-card]', { hasText: 'Copy me please' });
