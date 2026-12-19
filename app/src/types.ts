@@ -52,3 +52,27 @@ export interface Workspace {
   tabs: Tab[];
   activeTabId?: string;
 }
+
+// One message of a task chat, as GET /api/chats returns it.
+export interface ChatHistoryMessage {
+  id: string;
+  author: { kind: 'user' | 'agent' | 'tool'; id: string };
+  type: 'request' | 'progress' | 'decision' | 'question' | 'answer' | 'handoff' | 'completion' | 'error';
+  createdAt: string;
+  body: string;
+}
+
+export interface ChatHistoryThread {
+  id: string;
+  taskId: string;
+  title: string;
+  status: 'ready' | 'in_progress' | 'blocked' | 'paused' | 'done' | 'cancelled';
+  updatedAt: string;
+  messages: ChatHistoryMessage[];
+}
+
+// The chats of one goal, newest first. `revision` changes whenever any chat does.
+export interface ChatHistory {
+  revision: number;
+  threads: ChatHistoryThread[];
+}
