@@ -35,19 +35,23 @@ test('the chat icon opens the history of the goal on screen', async ({ page }) =
   const { tree } = await goal(CHATTY);
   await startChat(tree.id, 'Please **build** it.\n\n<img src=x onerror="window.executed = true">');
 
-  // The icon sits at the bottom right, above the zoom bar.
+  // The icon sits at the bottom right, in the zoom bar, after its other buttons.
   const icon = page.getByRole('button', { name: 'Chat history', exact: true });
   const box = (await icon.boundingBox())!;
   const zoom = (await page.locator('#btn-center').boundingBox())!;
   const { width, height } = page.viewportSize()!;
   expect(width - (box.x + box.width)).toBeLessThan(32);
   expect(height - (box.y + box.height)).toBeLessThan(96);
-  expect(box.y + box.height).toBeLessThanOrEqual(zoom.y);
+  expect(box.y).toBe(zoom.y);
+  expect(box.x).toBeGreaterThanOrEqual(zoom.x + zoom.width);
 
   await icon.click();
   const panel = page.getByRole('dialog', { name: 'Chat history' });
   const messages = panel.locator('[data-chat-message]');
   await expect(messages).toHaveCount(1);
+  // The open panel leaves the bar usable.
+  const opened = (await panel.boundingBox())!;
+  expect(opened.y + opened.height).toBeLessThanOrEqual(box.y);
   await expect(messages.first()).toContainText('You');
   await expect(messages.first().locator('strong')).toHaveText('build');
   await expect(messages.locator('img')).toHaveCount(0);

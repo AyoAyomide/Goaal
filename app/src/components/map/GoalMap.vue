@@ -168,45 +168,44 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neu
       </div>
     </div>
 
-    <!-- Chat history and zoom controls (bottom right) -->
-    <div class="fixed bottom-4 right-4 z-20 flex flex-col items-end gap-2 pointer-events-none">
+    <!-- Zoom controls and chat history (bottom right) -->
+    <div
+      data-map-controls
+      class="fixed bottom-4 right-4 z-20 flex items-center gap-1 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border border-slate-200/80 dark:border-neutral-700/80 shadow-sm rounded-2xl p-1.5"
+    >
+      <Button id="btn-zoom-out" text severity="secondary" aria-label="Zoom out" title="Zoom out" :class="controlButton" @click="zoomOut()">
+        <template #icon><ZoomOut class="w-4 h-4" aria-hidden="true" /></template>
+      </Button>
+      <span id="zoom-label" class="px-2 text-xs font-mono font-semibold text-slate-700 dark:text-neutral-200 min-w-[46px] text-center">{{ zoomLabel }}</span>
+      <Button id="btn-zoom-in" text severity="secondary" aria-label="Zoom in" title="Zoom in" :class="controlButton" @click="zoomIn()">
+        <template #icon><ZoomIn class="w-4 h-4" aria-hidden="true" /></template>
+      </Button>
+      <div class="h-4 w-px bg-slate-200 dark:bg-neutral-700 mx-0.5" />
+      <Button
+        id="btn-center"
+        text
+        severity="secondary"
+        aria-label="Fit goal map"
+        title="Center and fit goal map"
+        class="p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neutral-300 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/80"
+        @click="centerTree(true)"
+      >
+        <template #icon><Maximize2 class="w-4 h-4" aria-hidden="true" /></template>
+      </Button>
+      <div class="h-4 w-px bg-slate-200 dark:bg-neutral-700 mx-0.5" />
       <Button
         id="btn-chat"
-        data-map-controls
-        rounded
+        text
+        severity="secondary"
         aria-label="Chat history"
         title="Chat history"
         aria-controls="chat-history"
         :aria-expanded="chat.open"
-        class="pointer-events-auto w-11 h-11 shadow-md"
+        :class="chat.open ? 'p-2 w-auto h-auto rounded-xl text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/80' : controlButton"
         @click="toggleChat()"
       >
-        <template #icon><MessageCircle class="w-5 h-5" aria-hidden="true" /></template>
+        <template #icon><MessageCircle class="w-4 h-4" aria-hidden="true" /></template>
       </Button>
-      <div
-        data-map-controls
-        class="pointer-events-auto flex items-center gap-1 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border border-slate-200/80 dark:border-neutral-700/80 shadow-sm rounded-2xl p-1.5"
-      >
-        <Button id="btn-zoom-out" text severity="secondary" aria-label="Zoom out" title="Zoom out" :class="controlButton" @click="zoomOut()">
-          <template #icon><ZoomOut class="w-4 h-4" aria-hidden="true" /></template>
-        </Button>
-        <span id="zoom-label" class="px-2 text-xs font-mono font-semibold text-slate-700 dark:text-neutral-200 min-w-[46px] text-center">{{ zoomLabel }}</span>
-        <Button id="btn-zoom-in" text severity="secondary" aria-label="Zoom in" title="Zoom in" :class="controlButton" @click="zoomIn()">
-          <template #icon><ZoomIn class="w-4 h-4" aria-hidden="true" /></template>
-        </Button>
-        <div class="h-4 w-px bg-slate-200 dark:bg-neutral-700 mx-0.5" />
-        <Button
-          id="btn-center"
-          text
-          severity="secondary"
-          aria-label="Fit goal map"
-          title="Center and fit goal map"
-          class="p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neutral-300 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/80"
-          @click="centerTree(true)"
-        >
-          <template #icon><Maximize2 class="w-4 h-4" aria-hidden="true" /></template>
-        </Button>
-      </div>
     </div>
   </main>
 </template>
