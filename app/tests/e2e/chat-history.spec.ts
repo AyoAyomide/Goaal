@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { createChatRepository } from '../../../cli/server/chat-repository.ts';
 import { callChatTool } from '../../../cli/server/chat-tools.ts';
 
@@ -20,13 +21,11 @@ async function goal(title: string) {
 }
 
 async function startChat(taskId: string, request: string): Promise<void> {
-  const { revision } = await chats.read();
-  await callChatTool(chats, 'goaal_chat_create_thread', { taskId, expectedRevision: revision, userId: 'sam', request, acceptanceCriteria: ['Done'] });
+  await callChatTool(chats, 'goaal_chat_create_thread', { taskId, userId: 'sam', request, acceptanceCriteria: ['Done'] });
 }
 
 async function addMessage(taskId: string, body: string): Promise<void> {
-  const { revision } = await chats.read();
-  await callChatTool(chats, 'goaal_chat_append_message', { taskId, expectedRevision: revision, authorKind: 'user', authorId: 'sam', type: 'answer', body, clientRequestId: `request-${revision}` });
+  await callChatTool(chats, 'goaal_chat_append_message', { taskId, authorKind: 'user', authorId: 'sam', type: 'answer', body, clientRequestId: randomUUID() });
 }
 
 test('the chat icon opens the history of the goal on screen', async ({ page }) => {
@@ -60,8 +59,7 @@ test('the chat icon opens the history of the goal on screen', async ({ page }) =
   await expect(messages.last()).toContainText('One more thing');
 
   // An agent's messages carry its name and provider.
-  const { revision } = await chats.read();
-  await callChatTool(chats, 'goaal_chat_claim_task', { taskId: tree.id, expectedRevision: revision, providerHandle: 'claude', agentName: 'max' });
+  await callChatTool(chats, 'goaal_chat_claim_task', { taskId: tree.id, expectedRevision: 1, providerHandle: 'claude', agentName: 'max' });
   await expect(messages).toHaveCount(3);
   await expect(messages.last()).toContainText('max');
   await expect(messages.last()).toContainText('@claude');

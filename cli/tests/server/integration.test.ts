@@ -93,7 +93,7 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
   t.after(() => client.close());
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 33);
+  assert.equal(tools.length, 34);
   assert.equal(tools.find(tool => tool.name === 'list_goals')!.annotations!.readOnlyHint, true);
   assert.equal(tools.find(tool => tool.name === 'delete_node')!.annotations!.destructiveHint, true);
   const created = await client.callTool({ name: 'create_goal', arguments: { title: 'MCP goal', template: 'skill' } });

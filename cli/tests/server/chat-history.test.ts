@@ -32,8 +32,7 @@ async function fixture(t: TestContext) {
   const goal = async (title: string) => (await callGoalTool(repository.workspace, 'create_goal', { title }) as { tabId: string }).tabId;
   const chat = async (tabId: string, title: string) => {
     const { added } = await callGoalTool(repository.workspace, 'add_task', { tabId, title }) as { added: GoalNode };
-    const { revision } = await repository.read();
-    await callChatTool(repository, 'goaal_chat_create_thread', { taskId: added.id, expectedRevision: revision, userId: 'sam', request: `Please do ${title}`, acceptanceCriteria: ['Done'] });
+    await callChatTool(repository, 'goaal_chat_create_thread', { taskId: added.id, userId: 'sam', request: `Please do ${title}`, acceptanceCriteria: ['Done'] });
     return added.id;
   };
   const get = (query: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${port}/api/chats${query}`, init);
@@ -47,13 +46,15 @@ test('a goal gets only its own chats, newest first, without lease IDs or local p
   await new Promise(resolve => setTimeout(resolve, 5));
   const newer = await f.chat(first, 'Newer task');
   await f.chat(other, 'Other task');
-  const { revision } = await f.repository.read();
-  await callChatTool(f.repository, 'goaal_chat_claim_task', { taskId: newer, expectedRevision: revision, providerHandle: 'claude', agentName: 'max' });
+  await callChatTool(f.repository, 'goaal_chat_claim_task', { taskId: newer, expectedRevision: 1, providerHandle: 'claude', agentName: 'max' });
 
   const response = await f.get(`?goalId=${first}`);
   assert.equal(response.status, 200);
   const history = await response.json() as ChatHistory;
-  assert.equal(history.revision, revision + 1);
+  // Grows with each message and each change of state, so the web app knows when to redraw.
+  const { revision } = history;
+  await callChatTool(f.repository, 'goaal_chat_append_message', { taskId: older, authorKind: 'user', authorId: 'sam', clientRequestId: 'one', body: 'Any news?' });
+  assert.ok((await (await f.get(`?goalId=${first}`)).json() as ChatHistory).revision > revision);
   assert.deepEqual(history.threads.map(thread => thread.taskId), [newer, older]);
   assert.equal(history.threads[0].status, 'in_progress');
   assert.deepEqual(Object.keys(history.threads[0]).sort(), ['id', 'messages', 'status', 'taskId', 'title', 'updatedAt']);
@@ -67,6 +68,7 @@ test('a goal gets only its own chats, newest first, without lease IDs or local p
 test('chat history is read-only, needs a goal, and is refused to unpaired sites', async t => {
   const f = await fixture(t);
   assert.equal((await f.get('')).status, 400);
+  assert.deepEqual((await (await f.get('?goalId=..%2F..')).json() as ChatHistory).threads, []);
   for (const method of ['POST', 'PUT', 'DELETE']) assert.equal((await f.get('?goalId=x', { method })).status, 405, method);
   assert.equal((await f.get('?goalId=x', { headers: { Origin: 'https://evil.example' } })).status, 403);
   assert.equal((await f.get('?goalId=x', { headers: { Origin: SITE } })).status, 401);

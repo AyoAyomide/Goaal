@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Attachment, GoalNode, Workspace } from '../../app/src/types.ts';
+import type { Attachment, GoalNode, Tab, Workspace } from '../../app/src/types.ts';
 import { attachmentBytes, imageMime, inlineImage, isStoredImage, MAX_IMAGE_BYTES, SHA256_PATTERN, storedImage } from '../../app/src/attachments.ts';
 
 // An upload is saved before the workspace that references it, so unreferenced files are kept this long.
@@ -104,12 +104,17 @@ export function createAttachmentStore(dataDirectory: string) {
     },
     // Deletes images no goal uses once they have been unused for the grace period. The time an
     // image first became unused is recorded, so deleting a task never removes old images at once.
-    async sweep(workspace: Workspace): Promise<void> {
+    // `otherGoals` lists goals outside the workspace whose images must stay (deleted goals).
+    async sweep(workspace: Workspace, otherGoals: () => Promise<Tab[]> = async () => []): Promise<void> {
       const used = new Set<string>();
       eachAttachmentList(workspace, node => node.attachments.forEach(item => isStoredImage(item) && used.add(item.sha256)));
       let names: string[];
       try { names = await readdir(directory); }
       catch (error) { if (errorCode(error) === 'ENOENT') return; throw error; }
+      // Read only when some image looks unused.
+      if (names.some(name => SHA256_PATTERN.test(name) && !used.has(name))) {
+        eachAttachmentList({ tabs: await otherGoals() }, node => node.attachments.forEach(item => isStoredImage(item) && used.add(item.sha256)));
+      }
       const record = join(directory, UNUSED_RECORD);
       let unused: Record<string, unknown> = {};
       try { unused = JSON.parse(await readFile(record, 'utf8')); }

@@ -4,6 +4,7 @@ import type { Plugin } from 'vite';
 import { createWorkspaceRepository, validWorkspace } from './workspace-repository.ts';
 import type { WorkspaceChanges } from './workspace-repository.ts';
 import { createChatRepository } from './chat-repository.ts';
+import { isSafeId } from '../../app/src/short-ids.ts';
 import { imageMime, MAX_IMAGE_BYTES, MAX_WORKSPACE_BYTES, SHA256_PATTERN } from '../../app/src/attachments.ts';
 import type { ChatHistory } from '../../app/src/types.ts';
 
@@ -82,10 +83,11 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
     const goalId = new URL(req.url!, 'http://localhost').searchParams.get('goalId');
     if (!goalId) return reply(res, 400, { error: 'goalId is required.' });
     try {
-      const { revision, threads } = await chats.read();
+      const threads = isSafeId(goalId) ? await chats.readGoal(goalId) : [];
       const history: ChatHistory = {
-        revision,
-        threads: threads.filter(thread => thread.goalId === goalId)
+        // Both only ever grow, so this changes with every message and every change of state.
+        revision: threads.reduce((sum, thread) => sum + thread.revision + thread.messages.length, 0),
+        threads: threads
           .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
           .map(({ id, taskId, title, status, updatedAt, messages }) => ({
             id, taskId, title, status, updatedAt,

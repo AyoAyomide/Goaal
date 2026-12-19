@@ -27,7 +27,7 @@ async function setup(t: TestContext) {
   return { directory, repository, call, a, b };
 }
 
-const goalPath = (repository: WorkspaceRepository, id: string) => join(repository.goalsDirectory, `${id}.json`);
+const goalPath = (repository: WorkspaceRepository, id: string) => join(repository.goalsDirectory, id, 'goal.json');
 
 test('each goal is its own file and the index holds no goal content', async t => {
   const { repository, call, a, b } = await setup(t);
@@ -47,9 +47,9 @@ test('each goal is its own file and the index holds no goal content', async t =>
   assert.equal((await stat(goalPath(repository, b.tabId))).mtimeMs, mtimeB);
   assert.match(await readFile(goalPath(repository, a.tabId), 'utf8'), /Only in A/);
 
-  // Closing a goal removes its file.
+  // Closing a goal moves its folder out of goals/.
   await call('close_goal', { tabId: b.tabId });
-  assert.deepEqual(await readdir(repository.goalsDirectory), [`${a.tabId}.json`]);
+  assert.deepEqual(await readdir(repository.goalsDirectory), [a.tabId]);
 });
 
 test('single-file workspaces are split into goal files, and a backup restores the old layout', async t => {

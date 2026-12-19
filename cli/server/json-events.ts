@@ -2,11 +2,15 @@ import { EventEmitter } from 'node:events';
 import { watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { mkdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readdir, stat } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { MESSAGES_FILE, STATUS_FILE } from './chat-files.ts';
+import { GOALS_FOLDER } from './workspace-repository.ts';
 
-export const WATCHED_JSON_FILES = ['workspace.json', 'chats.json'];
+// workspace.json changes with every goal edit; the other two are in each goal's folder, and their
+// ticks name the goal.
+export const WATCHED_JSON_FILES = ['workspace.json', STATUS_FILE, MESSAGES_FILE];
 const HISTORY_LIMIT = 128;
 
 // One server-sent event: `tick` when a watched file changes, `reset` when history is lost,
@@ -30,14 +34,21 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
   // handle and close are added below.
   const events = new EventEmitter() as JsonEvents;
   const bootId = randomUUID();
-  const signatures = new Map<string, string | null>();
-  const timers = new Map<string, NodeJS.Timeout>();
+  const signatures = new Map<string, string>();
+  let timer: NodeJS.Timeout | undefined;
+  let running = Promise.resolve();
   const clients = new Set<ServerResponse>();
   const history: JsonEvent[] = [];
   let sequence = 0;
   let closed = false;
-  let polling = false;
   let watcher: FSWatcher | undefined;
+
+  // Every watched file that could exist now, as paths inside the data folder.
+  async function watchedPaths(): Promise<string[]> {
+    const goals = await readdir(join(directory, GOALS_FOLDER), { withFileTypes: true }).catch(() => []);
+    return ['workspace.json', ...goals.filter(entry => entry.isDirectory())
+      .flatMap(entry => [STATUS_FILE, MESSAGES_FILE].map(name => join(GOALS_FOLDER, entry.name, name)))];
+  }
 
   async function signature(file: string): Promise<string | null> {
     try {
@@ -65,44 +76,49 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
     events.emit(type, event);
   }
 
-  async function inspect(file: string, written = false): Promise<void> {
+  async function inspect(path: string): Promise<void> {
+    const file = basename(path);
+    const goal = file === path ? {} : { goalId: basename(dirname(path)) };
     try {
-      const next = await signature(file);
-      const previous = signatures.get(file);
-      signatures.set(file, next);
-      if (previous !== next || (written && next !== null)) {
-        publish('tick', { file, change: next === null ? 'deleted' : previous === null ? 'created' : 'updated' });
-      }
+      const next = await signature(path);
+      const previous = signatures.get(path) ?? null;
+      if (next === null) signatures.delete(path);
+      else signatures.set(path, next);
+      if (previous !== next) publish('tick', { file, ...goal, change: next === null ? 'deleted' : previous === null ? 'created' : 'updated' });
     } catch {
-      publish('reset', { reason: 'file_unreadable', file });
+      publish('reset', { reason: 'file_unreadable', file, ...goal });
     }
   }
 
-  function schedule(file: string): void {
-    clearTimeout(timers.get(file));
-    timers.set(file, setTimeout(() => {
-      timers.delete(file);
-      void inspect(file, true);
-    }, 50));
+  // Looks at every watched file, including ones that are gone. Runs one at a time.
+  function inspectAll(): Promise<void> {
+    return running = running.then(async () => {
+      if (closed) return;
+      for (const path of new Set([...await watchedPaths(), ...signatures.keys()])) await inspect(path);
+    }).catch(() => {});
   }
 
-  for (const file of WATCHED_JSON_FILES) signatures.set(file, await signature(file));
+  function schedule(): void {
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      void inspectAll();
+    }, 50);
+  }
+
+  for (const path of await watchedPaths()) {
+    const current = await signature(path);
+    if (current !== null) signatures.set(path, current);
+  }
   try {
-    watcher = watch(directory, { persistent: false }, (kind, name) => {
-      for (const file of WATCHED_JSON_FILES) if (!name || String(name) === file) schedule(file);
-    });
+    // Goal folders come and go, so watch the whole data folder.
+    watcher = watch(directory, { persistent: false, recursive: true }, schedule);
     watcher.on('error', () => {
       watcher!.close();
       publish('reset', { reason: 'watcher_unavailable' });
     });
   } catch { /* Polling below also supports systems where native watching is unavailable. */ }
 
-  const poll = setInterval(async () => {
-    if (polling || closed) return;
-    polling = true;
-    try { for (const file of WATCHED_JSON_FILES) await inspect(file); }
-    finally { polling = false; }
-  }, 1000);
+  const poll = setInterval(() => void inspectAll(), 1000);
   poll.unref();
   const heartbeat = setInterval(() => {
     for (const client of clients) if (!client.write(': heartbeat\n\n')) client.destroy();
@@ -138,7 +154,7 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
     watcher?.close();
     clearInterval(poll);
     clearInterval(heartbeat);
-    for (const timer of timers.values()) clearTimeout(timer);
+    clearTimeout(timer);
     for (const client of clients) client.end();
     clients.clear();
     events.removeAllListeners();

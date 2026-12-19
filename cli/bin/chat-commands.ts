@@ -26,9 +26,9 @@ export function registerChatCommands(program: Command) {
     const result = await callChatTool(createChatRepository(program.opts<{ dataDir?: string }>().dataDir), `goaal_chat_${operation}`, args);
     console.log(JSON.stringify(result, null, 2));
   };
-  const withRevision = (command: Command) => command.requiredOption('--revision <number>', 'Latest chat database revision from list/show', revision);
+  const withRevision = (command: Command) => command.requiredOption('--revision <number>', 'Latest revision of this chat from list/show/start', revision);
   const withOwner = (command: Command) => withRevision(command)
-    .requiredOption('--agent <id>', 'Agent ID from start/resume (thread.lease.agentId)')
+    .requiredOption('--agent <id>', 'Your agent ID from start/resume')
     .requiredOption('--lease <id>', 'Current lease ID from start/resume');
   const ownership = (taskId: string, options: OwnerOptions) => ({ taskId, expectedRevision: options.revision, agentId: options.agent, leaseId: options.lease });
   const collect = (value: string, previous: string[]) => [...previous, value];
@@ -38,40 +38,47 @@ export function registerChatCommands(program: Command) {
     .option('--status <status>', 'Filter by task chat status').action((options: { status?: string }) => run('list_threads', { status: options.status }));
   chat.command('show <taskId>').description('Read messages, linked task, and a checkpointDraft to save or hand off')
     .action((taskId: string) => run('get_thread', { taskId }));
-  withRevision(chat.command('create <taskId>').description('Create a chat for an existing task from a user request'))
+  chat.command('create <taskId>').description('Create a chat for an existing task from a user request')
+    .option('--revision <number>', 'Not needed; ignored', revision)
     .requiredOption('--request <text>', 'Authorized user request')
     .requiredOption('--accept <criterion>', 'Acceptance criterion; repeat for more criteria', collect, [])
     .option('--constraint <text>', 'Task constraint; repeat as needed', collect, [])
     .option('--user <id>', 'User requesting the work', 'user')
     .option('--context <file>', 'JSON context: projectRoot, branch, baseCommit, workingTreeSummary, relatedFiles')
-    .action(async (taskId: string, options: RevisionOptions & { request: string; accept: string[]; constraint: string[]; user: string; context?: string }) => run('create_thread', {
-      taskId, expectedRevision: options.revision, userId: options.user, request: options.request,
+    .action(async (taskId: string, options: { request: string; accept: string[]; constraint: string[]; user: string; context?: string }) => run('create_thread', {
+      taskId, userId: options.user, request: options.request,
       acceptanceCriteria: options.accept, constraints: options.constraint,
       context: options.context ? await jsonFile(options.context) : undefined,
     }));
-  withRevision(chat.command('send <taskId>').description('Append a user message or an owned agent/tool message'))
+  chat.command('join <taskId>').description('Join a chat to post in it without claiming its task; returns your agentId')
+    .requiredOption('--provider <handle>', 'AI provider the agent runs on, such as claude')
+    .requiredOption('--name <name>', 'Agent name, such as max')
+    .action((taskId: string, options: { provider: string; name: string }) => run('join', { taskId, providerHandle: options.provider, agentName: options.name }));
+  chat.command('send <taskId>').description('Post a message as a user, or as an agent that joined or claimed the chat')
+    .option('--revision <number>', 'Not needed; ignored', revision)
     .requiredOption('--text <text>', 'Message body')
     .option('--user <id>', 'User author (default: user)')
-    .option('--agent <id>', 'Agent author, or owning agent for a tool message')
-    .option('--tool <id>', 'Tool author; requires --agent and --lease')
-    .option('--lease <id>', 'Required for agent/tool messages')
+    .option('--agent <id>', 'Your agent ID from join or start; for a tool message, the agent that ran it')
+    .option('--tool <id>', 'Tool author; requires --agent')
+    .option('--lease <id>', 'Not needed; ignored')
     .option('--type <type>', 'progress, decision, question, answer, or error', 'progress')
     .option('--reply-to <id>', 'Earlier message ID in this chat')
     .option('--request-id <id>', 'Reuse this ID only when retrying an identical message')
-    .action((taskId: string, options: RevisionOptions & { text: string; user?: string; agent?: string; tool?: string; lease?: string; type: string; replyTo?: string; requestId?: string }) => {
+    .action((taskId: string, options: { text: string; user?: string; agent?: string; tool?: string; lease?: string; type: string; replyTo?: string; requestId?: string }) => {
       if (options.user && (options.agent || options.tool)) throw new Error('Choose a user author or an agent/tool author.');
-      if (options.tool && !options.agent) throw new Error('Tool messages require an owning --agent.');
+      if (options.tool && !options.agent) throw new Error('Tool messages require --agent.');
       return run('append_message', {
-        taskId, expectedRevision: options.revision, authorKind: options.tool ? 'tool' : options.agent ? 'agent' : 'user',
-        authorId: options.tool || options.agent || options.user || 'user', agentId: options.agent, leaseId: options.lease,
+        taskId, authorKind: options.tool ? 'tool' : options.agent ? 'agent' : 'user',
+        authorId: options.tool || options.agent || options.user || 'user', agentId: options.agent,
         clientRequestId: options.requestId || randomUUID(), body: options.text, type: options.type, replyTo: options.replyTo || null,
       });
     });
   withRevision(chat.command('start <taskId>').aliases(['claim', 'resume']).description('Claim ready work or recover an expired claim, returning the last handoff and all messages'))
     .requiredOption('--provider <handle>', 'AI provider the agent runs on, such as claude')
     .requiredOption('--name <name>', 'Agent name, such as max')
-    .action((taskId: string, options: RevisionOptions & { provider: string; name: string }) => run('claim_task', {
-      taskId, expectedRevision: options.revision, providerHandle: options.provider, agentName: options.name,
+    .option('--agent <id>', 'Your agent ID, if you joined this chat first')
+    .action((taskId: string, options: RevisionOptions & { provider: string; name: string; agent?: string }) => run('claim_task', {
+      taskId, expectedRevision: options.revision, providerHandle: options.provider, agentName: options.name, agentId: options.agent,
     }));
   withOwner(chat.command('renew <taskId>').description('Renew ownership for 120 seconds; call about every 30 seconds'))
     .action((taskId: string, options: OwnerOptions) => run('renew_claim', ownership(taskId, options)));

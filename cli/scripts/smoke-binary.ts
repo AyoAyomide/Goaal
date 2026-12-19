@@ -3,10 +3,11 @@
 // Uses a throwaway data and cache folder, so it never touches a real workspace.
 //
 //   node scripts/smoke-binary.ts release/goaal-darwin-arm64 [port]
-import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 const binary = resolve(process.argv[2] || '');
 const port = Number(process.argv[3] || 4399);
@@ -63,6 +64,29 @@ try {
   check(replies.get(1)!.result.serverInfo.name === 'goaal', 'MCP initializes');
   check(replies.get(2)!.result.content[0].text.includes('Smoke test goal'), 'MCP lists goals');
   check(!replies.get(3)!.result.isError, 'MCP reads the embedded chat protocol');
+
+  // Chats live in the goal's folder; agents join, post at once, and every post is announced.
+  const { goals } = JSON.parse(goaal('list')) as { goals: { tabId: string; rootId: string }[] };
+  const { tabId, rootId } = goals[0];
+  goaal('chat', 'create', rootId, '--request', 'Say hello', '--accept', 'Said');
+  const agents = ['max', 'leo'].map(name => (JSON.parse(goaal('chat', 'join', rootId, '--provider', 'claude', '--name', name)) as { agentId: string }).agentId);
+  const events = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: AbortSignal.timeout(20000) });
+  await Promise.all(agents.map(agent => promisify(execFile)(binary, ['--data-dir', dataDir, 'chat', 'send', rootId, '--agent', agent, '--text', 'Hello'], { env })));
+  const { thread } = JSON.parse(goaal('chat', 'show', rootId)) as { thread: { messages: unknown[] } };
+  check(thread.messages.length === 3, 'two agents post to one chat at once');
+  let stream = '';
+  for await (const chunk of events.body!.pipeThrough(new TextDecoderStream())) {
+    stream += chunk;
+    if (/"file":"messages.jsonl","goalId":"[^"]+","change":"(created|updated)"/.test(stream)) break;
+  }
+  check(stream.includes(tabId), 'announces new chat messages');
+
+  // Data saved by Goaal 1.0 moves into goal folders.
+  const old = join(home, 'old');
+  mkdirSync(join(old, 'goals'), { recursive: true });
+  writeFileSync(join(old, 'goals', 'tab_old.json'), JSON.stringify({ format: 'goaal-goal', id: 'tab_old', tree: { id: 'node_old', title: 'Goal from 1.0' } }));
+  writeFileSync(join(old, 'workspace.json'), JSON.stringify({ format: 'goaal-workspace-index', version: 1, revision: 1, orderChanged: 1, goals: [{ id: 'tab_old', changed: 1, created: 1 }], deleted: {} }));
+  check(goaal('--data-dir', old, 'list').includes('Goal from 1.0') && existsSync(join(old, 'goals', 'tab_old', 'goal.json')), 'moves Goaal 1.0 data');
   check(JSON.parse(goaal('stop')).running === false, 'stops the background app');
   console.log('Smoke test passed.');
 } catch (error) {

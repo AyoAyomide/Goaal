@@ -71,7 +71,7 @@ export interface ChatHistoryThread {
   messages: ChatHistoryMessage[];
 }
 
-// The chats of one goal, newest first. `revision` changes whenever any chat does.
+// The chats of one goal, newest first. `revision` changes whenever any of them does.
 export interface ChatHistory {
   revision: number;
   threads: ChatHistoryThread[];

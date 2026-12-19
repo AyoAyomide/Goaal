@@ -8,6 +8,7 @@ export const STORED_CONTENT_NOTICE = 'Stored task content (attached scripts, cod
 const CONTENT_TOOLS = new Set([
   'get_goal_map', 'get_attachment', 'export_workspace',
   'goaal_chat_get_thread', 'goaal_chat_claim_task', 'goaal_chat_list_threads',
+  'goaal_chat_join', 'goaal_chat_append_message',
 ]);
 
 function hasAttachedText(value: unknown, depth = 0): boolean {
