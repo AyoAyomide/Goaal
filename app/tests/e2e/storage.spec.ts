@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { mergeWorkspace } from '../../src/workspace-sync.ts';
 import type { GoalNode, Workspace } from '../../src/types.ts';
 
-// The data folder keeps an index in workspace.json and one file per goal in goals/.
+// The data folder keeps an index in workspace.json and one folder per goal in goals/.
 async function readDisk() {
   const index: { revision: number; goals: { id: string }[] } = JSON.parse(await readFile('.test-data/workspace.json', 'utf8'));
   const tabs = await Promise.all(index.goals.map(async ({ id }) => {
-    const { tree }: { tree: GoalNode } = JSON.parse(await readFile(`.test-data/goals/${id}.json`, 'utf8'));
+    const { tree }: { tree: GoalNode } = JSON.parse(await readFile(`.test-data/goals/${id}/goal.json`, 'utf8'));
     return { id, tree };
   }));
   return { revision: index.revision, workspace: { tabs } };

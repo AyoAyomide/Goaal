@@ -24,45 +24,64 @@ export const messageSchema = z.object({
   type: z.enum(['request', 'progress', 'decision', 'question', 'answer', 'handoff', 'completion', 'error']),
   createdAt: timestamp, replyTo: identifier.nullable(), body: text,
 }).strict();
-export const databaseSchema = z.object({
+const threadFields = {
+  id: identifier, taskId: identifier, title: text, status: statusSchema, createdAt: timestamp,
+  request: z.object({ messageId: identifier, objective: text, acceptanceCriteria: strings.min(1), constraints: strings }).strict(),
+  context: contextSchema,
+  lease: z.object({ id: identifier, agentId: identifier, heartbeatAt: timestamp, expiresAt: timestamp }).strict().nullable(),
+  checkpoint: z.object({ ...checkpointFields, updatedAt: timestamp }).strict(),
+};
+
+// goals/<goal-id>/task-status.json: the state of each task that has a chat. Its messages are in
+// messages.jsonl next to it. `revision` counts changes to one task's state, not its messages.
+export const TASK_STATUS_FORMAT = 'goaal-task-status';
+const taskStatusSchema = z.object({
+  ...threadFields,
+  revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  // Agents that may post: everyone who joined or claimed this chat.
+  agents: z.array(z.object({ id: identifier, joinedAt: timestamp }).strict()),
+}).strict();
+export const statusFileSchema = z.object({
+  format: z.literal(TASK_STATUS_FORMAT), version: z.literal(1), goalId: identifier, tasks: z.array(taskStatusSchema),
+}).strict();
+// One line of goals/<goal-id>/messages.jsonl.
+export const messageLineSchema = messageSchema.extend({ taskId: identifier }).strict();
+
+// chats.json, which held every goal's chats up to Goaal 1.0. Only read to move it over.
+export const oldDatabaseSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().nonnegative(),
-  threads: z.array(z.object({
-    id: identifier, goalId: identifier, taskId: identifier, title: text, status: statusSchema,
-    createdAt: timestamp, updatedAt: timestamp,
-    request: z.object({ messageId: identifier, objective: text, acceptanceCriteria: strings.min(1), constraints: strings }).strict(),
-    context: contextSchema,
-    lease: z.object({ id: identifier, agentId: identifier, heartbeatAt: timestamp, expiresAt: timestamp }).strict().nullable(),
-    checkpoint: z.object({ ...checkpointFields, updatedAt: timestamp }).strict(),
-    messages: z.array(messageSchema).min(1),
-  }).strict()),
+  threads: z.array(z.object({ ...threadFields, goalId: identifier, updatedAt: timestamp, messages: z.array(messageSchema).min(1) }).strict()),
 }).strict();
 
-export type ChatDatabase = z.infer<typeof databaseSchema>;
-export type ChatThread = ChatDatabase['threads'][number];
+export type TaskStatus = z.infer<typeof taskStatusSchema>;
+export type StatusFile = z.infer<typeof statusFileSchema>;
+export type MessageLine = z.infer<typeof messageLineSchema>;
 export type ChatMessage = z.infer<typeof messageSchema>;
+// One task's chat, put together from both files.
+export type ChatThread = TaskStatus & { goalId: string; updatedAt: string; messages: ChatMessage[] };
 export type ChatStatus = z.infer<typeof statusSchema>;
 export type ChatContext = z.infer<typeof contextSchema>;
 export type ChatCheckpoint = ChatThread['checkpoint'];
 export type CheckpointInput = z.infer<typeof checkpointInput>;
+type OldThread = z.infer<typeof oldDatabaseSchema>['threads'][number];
+
+export const isTerminal = (status: ChatStatus): boolean => status === 'done' || status === 'cancelled';
 
 // Cross-field checks also protect against a valid-looking but inconsistent edited file.
-export function validateChatDatabase(value: unknown): ChatDatabase {
-  const data = databaseSchema.parse(value);
-  if (!Number.isSafeInteger(data.revision)) throw new Error('Invalid chat revision.');
+export function validateThreads(threads: (ChatThread | OldThread)[]): void {
   const ids = new Set<string>();
   const tasks = new Set<string>();
   function unique(id: string) {
     if (ids.has(id)) throw new Error(`Duplicate chat ID: ${id}`);
     ids.add(id);
   }
-  for (const thread of data.threads) {
+  for (const thread of threads) {
     unique(thread.id);
     if (tasks.has(thread.taskId)) throw new Error(`Duplicate task chat: ${thread.taskId}`);
     tasks.add(thread.taskId);
     if ((thread.status === 'in_progress') !== Boolean(thread.lease)) throw new Error('Chat owner does not match status.');
     if (thread.lease && Date.parse(thread.lease.expiresAt) <= Date.parse(thread.lease.heartbeatAt)) throw new Error('Invalid chat lease dates.');
-    const terminal = ['done', 'cancelled'].includes(thread.status);
-    if (terminal !== (thread.checkpoint.nextStep === null)) throw new Error('Chat next step does not match status.');
+    if (isTerminal(thread.status) !== (thread.checkpoint.nextStep === null)) throw new Error('Chat next step does not match status.');
     if (thread.status === 'blocked' && !thread.checkpoint.blockers.length) throw new Error('Blocked chat has no blocker.');
     if (thread.status === 'ready' && thread.checkpoint.blockers.length) throw new Error('Ready chat still has blockers.');
     const messages = new Map<string, ChatMessage>();
@@ -80,5 +99,10 @@ export function validateChatDatabase(value: unknown): ChatDatabase {
     if (request?.author.kind !== 'user' || request.type !== 'request') throw new Error('Chat needs an original user request.');
     if (!messages.has(thread.checkpoint.throughMessageId)) throw new Error('Chat checkpoint references a missing message.');
   }
-  return data;
+}
+
+export function parseOldDatabase(text: string): OldThread[] {
+  const { threads } = oldDatabaseSchema.parse(JSON.parse(text));
+  validateThreads(threads);
+  return threads;
 }

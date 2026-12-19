@@ -1,11 +1,13 @@
 <!-- Hosted site only: covers the app until this computer's goaal app is running, new enough,
-     and paired with this browser (src/app/local-connect.ts). Never shown on localhost. -->
+     and paired with this browser (src/app/local-connect.ts). Without Goaal, it shows the landing
+     page. Never shown on localhost. -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import { Copy, Check, RefreshCw } from '@lucide/vue';
-import { blocksLocalApps, connection, detectPlatform, installCommand, pairWithCode, retryNow } from '../../app/local-connect.ts';
+import { Copy, Check } from '@lucide/vue';
+import LandingPage from './LandingPage.vue';
+import { connection, detectPlatform, installCommand, pairWithCode, retryNow } from '../../app/local-connect.ts';
 
 const platform = detectPlatform();
 const command = computed(() => installCommand(platform));
@@ -13,7 +15,6 @@ const code = ref('');
 const copied = ref('');
 const baseUrl = import.meta.env.BASE_URL;
 const shell = platform === 'windows' ? 'PowerShell' : 'Terminal';
-const safari = blocksLocalApps();
 
 async function copy(text: string): Promise<void> {
     try { await navigator.clipboard.writeText(text); copied.value = text; setTimeout(() => { if (copied.value === text) copied.value = ''; }, 2000); }
@@ -26,8 +27,9 @@ async function pair(): Promise<void> {
 </script>
 
 <template>
+  <LandingPage v-if="connection.status === 'not-running' || (connection.status !== 'checking' && connection.status !== 'ready' && platform === 'mobile')" />
   <div
-    v-if="connection.status !== 'ready'"
+    v-else-if="connection.status !== 'ready'"
     id="local-connect"
     role="dialog"
     aria-modal="true"
@@ -39,40 +41,6 @@ async function pair(): Promise<void> {
 
       <template v-if="connection.status === 'checking'">
         <h2 id="local-connect-title" class="mt-4 text-base font-semibold">Looking for Goaal on this computer…</h2>
-      </template>
-
-      <template v-else-if="platform === 'mobile'">
-        <h2 id="local-connect-title" class="mt-4 text-base font-semibold">Open Goaal on your computer</h2>
-        <p class="mt-1.5 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Your goals are stored by the Goaal app on a Mac, Windows, or Linux computer. Open this page there.</p>
-      </template>
-
-      <template v-else-if="connection.status === 'not-running' && safari">
-        <h2 id="local-connect-title" class="mt-4 text-base font-semibold">Safari can’t open Goaal from this site</h2>
-        <p class="mt-1.5 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Safari doesn’t let websites reach apps running on your computer, and your goals are stored by the Goaal app there. Open Goaal’s own copy instead by running this in Terminal:</p>
-        <code class="mt-3 block rounded-lg bg-slate-100 dark:bg-neutral-900 px-3 py-2 text-[11px] font-mono">goaal start --local</code>
-        <p class="mt-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Or use this site in Chrome, Edge, or Firefox. Don’t have Goaal yet? Install it with:</p>
-        <div class="mt-2 flex items-stretch gap-2">
-          <code class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap rounded-lg bg-slate-100 dark:bg-neutral-900 px-3 py-2 text-[11px] font-mono">{{ command }}</code>
-          <Button type="button" size="small" severity="secondary" aria-label="Copy install command" @click="copy(command)">
-            <Check v-if="copied === command" class="w-3.5 h-3.5" aria-hidden="true" />
-            <Copy v-else class="w-3.5 h-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-      </template>
-
-      <template v-else-if="connection.status === 'not-running'">
-        <h2 id="local-connect-title" class="mt-4 text-base font-semibold">Goaal isn’t running on this computer</h2>
-        <p class="mt-1.5 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">This page keeps no goals itself: it shows the ones stored by the Goaal app on your computer. To install Goaal, paste this into {{ shell }}:</p>
-        <div class="mt-3 flex items-stretch gap-2">
-          <code id="local-connect-install" class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap rounded-lg bg-slate-100 dark:bg-neutral-900 px-3 py-2 text-[11px] font-mono">{{ command }}</code>
-          <Button type="button" size="small" severity="secondary" :aria-label="copied === command ? 'Copied' : 'Copy install command'" @click="copy(command)">
-            <Check v-if="copied === command" class="w-3.5 h-3.5" aria-hidden="true" />
-            <Copy v-else class="w-3.5 h-3.5" aria-hidden="true" />
-          </Button>
-        </div>
-        <p class="mt-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Already installed? Run <code class="font-mono text-[11px]">goaal start --hosted</code>.</p>
-        <p class="mt-3 text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">If your browser asks to let this site use apps or devices on your computer or network, choose Allow. Prefer not to? Run <code class="font-mono">goaal start --local</code> to use Goaal without this site.</p>
-        <p class="mt-3 text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5"><RefreshCw class="w-3 h-3 animate-spin" aria-hidden="true" />Checking again every few seconds.</p>
       </template>
 
       <template v-else-if="connection.status === 'update-needed'">
@@ -98,7 +66,7 @@ async function pair(): Promise<void> {
         <p class="mt-3 text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">Tip: <code class="font-mono">goaal start --hosted</code> opens this page already paired.</p>
       </template>
 
-      <div v-if="connection.status !== 'checking' && platform !== 'mobile'" class="mt-5 flex justify-end">
+      <div v-if="connection.status !== 'checking'" class="mt-5 flex justify-end">
         <Button type="button" size="small" severity="secondary" label="Try again" @click="retryNow()" />
       </div>
     </div>

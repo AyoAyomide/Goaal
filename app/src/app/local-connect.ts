@@ -48,6 +48,22 @@ export function installCommand(platform: Platform): string {
     : `curl -fsSL ${new URL('install.sh', site).href} | sh`;
 }
 
+// For a first visit: installs Goaal and opens it. A new install is not on the PATH of the
+// window it was pasted into, so macOS and Linux call it by its full address (see install.sh).
+export function firstInstallCommand(platform: Platform): string {
+  const install = installCommand(platform);
+  return platform === 'windows' ? `${install}; ${startCommand()}` : `${install} && ~/.local/bin/${startCommand()}`;
+}
+
+// For an AI assistant. It points to a text file (public/install.md), because an assistant that
+// fetches the page itself gets no text.
+export function agentPrompt(): string {
+  return `Install Goaal for me by following ${new URL('install.md', new URL(import.meta.env.BASE_URL, location.href)).href}`;
+}
+
+// Safari cannot use the hosted site, so it opens goaal's own copy.
+export const startCommand = (): string => `goaal start ${blocksLocalApps() ? '--local' : '--hosted'}`;
+
 async function info(): Promise<LocalInfo | null> {
   try {
     const response = await apiFetch('/api/info', { cache: 'no-store', signal: AbortSignal.timeout(3000) });

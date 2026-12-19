@@ -39,7 +39,7 @@ export const GOAL_TOOLS = {
   toggle_task: definition('Complete or reopen a task and all its children. Omitting completed toggles it.', { tabId, nodeId: nodeRef, completed: z.boolean().optional() }),
   delete_node: definition('Delete a task and its descendants. Cannot delete a goal root.', { tabId, nodeId: nodeRef }, false, true),
   export_workspace: definition('Read the saved workspace as an importable JSON backup.', {}, true),
-  import_workspace: definition('Import an exported workspace, a single goal file from goals/, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).', {
+  import_workspace: definition('Import an exported workspace, a single goal.json file from a goal folder, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).', {
     data: z.record(z.string(), z.unknown()), mode: z.enum(['append_tab', 'replace']).default('append_tab'),
   }, false, true),
 };
@@ -144,7 +144,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     const data = args.data!;
     const found: unknown = data.workspace || data;
     const source: Record<string, unknown> = isRecord(found) ? found : {};
-    // Accepts a workspace backup, a single goal file from goals/, or a bare task tree.
+    // Accepts a workspace backup, a single goal.json file from a goal folder, or a bare task tree.
     const tabs: unknown[] | null = Array.isArray(source.tabs) ? source.tabs : source.tree ? [{ tree: source.tree }] : source.title ? [{ tree: source }] : null;
     if (!tabs?.length || tabs.length > 500) throw new Error('Expected a nonempty workspace or goal tree.');
     const imported: Tab[] = tabs.map(tab => ({ id: `tab_${randomUUID()}`, tree: freshTree(isRecord(tab) ? tab.tree : undefined) }));

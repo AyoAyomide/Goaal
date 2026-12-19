@@ -11,15 +11,19 @@ import AgentDialog from './components/dialogs/AgentDialog.vue';
 import InstallDialog from './components/dialogs/InstallDialog.vue';
 import ShareDialog from './components/sharing/ShareDialog.vue';
 import JoinDialog from './components/sharing/JoinDialog.vue';
+import ChatHistory from './components/chat/ChatHistory.vue';
 import LocalConnect from './components/shell/LocalConnect.vue';
+import { chat, closeChat } from './app/chat.ts';
+import { connection } from './app/local-connect.ts';
 import { closeAllNodeDetails, state } from './app/store.ts';
 
-// Escape closes every open task editor (as before), unless a dialog is open: then Escape
+// Escape closes the chat history, then every open task editor (as before), unless a dialog is open: then Escape
 // belongs to that dialog (app dialogs, the confirm, or an attachment preview).
 function onKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Escape' || event.isComposing) return;
     if (state.ui.dialog || state.ui.confirm || state.ui.editingTabId) return;
     if (document.querySelector('.p-dialog, [role="dialog"][aria-modal="true"]')) return;
+    if (chat.open) return closeChat();
     if (state.ui.openDetailIds.length) closeAllNodeDetails();
 }
 
@@ -28,15 +32,19 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 </script>
 
 <template>
-  <GoalMap />
-  <AppHeader />
-  <TemplatesDialog />
-  <DeadlineDialog />
-  <AgentDialog />
-  <InstallDialog />
-  <ShareDialog />
-  <JoinDialog />
-  <AppConfirm />
-  <AppToast />
+  <!-- Behind the landing page the app is out of reach for the keyboard and screen readers. -->
+  <div class="contents" :inert="connection.status !== 'ready'">
+    <GoalMap />
+    <AppHeader />
+    <ChatHistory />
+    <TemplatesDialog />
+    <DeadlineDialog />
+    <AgentDialog />
+    <InstallDialog />
+    <ShareDialog />
+    <JoinDialog />
+    <AppConfirm />
+    <AppToast />
+  </div>
   <LocalConnect />
 </template>

@@ -3,7 +3,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { createWorkspaceRepository, validWorkspace } from './workspace-repository.ts';
 import type { WorkspaceChanges } from './workspace-repository.ts';
+import { createChatRepository } from './chat-repository.ts';
+import { isSafeId } from '../../app/src/short-ids.ts';
 import { imageMime, MAX_IMAGE_BYTES, MAX_WORKSPACE_BYTES, SHA256_PATTERN } from '../../app/src/attachments.ts';
+import type { ChatHistory } from '../../app/src/types.ts';
 
 const ATTACHMENT_PATH = /^\/api\/attachments(?:\/([^/]*))?$/;
 
@@ -16,9 +19,10 @@ export interface WorkspaceStoreOptions {
 
 const isSafeInteger = (value: unknown): value is number => Number.isSafeInteger(value);
 
-// Connect-style handler for /api/workspace and /api/attachments, shared by Vite and the MCP app server.
+// Connect-style handler for /api/workspace, /api/chats and /api/attachments, shared by Vite and the MCP app server.
 export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions = {}): { middleware: Middleware; dataDirectory: string } {
   const repository = createWorkspaceRepository(directory);
+  const chats = createChatRepository(repository.directory);
   let queue: Promise<void> = Promise.resolve();
 
   function reply(res: ServerResponse, status: number, value: unknown): void {
@@ -72,6 +76,31 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
     }
   }
 
+  // The chat history of one goal. Read-only: agents write chats through the chat tools. Lease
+  // IDs (which let an agent act as the chat's owner) and local folder paths are left out.
+  async function handleChats(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== 'GET') return reply(res, 405, { error: 'Use GET.' });
+    const goalId = new URL(req.url!, 'http://localhost').searchParams.get('goalId');
+    if (!goalId) return reply(res, 400, { error: 'goalId is required.' });
+    try {
+      const threads = isSafeId(goalId) ? await chats.readGoal(goalId) : [];
+      const history: ChatHistory = {
+        // Both only ever grow, so this changes with every message and every change of state.
+        revision: threads.reduce((sum, thread) => sum + thread.revision + thread.messages.length, 0),
+        threads: threads
+          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+          .map(({ id, taskId, title, status, updatedAt, messages }) => ({
+            id, taskId, title, status, updatedAt,
+            messages: messages.map(({ id, author, type, createdAt, body }) => ({ id, author, type, createdAt, body })),
+          })),
+      };
+      reply(res, 200, history);
+    } catch (error) {
+      console.error('Chat history failed:', error);
+      reply(res, 500, { error: 'Could not read the chats on this computer.' });
+    }
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       if (req.method === 'GET') return reply(res, 200, await repository.read());
@@ -108,6 +137,7 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
     const attachment = path?.match(ATTACHMENT_PATH);
     // Uploads are content-addressed and never change the workspace, so they skip the write queue.
     if (attachment) return handleAttachment(req, res, attachment[1]);
+    if (path === '/api/chats') return handleChats(req, res);
     if (path !== '/api/workspace') return next();
     // Serialize reads and writes so simultaneous clients cannot overwrite a revision.
     queue = queue.then(() => handle(req, res)).catch(error => console.error(error));

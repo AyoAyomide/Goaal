@@ -1,16 +1,17 @@
 <!--
   The goal map canvas (legacy #viewport): dotted grid, a transformed #world holding the SVG
-  connectors and the cards, pan (mouse / one finger), wheel + pinch zoom and the zoom bar.
+  connectors and the cards, pan (mouse / one finger), wheel + pinch zoom, the chat button and the zoom bar.
   Editors stay open while panning or zooming; Escape (handled in App.vue) closes them all.
 -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { Maximize2, ZoomIn, ZoomOut } from '@lucide/vue';
+import { Maximize2, MessageCircle, ZoomIn, ZoomOut } from '@lucide/vue';
 import {
     activeLayout, activeTab, centerTree, endPan, ensureViewInitialized, movePan,
     setViewportSize, setZoom, startPan, state, worldTransform, zoomIn, zoomLabel, zoomOut,
 } from '../../app/store.ts';
+import { chat, toggleChat } from '../../app/chat.ts';
 import NodeCard from './NodeCard.vue';
 
 const viewport = ref<HTMLElement | null>(null);
@@ -167,7 +168,7 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neu
       </div>
     </div>
 
-    <!-- Zoom & navigation controls (bottom right) -->
+    <!-- Zoom controls and chat history (bottom right) -->
     <div
       data-map-controls
       class="fixed bottom-4 right-4 z-20 flex items-center gap-1 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border border-slate-200/80 dark:border-neutral-700/80 shadow-sm rounded-2xl p-1.5"
@@ -190,6 +191,20 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neu
         @click="centerTree(true)"
       >
         <template #icon><Maximize2 class="w-4 h-4" aria-hidden="true" /></template>
+      </Button>
+      <div class="h-4 w-px bg-slate-200 dark:bg-neutral-700 mx-0.5" />
+      <Button
+        id="btn-chat"
+        text
+        severity="secondary"
+        aria-label="Chat history"
+        title="Chat history"
+        aria-controls="chat-history"
+        :aria-expanded="chat.open"
+        :class="chat.open ? 'p-2 w-auto h-auto rounded-xl text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/80' : controlButton"
+        @click="toggleChat()"
+      >
+        <template #icon><MessageCircle class="w-4 h-4" aria-hidden="true" /></template>
       </Button>
     </div>
   </main>

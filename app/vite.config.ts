@@ -73,7 +73,7 @@ export default defineConfig({
         id: `${base}?app=goaal`,
         name: 'Goaal — 2D Task Map',
         short_name: 'Goaal',
-        description: 'Plan goals and tasks in an offline-ready visual workspace.',
+        description: 'Turn a big goal into small steps you can see and tick off.',
         lang: 'en',
         categories: ['productivity', 'utilities'],
         start_url: base,

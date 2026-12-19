@@ -15,6 +15,7 @@ interface StreamEvent {
   id: string;
   file?: string;
   files?: string[];
+  goalId?: string;
   change?: string;
   reason?: string;
   token?: unknown;
@@ -77,7 +78,7 @@ test('ticks reach multiple listeners for CLI saves, direct chat writes, replacem
   const state = await fixture(t);
   const a = await listen(t, state.url);
   const b = await listen(t, state.url);
-  assert.deepEqual((await a.next('ready')).files, ['workspace.json', 'chats.json']);
+  assert.deepEqual((await a.next('ready')).files, ['workspace.json', 'task-status.json', 'messages.jsonl']);
   await b.next('ready');
   const goal = JSON.parse((await exec(process.execPath, [cli, '--data-dir', state.directory, 'goal', 'create', 'Event goal'])).stdout);
   const first = await a.next('tick', 'workspace.json');
@@ -87,13 +88,21 @@ test('ticks reach multiple listeners for CLI saves, direct chat writes, replacem
   assert.equal(first.content, undefined);
 
   await exec(process.execPath, [cli, '--data-dir', state.directory, 'chat', 'create', goal.rootId,
-    '--request', 'Verify chat events.', '--accept', 'A tick is emitted.', '--revision', '0']);
-  assert.equal((await a.next('tick', 'chats.json')).change, 'created');
-  await writeFile(join(state.directory, 'chats.tmp'), '{"schemaVersion":1,"revision":1,"threads":[]}');
-  await rename(join(state.directory, 'chats.tmp'), join(state.directory, 'chats.json'));
-  assert.equal((await a.next('tick', 'chats.json')).change, 'updated');
-  await rm(join(state.directory, 'chats.json'));
-  assert.equal((await a.next('tick', 'chats.json')).change, 'deleted');
+    '--request', 'Verify chat events.', '--accept', 'A tick is emitted.']);
+  // The chat files sit in the goal's folder, and their ticks name the goal.
+  const status = join(state.directory, 'goals', goal.tabId, 'task-status.json');
+  const created = await a.next('tick', 'task-status.json');
+  assert.deepEqual([created.change, created.goalId], ['created', goal.tabId]);
+  await exec(process.execPath, [cli, '--data-dir', state.directory, 'chat', 'send', goal.rootId, '--text', 'Hello']);
+  // The first message may still be announced as a new file.
+  let said = await a.next('tick', 'messages.jsonl');
+  if (said.change === 'created') said = await a.next('tick', 'messages.jsonl');
+  assert.deepEqual([said.change, said.goalId], ['updated', goal.tabId]);
+  await writeFile(`${status}.tmp`, '{}');
+  await rename(`${status}.tmp`, status);
+  assert.equal((await a.next('tick', 'task-status.json')).change, 'updated');
+  await rm(status);
+  assert.equal((await a.next('tick', 'task-status.json')).change, 'deleted');
 
   assert.equal((await fetch(`${state.url}/api/events`, { method: 'POST' })).status, 405);
   assert.equal((await fetch(`${state.url}/api/events`, { headers: { Origin: 'https://untrusted.example' } })).status, 403);
@@ -103,8 +112,8 @@ test('reconnection replays missed ticks and a restarted server asks listeners to
   const state = await fixture(t);
   const a = await listen(t, state.url);
   const cursor = (await a.next('ready')).id;
-  await writeFile(join(state.directory, 'chats.json'), '{}');
-  const tick = await a.next('tick', 'chats.json');
+  await writeFile(join(state.directory, 'workspace.json'), '{}');
+  const tick = await a.next('tick', 'workspace.json');
   const resumed = await listen(t, state.url, cursor);
   assert.equal((await resumed.next('tick')).id, tick.id);
   a.close();
@@ -131,13 +140,13 @@ test('goaal events --once prints JSON and exits on a file tick', async t => {
     });
     child.once('error', reject);
   });
-  await writeFile(join(state.directory, 'chats.json'), '{}');
+  await writeFile(join(state.directory, 'workspace.json'), '{}');
   const [code] = await exited;
   assert.equal(code, 0, stderr);
   const messages = stdout.trim().split('\n').map(line => JSON.parse(line) as StreamEvent);
   assert.equal(messages[0].type, 'ready');
   assert.equal(messages.at(-1)!.type, 'tick');
-  assert.equal(messages.at(-1)!.file, 'chats.json');
+  assert.equal(messages.at(-1)!.file, 'workspace.json');
   await stopPreview(state);
   await assert.rejects(exec(process.execPath, [cli, '--data-dir', state.directory, 'events', '--once']), /not running/);
 });
