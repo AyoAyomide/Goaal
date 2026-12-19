@@ -46,10 +46,11 @@ for (const [name, userAgent, platform, app, command] of [
     if (command) {
       await expect(page.getByRole('heading', { name: `Open ${app}` })).toBeVisible();
       await expect(page.locator('#landing-install')).toHaveText(command);
-      // The prompt works on its own: assistants cannot read this page by fetching it.
-      const prompt = page.locator('#landing-agent-prompt');
-      await expect(prompt).toContainText(command);
-      for (const agent of ['claude', 'cursor', 'codex']) await expect(prompt).toContainText(`goaal connect ${agent}`);
+      // The AI prompt comes first, and the steps it points to exist.
+      await expect(page.locator('#get-goaal h2').first()).toHaveText('Paste this prompt to your AI assistant');
+      await expect(page.locator('#landing-agent-prompt')).toHaveText(`Install Goaal for me by following ${SITE}/install.md`);
+      const steps = await (await fetch(`${baseURL}/install.md`)).text();
+      for (const line of [`curl -fsSL https://goaal.app/install.sh | sh`, 'irm https://goaal.app/install.ps1 | iex', 'goaal connect claude', 'goaal start']) expect(steps).toContain(line);
     } else {
       await expect(page.getByRole('heading', { name: 'Open this page on your computer' })).toBeVisible();
       await expect(page.locator('#landing-install, #landing-agent-prompt')).toHaveCount(0);

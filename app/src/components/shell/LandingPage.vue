@@ -12,7 +12,7 @@ const computer = platform !== 'mobile';
 const safari = blocksLocalApps();
 const command = firstInstallCommand(platform);
 const start = startCommand();
-const prompt = agentPrompt(platform);
+const prompt = agentPrompt();
 const baseUrl = import.meta.env.BASE_URL;
 const REPO_URL = 'https://github.com/AyoAyomide/Goaal';
 
@@ -85,40 +85,46 @@ const example = [
       <!-- Install -->
       <section id="get-goaal" aria-labelledby="landing-get" class="mt-12 scroll-mt-6 rounded-2xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-5 sm:p-7">
         <template v-if="computer">
-          <h2 id="landing-get" class="text-xl font-bold text-slate-900 dark:text-neutral-50">Install it in two steps</h2>
-          <ol class="mt-4 space-y-4">
-            <li class="flex gap-3.5">
-              <span aria-hidden="true" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white">1</span>
-              <div class="min-w-0 flex-1">
-                <h3 class="font-semibold text-slate-900 dark:text-neutral-50">Open {{ opening.app }}</h3>
-                <p class="mt-0.5 text-sm leading-relaxed">{{ opening.how }}</p>
-              </div>
-            </li>
-            <li class="flex gap-3.5">
-              <span aria-hidden="true" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white">2</span>
-              <div class="min-w-0 flex-1">
-                <h3 class="font-semibold text-slate-900 dark:text-neutral-50">Copy this line, paste it there and press {{ opening.enter }}</h3>
-                <div class="mt-2 flex flex-wrap items-center gap-2">
-                  <code id="landing-install" class="w-full min-w-0 sm:w-auto sm:flex-1 break-all rounded-lg bg-slate-100 dark:bg-neutral-900 px-3 py-2 text-sm font-mono text-slate-800 dark:text-neutral-200">{{ command }}</code>
-                  <Button type="button" size="small" @click="copy(command)">
-                    <component :is="copied === command ? Check : Copy" class="h-4 w-4" aria-hidden="true" />
-                    <span aria-live="polite">{{ copied === command ? 'Copied' : 'Copy line' }}</span>
-                  </Button>
-                </div>
-                <p class="mt-2 text-sm leading-relaxed">Goaal installs and opens by itself.<template v-if="!safari"> If your browser asks to connect to apps or devices on your computer or network, choose Allow so this site can show your goals.</template></p>
-              </div>
-            </li>
-          </ol>
-          <p class="mt-4 text-sm leading-relaxed">Already have Goaal? Open it with <code id="landing-start" class="whitespace-nowrap font-mono text-slate-800 dark:text-neutral-200">{{ start }}</code></p>
-
-          <div class="mt-6 border-t border-slate-200 dark:border-neutral-700 pt-5">
-            <h2 class="text-base font-semibold text-slate-900 dark:text-neutral-50">Use Claude Code, Cursor or Codex?</h2>
-            <p class="mt-1 text-sm leading-relaxed">Paste this and it can install Goaal for you, then help you plan. It will be able to read the goals you keep in Goaal.</p>
-            <p id="landing-agent-prompt" class="mt-3 whitespace-pre-line break-words rounded-lg bg-slate-100 dark:bg-neutral-900 px-3.5 py-3 text-sm leading-relaxed text-slate-800 dark:text-neutral-200">{{ prompt }}</p>
-            <Button type="button" size="small" severity="secondary" class="mt-3" @click="copy(prompt)">
+          <!-- Easiest: paste this prompt to your AI assistant -->
+          <h2 id="landing-get" class="text-xl font-bold text-slate-900 dark:text-neutral-50">Paste this prompt to your AI assistant</h2>
+          <p id="landing-agent-prompt" class="mt-3 break-words rounded-lg bg-slate-100 dark:bg-neutral-900 px-3.5 py-3 text-sm leading-relaxed text-slate-800 dark:text-neutral-200">{{ prompt }}</p>
+          <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Button type="button" size="small" @click="copy(prompt)">
               <component :is="copied === prompt ? Check : Copy" class="h-3.5 w-3.5" aria-hidden="true" />
               <span aria-live="polite">{{ copied === prompt ? 'Copied' : 'Copy prompt' }}</span>
             </Button>
+            <span class="text-xs text-slate-500 dark:text-neutral-400">Works with Claude Code, Cursor and Codex</span>
+          </div>
+
+          <!-- Manual install -->
+          <div class="mt-6 border-t border-slate-200 dark:border-neutral-700 pt-5">
+            <h2 class="text-base font-semibold text-slate-900 dark:text-neutral-50">Or install it yourself</h2>
+            <ol class="mt-4 space-y-4">
+              <li class="flex gap-3.5">
+                <span aria-hidden="true" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white">1</span>
+                <div class="min-w-0 flex-1">
+                  <h3 class="font-semibold text-slate-900 dark:text-neutral-50">Open {{ opening.app }}</h3>
+                  <p class="mt-0.5 text-sm leading-relaxed">{{ opening.how }}</p>
+                </div>
+              </li>
+              <li class="flex gap-3.5">
+                <span aria-hidden="true" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white">2</span>
+                <div class="min-w-0 flex-1">
+                  <h3 class="font-semibold text-slate-900 dark:text-neutral-50">Paste this line and press {{ opening.enter }}</h3>
+                  <div class="mt-2 flex flex-wrap items-center gap-2">
+                    <code id="landing-install" class="w-full min-w-0 sm:w-auto sm:flex-1 break-all rounded-lg bg-slate-100 dark:bg-neutral-900 px-3 py-2 text-sm font-mono text-slate-800 dark:text-neutral-200">{{ command }}</code>
+                    <Button type="button" size="small" severity="secondary" @click="copy(command)">
+                      <component :is="copied === command ? Check : Copy" class="h-4 w-4" aria-hidden="true" />
+                      <span aria-live="polite">{{ copied === command ? 'Copied' : 'Copy' }}</span>
+                    </Button>
+                  </div>
+                  <p class="mt-1.5 text-xs text-slate-500 dark:text-neutral-400">
+                    Goaal installs and opens by itself.<template v-if="!safari"> Click Allow if your browser asks.</template>
+                    Already have it? Run <code id="landing-start" class="whitespace-nowrap font-mono text-slate-700 dark:text-neutral-300">{{ start }}</code>
+                  </p>
+                </div>
+              </li>
+            </ol>
           </div>
         </template>
         <template v-else>
