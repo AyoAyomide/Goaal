@@ -9,6 +9,7 @@ import { registerChatCommands } from './chat-commands.ts';
 import { registerAttachmentCommands } from './attachment-commands.ts';
 import { registerShareCommands } from './share-commands.ts';
 import { registerInstallCommands } from './install-commands.ts';
+import { registerHelp, unknownCommand } from './help.ts';
 import { VERSION } from '../server/version.ts';
 import { createPairing } from '../server/pairing.ts';
 import { createSettings } from '../server/settings.ts';
@@ -21,7 +22,7 @@ interface CompletionOptions { done?: boolean; undone?: boolean }
 
 const program = new Command()
   .name('goaal')
-  .description('Goaal — goals and tasks in your terminal, with a background web preview. Run goaal to open the app.')
+  .description('Plan your goals as a map of small steps. Run goaal on its own to open the app.')
   .version(VERSION)
   .option('--data-dir <directory>', 'Use another workspace folder (or set GOAAL_DATA_DIR)')
   .option('--port <number>', 'Web preview port (default: GOAAL_APP_PORT or 4317)', parsePort)
@@ -50,7 +51,7 @@ async function pairingLink(directory: string | undefined, localUrl: string, host
 const launchOptions = (command: Command) => command
   .option('--hosted', 'Open the hosted web app (it uses the goals on this computer)')
   .option('--local', 'Open this computer\u2019s copy of the web app');
-program.action(() => launch(program.opts<GlobalOptions>()));
+program.action(() => program.args.length ? unknownCommand(program) : launch(program.opts<GlobalOptions>()));
 launchOptions(program.command('start').alias('preview').description('Start the background app and open the web app (goaal config set open hosted|local picks which)')
   .option('--port <number>', 'Web preview port', parsePort)
   .option('--no-open', 'Do not open a browser'))
@@ -77,13 +78,13 @@ program.command('unpair').description('Unpair every browser; the hosted web app 
 const config = program.command('config').description('Show or change settings: open (hosted or local), hosted-url');
 const settingsStore = () => createSettings(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir).directory);
 const SETTING_KEYS: Record<string, 'open' | 'hostedUrl'> = { open: 'open', 'hosted-url': 'hostedUrl' };
-config.command('get [key]').action(async (key?: string) => {
+config.command('get [key]').description('Show one setting, or all of them').action(async (key?: string) => {
   const settings = await settingsStore().read();
   if (!key) { console.log(JSON.stringify(settings, null, 2)); return; }
   if (!SETTING_KEYS[key]) throw new Error(`Unknown setting ${key}. Use: ${Object.keys(SETTING_KEYS).join(', ')}`);
   console.log(settings[SETTING_KEYS[key]]);
 });
-config.command('set <key> <value>').action(async (key: string, value: string) => {
+config.command('set <key> <value>').description('Change a setting, such as: open local').action(async (key: string, value: string) => {
   if (!SETTING_KEYS[key]) throw new Error(`Unknown setting ${key}. Use: ${Object.keys(SETTING_KEYS).join(', ')}`);
   console.log(JSON.stringify(await settingsStore().write({ [SETTING_KEYS[key]]: value }), null, 2));
 });
@@ -117,33 +118,31 @@ withTab(program.command('tree [tabId]').description('Print a goal’s task tree'
     const { tree } = await callGoalTool(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir), 'get_goal_map', { tabId: tabId || options.tab });
     function print(node: GoalSummary, indent = '') {
       console.log(`${indent}${node.progress === 100 ? '[x]' : '[ ]'} ${node.title} (${node.progress}%) [${node.shortId}]`);
-      for (const item of node.items || []) {
-        console.log(`${indent}    ${item.item}. ${item.type === 'check' ? (item.done ? '☑' : '☐') : '•'} ${item.text}`);
-      }
+      for (const line of node.notes?.split('\n') ?? []) console.log(line.trim() ? `${indent}    ${line}` : '');
       node.children.forEach(child => print(child, `${indent}  `));
     }
     print(tree);
   });
 
 const goal = program.command('goal').description('Create, rename, or close goals');
-goal.command('create <title>').option('--template <name>', 'blank, webapp, skill, or fitness', 'blank')
+goal.command('create <title>').description('Start a goal, empty or from a template').option('--template <name>', 'blank, webapp, skill, or fitness', 'blank')
   .option('--deadline <iso>', 'Deadline with timezone')
   .action((title: string, options: { template: string; deadline?: string }) => run('create_goal', { title, template: options.template, deadline: options.deadline }));
-withTab(goal.command('rename <title>')).action((title: string, options: TabOption) => run('rename_goal', { title, tabId: options.tab }));
+withTab(goal.command('rename <title>').description('Rename a goal')).action((title: string, options: TabOption) => run('rename_goal', { title, tabId: options.tab }));
 goal.command('close <tabId>').description('Delete a goal and all its tasks').action((tabId: string) => run('close_goal', { tabId }));
 
 const task = program.command('task').description('Manage tasks and milestones');
-withTab(task.command('add <title>')).option('--parent <id>', 'Parent task ID, such as id_12').option('--done', 'Create as completed')
-  .option('--notes <text>', 'Notes: one item per line, "- text" or "- [ ] text"')
+withTab(task.command('add <title>').description('Add a task to a goal, or under another task')).option('--parent <id>', 'Parent task ID, such as id_12').option('--done', 'Create as completed')
+  .option('--notes <text>', 'Notes in plain text or Markdown, with "- [ ] step" for checkboxes')
   .action((title: string, options: TabOption & { parent?: string; done?: boolean; notes?: string }) => run('add_task', { title, tabId: options.tab, parentId: options.parent, completed: Boolean(options.done), notes: options.notes }));
-withTab(task.command('rename <nodeId> <title>'))
+withTab(task.command('rename <nodeId> <title>').description('Rename a task'))
   .action((nodeId: string, title: string, options: TabOption) => run('rename_node', { nodeId, title, tabId: options.tab }));
-withTab(task.command('toggle <nodeId>')).option('--done', 'Mark complete').option('--undone', 'Mark incomplete')
+withTab(task.command('toggle <nodeId>').description('Mark a task complete or incomplete')).option('--done', 'Mark complete').option('--undone', 'Mark incomplete')
   .action((nodeId: string, options: TabOption & CompletionOptions) => run('toggle_task', { nodeId, tabId: options.tab, completed: completion(options) }));
-withTab(task.command('collapse <nodeId>')).option('--expand', 'Expand instead')
+withTab(task.command('collapse <nodeId>').description('Hide or show the tasks under a task on the map')).option('--expand', 'Expand instead')
   .action((nodeId: string, options: TabOption & { expand?: boolean }) => run('set_collapsed', { nodeId, tabId: options.tab, collapsed: !options.expand }));
-const note = task.command('note').description('Edit a task’s bullet sentences and checkboxes (ticked boxes count toward progress)');
-withTab(note.command('add <nodeId> <text>')).option('--check', 'Add a checkbox instead of a bullet').option('--done', 'Add the checkbox already ticked')
+const note = task.command('note').description('Edit a task’s notes: plain text or Markdown (ticked checkboxes count toward progress)');
+withTab(note.command('add <nodeId> <text>').description('Add text or a checkbox to a task’s notes')).option('--check', 'Add it as a checkbox').option('--done', 'Add the checkbox already ticked')
   .action((nodeId: string, text: string, options: TabOption & { check?: boolean; done?: boolean }) => run('add_note', { nodeId, text, checkbox: Boolean(options.check), done: Boolean(options.done), tabId: options.tab }));
 withTab(note.command('check <nodeId> <item>')).description('Tick or untick checkbox number <item> (1 = first)')
   .option('--done', 'Tick it').option('--undone', 'Untick it')
@@ -162,8 +161,8 @@ withTab(task.command('delete <nodeId>')).description('Delete a task and all desc
   .action((nodeId: string, options: TabOption) => run('delete_node', { nodeId, tabId: options.tab }));
 
 const deadline = program.command('deadline').description('Set or clear a goal deadline');
-withTab(deadline.command('set <iso>')).action((value: string, options: TabOption) => run('set_deadline', { deadline: value, tabId: options.tab }));
-withTab(deadline.command('clear')).action((options: TabOption) => run('set_deadline', { deadline: null, tabId: options.tab }));
+withTab(deadline.command('set <iso>').description('Set the deadline, such as 2027-03-01T17:00:00Z')).action((value: string, options: TabOption) => run('set_deadline', { deadline: value, tabId: options.tab }));
+withTab(deadline.command('clear').description('Remove the deadline')).action((options: TabOption) => run('set_deadline', { deadline: null, tabId: options.tab }));
 program.command('export').description('Print an importable workspace JSON backup').action(() => run('export_workspace'));
 program.command('import <file>').description('Append goals from a JSON backup or a single goal file').option('--replace', 'Replace all existing goals')
   .action(async (file: string, options: { replace?: boolean }) => run('import_workspace', {
@@ -174,6 +173,7 @@ registerChatCommands(program);
 registerAttachmentCommands(program);
 registerShareCommands(program);
 registerInstallCommands(program);
+registerHelp(program);
 
 try { await program.parseAsync(); }
 catch (error) {

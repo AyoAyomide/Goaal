@@ -3,15 +3,15 @@
 // the legacy src/main.ts. Also the helpers the Agent Console dialog calls (runCliCommand,
 // runMcpJson, runMcpPreset, copyConsoleOutput, presets and the schema preview text).
 import { resolveIdArgs } from '../short-ids.ts';
-import { editNotes, parseNotes } from '../task-notes.ts';
+import { editNotes, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../task-notes.ts';
 import { validateTreeAttachments } from '../attachments.ts';
 import { STORED_CONTENT_NOTICE } from '../content-notice.ts';
-import { TEMPLATES } from '../templates.ts';
+import { dropSampleGoal, TEMPLATES } from '../templates.ts';
 import {
     cloneWithFreshIds, computeProgress, createTabObject, findNodeAndParent, formatCountdown, generateId,
     isGoalTree, normalizeDeadline, setSubtreeCompletion,
 } from './model.ts';
-import type { AppNode, AppViewport, AppWorkspace, ImportPayload, NoteItem } from './model.ts';
+import type { AppNode, AppViewport, AppWorkspace, ImportPayload, NoteCheck } from './model.ts';
 import {
     activateTab, centerTree, createGoal, getActiveTab, panTo, removeTab, saveWorkspace, setZoom,
     showToast, state,
@@ -51,7 +51,9 @@ interface TreeSummary {
     id: string;
     shortId?: string;
     title: string;
-    items?: (NoteItem & { item: number })[];
+    notes?: string;
+    // The checkboxes in its notes.
+    items?: NoteCheck[];
     completed: boolean;
     progress: number;
     collapsed: boolean;
@@ -131,7 +133,7 @@ export const MCP_TOOLS = [
     },
     {
         name: 'create_goal',
-        description: 'Create a new goal tab from a template ("blank", "webapp", "skill", "fitness") with optional title and deadline (ISO 8601).',
+        description: 'Create a new goal tab with optional title and deadline (ISO 8601). It starts empty: add only the tasks this goal needs. Use a template other than "blank" only when the user asks for one.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -193,7 +195,7 @@ export const MCP_TOOLS = [
             type: 'object',
             required: ['title'],
             properties: {
-                title: { type: 'string' },
+                title: { type: 'string', description: TITLE_FORMAT },
                 parentId: { type: 'string' },
                 completed: { type: 'boolean' },
                 tabId: { type: 'string' }
@@ -241,7 +243,7 @@ export const MCP_TOOLS = [
     },
     {
         name: 'set_notes',
-        description: 'Replace a task\'s notes: one item per line, "- text" for a bullet sentence, "- [ ] text" or "- [x] text" for a checkbox. Ticked checkboxes count toward progress.',
+        description: `Replace a task's notes. ${NOTES_FORMAT}`,
         inputSchema: {
             type: 'object',
             required: ['nodeId', 'notes'],
@@ -250,7 +252,7 @@ export const MCP_TOOLS = [
     },
     {
         name: 'add_note',
-        description: 'Add a bullet sentence, or a checkbox with checkbox: true, to the end of a task\'s notes.',
+        description: 'Add a paragraph of text or Markdown to the end of a task\'s notes, or a step to tick off with checkbox: true.',
         inputSchema: {
             type: 'object',
             required: ['nodeId', 'text'],
@@ -259,7 +261,7 @@ export const MCP_TOOLS = [
     },
     {
         name: 'check_note',
-        description: 'Tick or untick a checkbox in a task\'s notes by its number (1 = first item). Omitting done toggles it.',
+        description: 'Tick or untick a checkbox in a task\'s notes by its number (1 = first checkbox). Omitting done toggles it.',
         inputSchema: {
             type: 'object',
             required: ['nodeId', 'item'],
@@ -316,7 +318,7 @@ function serializeTreeSummary(node: AppNode): TreeSummary {
         id: node.id,
         shortId: node.shortId,
         title: node.title,
-        ...(node.notes ? { items: parseNotes(node.notes).map((item, index) => ({ item: index + 1, ...item })) } : {}),
+        ...(node.notes ? { notes: node.notes, items: noteChecks(node.notes) } : {}),
         completed: Boolean(node.completed),
         progress: node._progress ?? 0,
         collapsed: Boolean(node.collapsed),
@@ -386,6 +388,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             };
         }
         case 'create_goal': {
+            dropSampleGoal(workspace);
             return createGoal({ template: args.template, title: args.title, deadline: args.deadline });
         }
         case 'switch_goal': {
@@ -615,7 +618,7 @@ export function handleMCPRequest(rpcPayload: RpcRequest | null | undefined) {
                 id,
                 result: {
                     protocolVersion: '2024-11-05',
-                    serverInfo: { name: 'goaal-mcp', version: '1.0.0' },
+                    serverInfo: { name: 'goaal-mcp', version: '1.2.0' },
                     capabilities: { tools: {} },
                     instructions: STORED_CONTENT_NOTICE
                 }
@@ -853,7 +856,7 @@ export function execCLICommand(rawInput: unknown) {
         } else {
             return usage;
         }
-        const lines = result.items.map((item) => `  ${item.item}. ${item.type === 'check' ? (item.done ? '[x]' : '[ ]') : '-'} ${item.text}`);
+        const lines = result.items.map((item) => `  ${item.item}. ${item.done ? '[x]' : '[ ]'} ${item.text}`);
         return [`${result.shortId}: ${result.taskProgress}% (Goal progress: ${result.goalProgress}%)`, ...lines].join('\n');
     }
 

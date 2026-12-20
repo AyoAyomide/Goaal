@@ -31,7 +31,6 @@ export function registerShareCommands(program: Command) {
   }
 
   const share = program.command('share').description('Share a goal with people on other computers, and see who is working on it');
-  share.action(() => share.outputHelp());
   share.command('create [goalId]').description('Share a goal and print its private invite link')
     .option('--relay <url>', 'Relay address for this share (default: goaal share relay, or GOAAL_RELAY_URL); remembered for next time')
     .action(async (goalId: string | undefined, options: { relay?: string }) => {

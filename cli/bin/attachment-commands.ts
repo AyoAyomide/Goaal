@@ -23,7 +23,7 @@ export function registerAttachmentCommands(program: Command) {
       const content = format.encoding === 'base64' ? bytes.toString('base64') : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
       print(await call('add_attachment', { targetId, name, content, encoding: format.encoding }));
     });
-  attachment.command('list <targetId>').action(async (targetId: string) => print(await call('list_attachments', { targetId })));
+  attachment.command('list <targetId>').description('List the files on a goal or task').action(async (targetId: string) => print(await call('list_attachments', { targetId })));
   attachment.command('read <targetId> <attachmentId>').description('Read content and metadata as JSON; --raw prints text exactly')
     .option('--raw', 'Print script/Markdown text without JSON')
     .action(async (targetId: string, attachmentId: string, options: { raw?: boolean }) => {
@@ -38,5 +38,5 @@ export function registerAttachmentCommands(program: Command) {
       await writeFile(file, attachmentBytes(attachment), { flag: 'wx', mode: 0o600 });
       print({ saved: file, size: attachment.size });
     });
-  attachment.command('remove <targetId> <attachmentId>').action(async (targetId: string, attachmentId: string) => print(await call('remove_attachment', { targetId, attachmentId })));
+  attachment.command('remove <targetId> <attachmentId>').description('Remove a file from a goal or task').action(async (targetId: string, attachmentId: string) => print(await call('remove_attachment', { targetId, attachmentId })));
 }

@@ -3,14 +3,14 @@
 // API (agent.ts) and Vue components all build on these. Moved unchanged from the legacy
 // src/main.ts, except that the layout no longer writes `_subtreeWidth` onto nodes (it keeps
 // the widths in a local map so it can run inside a Vue `computed`).
-import { MAX_NOTES_LENGTH, formatNotes, parseNotes, combinedProgress, setAllChecks } from '../task-notes.ts';
-import type { NoteItem } from '../task-notes.ts';
+import { MAX_NOTES_LENGTH, combinedProgress, setAllChecks } from '../task-notes.ts';
+import type { NoteCheck } from '../task-notes.ts';
 import { cloneAttachments } from '../attachments.ts';
 import { isSafeId } from '../short-ids.ts';
 import { TEMPLATES } from '../templates.ts';
 import type { Attachment, GoalNode, Tab, Viewport, Workspace } from '../types.ts';
 
-export type { NoteItem };
+export type { NoteCheck };
 
 // ---------------------------------------------------------------------------
 // Types
@@ -290,10 +290,9 @@ export function describeNode(tab: AppTab, nodeId: string): string {
         `Goal: ${tab.tree.title} (${tab.tree.shortId})`,
     ];
     if (parent) lines.push(`Parent: ${parent.title} (${parent.shortId})`);
-    const items = parseNotes(node.notes);
-    if (items.length) {
+    if (node.notes) {
         lines.push('Notes:');
-        for (const item of formatNotes(items).split('\n')) lines.push(`  ${item}`);
+        for (const line of node.notes.trimEnd().split('\n')) lines.push(line.trim() ? `  ${line}` : '');
     }
     if (children.length) {
         lines.push(`Sub-tasks (${children.length}):`);

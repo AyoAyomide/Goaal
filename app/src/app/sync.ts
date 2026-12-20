@@ -7,7 +7,7 @@
 import { createWorkspaceSync, readSyncCache, sharedWorkspace, SYNC_KEY } from '../workspace-sync.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
 import { assignShortIds } from '../short-ids.ts';
-import { TEMPLATES } from '../templates.ts';
+import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../templates.ts';
 import { cloneWithFreshIds, createTabObject, normalizeDeadline } from './model.ts';
 import type { AppNode, AppViewport, AppWorkspace } from './model.ts';
 import type { Workspace } from '../types.ts';
@@ -80,6 +80,7 @@ export function loadInitialWorkspace(): AppWorkspace {
     }
 
     const firstTab = createTabObject(cloneWithFreshIds(TEMPLATES.webapp), false);
+    firstTab.id = firstTab.id.replace('tab_', SAMPLE_TAB_PREFIX);
     return { tabs: [firstTab], activeTabId: firstTab.id };
 }
 

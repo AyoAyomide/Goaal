@@ -80,6 +80,8 @@ test('the chat icon opens the history of the goal on screen', async ({ page }) =
 test('several chats are listed first, and a long one opens at its latest message', async ({ page }) => {
   await page.goto('/');
   await createGoal(page, BUSY);
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "First milestone"'));
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
   const { tree } = await goal(BUSY);
   const milestone = tree.children![0];
   await startChat(milestone.id, 'Short chat');

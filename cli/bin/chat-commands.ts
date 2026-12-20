@@ -21,7 +21,6 @@ function revision(value: string): number {
 
 export function registerChatCommands(program: Command) {
   const chat = program.command('chat').description('Messages, task ownership, progress, and agent handoffs');
-  chat.action(() => chat.outputHelp());
   const run = async (operation: string, args: Record<string, unknown> = {}) => {
     const result = await callChatTool(createChatRepository(program.opts<{ dataDir?: string }>().dataDir), `goaal_chat_${operation}`, args);
     console.log(JSON.stringify(result, null, 2));
@@ -34,7 +33,7 @@ export function registerChatCommands(program: Command) {
   const collect = (value: string, previous: string[]) => [...previous, value];
 
   chat.command('protocol').description('Read the agent instructions and API guide as JSON').action(() => run('get_protocol'));
-  chat.command('list').description('List task chats and the current database revision')
+  chat.command('list').description('List task chats, each with its revision, status and owner')
     .option('--status <status>', 'Filter by task chat status').action((options: { status?: string }) => run('list_threads', { status: options.status }));
   chat.command('show <taskId>').description('Read messages, linked task, and a checkpointDraft to save or hand off')
     .action((taskId: string) => run('get_thread', { taskId }));
@@ -99,7 +98,7 @@ export function registerChatCommands(program: Command) {
     }));
   }
   for (const [command, operation] of [['pause', 'pause_task'], ['unpause', 'resume_task'], ['cancel', 'cancel_task']]) {
-    const item = withRevision(chat.command(`${command} <taskId>`).description(`${command === 'unpause' ? 'Unpause or unblock' : command} a task on the user's instruction`))
+    const item = withRevision(chat.command(`${command} <taskId>`).description(`${command === 'unpause' ? 'Unpause or unblock' : command === 'pause' ? 'Pause' : 'Cancel'} a task on the user's instruction`))
       .requiredOption('--reason <text>', 'User reason for this state change')
       .option('--user <id>', 'User requesting this action', 'user');
     if (command === 'unpause') item.alias('unblock');
