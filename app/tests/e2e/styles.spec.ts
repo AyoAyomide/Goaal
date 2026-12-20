@@ -7,6 +7,7 @@ test('styles used only in the app code are generated, in light and dark mode', a
   await page.goto('/');
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI(`goaal goal create "Styled ${Date.now()}"`));
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "First milestone"'));
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
 
   const goalBadge = page.locator('[data-node-card] span', { hasText: 'MAIN GOAL' }).first();

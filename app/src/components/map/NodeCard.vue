@@ -39,7 +39,7 @@ const cardStyle = computed(() => {
     };
 });
 
-const iconButton = 'p-1 rounded-lg bg-slate-50 dark:bg-neutral-800 border border-slate-200/80 dark:border-neutral-700/80 transition-colors';
+const iconButton = 'p-1 rounded-md text-slate-400 dark:text-neutral-500 transition-colors';
 
 function onCardClick(e: MouseEvent): void {
     const target = e.target as Element | null;
@@ -66,82 +66,82 @@ async function addChild(): Promise<void> {
     v-if="node"
     :data-node-card="node.id"
     :style="cardStyle"
-    class="node-card pointer-events-auto cursor-pointer absolute top-0 left-0 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-sm rounded-2xl border shadow-sm hover:shadow-md transition-shadow p-3 flex flex-col justify-between gap-2"
+    class="node-card pointer-events-auto cursor-pointer absolute top-0 left-0 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-sm rounded-2xl border shadow-[0_2px_10px_-2px_rgba(15,23,42,0.08),0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_28px_-8px_rgba(15,23,42,0.14),0_2px_6px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_-2px_rgba(0,0,0,0.45)] transition-shadow p-3.5 flex flex-col justify-between gap-2.5"
     :class="theme.border"
     @click="onCardClick"
   >
     <div class="flex items-center justify-between gap-1.5">
-      <span class="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-md" :class="theme.badge">{{ theme.label }}</span>
-      <div class="flex items-center gap-1">
+      <span class="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-md" :class="theme.badge">{{ theme.label }}</span>
+      <div class="flex items-center gap-0.5">
         <button
           v-if="isRoot"
           type="button"
           :data-node-deadline="node.id"
           :class="iconButton"
-          class="hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-500 dark:text-neutral-400 hover:text-indigo-600 dark:hover:text-indigo-300"
+          class="hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-indigo-600 dark:hover:text-indigo-300"
           title="Set or edit goal deadline"
           aria-label="Set or edit goal deadline"
           @click.stop="openDeadlineDialog()"
         >
-          <CalendarClock class="w-3 h-3" aria-hidden="true" />
+          <CalendarClock class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           :data-node-toggle="node.id"
-          class="p-1 rounded-lg border transition-colors"
+          class="p-1 rounded-md transition-colors"
           :class="pct === 100
-            ? 'bg-indigo-500 border-indigo-500 text-white'
-            : 'bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-700 text-slate-400 hover:border-indigo-400 dark:hover:border-indigo-500 hover:text-indigo-600 dark:hover:text-indigo-300'"
+            ? 'bg-indigo-500 text-white hover:bg-indigo-600'
+            : 'text-slate-400 dark:text-neutral-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 hover:text-indigo-600 dark:hover:text-indigo-300'"
           :title="pct === 100 ? 'Mark incomplete' : 'Mark complete'"
           :aria-label="pct === 100 ? 'Mark incomplete' : 'Mark complete'"
           @click.stop="toggleNodeCompletion(node.id)"
         >
-          <Check class="w-3 h-3" aria-hidden="true" />
+          <Check class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           :data-node-add="node.id"
           :class="iconButton"
-          class="hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-600 dark:text-neutral-300 hover:text-indigo-600 dark:hover:text-indigo-300"
+          class="hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-indigo-600 dark:hover:text-indigo-300"
           title="Add sub-task"
           aria-label="Add sub-task"
           @click.stop="addChild()"
         >
-          <Plus class="w-3 h-3" aria-hidden="true" />
+          <Plus class="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          :data-node-attach="node.id"
+          :class="iconButton"
+          class="hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-indigo-600 dark:hover:text-indigo-300"
+          title="Attach an image, script, or Markdown file"
+          :aria-label="`Attach files to ${shortId}`"
+          @click.stop="requestAttach(node.id)"
+        >
+          <Paperclip class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <button
           v-if="!isRoot"
           type="button"
           :data-node-delete="node.id"
           :class="iconButton"
-          class="hover:bg-rose-50 dark:hover:bg-rose-950/80 text-slate-400 hover:text-rose-600 dark:hover:text-rose-300"
+          class="hover:bg-rose-50 dark:hover:bg-rose-950/80 hover:text-rose-600 dark:hover:text-rose-300"
           title="Delete task"
           aria-label="Delete task"
           @click.stop="deleteNode(node.id)"
         >
-          <Trash2 class="w-3 h-3" aria-hidden="true" />
+          <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
     </div>
 
     <div
       :data-node-title="node.id"
-      class="text-xs font-semibold text-slate-800 dark:text-neutral-100 leading-snug line-clamp-2 cursor-pointer break-words"
+      class="text-[12.5px] font-semibold tracking-[-0.01em] text-slate-800 dark:text-neutral-100 leading-[1.4] line-clamp-2 cursor-pointer break-words"
       title="Click to open and edit"
     >{{ node.title }}</div>
 
     <TaskEditor v-if="detailsOpen" :node-id="node.id" />
-
-    <button
-      type="button"
-      :data-node-attach="node.id"
-      class="attachment-card-button inline-flex items-center self-start gap-[5px] text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 rounded-[5px] px-1 py-0.5 hover:bg-indigo-50 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
-      :aria-label="`Attach files to ${shortId}`"
-      title="Attach an image, script, or Markdown file"
-      @click.stop="requestAttach(node.id)"
-    >
-      <Paperclip class="w-3 h-3" aria-hidden="true" />Attach files
-    </button>
 
     <div
       v-if="isRoot"

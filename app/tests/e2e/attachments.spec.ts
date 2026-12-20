@@ -20,6 +20,8 @@ test('task attachments render Markdown and highlighted scripts, preview images, 
   const chooser = await chooserEvent;
   expect(chooser.isMultiple()).toBe(true);
   let details = card.locator('[data-node-details]');
+  // The paperclip opens the Attachments tab.
+  await expect(details.getByRole('tab', { name: 'Attachments' })).toHaveAttribute('aria-selected', 'true');
   const code = 'const message = "<script>window.executed = true</script>";\n\tconsole.log(message);\n';
   const markdown = '# Project plan\n\n**Important** and _clear_.\n\n- [x] Done\n- Next\n\n| Task | State |\n| --- | --- |\n| Build | Ready |\n\n```js\nconst result = 42;\n```\n\n<script>window.executed = true</script>\n\n[Bad](javascript:alert(1))\n\n![Remote](https://untrusted.example/track.png)';
   const external: string[] = [];
@@ -65,6 +67,15 @@ test('task attachments render Markdown and highlighted scripts, preview images, 
   await page.reload();
   details = await editor(page, 'Files task');
   await expect(details.locator('[data-attachment-id]')).toHaveCount(3);
+  // Notes come first; the attachments are in their own tab, with a count.
+  await expect(details.locator('[data-attachment-id]').first()).toBeHidden();
+  await expect(details.getByRole('tab', { name: 'Attachments' })).toHaveText('Attachments3');
+  await details.getByRole('tab', { name: 'Attachments' }).click();
+  // Pan the map so the list is clear of the toolbar; the card stays open.
+  await page.mouse.move(20, 600);
+  await page.mouse.down();
+  await page.mouse.move(20, 350, { steps: 4 });
+  await page.mouse.up();
   await details.getByRole('button', { name: 'Remove plan.md', exact: true }).click();
   await expect(details.locator('[data-attachment-id]')).toHaveCount(2);
 });
@@ -73,6 +84,7 @@ test('goal attachments work and unsupported files leave attachments unchanged', 
   await page.goto('/');
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Goal documents"'));
   const details = await editor(page, 'Goal documents');
+  await details.getByRole('tab', { name: 'Attachments' }).click();
   await details.locator('input[type=file]').setInputFiles({ name: 'README.md', mimeType: 'text/markdown', buffer: Buffer.from('# Goal notes') });
   await expect(details.locator('[data-attachment-id]')).toHaveCount(1);
   await details.locator('input[type=file]').setInputFiles({ name: 'unsafe.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
@@ -86,6 +98,7 @@ test('images are saved as their own files, served back, and included in exports'
   const title = `Image goal ${Date.now()}`;
   await page.evaluate(title => window.GoalOrganogramAgent.execCLI(`goaal goal create "${title}"`), title);
   const details = await editor(page, title);
+  await details.getByRole('tab', { name: 'Attachments' }).click();
   await details.locator('input[type=file]').setInputFiles({ name: 'pixel.png', mimeType: 'image/png', buffer: png });
   await expect(details.locator('[data-attachment-id]')).toHaveCount(1);
   await expect(page.locator('#save-status')).toHaveText('Saved to file');

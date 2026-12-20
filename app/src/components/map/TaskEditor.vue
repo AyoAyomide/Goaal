@@ -1,55 +1,27 @@
 <!--
-  The open dropdown of a card: the task's editor (title + bullet sentences and checkboxes +
-  attachments). Typing saves through the store without re-rendering the fields (v-field-value),
-  so the caret stays put; structural changes (Enter, Backspace, add, remove) move the caret to
-  the index the store returns, as the legacy bindTaskEditor did.
+  The open dropdown of a card: the task's title, then a Notes and an Attachments tab. Notes are plain
+  text or Markdown, shown rendered like a README; clicking them opens the text to edit. Anything
+  Markdown can say needs no change here. Typing saves through the store without re-rendering the
+  fields (v-field-value), so the caret stays put. The bottom corners resize the card.
 -->
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
-import { Copy, List, ListChecks, CheckCheck, X } from '@lucide/vue';
-import {
-    addNoteItem, closeNodeDetails, copyNodeDetails, findNode, noteItems, removeNoteItem,
-    setAllNoteItemsDone, setNodeTitle, setNoteItemDone, setNoteItemText, splitNoteItem, toggleNoteItemType,
-} from '../../app/store.ts';
-import type { NoteItem } from '../../app/model.ts';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { Check, Copy, Pencil } from '@lucide/vue';
+import { activeTab, copyNodeDetails, findNode, panBy, setNodeTitle, setNoteCheck, setNotes, state } from '../../app/store.ts';
+import { TOP_OFFSET } from '../../app/model.ts';
+import { cardSize, resetCardSize, saveCardSizes, setCardSize } from '../../app/card-sizes.ts';
+import { MAX_NOTES_LENGTH } from '../../task-notes.ts';
 import AttachmentList from '../attachments/AttachmentList.vue';
 import { autosizeField, vFieldValue } from './field-value.ts';
 
 const props = defineProps<{ nodeId: string }>();
 
-type Caret = 'start' | 'end' | 'all';
-type FieldTarget = number | 'title';
-
 const panel = ref<HTMLElement | null>(null);
+const notesField = ref<HTMLTextAreaElement | null>(null);
 const node = computed(() => findNode(props.nodeId)?.node ?? null);
-const items = computed<NoteItem[]>(() => noteItems(props.nodeId));
-const checks = computed(() => items.value.filter(item => item.type === 'check'));
-const allChecked = computed(() => checks.value.length > 0 && checks.value.every(item => item.done));
+const notes = computed(() => node.value?.notes ?? '');
 
-const smallButton = 'px-2 py-0.5 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-neutral-700 text-slate-600 dark:text-neutral-300 hover:text-indigo-600 dark:hover:text-indigo-300 hover:border-indigo-300 dark:hover:border-indigo-500 transition-colors inline-flex items-center gap-1';
-
-function fieldFor(target: FieldTarget): HTMLTextAreaElement | null {
-    const selector = target === 'title' ? '[data-node-title-input]' : `[data-item-text="${target}"]`;
-    return panel.value?.querySelector<HTMLTextAreaElement>(selector) ?? null;
-}
-
-function placeCaret(field: HTMLTextAreaElement, caret: Caret): void {
-    field.focus();
-    if (caret === 'all') {
-        field.select();
-        return;
-    }
-    const position = caret === 'start' ? 0 : field.value.length;
-    field.setSelectionRange(position, position);
-}
-
-// Focus a field after the store change has been rendered.
-async function focusField(target: FieldTarget | null | undefined, caret: Caret = 'end'): Promise<void> {
-    if (target === null || target === undefined || target === -1) return;
-    await nextTick();
-    const field = fieldFor(target);
-    if (field) placeCaret(field, caret);
-}
+const smallButton = 'h-6 px-2 rounded-md text-[11px] font-medium text-slate-500 dark:text-neutral-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors inline-flex items-center gap-1';
 
 // Put the single-line value the store reports back into the field, keeping the caret.
 function showValue(field: HTMLTextAreaElement, shown: string): void {
@@ -63,6 +35,41 @@ function showValue(field: HTMLTextAreaElement, shown: string): void {
 
 function isComposing(e: KeyboardEvent): boolean {
     return e.isComposing;
+}
+
+// --- Tabs ------------------------------------------------------------------
+
+type TabId = 'notes' | 'attachments';
+const TABS: { id: TabId; label: string }[] = [{ id: 'notes', label: 'Notes' }, { id: 'attachments', label: 'Attachments' }];
+const tab = ref<TabId>('notes');
+const editing = ref(false);
+const fileCount = computed(() => node.value?.attachments?.length ?? 0);
+
+function showTab(id: TabId): void {
+    tab.value = id;
+    editing.value = false;
+}
+
+function onTabKeydown(e: KeyboardEvent): void {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const index = TABS.findIndex(item => item.id === tab.value);
+    const next = TABS[(index + step + TABS.length) % TABS.length].id;
+    showTab(next);
+    panel.value?.querySelector<HTMLElement>(`[data-task-tab="${next}"]`)?.focus();
+}
+
+// The card's paperclip, and files dragged over the window, open the attachments.
+watch(() => state.ui.attachRequestNodeId === props.nodeId, requested => {
+    if (requested) showTab('attachments');
+}, { immediate: true });
+
+function onFileDrag(e: DragEvent): void {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    // Also keeps the browser from opening a file dropped beside the list.
+    e.preventDefault();
+    if (tab.value !== 'attachments') showTab('attachments');
 }
 
 // --- Title -----------------------------------------------------------------
@@ -85,64 +92,135 @@ function onTitleKeydown(e: KeyboardEvent): void {
         e.stopPropagation();
         field.blur();
     } else if (e.key === 'Enter' && !isComposing(e)) {
-        // Enter moves on to the list, starting it with a bullet if it is empty.
+        // Enter moves on to the notes.
         e.preventDefault();
-        if (!items.value.length) void focusField(addNoteItem(props.nodeId, 'bullet'));
-        else void focusField(0, 'end');
+        void editNotes();
     }
 }
 
-// --- Items -----------------------------------------------------------------
+// --- Notes -----------------------------------------------------------------
 
-function onItemInput(index: number, e: Event): void {
+// Empty notes have nothing to show, so their field is open from the start.
+const showField = computed(() => editing.value || !notes.value.trim());
+
+// The renderer is loaded on demand; until then the notes show as plain text.
+const renderNotes = shallowRef<((notes: string) => string) | null>(null);
+import('../../app/rich-text.ts').then(module => { renderNotes.value = module.renderNotes; }, () => { /* plain text stays */ });
+const html = computed(() => (showField.value ? null : renderNotes.value?.(notes.value) ?? null));
+
+async function editNotes(): Promise<void> {
+    tab.value = 'notes';
+    editing.value = true;
+    await nextTick();
+    const field = notesField.value;
+    if (!field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+}
+
+function onNotesInput(e: Event): void {
     const field = e.target as HTMLTextAreaElement;
-    showValue(field, setNoteItemText(props.nodeId, index, field.value));
+    setNotes(props.nodeId, field.value);
+    autosizeField(field);
 }
 
-function onItemKeydown(index: number, e: KeyboardEvent): void {
-    const field = e.target as HTMLTextAreaElement;
-    const atStart = field.selectionStart === 0 && field.selectionEnd === 0;
-    const atEnd = field.selectionStart === field.value.length;
-    if (e.key === 'Escape') {
-        e.stopPropagation();
-        field.blur();
-    } else if (e.key === 'Enter' && !isComposing(e)) {
-        // Enter starts a new item of the same kind, carrying any text after the caret.
-        e.preventDefault();
-        const before = field.value.slice(0, field.selectionStart);
-        const after = field.value.slice(field.selectionEnd);
-        void focusField(splitNoteItem(props.nodeId, index, before, after), 'start');
-    } else if (e.key === 'Backspace' && atStart && !field.value) {
-        // Backspace in an empty item removes it.
-        e.preventDefault();
-        void focusField(removeNoteItem(props.nodeId, index), 'end');
-    } else if (e.key === 'ArrowUp' && atStart) {
-        e.preventDefault();
-        const target = fieldFor(index > 0 ? index - 1 : 'title');
-        if (target) placeCaret(target, 'end');
-    } else if (e.key === 'ArrowDown' && atEnd) {
-        const next = fieldFor(index + 1);
-        if (next) {
-            e.preventDefault();
-            placeCaret(next, 'start');
-        }
-    }
+function onNotesBlur(e: FocusEvent): void {
+    // Switching to another window keeps the field open.
+    if (document.activeElement !== e.target) editing.value = false;
 }
 
-function onItemCheck(index: number, e: Event): void {
-    setNoteItemDone(props.nodeId, index, (e.target as HTMLInputElement).checked);
+function onNotesKeydown(e: KeyboardEvent): void {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    e.stopPropagation();
+    notesField.value?.blur();
 }
 
-function addItem(type: NoteItem['type']): void {
-    void focusField(addNoteItem(props.nodeId, type), 'end');
+function onPreviewClick(e: MouseEvent): void {
+    if ((e.target as Element).closest('a, input')) return;
+    // Selecting text to copy is not a click to edit.
+    if (window.getSelection()?.toString()) return;
+    void editNotes();
 }
 
-function removeItem(index: number): void {
-    removeNoteItem(props.nodeId, index);
+async function onPreviewChange(e: Event): Promise<void> {
+    const box = e.target as HTMLInputElement;
+    const item = Number(box.dataset.noteCheck);
+    if (!item) return;
+    setNoteCheck(props.nodeId, item, box.checked);
+    // The preview was rendered again: keep the keyboard on the same checkbox.
+    await nextTick();
+    panel.value?.querySelector<HTMLInputElement>(`[data-note-check="${item}"]`)?.focus({ preventScroll: true });
 }
 
-// Exposed so the card can select the title of a freshly added task.
-defineExpose({ focusField });
+// --- Size ------------------------------------------------------------------
+
+// Both bottom corners resize, since the map's toolbar can cover one of them.
+const SIDES = ['left', 'right'] as const;
+const size = computed(() => cardSize(props.nodeId));
+const sizeStyle = computed(() => (size.value ? { width: `${size.value.width}px`, height: `${size.value.height}px` } : undefined));
+let drag: { x: number; y: number; direction: number; width: number; height: number } | null = null;
+
+// offsetWidth and offsetHeight are map sizes, before the zoom.
+function currentSize(): { width: number; height: number } {
+    return { width: panel.value?.offsetWidth ?? 0, height: panel.value?.offsetHeight ?? 0 };
+}
+
+function onResizeStart(e: PointerEvent, side: 'left' | 'right'): void {
+    if (e.button !== 0) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, y: e.clientY, direction: side === 'right' ? 1 : -1, ...currentSize() };
+}
+
+function onResizeMove(e: PointerEvent): void {
+    if (!drag) return;
+    const scale = activeTab.value.viewport.scale;
+    // The panel is centered under its card, so it grows on both sides.
+    setCardSize(props.nodeId, drag.width + 2 * drag.direction * (e.clientX - drag.x) / scale, drag.height + (e.clientY - drag.y) / scale);
+}
+
+function onResizeEnd(): void {
+    if (!drag) return;
+    drag = null;
+    saveCardSizes();
+}
+
+function onResizeKeydown(e: KeyboardEvent): void {
+    const change = { ArrowRight: [20, 0], ArrowLeft: [-20, 0], ArrowDown: [0, 20], ArrowUp: [0, -20] }[e.key];
+    if (!change) return;
+    e.preventDefault();
+    const { width, height } = currentSize();
+    setCardSize(props.nodeId, width + change[0], height + change[1]);
+    saveCardSizes();
+}
+
+// Text wraps differently at another width, so its fields need another height.
+let observer: ResizeObserver | null = null;
+// A task opened past an edge of the screen moves the map, as far as its title stays visible.
+function bringIntoView(): void {
+    const box = panel.value?.getBoundingClientRect();
+    if (!box) return;
+    const controls = document.querySelector('[data-map-controls]')?.getBoundingClientRect();
+    // One wider than the screen keeps its left side in view.
+    const dx = Math.max(8 - box.left, Math.min(0, window.innerWidth - 8 - box.right));
+    const floor = controls && box.right + dx > controls.left ? controls.top : window.innerHeight;
+    const up = Math.max(0, Math.min(box.bottom - (floor - 16), box.top - (TOP_OFFSET + 16)));
+    if (dx || up) panBy(Math.round(dx), -Math.ceil(up));
+}
+
+onMounted(() => {
+    void nextTick(bringIntoView);
+    let width = panel.value?.offsetWidth;
+    observer = new ResizeObserver(() => {
+        if (panel.value?.offsetWidth === width) return;
+        width = panel.value?.offsetWidth;
+        panel.value?.querySelectorAll('textarea').forEach(autosizeField);
+    });
+    if (panel.value) observer.observe(panel.value);
+});
+onBeforeUnmount(() => {
+    observer?.disconnect();
+    onResizeEnd();
+});
 </script>
 
 <template>
@@ -150,99 +228,103 @@ defineExpose({ focusField });
     v-if="node"
     ref="panel"
     :data-node-details="nodeId"
-    class="task-editor absolute left-1/2 -translate-x-1/2 top-full mt-2 w-[320px] max-h-[70vh] overflow-y-auto z-40 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-lg p-3 cursor-auto select-text"
+    class="task-editor absolute left-1/2 -translate-x-1/2 top-full mt-2.5 z-40 flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 dark:border-neutral-700/90 bg-white dark:bg-neutral-900 shadow-[0_18px_48px_-12px_rgba(15,23,42,0.18),0_4px_12px_-4px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.65)] cursor-auto select-text"
+    :class="size ? '' : 'w-[360px] max-h-[70vh]'"
+    :style="sizeStyle"
     @click.stop
+    @dragenter="onFileDrag"
+    @dragover="onFileDrag"
+    @drop="onFileDrag"
   >
+    <div class="flex-1 min-h-0 overflow-y-auto px-4 pt-3.5 pb-5 [scrollbar-width:thin] [scrollbar-color:#94a3b860_transparent]">
     <textarea
       v-field-value="node.title"
       :data-node-title-input="nodeId"
       rows="1"
       maxlength="10000"
       aria-label="Task title"
-      class="block w-full resize-none overflow-hidden bg-transparent text-sm font-semibold leading-snug text-slate-900 dark:text-neutral-100 rounded-md px-1 -mx-1 py-0.5 border border-transparent hover:border-slate-200 dark:hover:border-neutral-700 focus:border-indigo-400 dark:focus:border-indigo-500 focus:outline-none"
+      class="block w-full resize-none overflow-hidden bg-transparent text-[15px] font-semibold tracking-[-0.01em] leading-snug text-slate-900 dark:text-neutral-100 rounded-lg px-1.5 -mx-1.5 py-1 border border-transparent hover:bg-slate-50 dark:hover:bg-neutral-800/60 focus:bg-white dark:focus:bg-neutral-900 focus:border-indigo-400/80 dark:focus:border-indigo-500/80 focus:outline-none transition-colors"
       @input="onTitleInput"
       @blur="onTitleBlur"
       @keydown="onTitleKeydown"
     />
 
-    <div data-node-items class="mt-2 space-y-0.5 max-h-72 overflow-y-auto">
-      <div
-        v-for="(item, index) in items"
-        :key="index"
-        data-item-row
-        class="group/item flex items-start gap-1.5 rounded-md px-1 -mx-1 hover:bg-slate-50 dark:hover:bg-neutral-800/60"
-      >
-        <input
-          v-if="item.type === 'check'"
-          type="checkbox"
-          :data-item-check="index"
-          :checked="item.done"
-          class="mt-[3px] w-3.5 h-3.5 shrink-0 accent-indigo-500 cursor-pointer"
-          :aria-label="`Tick item ${index + 1}`"
-          @change="onItemCheck(index, $event)"
-        >
-        <span v-else class="mt-[7px] mx-[4px] w-1.5 h-1.5 shrink-0 rounded-full bg-slate-400 dark:bg-neutral-500" />
-        <textarea
-          v-field-value="item.text"
-          :data-item-text="index"
-          rows="1"
-          :placeholder="item.type === 'check' ? 'To-do' : 'Write a sentence'"
-          class="flex-1 min-w-0 resize-none overflow-hidden bg-transparent text-xs leading-5 focus:outline-none placeholder:text-slate-400"
-          :class="item.type === 'check' && item.done ? 'line-through text-slate-400 dark:text-neutral-500' : 'text-slate-800 dark:text-neutral-100'"
-          @input="onItemInput(index, $event)"
-          @keydown="onItemKeydown(index, $event)"
-        />
+    <div class="sticky top-0 z-10 mt-1.5 mb-3 flex items-center gap-1 border-b border-slate-100 dark:border-neutral-800 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-sm">
+      <div role="tablist" aria-label="Task sections" class="flex gap-4" @keydown="onTabKeydown">
         <button
+          v-for="item in TABS"
+          :id="`task-tab-${item.id}-${nodeId}`"
+          :key="item.id"
           type="button"
-          :data-item-type="index"
-          class="shrink-0 p-0.5 rounded text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 opacity-0 group-hover/item:opacity-100 focus:opacity-100"
-          :title="item.type === 'check' ? 'Make it a bullet' : 'Make it a checkbox'"
-          :aria-label="item.type === 'check' ? 'Make item a bullet' : 'Make item a checkbox'"
-          @click="toggleNoteItemType(nodeId, index)"
-        >
-          <List v-if="item.type === 'check'" class="w-3 h-3" aria-hidden="true" />
-          <ListChecks v-else class="w-3 h-3" aria-hidden="true" />
+          role="tab"
+          :data-task-tab="item.id"
+          :aria-selected="tab === item.id"
+          :aria-controls="`task-panel-${item.id}-${nodeId}`"
+          :tabindex="tab === item.id ? 0 : -1"
+          class="-mb-px py-2 border-b-2 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+          :class="tab === item.id
+            ? 'border-indigo-500 text-slate-900 dark:text-neutral-100'
+            : 'border-transparent text-slate-400 dark:text-neutral-500 hover:text-slate-700 dark:hover:text-neutral-200'"
+          @click="showTab(item.id)"
+        >{{ item.label }}<span v-if="item.id === 'attachments' && fileCount" class="ml-1.5 inline-flex items-center justify-center rounded-full bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 text-[10px] font-mono leading-none text-slate-600 dark:text-neutral-300">{{ fileCount }}</span></button>
+      </div>
+      <div class="ml-auto flex items-center gap-0.5 pb-0.5">
+        <!-- mousedown.prevent keeps the field from closing before the click. -->
+        <button v-if="tab === 'notes' && showField && notes.trim()" type="button" class="h-6 px-2 rounded-md text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors inline-flex items-center gap-1" title="Show the notes" @mousedown.prevent @click="editing = false">
+          <Check class="w-3 h-3" aria-hidden="true" />Done
         </button>
-        <button
-          type="button"
-          :data-item-remove="index"
-          class="shrink-0 p-0.5 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 opacity-0 group-hover/item:opacity-100 focus:opacity-100"
-          title="Remove item"
-          aria-label="Remove item"
-          @click="removeItem(index)"
-        >
-          <X class="w-3 h-3" aria-hidden="true" />
+        <button v-else-if="tab === 'notes' && !showField" type="button" :class="smallButton" title="Edit the notes" @click="editNotes()">
+          <Pencil class="w-3 h-3" aria-hidden="true" />Edit
+        </button>
+        <button type="button" :data-node-copy-details="nodeId" class="h-6 w-6 rounded-md text-slate-400 dark:text-neutral-500 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors inline-flex items-center justify-center" title="Copy all details" aria-label="Copy" @click="copyNodeDetails(nodeId)">
+          <Copy class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
     </div>
 
-    <div class="mt-2 flex flex-wrap items-center gap-1.5">
-      <button type="button" data-item-add="bullet" :class="smallButton" @click="addItem('bullet')">
-        <List class="w-3 h-3" aria-hidden="true" />Bullet
-      </button>
-      <button type="button" data-item-add="check" :class="smallButton" @click="addItem('check')">
-        <ListChecks class="w-3 h-3" aria-hidden="true" />Checkbox
-      </button>
-      <button
-        v-if="checks.length"
-        type="button"
-        data-item-check-all
-        :class="smallButton"
-        :title="allChecked ? 'Clear every checkbox' : 'Tick every checkbox'"
-        :aria-label="allChecked ? 'Clear all checkboxes' : 'Tick all checkboxes'"
-        @click="setAllNoteItemsDone(nodeId, !allChecked)"
-      >
-        <CheckCheck class="w-3 h-3" aria-hidden="true" />
-      </button>
-      <span class="flex-1" />
-      <button type="button" :data-node-copy-details="nodeId" :class="smallButton" title="Copy all details" @click="copyNodeDetails(nodeId)">
-        <Copy class="w-3 h-3" aria-hidden="true" />Copy
-      </button>
-      <button type="button" :data-node-details-close="nodeId" :class="smallButton" @click="closeNodeDetails(nodeId)">
-        Close
-      </button>
+    <div v-if="tab === 'notes'" :id="`task-panel-notes-${nodeId}`" role="tabpanel" :aria-labelledby="`task-tab-notes-${nodeId}`">
+      <textarea
+        v-if="showField"
+        ref="notesField"
+        v-field-value:multiline="notes"
+        data-notes-input
+        rows="4"
+        :maxlength="MAX_NOTES_LENGTH"
+        aria-label="Notes"
+        placeholder="Add notes, details, or a checklist (- [ ] step)…"
+        class="block w-full resize-none overflow-hidden bg-slate-50/70 dark:bg-neutral-800/40 text-[13px] leading-[1.65] text-slate-800 dark:text-neutral-100 rounded-lg px-2.5 py-2 border border-slate-200/80 dark:border-neutral-700/80 focus:bg-white dark:focus:bg-neutral-900 focus:border-indigo-400 dark:focus:border-indigo-500 focus:outline-none placeholder:text-slate-400 dark:placeholder:text-neutral-500 transition-colors"
+        @focus="editing = true"
+        @input="onNotesInput"
+        @blur="onNotesBlur"
+        @keydown="onNotesKeydown"
+      />
+      <!-- eslint-disable-next-line vue/no-v-html -- renderNotes output is sanitized by DOMPurify. -->
+      <div v-else-if="html !== null" data-notes-preview class="attachment-preview attachment-markdown task-notes" title="Click to edit" @click="onPreviewClick" @change="onPreviewChange" v-html="html" />
+      <div v-else data-notes-preview class="task-notes whitespace-pre-wrap" @click="onPreviewClick">{{ notes }}</div>
     </div>
-
-    <AttachmentList :node-id="nodeId" />
+    <!-- Kept in place while hidden, so the card's paperclip can open its file picker. -->
+    <div v-show="tab === 'attachments'" :id="`task-panel-attachments-${nodeId}`" role="tabpanel" :aria-labelledby="`task-tab-attachments-${nodeId}`">
+      <AttachmentList :node-id="nodeId" />
+    </div>
+    </div>
+    <button
+      v-for="side in SIDES"
+      :key="side"
+      type="button"
+      :data-node-resize="side"
+      :tabindex="side === 'right' ? 0 : -1"
+      :class="side === 'right' ? 'right-0 cursor-nwse-resize rounded-br-2xl' : 'left-0 cursor-nesw-resize rounded-bl-2xl -scale-x-100'"
+      class="absolute bottom-0 w-5 h-5 flex items-end justify-end p-1.5 touch-none text-slate-300 dark:text-neutral-600 hover:text-indigo-500 dark:hover:text-indigo-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 transition-colors"
+      title="Drag to resize, double-click to fit"
+      aria-label="Resize card (arrow keys)"
+      @pointerdown="onResizeStart($event, side)"
+      @pointermove="onResizeMove"
+      @pointerup="onResizeEnd"
+      @pointercancel="onResizeEnd"
+      @dblclick="resetCardSize(nodeId)"
+      @keydown="onResizeKeydown"
+    >
+      <svg viewBox="0 0 8 8" class="w-2 h-2" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M7 1 1 7M7 4.5 4.5 7" /></svg>
+    </button>
   </div>
 </template>

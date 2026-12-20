@@ -8,7 +8,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import { Maximize2, MessageCircle, ZoomIn, ZoomOut } from '@lucide/vue';
 import {
-    activeLayout, activeTab, centerTree, endPan, ensureViewInitialized, movePan,
+    activeLayout, activeTab, centerTree, endPan, ensureViewInitialized, movePan, panBy,
     setViewportSize, setZoom, startPan, state, worldTransform, zoomIn, zoomLabel, zoomOut,
 } from '../../app/store.ts';
 import { chat, toggleChat } from '../../app/chat.ts';
@@ -40,6 +40,15 @@ function onWindowMouseMove(e: MouseEvent): void {
 
 function onWindowMouseUp(): void {
     endPan();
+}
+
+// Browsers scroll even a clipped box to keep the cursor in view while typing in a card near the
+// edge. Turn that into a pan, or the map jumps back when the field closes and clicks miss.
+function onScroll(): void {
+    const el = viewport.value;
+    if (!el || (!el.scrollLeft && !el.scrollTop)) return;
+    panBy(-el.scrollLeft, -el.scrollTop);
+    el.scrollTo(0, 0);
 }
 
 // --- Wheel zoom ----------------------------------------------------------------
@@ -140,7 +149,7 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neu
 </script>
 
 <template>
-  <main id="viewport" ref="viewport" class="fixed inset-0 w-full h-full overflow-hidden" @mousedown="onMouseDown">
+  <main id="viewport" ref="viewport" class="fixed inset-0 w-full h-full overflow-hidden" @mousedown="onMouseDown" @scroll="onScroll">
     <div id="world" class="relative w-0 h-0" :style="{ transform: worldTransform }">
       <svg
         id="connectors-svg"

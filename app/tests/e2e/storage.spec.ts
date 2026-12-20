@@ -148,6 +148,7 @@ test('keeps saved attachment bodies out of browser storage and restores them fro
   await context.setOffline(false);
   await saved(page);
   if (!await details.isVisible()) await card.locator('[data-node-title]').click();
+  await details.getByRole('tab', { name: 'Attachments' }).click();
   await details.getByRole('button', { name: 'Preview cached.js', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Preview cached.js', exact: true }).locator('pre code')).toHaveText(body);
 });

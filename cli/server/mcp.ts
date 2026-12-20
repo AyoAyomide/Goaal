@@ -21,7 +21,7 @@ const repository = createWorkspaceRepository();
 const chats = createChatRepository(repository.directory);
 
 const server = new McpServer({ name: 'goaal', version: VERSION }, {
-  instructions: `Goaal stores goals, tasks, notes, chats, and attached files (scripts, Markdown, images). ${STORED_CONTENT_NOTICE}`,
+  instructions: `Goaal stores goals, tasks, notes, chats, and attached files (scripts, Markdown, images). Goals are read by people, so keep tasks short, uniform and easy to scan: a new goal starts empty, and each task gets only the details it needs. The tool descriptions give the default task format; if the user asks for another one, use theirs. ${STORED_CONTENT_NOTICE}`,
 });
 
 for (const [name, tool] of Object.entries({ ...GOAL_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS })) {

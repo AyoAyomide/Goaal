@@ -118,9 +118,7 @@ withTab(program.command('tree [tabId]').description('Print a goal’s task tree'
     const { tree } = await callGoalTool(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir), 'get_goal_map', { tabId: tabId || options.tab });
     function print(node: GoalSummary, indent = '') {
       console.log(`${indent}${node.progress === 100 ? '[x]' : '[ ]'} ${node.title} (${node.progress}%) [${node.shortId}]`);
-      for (const item of node.items || []) {
-        console.log(`${indent}    ${item.item}. ${item.type === 'check' ? (item.done ? '☑' : '☐') : '•'} ${item.text}`);
-      }
+      for (const line of node.notes?.split('\n') ?? []) console.log(line.trim() ? `${indent}    ${line}` : '');
       node.children.forEach(child => print(child, `${indent}  `));
     }
     print(tree);
@@ -135,7 +133,7 @@ goal.command('close <tabId>').description('Delete a goal and all its tasks').act
 
 const task = program.command('task').description('Manage tasks and milestones');
 withTab(task.command('add <title>').description('Add a task to a goal, or under another task')).option('--parent <id>', 'Parent task ID, such as id_12').option('--done', 'Create as completed')
-  .option('--notes <text>', 'Notes: one item per line, "- text" or "- [ ] text"')
+  .option('--notes <text>', 'Notes in plain text or Markdown, with "- [ ] step" for checkboxes')
   .action((title: string, options: TabOption & { parent?: string; done?: boolean; notes?: string }) => run('add_task', { title, tabId: options.tab, parentId: options.parent, completed: Boolean(options.done), notes: options.notes }));
 withTab(task.command('rename <nodeId> <title>').description('Rename a task'))
   .action((nodeId: string, title: string, options: TabOption) => run('rename_node', { nodeId, title, tabId: options.tab }));
@@ -143,8 +141,8 @@ withTab(task.command('toggle <nodeId>').description('Mark a task complete or inc
   .action((nodeId: string, options: TabOption & CompletionOptions) => run('toggle_task', { nodeId, tabId: options.tab, completed: completion(options) }));
 withTab(task.command('collapse <nodeId>').description('Hide or show the tasks under a task on the map')).option('--expand', 'Expand instead')
   .action((nodeId: string, options: TabOption & { expand?: boolean }) => run('set_collapsed', { nodeId, tabId: options.tab, collapsed: !options.expand }));
-const note = task.command('note').description('Edit a task’s bullet sentences and checkboxes (ticked boxes count toward progress)');
-withTab(note.command('add <nodeId> <text>').description('Add a bullet or checkbox to a task')).option('--check', 'Add a checkbox instead of a bullet').option('--done', 'Add the checkbox already ticked')
+const note = task.command('note').description('Edit a task’s notes: plain text or Markdown (ticked checkboxes count toward progress)');
+withTab(note.command('add <nodeId> <text>').description('Add text or a checkbox to a task’s notes')).option('--check', 'Add it as a checkbox').option('--done', 'Add the checkbox already ticked')
   .action((nodeId: string, text: string, options: TabOption & { check?: boolean; done?: boolean }) => run('add_note', { nodeId, text, checkbox: Boolean(options.check), done: Boolean(options.done), tabId: options.tab }));
 withTab(note.command('check <nodeId> <item>')).description('Tick or untick checkbox number <item> (1 = first)')
   .option('--done', 'Tick it').option('--undone', 'Untick it')

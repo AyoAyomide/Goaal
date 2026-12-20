@@ -12,8 +12,9 @@ export function autosizeField(field: HTMLTextAreaElement): void {
     field.style.height = `${field.scrollHeight}px`;
 }
 
-function normalized(value: string): string {
-    return singleLine(value).trim();
+// v-field-value:multiline is for notes, which are saved exactly as typed unless blank.
+function normalized(value: string, multiline: boolean): string {
+    return multiline ? (value.trim() ? value : '') : singleLine(value).trim();
 }
 
 export const vFieldValue: Directive<HTMLTextAreaElement, string> = {
@@ -27,7 +28,7 @@ export const vFieldValue: Directive<HTMLTextAreaElement, string> = {
         // store ignores until the field is left).
         if (next === binding.oldValue) return;
         const focused = document.activeElement === el;
-        if (focused && normalized(el.value) === next) return;
+        if (focused && normalized(el.value, binding.arg === 'multiline') === next) return;
         if (!focused && el.value === next) return;
         if (focused) {
             const start = el.selectionStart;

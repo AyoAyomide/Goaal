@@ -36,6 +36,7 @@ const EXAMPLES: Record<string, string[][]> = {
   ],
   'goaal task': [
     ['goaal task add "Book a class" --parent id_1', 'Add a task'],
+    ['goaal task add "Book the movers" --parent id_1 --notes "- Done when: the date is confirmed"', 'Add one with notes'],
     ['goaal task toggle id_2 --done', 'Finish it'],
     ['goaal task note add id_2 "Bring ID" --check', 'Add a checkbox to its notes'],
   ],

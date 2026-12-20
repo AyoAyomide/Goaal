@@ -18,7 +18,7 @@ interface TemplateCard {
 const CARDS: Record<TemplateKey, TemplateCard> = {
     blank: {
         title: 'Blank Goal',
-        description: 'Clean root goal with two starter milestones ready to customize.',
+        description: 'Just the goal, with no tasks. Add your own.',
         icon: FilePlus2,
         iconClass: 'bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 group-hover:bg-indigo-100 group-hover:text-indigo-600 dark:group-hover:bg-indigo-500/20 dark:group-hover:text-indigo-300',
     },

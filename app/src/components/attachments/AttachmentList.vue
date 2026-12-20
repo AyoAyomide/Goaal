@@ -1,5 +1,5 @@
 <!--
-  Attachments of one task or goal, shown inside its editor dropdown. Lists files
+  Attachments of one task or goal, shown in the Attachments tab of its task window. Lists files
   (data-attachment-id), opens previews, downloads, removes, and attaches new files from the
   hidden file input (clicked automatically after requestAttach) or by drag and drop.
   Error messages (e.g. "Unsupported file. …") are shown by attachFiles() as the app toast.
@@ -90,14 +90,21 @@ function onDrop(event: DragEvent): void {
     @drop="onDrop"
   >
     <div class="attachment-section-header">
-      <h3>Attachments</h3>
-      <Button size="small" severity="secondary" variant="outlined" class="attachment-button" :disabled="attaching" @click="pickFiles">
-        <Paperclip class="size-3.5" aria-hidden="true" />
-        <span>{{ attaching ? 'Attaching…' : 'Attach files' }}</span>
+      <p class="attachment-meta">{{ dragging ? 'Drop files to attach' : EMPTY_ATTACHMENTS_NOTE }}</p>
+      <Button
+        v-tooltip.top="'Attach files'"
+        size="small"
+        severity="secondary"
+        variant="text"
+        class="attachment-button"
+        :disabled="attaching"
+        :aria-label="attaching ? 'Attaching…' : 'Attach files'"
+        @click="pickFiles"
+      >
+        <Paperclip class="size-3.5" :class="{ 'animate-pulse': attaching }" aria-hidden="true" />
       </Button>
     </div>
     <input ref="input" type="file" multiple :accept="ATTACHMENT_ACCEPT" hidden aria-label="Attach files" @change="onChange">
-    <p v-if="!rows.length" class="attachment-meta">{{ dragging ? 'Drop files to attach' : EMPTY_ATTACHMENTS_NOTE }}</p>
     <div v-for="row in rows" :key="row.file.id" class="attachment-row" :data-attachment-id="row.file.id">
       <div class="attachment-heading">
         <template v-if="row.loaded">
@@ -133,7 +140,6 @@ function onDrop(event: DragEvent): void {
         <Trash2 class="size-3.5" aria-hidden="true" />
       </Button>
     </div>
-    <p v-if="rows.length && dragging" class="attachment-meta">Drop files to attach</p>
     <AttachmentPreview :file="previewFile" @close="previewFile = null" />
   </section>
 </template>

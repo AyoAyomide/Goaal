@@ -34,17 +34,18 @@ test('copies a task ID from its card and full details from its dropdown', async 
   expect(copied).toContain('Goal: Copy test goal');
   await expect(details).toBeVisible();
 
-  // It stays open when clicking elsewhere or panning the map; only Close (or Escape) closes it.
+  // It stays open when clicking elsewhere or panning the map; only its card (or Escape) closes it.
   await page.mouse.click(20, 400);
   await page.mouse.move(40, 500);
   await page.mouse.down();
   await page.mouse.move(120, 540);
   await page.mouse.up();
   await expect(details).toBeVisible();
-  await details.getByRole('button', { name: 'Close' }).click();
+  await expect(details.getByRole('button', { name: 'Close' })).toHaveCount(0);
+  await card.locator(`[data-node-title="${nodeId}"]`).click();
   await expect(details).toBeHidden();
 
-  // Several tasks can be open at once; Close shuts only its own task, Escape shuts all.
+  // Several tasks can be open at once; a card shuts only its own task, Escape shuts all.
   const other = page.locator('[data-node-card]', { hasText: 'Child via short id' });
   const otherId = await other.getAttribute('data-node-card');
   await card.locator(`[data-node-title="${nodeId}"]`).click();
@@ -52,7 +53,7 @@ test('copies a task ID from its card and full details from its dropdown', async 
   const otherDetails = page.locator(`[data-node-details="${otherId}"]`);
   await expect(details).toBeVisible();
   await expect(otherDetails).toBeVisible();
-  await otherDetails.getByRole('button', { name: 'Close' }).click();
+  await other.locator(`[data-node-title="${otherId}"]`).dispatchEvent('click');
   await expect(otherDetails).toBeHidden();
   await expect(details).toBeVisible();
   await other.locator(`[data-node-title="${otherId}"]`).dispatchEvent("click");

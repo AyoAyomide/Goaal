@@ -1,27 +1,12 @@
+import type { GoalNode, Workspace } from './types.ts';
+
 export const TEMPLATES = {
     blank: {
         id: 'goal_blank',
         title: 'New Goal',
         completed: false,
         collapsed: false,
-        children: [
-            {
-                id: 'ms_blank_1',
-                title: 'Milestone 1: Plan & Scope',
-                completed: false,
-                collapsed: false,
-                children: [
-                    { id: 't_blank_1', title: 'Define success criteria', completed: false, collapsed: false, children: [] }
-                ]
-            },
-            {
-                id: 'ms_blank_2',
-                title: 'Milestone 2: Execute & Review',
-                completed: false,
-                collapsed: false,
-                children: []
-            }
-        ]
+        children: []
     },
     webapp: {
         id: 'goal_webapp',
@@ -114,3 +99,21 @@ export const TEMPLATES = {
         ]
     }
 };
+
+// The goal the app adds by itself the first time it opens, so a new user has something to look
+// at. Its tab ID tells it apart from a goal someone made from the same template.
+export const SAMPLE_TAB_PREFIX = 'tab_sample_';
+
+function untouched(node: GoalNode, template: GoalNode): boolean {
+    const children = node.children ?? [];
+    const expected = template.children ?? [];
+    return node.title === template.title && Boolean(node.completed) === Boolean(template.completed)
+        && !node.notes && !node.deadline && !node.attachments?.length
+        && children.length === expected.length && children.every((child, i) => untouched(child, expected[i]));
+}
+
+// Removes that sample goal once real goals are being made, unless someone has changed it.
+export function dropSampleGoal(workspace: Pick<Workspace, 'tabs'>): void {
+    const index = workspace.tabs.findIndex(tab => tab.id.startsWith(SAMPLE_TAB_PREFIX) && untouched(tab.tree, TEMPLATES.webapp));
+    if (index >= 0) workspace.tabs.splice(index, 1);
+}

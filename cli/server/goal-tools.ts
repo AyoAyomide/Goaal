@@ -2,16 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { GoalNode, Tab, Workspace } from '../../app/src/types.ts';
 import type { WorkspaceRepository } from './workspace-repository.ts';
-import { TEMPLATES } from '../../app/src/templates.ts';
+import { dropSampleGoal, TEMPLATES } from '../../app/src/templates.ts';
 import { resolveIdArgs } from '../../app/src/short-ids.ts';
-import { combinedProgress, editNotes, MAX_NOTES_LENGTH, parseNotes, setAllChecks } from '../../app/src/task-notes.ts';
+import { combinedProgress, editNotes, MAX_NOTES_LENGTH, noteChecks, NOTES_FORMAT, setAllChecks, TITLE_FORMAT } from '../../app/src/task-notes.ts';
+import type { NoteCheck } from '../../app/src/task-notes.ts';
 import { cloneAttachments } from '../../app/src/attachments.ts';
 
 const id = z.string().min(1);
 const title = z.string().trim().min(1).max(10000);
 const tabId = id.optional().describe('Goal ID from list_goals: its tabId, or the short ID (id_N) of any task in it. Required when several goals exist, except when a node ID identifies the goal.');
 const nodeRef = id.describe('Task ID: the short ID shown in the app (id_12) or the internal node ID.');
-const notes = z.string().max(MAX_NOTES_LENGTH).describe('One item per line: "- text" for a bullet sentence, "- [ ] text" for an open checkbox, "- [x] text" for a ticked one.');
+const notes = z.string().max(MAX_NOTES_LENGTH).describe(NOTES_FORMAT);
 const deadline = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Use a valid ISO date/time').nullable();
 const definition = <Shape extends z.ZodRawShape>(description: string, shape: Shape, readOnly = false, destructive = false) => ({
   description, schema: z.object(shape).strict(), readOnly, destructive,
@@ -20,18 +21,18 @@ const definition = <Shape extends z.ZodRawShape>(description: string, shape: Sha
 export const GOAL_TOOLS = {
   list_goals: definition('List saved goals, IDs, deadlines, and progress. Does not need the browser or Vite.', {}, true),
   get_goal_map: definition('Read a saved goal and its complete task tree.', { tabId }, true),
-  create_goal: definition('Create a goal using the same templates as the app.', {
+  create_goal: definition('Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.', {
     title: title.optional(), template: z.enum(['blank', 'webapp', 'skill', 'fitness']).default('blank'), deadline: deadline.optional(),
   }),
   rename_goal: definition('Rename a saved goal.', { tabId, title }),
   close_goal: definition('Delete a goal and all its tasks. The last goal cannot be removed.', { tabId: id }, false, true),
   set_deadline: definition('Set a goal deadline, or pass null to clear it.', { tabId, deadline }),
-  add_task: definition('Add a task under a goal root or parent task.', { tabId, parentId: nodeRef.optional(), title, completed: z.boolean().default(false), notes: notes.optional() }),
-  set_notes: definition("Replace a task's notes: its list of bullet sentences and checkboxes. Ticked checkboxes count toward progress. Pass an empty string to clear.", { tabId, nodeId: nodeRef, notes }),
-  add_note: definition('Add a bullet sentence, or a checkbox with checkbox: true, to the end of a task\'s notes.', {
+  add_task: definition('Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task.', { tabId, parentId: nodeRef.optional(), title: title.describe(TITLE_FORMAT), completed: z.boolean().default(false), notes: notes.optional() }),
+  set_notes: definition("Replace a task's notes (plain text or Markdown). Ticked checkboxes count toward progress. Pass an empty string to clear.", { tabId, nodeId: nodeRef, notes }),
+  add_note: definition('Add a paragraph of text or Markdown to the end of a task\'s notes, or a step to tick off with checkbox: true.', {
     tabId, nodeId: nodeRef, text: z.string().trim().min(1).max(2000), checkbox: z.boolean().default(false), done: z.boolean().default(false),
   }),
-  check_note: definition("Tick or untick a checkbox in a task's notes by its number (1 = first item). Omitting done toggles it.", {
+  check_note: definition("Tick or untick a checkbox in a task's notes by its number (1 = first checkbox). Omitting done toggles it.", {
     tabId, nodeId: nodeRef, item: z.number().int().min(1), done: z.boolean().optional(),
   }),
   rename_node: definition('Rename a task or milestone by ID.', { tabId, nodeId: nodeRef, title }),
@@ -57,9 +58,9 @@ export interface Progress {
   totalLeaves: number;
 }
 
-type NoteItem = ReturnType<typeof parseNotes>[number];
 export type GoalSummary = Omit<GoalNode, 'children'> & Progress & {
-  items?: Array<{ item: number } & NoteItem>;
+  // The checkboxes in its notes.
+  items?: NoteCheck[];
   children: GoalSummary[];
 };
 
@@ -121,7 +122,7 @@ function freshTree(node: unknown, depth = 0): GoalNode {
 }
 
 function summary(node: GoalNode): GoalSummary {
-  const items = parseNotes(node.notes).map((item, index) => ({ item: index + 1, ...item }));
+  const items = noteChecks(node.notes);
   return { ...node, ...progress(node), ...(items.length ? { items } : {}), children: (node.children || []).map(summary) };
 }
 
@@ -136,6 +137,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     if (args.title) tree.title = args.title;
     tree.deadline = args.deadline ? new Date(args.deadline).toISOString() : null;
     const tab = { id: `tab_${randomUUID()}`, tree };
+    dropSampleGoal(workspace);
     workspace.tabs.push(tab);
     return { tabId: tab.id, rootId: tree.id, title: tree.title, deadline: tree.deadline };
   }

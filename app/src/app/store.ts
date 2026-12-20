@@ -50,6 +50,7 @@
  *   state.ui.panning: boolean               a mouse/touch pan is in progress (pauses the file sync).
  *   state.ui.now: number                    Date.now(), ticking every second (for live countdowns).
  *   state.ui.theme: 'light' | 'dark'        current theme (class "dark" on <html>).
+ *   state.ui.canUndo / canRedo: boolean     whether undo() / redo() have a step to take.
  *   state.pwa: { online, installed, offlineState, updateReady, canPrompt } — see pwa.ts for derived text.
  *
  * ----------------------------------------------------------------------------
@@ -64,7 +65,6 @@
  *   zoomLabel            ComputedRef<string>          e.g. '100%'.
  *   worldTransform       ComputedRef<string>          CSS transform for the world layer.
  *   isDark               ComputedRef<boolean>
- *   noteItems(nodeId)    NoteItem[]                   parsed notes of a node ({ type: 'check'|'bullet', done, text }).
  *   findNode(nodeId)     FoundNode | null             { node, parent } in any tab.
  *   isDetailsOpen(id) / detailsLayer(id)              dropdown open? and its z-index (30 + order).
  *
@@ -79,6 +79,9 @@
  *   confirmAccept() / confirmCancel()         answer the pending confirm.
  *   openDialog(name) / closeDialog()          show/hide a dialog (only one at a time).
  *   toggleTheme()                             flip light/dark, persisted in localStorage 'goal_organogram_theme'.
+ * Undo
+ *   undo() / redo()                           step through the changes made here, keeping changes that arrived
+ *                                             from elsewhere; shows the goal that changed.
  * Goal tabs
  *   selectTab(tabId)                          activate a tab (centers it if never fitted).
  *   moveTab(tabId, toIndex) -> boolean        reorder; false if nothing moved.
@@ -105,17 +108,11 @@
  *   copyShortId(nodeId)                       copies e.g. 'id_12', toast 'id_12 copied'.
  *   copyNodeDetails(nodeId)                   copies describeNode() text, toast 'Task details copied'.
  *   requestAttach(nodeId) / clearAttachRequest()   card "Attach files" button (opens editor + file picker).
- * Task editor (notes = bullet sentences and checkboxes)
+ * Task editor (notes = plain text or Markdown)
  *   setNodeTitle(nodeId, value) -> string     typed title; line breaks collapsed (return value = what the field
  *                                             should show); ignored while blank (on blur, reset field to node.title).
- *   setNoteItemText(nodeId, index, value) -> string   typed item text (same single-line rule).
- *   splitNoteItem(nodeId, index, before, after) -> number | null   Enter in an item: keeps `before`, inserts a new
- *                                             item of the same kind with `after`; returns new index (caret at start).
- *   addNoteItem(nodeId, 'bullet' | 'check') -> number   append an empty item; returns its index (focus it).
- *   removeNoteItem(nodeId, index) -> number | 'title'    remove; returns where to put the caret (end).
- *   setNoteItemDone(nodeId, index, done)      tick / untick a checkbox.
- *   toggleNoteItemType(nodeId, index)         bullet <-> checkbox (unticks).
- *   setAllNoteItemsDone(nodeId, done)         tick / clear every checkbox of the node.
+ *   setNotes(nodeId, value)                   typed notes (plain text or Markdown), saved exactly as written.
+ *   setNoteCheck(nodeId, item, done)          tick / untick a checkbox by its number (1 = first).
  * Attachments
  *   attachFiles(nodeId, files: File[]) -> Promise<void>  validate count, read/upload, commit; toasts result or error.
  *   removeAttachment(nodeId, attachmentId)    remove one; toasts errors.
@@ -136,9 +133,9 @@
  *   startSync() -> Promise<void>              begin file sync (called by boot.ts).
  * ============================================================================
  */
-import { computed, reactive } from 'vue';
+import { computed, reactive, toRaw } from 'vue';
 import { assignShortIds } from '../short-ids.ts';
-import { formatNotes, parseNotes, setAllChecks } from '../task-notes.ts';
+import { MAX_NOTES_LENGTH, setCheck } from '../task-notes.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../attachments.ts';
 import { sharedWorkspace } from '../workspace-sync.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
@@ -149,8 +146,9 @@ import {
     formatCountdown, generateId, isGoalTree, layoutTree, normalizeDeadline, setSubtreeCompletion, singleLine,
     validateTreeIds,
 } from './model.ts';
-import type { AppNode, AppTab, AppWorkspace, Countdown, FoundNode, ImportPayload, NoteItem, ProgressStats, TreeLayout } from './model.ts';
+import type { AppNode, AppTab, AppWorkspace, Countdown, FoundNode, ImportPayload, ProgressStats, TreeLayout } from './model.ts';
 import { cachedWorkspace, loadInitialWorkspace, mergeSharedWorkspace, saveViewState, startWorkspaceSync } from './sync.ts';
+import { createHistory } from './history.ts';
 import { inlineImages, readAttachment } from './attachments-view.ts';
 
 // ---------------------------------------------------------------------------
@@ -200,6 +198,8 @@ export interface UiState {
     panning: boolean;
     now: number;
     theme: ThemeName;
+    canUndo: boolean;
+    canRedo: boolean;
 }
 
 export interface AppState {
@@ -253,6 +253,8 @@ export const state: AppState = reactive<AppState>({
         panning: false,
         now: Date.now(),
         theme: initialTheme(),
+        canUndo: false,
+        canRedo: false,
     },
     pwa: {
         online: navigator.onLine,
@@ -304,10 +306,6 @@ function findTabOf(nodeId: string): AppTab | undefined {
     return state.workspace.tabs.find(tab => findNodeAndParent(tab.tree, nodeId));
 }
 
-export function noteItems(nodeId: string): NoteItem[] {
-    return parseNotes(findNode(nodeId)?.node.notes);
-}
-
 export function isDetailsOpen(nodeId: string): boolean {
     return state.ui.openDetailIds.includes(nodeId);
 }
@@ -336,16 +334,46 @@ function refreshDerived(): void {
     for (const tab of state.workspace.tabs) computeProgress(tab.tree);
 }
 
-// After every change: derived figures, view state, and the file sync.
-export function saveWorkspace(): void {
+const history = createHistory(toRaw(state.workspace).tabs);
+
+function refreshHistoryState(): void {
+    state.ui.canUndo = history.canUndo();
+    state.ui.canRedo = history.canRedo();
+}
+
+// After every change: derived figures, undo history, view state, and the file sync.
+// `field` names the field being typed in, so a run of typing is undone in one step.
+export function saveWorkspace(field?: string): void {
     refreshDerived();
+    history.record(toRaw(state.workspace).tabs, field);
+    refreshHistoryState();
     saveViewState(state.workspace);
     workspaceSync?.changed();
 }
 
+function applyHistory(result: ReturnType<typeof history.undo>): void {
+    if (result) {
+        const { workspace, changedTabIds } = result;
+        state.workspace = mergeSharedWorkspace(state.workspace, workspace);
+        // Show the goal that changed.
+        if (changedTabIds.length && !changedTabIds.includes(state.workspace.activeTabId ?? '')) {
+            state.workspace.activeTabId = changedTabIds[0];
+        }
+        refreshDerived();
+        saveViewState(state.workspace);
+        workspaceSync?.changed();
+        ensureViewInitialized();
+    }
+    refreshHistoryState();
+}
+
+export function undo(): void { applyHistory(history.undo()); }
+export function redo(): void { applyHistory(history.redo()); }
+
 export function applySharedWorkspace(incoming: Workspace): void {
     state.workspace = mergeSharedWorkspace(state.workspace, incoming);
     refreshDerived();
+    history.follow(toRaw(state.workspace).tabs);
     saveViewState(state.workspace);
 }
 
@@ -366,6 +394,7 @@ export async function startSync(): Promise<void> {
     });
     // Assigning short IDs to synced goals may have changed them.
     refreshDerived();
+    history.follow(toRaw(state.workspace).tabs);
     state.ui.ready = true;
     // Live 1-second countdown tick for deadlines
     setInterval(() => { state.ui.now = Date.now(); }, 1000);
@@ -497,7 +526,9 @@ export function centerTree(markInitialized = false): void {
 
     tab.viewport.scale = Number(fitScale.toFixed(2));
     tab.viewport.x = Math.round((vw - treeW * tab.viewport.scale) / 2 - minX * tab.viewport.scale);
-    tab.viewport.y = Math.round(TOP_OFFSET + Math.max(16, (availH - treeH * tab.viewport.scale) / 2) - minY * tab.viewport.scale);
+    // Maps grow downwards: a small one sits near the top, with room below for open tasks and new ones.
+    const gapAbove = Math.min(48, Math.max(16, (availH - treeH * tab.viewport.scale) / 2));
+    tab.viewport.y = Math.round(TOP_OFFSET + gapAbove - minY * tab.viewport.scale);
     if (markInitialized) {
         tab.viewport.initialized = true;
     }
@@ -539,6 +570,13 @@ export function movePan(clientX: number, clientY: number): void {
     const vp = getActiveTab().viewport;
     vp.x = clientX - panStart.x;
     vp.y = clientY - panStart.y;
+    vp.initialized = true;
+}
+
+export function panBy(dx: number, dy: number): void {
+    const vp = getActiveTab().viewport;
+    vp.x += dx;
+    vp.y += dy;
     vp.initialized = true;
 }
 
@@ -804,14 +842,8 @@ export function clearAttachRequest(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Task editor: title and notes (bullets + checkboxes)
+// Task editor: title and notes
 // ---------------------------------------------------------------------------
-
-function setItems(node: AppNode, list: NoteItem[]): void {
-    const notes = formatNotes(list);
-    if (notes) node.notes = notes;
-    else delete node.notes;
-}
 
 export function setNodeTitle(nodeId: string, value: string): string {
     const shown = singleLine(value);
@@ -819,83 +851,27 @@ export function setNodeTitle(nodeId: string, value: string): string {
     const node = findNode(nodeId)?.node;
     if (!title || !node) return shown;
     node.title = title;
-    saveWorkspace();
+    saveWorkspace(`${nodeId} title`);
     return shown;
 }
 
-export function setNoteItemText(nodeId: string, index: number, value: string): string {
-    const shown = singleLine(value);
+export function setNotes(nodeId: string, value: string): void {
     const node = findNode(nodeId)?.node;
-    if (!node) return shown;
-    const list = parseNotes(node.notes);
-    if (!list[index]) return shown;
-    list[index].text = shown;
-    setItems(node, list);
-    saveWorkspace();
-    return shown;
-}
-
-export function splitNoteItem(nodeId: string, index: number, before: string, after: string): number | null {
-    const node = findNode(nodeId)?.node;
-    if (!node) return null;
-    const list = parseNotes(node.notes);
-    const current = list[index];
-    if (!current) return null;
-    current.text = before.trim();
-    list.splice(index + 1, 0, { type: current.type, done: false, text: after.trim() });
-    setItems(node, list);
-    saveWorkspace();
-    return index + 1;
-}
-
-export function addNoteItem(nodeId: string, type: NoteItem['type']): number {
-    const node = findNode(nodeId)?.node;
-    if (!node) return -1;
-    const list = parseNotes(node.notes);
-    list.push({ type: type === 'check' ? 'check' : 'bullet', done: false, text: '' });
-    setItems(node, list);
-    saveWorkspace();
-    return list.length - 1;
-}
-
-export function removeNoteItem(nodeId: string, index: number): number | 'title' {
-    const node = findNode(nodeId)?.node;
-    if (node) {
-        const list = parseNotes(node.notes);
-        list.splice(index, 1);
-        setItems(node, list);
-        saveWorkspace();
+    if (!node) return;
+    // The goal file would be refused.
+    if (value.length > MAX_NOTES_LENGTH) {
+        showToast(`Not saved: notes are limited to ${MAX_NOTES_LENGTH.toLocaleString('en')} characters`);
+        return;
     }
-    return index > 0 ? index - 1 : 'title';
+    if (value.trim()) node.notes = value;
+    else delete node.notes;
+    saveWorkspace(`${nodeId} notes`);
 }
 
-export function setNoteItemDone(nodeId: string, index: number, done: boolean): void {
-    const node = findNode(nodeId)?.node;
-    if (!node) return;
-    const list = parseNotes(node.notes);
-    const item = list[index];
-    if (!item) return;
-    item.done = done;
-    setItems(node, list);
-    saveWorkspace();
-}
-
-export function toggleNoteItemType(nodeId: string, index: number): void {
-    const node = findNode(nodeId)?.node;
-    if (!node) return;
-    const list = parseNotes(node.notes);
-    const item = list[index];
-    if (!item) return;
-    item.type = item.type === 'check' ? 'bullet' : 'check';
-    item.done = false;
-    setItems(node, list);
-    saveWorkspace();
-}
-
-export function setAllNoteItemsDone(nodeId: string, done: boolean): void {
+export function setNoteCheck(nodeId: string, item: number, done: boolean): void {
     const node = findNode(nodeId)?.node;
     if (!node?.notes) return;
-    node.notes = setAllChecks(node.notes, done);
+    node.notes = setCheck(node.notes, item, done);
     saveWorkspace();
 }
 

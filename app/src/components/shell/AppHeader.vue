@@ -1,16 +1,16 @@
 <!--
   Floating workspace header: the browser / VS Code style goal tab strip (#tabs-container),
-  the title row (h1 'Goaal', progress, share and deadline chips) and the "More options" menu.
+  the title row (h1 'Goaal', progress, share and deadline chips), undo and redo, and the "More options" menu.
   The menu stays a <details id="workspace-menu"> because tests open it via its <summary>.
 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { CalendarClock, Download, Ellipsis, Globe, Laptop, Link, Moon, Plus, Smartphone, Sun, Terminal, Upload, Users, X } from '@lucide/vue';
+import { CalendarClock, Download, Ellipsis, Globe, Laptop, Link, Moon, Plus, Redo2, Smartphone, Sun, Terminal, Undo2, Upload, Users, X } from '@lucide/vue';
 import {
     activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportWorkspaceFile,
-    importWorkspaceFile, isDark, moveTabBy, openDeadlineDialog, openDialog, rootCountdown, selectTab,
-    startRenameTab, state, toggleTheme,
+    importWorkspaceFile, isDark, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
+    startRenameTab, state, toggleTheme, undo,
 } from '../../app/store.ts';
 import { installApp, installLabel, pwaBadge, showInstallButton } from '../../app/pwa.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
@@ -304,6 +304,28 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
           >{{ pwaBadge.text }}</span>
         </div>
         <div class="flex items-center gap-1 shrink-0">
+          <button
+            id="btn-undo"
+            type="button"
+            class="header-history"
+            aria-label="Undo"
+            title="Undo (Ctrl/Cmd+Z)"
+            :disabled="!state.ui.canUndo"
+            @click="undo()"
+          >
+            <Undo2 class="w-4 h-4" aria-hidden="true" />
+          </button>
+          <button
+            id="btn-redo"
+            type="button"
+            class="header-history"
+            aria-label="Redo"
+            title="Redo (Ctrl/Cmd+Shift+Z)"
+            :disabled="!state.ui.canRedo"
+            @click="redo()"
+          >
+            <Redo2 class="w-4 h-4" aria-hidden="true" />
+          </button>
           <details id="workspace-menu" ref="menu" class="relative" @click="onMenuClick">
             <summary
               aria-label="More options"
@@ -446,6 +468,13 @@ header.app-header {
 /* Tab strip: scrollable without a visible scrollbar. */
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Undo and redo. */
+.header-history { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 0.75rem; color: #475569; }
+.dark .header-history { color: #d4d4d4; }
+.header-history:hover:not(:disabled) { background: #94a3b833; }
+.header-history:disabled { opacity: .35; cursor: default; }
+.header-history:focus-visible { outline: 2px solid #6366f1; outline-offset: -2px; }
 
 /* "More options" menu (a <details>). */
 .workspace-menu-toggle { list-style: none; }
