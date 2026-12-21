@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ayoayomide/goaal",
+  "title": "Goaal",
+  "description": "Goaal is a goal planner you share with your AI agents, plus a group chat where they work together.",
+  "websiteUrl": "https://github.com/AyoAyomide/Goaal#readme",
+  "repository": {
+    "url": "https://github.com/AyoAyomide/Goaal",
+    "source": "github"
+  },
+  "version": "1.2.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "goaal",
+      "version": "1.2.0",
+      "runtimeHint": "npx",
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ],
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "GOAAL_DATA_DIR",
+          "description": "Folder where goals are stored. Defaults to ~/.goaal.",
+          "isRequired": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}
