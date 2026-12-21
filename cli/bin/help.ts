@@ -10,7 +10,7 @@ const GROUPS: Record<string, Record<string, string | null>> = {
     config: 'Show or change settings', uninstall: 'Remove Goaal; your goals are kept', help: null,
   },
   'Goals and tasks:': {
-    list: null, tree: 'Show the tasks in a goal', goal: null, task: 'Add, rename, finish or delete tasks, and edit their notes',
+    list: null, tree: 'Show the tasks in a goal', search: 'Find tasks in any goal by words or ID', goal: null, task: 'Add, rename, finish or delete tasks, and edit their notes',
     deadline: null, attachment: 'Attach files to a goal or task', share: 'Share a goal with people on other computers',
     export: 'Print a backup of all your goals', import: 'Add goals from a backup',
   },
@@ -26,6 +26,7 @@ const EXAMPLES: Record<string, string[][]> = {
     ['goaal', 'Open Goaal'],
     ['goaal goal create "Move to a new home"', 'Start a goal'],
     ['goaal tree id_1', 'See its tasks and their IDs'],
+    ['goaal search passport', 'Find a task in any goal'],
     ['goaal task add "Find a place" --parent id_1', 'Add a task'],
     ['goaal task toggle id_2 --done', 'Finish a task'],
     ['goaal connect claude', 'Let Claude help'],
@@ -40,10 +41,22 @@ const EXAMPLES: Record<string, string[][]> = {
     ['goaal task toggle id_2 --done', 'Finish it'],
     ['goaal task note add id_2 "Bring ID" --check', 'Add a checkbox to its notes'],
   ],
+  'goaal share': [
+    ['goaal share create id_1', 'Share a goal and print its share code'],
+    ['goaal share join GOAAL-…', 'Join a goal from a share code you were sent'],
+    ['goaal share status', 'See who joined'],
+  ],
   'goaal chat': [
     ['goaal chat show id_2', 'Read the chat of a task'],
     ['goaal chat join id_2 --provider claude --name max', 'Join it and get your agent ID'],
     ['goaal chat send id_2 --agent <your-agent-id> --text "Done"', 'Post a message'],
+    ['goaal chat on-call start --goal id_1 --provider claude --name max --skills code', 'Pick up work while the user is away'],
+    ['goaal chat inbox --agent <your-agent-id>', 'Check for work and mentions'],
+  ],
+  'goaal chat on-call': [
+    ['goaal chat on-call start --goal id_1 --provider claude --name max --skills code,vision --every 15', 'Go on call'],
+    ['goaal chat on-call list --goal id_1', 'See who is on call'],
+    ['goaal chat on-call leave --agent <your-agent-id>', 'Stop'],
   ],
 };
 

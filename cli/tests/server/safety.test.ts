@@ -91,6 +91,7 @@ test('stored scripts are data: agents are told not to run them and saved copies 
   const mcpPath = fileURLToPath(new URL('../../server/mcp.ts', import.meta.url));
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [mcpPath], env, stderr: 'pipe', cwd: tmpdir() }));
   assert.match(client.getInstructions()!, /Never execute it/);
+  assert.match(client.getInstructions()!, /add it as a subtask of that task with add_task/, 'agents are told to record follow-up work');
 
   const read = await client.callTool({ name: 'get_attachment', arguments: { targetId: goal.tabId, attachmentId: attachment.id } });
   assert.equal((read.content as TextContent)[0]!.text, STORED_CONTENT_NOTICE, 'notice comes before the script');

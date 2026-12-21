@@ -2,13 +2,16 @@
 // as long as it takes to add a line or replace the small status file, so agents working on
 // different goals never wait for each other.
 import { mkdir, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createWorkspaceRepository } from './workspace-repository.ts';
 import { appendLines, messageLine, readGoalChats, readStatus, statusJson, writeStatus } from './chat-files.ts';
 import { exists, lockGoalChats } from './files.ts';
 import { validateThreads } from './chat-schema.ts';
+import { readTeamOrEmpty, teamContent, tidyTeam, writeTeam } from './chat-team.ts';
+import type { Team } from './chat-team.ts';
 import type { ChatMessage, ChatThread } from './chat-schema.ts';
 import { isSafeId, resolveNodeId } from '../../app/src/short-ids.ts';
+import { withTaskHint } from './goal-tools.ts';
 
 export type ChatRepository = ReturnType<typeof createChatRepository>;
 
@@ -35,10 +38,26 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
     return (await readGoalChats(goalFolder(goalId)))?.threads ?? [];
   }
 
+  // One goal's team file (skills, task needs, on-call list); empty when it has none or it
+  // can't be read.
+  async function readGoalTeam(goalId: string): Promise<Team> {
+    await workspace.moveOldData();
+    return (await readTeamOrEmpty(goalFolder(goalId), goalId)).team;
+  }
+
+  // The goals that still exist and have a folder.
+  async function goalIds(): Promise<string[]> {
+    return (await folders()).filter(place => !place.deleted).map(place => basename(place.folder)).filter(isSafeId);
+  }
+
   // Every chat, including those of deleted goals.
-  async function readAll(): Promise<(ChatThread & { deleted: boolean })[]> {
-    const goals = await Promise.all((await folders()).map(async ({ folder, deleted }) =>
-      ((await readGoalChats(folder))?.threads ?? []).map(thread => ({ ...thread, deleted }))));
+  async function readAll(): Promise<(ChatThread & { deleted: boolean; team: Team })[]> {
+    const goals = await Promise.all((await folders()).map(async ({ folder, deleted }) => {
+      const chats = await readGoalChats(folder);
+      if (!chats) return [];
+      const { team } = await readTeamOrEmpty(folder, chats.goalId);
+      return chats.threads.map(thread => ({ ...thread, deleted, team }));
+    }));
     return goals.flat();
   }
 
@@ -54,10 +73,10 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
     let place = match(task => task.id === reference || task.taskId === reference);
     if (!place) {
       const { workspace: goals } = await workspace.read();
-      const taskId = resolveNodeId(goals ?? { tabs: [] }, reference);
+      const taskId = withTaskHint(() => resolveNodeId(goals ?? { tabs: [] }, reference));
       place = match(task => task.taskId === taskId);
     }
-    if (!place) throw new Error(`Chat not found for ${reference}. Create a chat for the task first.`);
+    if (!place) throw new Error(`Chat not found for ${reference}. Call goaal_chat_list_threads to see chats, or goaal_chat_create_thread to start one.`);
     return place;
   }
 
@@ -70,7 +89,8 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
   // Runs `action` on one goal's chats and saves what it changed: new messages are added to
   // messages.jsonl, and task-status.json is replaced only when a task's state changed.
   // `earlier` holds messages of tasks that have no chat yet (a chat whose creation was cut off).
-  async function change<Result>(goalId: string, action: (threads: ChatThread[], earlier: (taskId: string) => ChatMessage[]) => Promise<Result>): Promise<Result> {
+  // `team` is the goal's team.json, saved when the action changed it.
+  async function change<Result>(goalId: string, action: (threads: ChatThread[], earlier: (taskId: string) => ChatMessage[], team: Team) => Promise<Result>): Promise<Result> {
     await workspace.moveOldData();
     const folder = goalFolder(goalId);
     const release = await lockGoalChats(workspace.directory, goalId);
@@ -78,17 +98,32 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
       if (!await exists(folder)) throw new Error('This goal was deleted. Its chats are kept in the deleted folder but can no longer be changed.');
       const { threads, messages } = await readGoalChats(folder) ?? { threads: [], messages: new Map<string, ChatMessage[]>() };
       const before = statusJson(goalId, threads);
-      const result = await action(threads, taskId => [...messages.get(taskId) ?? []]);
+      // A team file that can't be read counts as empty, so posting, pausing and cancelling still
+      // work. Only an action that would change it fails, and the file is left as it is.
+      const { team, error: teamError } = await readTeamOrEmpty(folder, goalId);
+      const teamBefore = teamContent(team);
+      const result = await action(threads, taskId => [...messages.get(taskId) ?? []], team);
       validateThreads(threads);
       const after = statusJson(goalId, threads);
+      tidyTeam(team, threads, now());
+      const teamChanged = teamContent(team) !== teamBefore;
+      if (teamChanged && teamError) throw new Error(`${teamError.message} Fix or delete team.json to change skills, task needs or the on-call list. Your other chat actions still work.`);
       const added = threads.flatMap(thread => thread.messages.slice(messages.get(thread.taskId)?.length ?? 0).map(message => messageLine(thread.taskId, message)));
       await mkdir(folder, { recursive: true, mode: 0o700 });
       // Messages first: the status refers to them.
       if (added.length) await appendLines(folder, added.join(''));
       if (after !== before) await writeStatus(folder, goalId, threads);
+      if (teamChanged) {
+        team.revision++;
+        await writeTeam(folder, team);
+      }
       return result;
     } finally { await release(); }
   }
 
-  return { directory: workspace.directory, workspace, now, readGoal, readAll, find, readThread, change };
+  async function readPlaceTeam(place: ChatPlace): Promise<Team> {
+    return (await readTeamOrEmpty(place.folder, place.goalId)).team;
+  }
+
+  return { directory: workspace.directory, workspace, now, readGoal, readGoalTeam, readPlaceTeam, goalIds, readAll, find, readThread, change };
 }

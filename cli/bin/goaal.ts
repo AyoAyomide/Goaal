@@ -123,6 +123,9 @@ withTab(program.command('tree [tabId]').description('Print a goal’s task tree'
     }
     print(tree);
   });
+program.command('search <words...>').description('Find tasks in every goal by words in their title or notes, or by ID (id_12)')
+  .option('--limit <number>', 'Show at most this many results (default 50)')
+  .action((words: string[], options: { limit?: string }) => run('search_tasks', { query: words.join(' '), ...(options.limit ? { limit: Number(options.limit) } : {}) }));
 
 const goal = program.command('goal').description('Create, rename, or close goals');
 goal.command('create <title>').description('Start a goal, empty or from a template').option('--template <name>', 'blank, webapp, skill, or fitness', 'blank')
