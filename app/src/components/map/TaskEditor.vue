@@ -16,6 +16,8 @@ import { cardSize, resetCardSize, saveCardSizes, setCardSize } from '../../app/c
 import { MAX_NOTES_LENGTH } from '../../task-notes.ts';
 import AttachmentList from '../attachments/AttachmentList.vue';
 import { autosizeField, vFieldValue } from './field-value.ts';
+// Notes, attachment and Markdown styles load with this lazy chunk, not with the first page.
+import '../../styles/attachments.css';
 
 const props = defineProps<{ nodeId: string }>();
 

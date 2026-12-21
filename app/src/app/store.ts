@@ -15,6 +15,7 @@
  *                       TEMPLATE_KEYS, AppNode/AppTab/AppWorkspace types ...
  *   sync.ts             storage keys, legacy migration, view-state persistence, file-sync wiring.
  *   agent.ts            MCP tools / CLI / window.GoalOrganogramAgent + agent-console helpers.
+ *   agent-api.ts        the stand-in window.GoalOrganogramAgent that loads agent.ts on first use.
  *   pwa.ts              service worker and online status (`pwaStatusText`, `pwaBadge`).
  *   sharing.ts          /api/shares client (`sharing` state, create/stop/leave/join, indicator text).
  *   attachments-view.ts reading files, previews (renderMarkdown / highlightCode: SAFE for v-html),

@@ -70,7 +70,8 @@ export default defineConfig({
     contentSecurityPolicy(),
     VitePWA({
       registerType: 'prompt',
-      injectRegister: 'auto',
+      // A deferred script, so registering the service worker never holds up the first paint.
+      injectRegister: 'script-defer',
       includeAssets: ['icons/*.png', 'icons/*.svg'],
       manifest: {
         // A name of its own, so another app installed from the same origin is never taken for Goaal.

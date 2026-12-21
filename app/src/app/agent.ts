@@ -107,13 +107,18 @@ export interface RpcRequest {
     params?: { name?: string; arguments?: ToolArgs };
 }
 
+// Until this module loads, window.GoalOrganogramAgent is a stand-in whose methods return a
+// Promise of the result (see agent-api.ts). After that they return the result directly.
+type MaybeLater<F extends (...args: never[]) => unknown> = (...args: Parameters<F>) => ReturnType<F> | Promise<ReturnType<F>>;
+
 declare global {
     interface Window {
         GoalOrganogramAgent: {
-            tools: typeof MCP_TOOLS;
-            handleMCP: typeof handleMCPRequest;
-            callTool: typeof executeMCPTool;
-            execCLI: typeof execCLICommand;
+            // Present once this module has loaded.
+            tools?: typeof MCP_TOOLS;
+            handleMCP: MaybeLater<typeof handleMCPRequest>;
+            callTool: MaybeLater<typeof executeMCPTool>;
+            execCLI: MaybeLater<typeof execCLICommand>;
         };
     }
 }
@@ -905,6 +910,7 @@ export function execCLICommand(rawInput: unknown) {
 // ---------------------------------------------------------------------------
 
 // Expose programmatic Agent API on window (tests and external agents drive the app with it).
+// It replaces the stand-in from agent-api.ts.
 export function installAgentApi(): void {
     window.GoalOrganogramAgent = {
         tools: MCP_TOOLS,

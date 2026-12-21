@@ -11,12 +11,13 @@ import '@fontsource/inter/latin-700.css';
 import './styles/app.css';
 import App from './App.vue';
 import { GoaalPreset } from './app/preset.ts';
-import { installAgentApi, removeDevelopmentWorkers, startApp } from './app/boot.ts';
+import { installAgentStub, removeDevelopmentWorkers, startApp } from './app/boot.ts';
 
 async function main(): Promise<void> {
     if (await removeDevelopmentWorkers()) return;
-    // As before, the agent API is available before the first file sync finishes.
-    installAgentApi();
+    // As before, the agent API is available before the first file sync finishes. It starts as a
+    // small stand-in that loads agent.ts on first use (see app/agent-api.ts).
+    installAgentStub();
     const app = createApp(App);
     app.use(PrimeVue, {
         theme: {
