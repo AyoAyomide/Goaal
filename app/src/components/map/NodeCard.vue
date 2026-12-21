@@ -3,15 +3,18 @@
   A click anywhere on the card (except its buttons and its editor) opens or closes the editor.
 -->
 <script setup lang="ts">
-import { computed, nextTick } from 'vue';
+import { computed, defineAsyncComponent, nextTick } from 'vue';
 import { CalendarClock, Check, Copy, ListChecks, Paperclip, Plus, Trash2 } from '@lucide/vue';
 import {
     activeLayout, addChildTask, copyShortId, deleteNode, detailsLayer, isDetailsOpen, openDeadlineDialog,
-    requestAttach, rootCountdown, toggleCollapsed, toggleNodeCompletion, toggleNodeDetails,
+    requestAttach, rootCountdown, state, toggleCollapsed, toggleNodeCompletion, toggleNodeDetails,
 } from '../../app/store.ts';
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
 import { checklistStats } from '../../task-notes.ts';
-import TaskEditor from './TaskEditor.vue';
+
+// The editor (with attachments) loads in its own chunk the first time a card opens.
+const loadTaskEditor = () => import('./TaskEditor.vue');
+const TaskEditor = defineAsyncComponent(loadTaskEditor);
 
 const props = defineProps<{ nodeId: string }>();
 
@@ -27,6 +30,8 @@ const checks = computed(() => checklistStats(node.value?.notes));
 const fileCount = computed(() => node.value?.attachments?.length ?? 0);
 const detailsOpen = computed(() => isDetailsOpen(props.nodeId));
 const countdown = computed(() => (isRoot.value ? rootCountdown.value : null));
+// Briefly set by revealNode(), after a search pick.
+const highlighted = computed(() => state.ui.highlightNodeId === props.nodeId);
 
 const cardStyle = computed(() => {
     const item = placed.value;
@@ -52,8 +57,15 @@ async function addChild(): Promise<void> {
     const childId = addChildTask(props.nodeId);
     if (!childId) return;
     // The new task's editor opens: select its title so typing replaces 'New Action Item'.
+    // The first editor may still be loading, so wait a few frames for its field.
+    await loadTaskEditor().catch(() => undefined);
     await nextTick();
-    const field = document.querySelector<HTMLTextAreaElement>(`[data-node-details="${CSS.escape(childId)}"] [data-node-title-input]`);
+    const selector = `[data-node-details="${CSS.escape(childId)}"] [data-node-title-input]`;
+    let field = document.querySelector<HTMLTextAreaElement>(selector);
+    for (let frame = 0; !field && frame < 30; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        field = document.querySelector<HTMLTextAreaElement>(selector);
+    }
     if (field) {
         field.focus();
         field.select();
@@ -67,7 +79,8 @@ async function addChild(): Promise<void> {
     :data-node-card="node.id"
     :style="cardStyle"
     class="node-card pointer-events-auto cursor-pointer absolute top-0 left-0 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-sm rounded-2xl border shadow-[0_2px_10px_-2px_rgba(15,23,42,0.08),0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_28px_-8px_rgba(15,23,42,0.14),0_2px_6px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_-2px_rgba(0,0,0,0.45)] transition-shadow p-3.5 flex flex-col justify-between gap-2.5"
-    :class="theme.border"
+    :class="[theme.border, { 'node-card-highlight': highlighted }]"
+    :data-highlighted="highlighted || undefined"
     @click="onCardClick"
   >
     <div class="flex items-center justify-between gap-1.5">

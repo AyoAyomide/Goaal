@@ -6,7 +6,7 @@
 // #pair=<code>&port=<port>. The fragment never reaches the web server; the code is traded
 // with the local app for a token kept in this browser, then removed from the address bar.
 import { reactive } from 'vue';
-import { apiFetch, forgetPairing, hosted, localOrigin, MIN_API_VERSION, savePairing, savePort, whenUnpaired } from '../local-api.ts';
+import { apiFetch, forgetPairing, hosted, localOrigin, MIN_API_VERSION, pairingToken, savePairing, savePort, whenUnpaired } from '../local-api.ts';
 
 export type ConnectionStatus = 'checking' | 'not-running' | 'update-needed' | 'not-paired' | 'ready';
 export type Platform = 'mac' | 'windows' | 'linux' | 'mobile';
@@ -21,6 +21,9 @@ export const connection = reactive({
 });
 
 const RETRY_MS = 3000;
+// Set once Goaal has opened in this browser, so the card can start on "Already installed".
+// Not under goaal.pairing.*: other tabs check again when those keys change.
+const CONNECTED_KEY = 'goaal.connected';
 let wake: (() => void) | null = null;
 let listening = false;
 
@@ -63,6 +66,15 @@ export function agentPrompt(): string {
 
 // Safari cannot use the hosted site, so it opens goaal's own copy.
 export const startCommand = (): string => `goaal start ${blocksLocalApps() ? '--local' : '--hosted'}`;
+
+// True if Goaal has opened in this browser before, or it holds a pairing token.
+export function connectedBefore(): boolean {
+  try { return Boolean(localStorage.getItem(CONNECTED_KEY) || pairingToken()); } catch { return false; }
+}
+
+function rememberConnected(): void {
+  try { localStorage.setItem(CONNECTED_KEY, '1'); } catch { /* storage unavailable */ }
+}
 
 async function info(): Promise<LocalInfo | null> {
   try {
@@ -133,7 +145,7 @@ export async function connectLocal(): Promise<void> {
     if (!local) connection.status = 'not-running';
     else if (!(local.apiVersion >= MIN_API_VERSION)) { connection.status = 'update-needed'; connection.version = local.version; }
     else if (!local.paired) { connection.status = 'not-paired'; connection.version = local.version; }
-    else { connection.status = 'ready'; connection.version = local.version; return; }
+    else { connection.status = 'ready'; connection.version = local.version; rememberConnected(); return; }
     await pause(connection.status === 'not-paired' ? 10 * RETRY_MS : RETRY_MS);
   }
 }

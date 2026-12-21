@@ -7,6 +7,7 @@ import { resolveIdArgs } from '../../app/src/short-ids.ts';
 import { combinedProgress, editNotes, MAX_NOTES_LENGTH, noteChecks, NOTES_FORMAT, setAllChecks, TITLE_FORMAT } from '../../app/src/task-notes.ts';
 import type { NoteCheck } from '../../app/src/task-notes.ts';
 import { cloneAttachments } from '../../app/src/attachments.ts';
+import { SEARCH_LIMIT, searchTasks } from '../../app/src/search.ts';
 
 const id = z.string().min(1);
 const title = z.string().trim().min(1).max(10000);
@@ -14,20 +15,36 @@ const tabId = id.optional().describe('Goal ID from list_goals: its tabId, or the
 const nodeRef = id.describe('Task ID: the short ID shown in the app (id_12) or the internal node ID.');
 const notes = z.string().max(MAX_NOTES_LENGTH).describe(NOTES_FORMAT);
 const deadline = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Use a valid ISO date/time').nullable();
+// Errors say what to call next, for agents (MCP tool) and people (CLI command).
+const LIST_GOALS_HINT = 'Call list_goals (goaal list in the CLI) to see goal IDs.';
+export const FIND_TASK_HINT = 'Call search_tasks or get_goal_map (goaal search or goaal tree in the CLI) to find task IDs.';
+// Adds FIND_TASK_HINT to the "Task not found" error a short ID (id_N) lookup throws.
+export function withTaskHint<T>(resolve: () => T): T {
+  try {
+    return resolve();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Task not found')) throw new Error(`${error.message}. ${FIND_TASK_HINT}`);
+    throw error;
+  }
+}
 const definition = <Shape extends z.ZodRawShape>(description: string, shape: Shape, readOnly = false, destructive = false) => ({
   description, schema: z.object(shape).strict(), readOnly, destructive,
 });
 
 export const GOAL_TOOLS = {
-  list_goals: definition('List saved goals, IDs, deadlines, and progress. Does not need the browser or Vite.', {}, true),
-  get_goal_map: definition('Read a saved goal and its complete task tree.', { tabId }, true),
+  list_goals: definition('List every goal with its ID (tabId), deadline and progress. Call this first.', {}, true),
+  get_goal_map: definition('Read one goal and its whole task tree: titles, short IDs (id_N), notes and progress.', { tabId }, true),
+  search_tasks: definition('Find tasks in every goal by words in their title or notes, or by short ID (id_12). Ignores case. Best matches first: the exact ID, then titles, then notes.', {
+    query: z.string().trim().min(1).max(500).describe('Words to find, or a short ID such as id_12.'),
+    limit: z.number().int().min(1).max(200).default(SEARCH_LIMIT),
+  }, true),
   create_goal: definition('Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.', {
     title: title.optional(), template: z.enum(['blank', 'webapp', 'skill', 'fitness']).default('blank'), deadline: deadline.optional(),
   }),
   rename_goal: definition('Rename a saved goal.', { tabId, title }),
-  close_goal: definition('Delete a goal and all its tasks. The last goal cannot be removed.', { tabId: id }, false, true),
+  close_goal: definition('Delete a goal and all its tasks. The last goal cannot be deleted.', { tabId: id }, false, true),
   set_deadline: definition('Set a goal deadline, or pass null to clear it.', { tabId, deadline }),
-  add_task: definition('Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task.', { tabId, parentId: nodeRef.optional(), title: title.describe(TITLE_FORMAT), completed: z.boolean().default(false), notes: notes.optional() }),
+  add_task: definition('Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).', { tabId, parentId: nodeRef.optional(), title: title.describe(TITLE_FORMAT), completed: z.boolean().default(false), notes: notes.optional() }),
   set_notes: definition("Replace a task's notes (plain text or Markdown). Ticked checkboxes count toward progress. Pass an empty string to clear.", { tabId, nodeId: nodeRef, notes }),
   add_note: definition('Add a paragraph of text or Markdown to the end of a task\'s notes, or a step to tick off with checkbox: true.', {
     tabId, nodeId: nodeRef, text: z.string().trim().min(1).max(2000), checkbox: z.boolean().default(false), done: z.boolean().default(false),
@@ -35,7 +52,7 @@ export const GOAL_TOOLS = {
   check_note: definition("Tick or untick a checkbox in a task's notes by its number (1 = first checkbox). Omitting done toggles it.", {
     tabId, nodeId: nodeRef, item: z.number().int().min(1), done: z.boolean().optional(),
   }),
-  rename_node: definition('Rename a task or milestone by ID.', { tabId, nodeId: nodeRef, title }),
+  rename_node: definition('Rename a task by ID.', { tabId, nodeId: nodeRef, title }),
   set_collapsed: definition('Collapse or expand a branch. Omitting collapsed toggles it.', { tabId, nodeId: nodeRef, collapsed: z.boolean().optional() }),
   toggle_task: definition('Complete or reopen a task and all its children. Omitting completed toggles it.', { tabId, nodeId: nodeRef, completed: z.boolean().optional() }),
   delete_node: definition('Delete a task and its descendants. Cannot delete a goal root.', { tabId, nodeId: nodeRef }, false, true),
@@ -96,17 +113,17 @@ function find(root: GoalNode, nodeId: string | undefined, parent: GoalNode | nul
 function selectGoal(workspace: Workspace, args: GoalArgs): Tab {
   if (args.tabId) {
     const goal = workspace.tabs.find(tab => tab.id === args.tabId);
-    if (!goal) throw new Error(`Goal not found: ${args.tabId}`);
+    if (!goal) throw new Error(`Goal not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
     return goal;
   }
   const nodeId = args.nodeId || args.parentId;
   if (nodeId) {
     const goal = workspace.tabs.find(tab => find(tab.tree, nodeId));
-    if (!goal) throw new Error(`Node not found: ${nodeId}`);
+    if (!goal) throw new Error(`Task not found: ${nodeId}. ${FIND_TASK_HINT}`);
     return goal;
   }
   if (workspace.tabs.length === 1) return workspace.tabs[0];
-  throw new Error(workspace.tabs.length ? 'Several goals exist. Specify tabId (--tab in the CLI) from list_goals.' : 'No goals yet. Create a goal first.');
+  throw new Error(workspace.tabs.length ? `Several goals exist. Specify tabId (--tab in the CLI). ${LIST_GOALS_HINT}` : 'No goals yet. Call create_goal (goaal goal create in the CLI) first.');
 }
 
 function freshTree(node: unknown, depth = 0): GoalNode {
@@ -127,9 +144,15 @@ function summary(node: GoalNode): GoalSummary {
 }
 
 function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
-  const args: GoalArgs = resolveIdArgs(workspace, input);
+  const args: GoalArgs = withTaskHint(() => resolveIdArgs(workspace, input));
   if (name === 'list_goals') {
     return { goals: workspace.tabs.map(tab => ({ tabId: tab.id, shortId: tab.tree.shortId, rootId: tab.tree.id, title: tab.tree.title, deadline: tab.tree.deadline || null, ...progress(tab.tree) })) };
+  }
+  if (name === 'search_tasks') {
+    // The schema requires query and defaults limit.
+    const results = searchTasks(workspace, args.query!, { limit: args.limit, isDone: node => progress(node).progress === 100 })
+      .map(({ tabId, goal, shortId, nodeId, title, path, completed, match, snippet }) => ({ goal, tabId, shortId, nodeId, title, path, completed, match, ...(snippet ? { snippet } : {}) }));
+    return { query: args.query!, results };
   }
   if (name === 'create_goal') {
     // The schema defaults template to blank.
@@ -172,7 +195,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
   }
   if (name === 'add_task') {
     const found = find(tab.tree, args.parentId || tab.tree.id);
-    if (!found) throw new Error(`Parent node not found: ${args.parentId}`);
+    if (!found) throw new Error(`Parent task not found: ${args.parentId}. ${FIND_TASK_HINT}`);
     const node = freshTree({ title: args.title, completed: args.completed, notes: args.notes });
     found.node.children ??= [];
     found.node.children.push(node);
@@ -180,7 +203,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     return { tabId: tab.id, parentId: found.node.id, added: node };
   }
   const found = find(tab.tree, args.nodeId);
-  if (!found) throw new Error(`Node not found: ${args.nodeId}`);
+  if (!found) throw new Error(`Task not found: ${args.nodeId}. ${FIND_TASK_HINT}`);
   // The schema requires title.
   if (name === 'rename_node') found.node.title = args.title!;
   if (name === 'set_notes' || name === 'add_note' || name === 'check_note') {

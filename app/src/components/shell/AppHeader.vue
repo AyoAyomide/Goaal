@@ -1,20 +1,20 @@
 <!--
   Floating workspace header: the browser / VS Code style goal tab strip (#tabs-container),
-  the title row (h1 'Goaal', progress, share and deadline chips), undo and redo, and the "More options" menu.
+  the title row (h1 'Goaal', progress, share, deadline and offline chips), undo and redo, and the "More options" menu.
   The menu stays a <details id="workspace-menu"> because tests open it via its <summary>.
 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { CalendarClock, Download, Ellipsis, Globe, Laptop, Link, Moon, Plus, Redo2, Smartphone, Sun, Terminal, Undo2, Upload, Users, X } from '@lucide/vue';
+import { CalendarClock, CircleHelp, Download, Ellipsis, Link, Moon, Plus, Redo2, Search, Sun, Terminal, Undo2, Upload, Users, X } from '@lucide/vue';
 import {
     activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportWorkspaceFile,
     importWorkspaceFile, isDark, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
     startRenameTab, state, toggleTheme, undo,
 } from '../../app/store.ts';
-import { installApp, installLabel, pwaBadge, showInstallButton } from '../../app/pwa.ts';
+import { pwaBadge } from '../../app/pwa.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
-import { OPEN_LABELS, openPreference, toggleOpenPreference } from '../../app/open-preference.ts';
+import { openSearch, taskSearch } from '../../app/task-search.ts';
 
 const tabs = computed(() => state.workspace.tabs);
 const activeId = computed(() => state.workspace.activeTabId ?? state.workspace.tabs[0]?.id);
@@ -305,6 +305,18 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <button
+            id="btn-search"
+            type="button"
+            class="header-history"
+            aria-label="Search tasks"
+            title="Search tasks (Ctrl/Cmd+K)"
+            aria-haspopup="dialog"
+            :aria-expanded="taskSearch.open"
+            @click="openSearch()"
+          >
+            <Search class="w-4 h-4" aria-hidden="true" />
+          </button>
+          <button
             id="btn-undo"
             type="button"
             class="header-history"
@@ -369,17 +381,6 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
                 <Terminal class="w-3.5 h-3.5" aria-hidden="true" /><span>MCP / CLI</span>
               </Button>
               <Button
-                v-show="showInstallButton"
-                id="btn-pwa-install"
-                text
-                severity="secondary"
-                class="workspace-menu-action"
-                title="Install Goaal on this device"
-                @click="installApp"
-              >
-                <Smartphone class="w-3.5 h-3.5" aria-hidden="true" /><span id="pwa-install-label">{{ installLabel }}</span>
-              </Button>
-              <Button
                 id="btn-share"
                 text
                 severity="secondary"
@@ -420,20 +421,16 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
                 <Upload class="w-3.5 h-3.5" aria-hidden="true" /><span>Import</span>
               </Button>
               <Button
-                v-if="openPreference.value"
-                id="btn-open-preference"
+                id="btn-manual"
                 text
                 severity="secondary"
                 class="workspace-menu-action"
-                :title="`Which web app goaal start opens: the hosted site or this computer’s own copy. Both show the same goals. Click to switch to ${openPreference.value === 'hosted' ? OPEN_LABELS.local : OPEN_LABELS.hosted}.`"
-                @click="toggleOpenPreference"
+                title="How to use Goaal"
+                @click="openDialog('manual')"
               >
-                <Globe v-if="openPreference.value === 'hosted'" class="w-3.5 h-3.5" aria-hidden="true" />
-                <Laptop v-else class="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Opens: {{ OPEN_LABELS[openPreference.value] }}</span>
+                <CircleHelp class="w-3.5 h-3.5" aria-hidden="true" /><span>Manual</span>
               </Button>
               <input id="input-import" ref="importInput" type="file" accept=".json" class="hidden" @change="onImportChange">
-              <p class="px-3 py-2 text-[11px] text-slate-500 dark:text-neutral-400">Drag to pan · Scroll to zoom</p>
             </div>
           </details>
         </div>
@@ -451,6 +448,8 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
 </template>
 
 <style>
+/* While the menu is open, lift the header above the chat panel (z-40), so the menu stays usable. */
+header.app-header:has(#workspace-menu[open]) { z-index: 50; }
 /* Keep the floating header clear of notches (viewport-fit=cover). */
 header.app-header {
     top: calc(0.75rem + env(safe-area-inset-top));

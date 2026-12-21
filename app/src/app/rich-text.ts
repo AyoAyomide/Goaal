@@ -4,7 +4,8 @@
 //   renderMarkdown(text)          -> sanitized HTML (marked + DOMPurify; links open in a new
 //                                    tab with noopener; task-list inputs become disabled
 //                                    checkboxes; fenced code highlighted).
-//   renderNotes(text)             -> the same for a task's notes, with checkboxes to tick.
+//   renderNotes(text, resolve?)   -> the same for a task's notes, with checkboxes to tick and,
+//                                    given resolve, task links ([text](#id_12)) as buttons.
 //   highlightCode(text, language) -> HTML for a <code class="hljs"> element: highlight.js output
 //                                    for a known language, otherwise the escaped text.
 //
@@ -14,6 +15,8 @@ import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
 import { mapChecks } from '../task-notes.ts';
 import { escapeHtml } from './attachments-view.ts';
+import { taskLinkTarget } from '../task-links.ts';
+import type { LinkedTask } from '../task-links.ts';
 
 const markdown = new Marked({
   gfm: true,
@@ -21,6 +24,13 @@ const markdown = new Marked({
     html: ({ text }) => escapeHtml(text),
     // Remote images stay explicit links; attached images have their own local preview.
     image: ({ href, text }) => `<a href="${escapeHtml(href)}">Image: ${escapeHtml(text || href)}</a>`,
+    // A task link ([text](#id_12)) loses its href, so it never navigates; renderNotes turns it
+    // into a button. Any other #anchor stays a normal link.
+    link(token) {
+      const target = taskLinkTarget(token.href);
+      if (target === null) return false;
+      return `<a data-task-link="${escapeHtml(target)}">${this.parser.parseInline(token.tokens)}</a>`;
+    },
   },
 });
 
@@ -42,7 +52,7 @@ export function renderMarkdown(content: string, { breaks = false } = {}): string
   // Post-process in a detached template, exactly as the legacy preview did on its live element.
   const body = document.createElement('template');
   body.innerHTML = clean;
-  body.content.querySelectorAll('a').forEach(link => { link.target = '_blank'; link.rel = 'noopener noreferrer'; });
+  body.content.querySelectorAll<HTMLAnchorElement>('a:not([data-task-link])').forEach(link => { link.target = '_blank'; link.rel = 'noopener noreferrer'; });
   body.content.querySelectorAll('input').forEach(input => { input.type = 'checkbox'; input.disabled = true; });
   body.content.querySelectorAll('pre code').forEach(code => {
     const language = [...code.classList].find(name => name.startsWith('language-'))?.slice(9);
@@ -53,10 +63,43 @@ export function renderMarkdown(content: string, { breaks = false } = {}): string
   return body.innerHTML;
 }
 
+const MISSING_TITLE = 'This task was deleted, or it is not shared with you.';
+
+// Turns task links into buttons that show the linked task, keeping the writer's text (or the
+// task's current title when the text is empty). A task this workspace does not have keeps the
+// text, marked as missing. Built with DOM calls, after DOMPurify.
+function showTaskLinks(root: DocumentFragment, resolve: (target: string) => LinkedTask | null): void {
+  root.querySelectorAll<HTMLElement>('a[data-task-link]').forEach(link => {
+    const target = link.dataset.taskLink!;
+    const found = taskLinkTarget(`#${target}`) === null ? null : resolve(target);
+    const own = link.textContent!.trim() ? [...link.childNodes] : null;
+    if (!found) {
+      const mark = document.createElement('span');
+      mark.className = 'task-link task-link-missing';
+      mark.dataset.taskLink = target;
+      mark.title = MISSING_TITLE;
+      if (own) mark.append(...own);
+      else mark.textContent = 'Missing task';
+      link.replaceWith(mark);
+      return;
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'task-link';
+    button.dataset.taskLink = target;
+    button.dataset.taskNode = found.nodeId;
+    button.title = `Show this task${found.goal ? ` in ${found.goal}` : ''}`;
+    if (own) button.append(...own);
+    else button.textContent = found.title || 'Untitled task';
+    link.replaceWith(button);
+  });
+}
+
 // Sanitized HTML for a task's notes, where single line breaks are kept. Each checkbox that counts
 // toward progress becomes an <input data-note-check="N"> (N as in task-notes.ts). They are marked
 // with two private characters first, so what is shown always matches what is counted.
-export function renderNotes(notes: string): string {
+// With resolve, task links show the linked task's title from this workspace (see task-links.ts).
+export function renderNotes(notes: string, resolve?: (target: string) => LinkedTask | null): string {
   const marked = mapChecks(notes.replace(/[\uE000\uE001]/g, ''), ({ item, done }, before, line) =>
     `${before}\uE000${done ? 'x' : ' '}${item}\uE001${line.slice(before.length + 3)}`);
   const body = document.createElement('template');
@@ -80,5 +123,6 @@ export function renderNotes(notes: string): string {
       return box;
     }));
   }
+  if (resolve) showTaskLinks(body.content, resolve);
   return body.innerHTML;
 }

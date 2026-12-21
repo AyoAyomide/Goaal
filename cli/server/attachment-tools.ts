@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Attachment, GoalNode, Workspace } from '../../app/src/types.ts';
 import type { WorkspaceRepository } from './workspace-repository.ts';
 import { resolveNodeId } from '../../app/src/short-ids.ts';
+import { FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
 import { createAttachment, MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from '../../app/src/attachments.ts';
 
 const targetId = z.string().min(1).describe('Goal tab ID, full task/root node ID, or short id_N.');
@@ -35,10 +36,10 @@ type AttachmentResult =
 function target(workspace: Workspace | null, value: string): GoalNode {
   const goal = workspace?.tabs.find(tab => tab.id === value);
   if (goal) return goal.tree;
-  const id = resolveNodeId(workspace ?? { tabs: [] }, value);
+  const id = withTaskHint(() => resolveNodeId(workspace ?? { tabs: [] }, value));
   const find = (node: GoalNode): GoalNode | undefined => node.id === id ? node : (node.children || []).map(find).find(Boolean);
   const node = workspace?.tabs.map(tab => find(tab.tree)).find(Boolean);
-  if (!node) throw new Error(`Task or goal not found: ${value}`);
+  if (!node) throw new Error(`Task or goal not found: ${value}. Call list_goals for goal IDs, or ${FIND_TASK_HINT.replace('Call ', '')}`);
   return node;
 }
 
@@ -62,7 +63,7 @@ export async function callAttachmentTool(repository: WorkspaceRepository, name: 
       return { nodeId: node.id, attachment: metadata };
     }
     const attachment = attachments.find(item => item.id === args.attachmentId);
-    if (!attachment) throw new Error('Attachment not found on this task or goal.');
+    if (!attachment) throw new Error('Attachment not found on this task or goal. Call list_attachments to see its attachment IDs.');
     if (name === 'get_attachment') return { nodeId: node.id, attachment };
     node.attachments = attachments.filter(item => item.id !== attachment.id);
     return { nodeId: node.id, removedAttachmentId: attachment.id };

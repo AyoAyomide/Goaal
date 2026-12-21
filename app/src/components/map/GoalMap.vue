@@ -177,7 +177,7 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neu
       </div>
     </div>
 
-    <!-- Zoom controls and chat history (bottom right) -->
+    <!-- Zoom controls and the chat (bottom right) -->
     <div
       data-map-controls
       class="fixed bottom-4 right-4 z-20 flex items-center gap-1 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border border-slate-200/80 dark:border-neutral-700/80 shadow-sm rounded-2xl p-1.5"
@@ -206,8 +206,8 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neu
         id="btn-chat"
         text
         severity="secondary"
-        aria-label="Chat history"
-        title="Chat history"
+        aria-label="Chat"
+        title="Chat"
         aria-controls="chat-history"
         :aria-expanded="chat.open"
         :class="chat.open ? 'p-2 w-auto h-auto rounded-xl text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/80' : controlButton"

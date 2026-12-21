@@ -91,3 +91,11 @@
 /* A finished step is gently muted and crossed out, unless it holds steps of its own. */
 .task-notes li:has(> input:checked, > p > input:checked):not(:has(ul, ol)) { color: #94a3b8; text-decoration: line-through; text-decoration-color: #cbd5e1; }
 .dark .task-notes li:has(> input:checked, > p > input:checked):not(:has(ul, ol)) { color: #737373; text-decoration-color: #525252; }
+/* A link to another task ([text](#id_12)): looks like any other link. A missing task keeps its text, struck through. */
+.task-link { display: inline; padding: 0; border: 0; font: inherit; color: #4f46e5; background: none; text-align: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.task-link:hover { color: #4338ca; }
+.task-link:focus-visible { outline: 2px solid #6366f1; outline-offset: 1px; border-radius: 3px; }
+.task-link-missing, .task-link-missing:hover { color: #94a3b8; text-decoration: line-through; cursor: help; }
+.dark .task-link { color: #a5b4fc; }
+.dark .task-link:hover { color: #c7d2fe; }
+.dark .task-link-missing, .dark .task-link-missing:hover { color: #737373; }

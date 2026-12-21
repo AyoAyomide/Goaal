@@ -5,7 +5,6 @@ import { installAgentApi } from './agent.ts';
 import { removeDevelopmentWorkers, setupPWA } from './pwa.ts';
 import { startSharing } from './sharing.ts';
 import { connectLocal } from './local-connect.ts';
-import { loadOpenPreference } from './open-preference.ts';
 
 export { installAgentApi, removeDevelopmentWorkers };
 
@@ -18,6 +17,5 @@ export async function startApp(): Promise<void> {
     await connectLocal();
     await startSync();
     startSharing();
-    void loadOpenPreference();
     ensureViewInitialized();
 }

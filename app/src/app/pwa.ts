@@ -1,28 +1,10 @@
-// Progressive Web App status: install prompt, installed state, online/offline and the
-// service worker (offline readiness, update ready). Vite's PWA plugin generates the manifest
-// and registers the service worker in production builds. State lives in `state.pwa` (store.ts);
-// the texts below are exactly the legacy ones:
-//   pwaStatusText  -> #install-modal-status text ('Ready to work offline', 'Offline setup pending', ...)
+// Progressive Web App status: online/offline and the service worker (offline readiness,
+// update ready). Vite's PWA plugin generates the manifest and registers the service worker in
+// production builds. State lives in `state.pwa` (store.ts); the texts below are exactly the legacy ones:
+//   pwaStatusText  -> the badge's title ('Ready to work offline', 'Offline setup pending', ...)
 //   pwaBadge       -> #pwa-status-badge { text: 'Offline Ready' | 'Online' | 'Offline Mode', title, className }
-//   installLabel   -> header install button label: 'Install app' when the browser can prompt, else 'Get the app'
-//   showInstallButton -> false when already running as an installed app
-//   installApp()   -> install button click: native prompt if available, else opens the 'install' dialog.
 import { computed } from 'vue';
-import { closeDialog, openDialog, showToast, state } from './store.ts';
-
-interface BeforeInstallPromptEvent extends Event {
-    prompt(): Promise<void>;
-    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
-
-declare global {
-    interface Navigator {
-        // Safari on iOS sets this when the app runs from the home screen.
-        standalone?: boolean;
-    }
-}
-
-let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+import { showToast, state } from './store.ts';
 
 export const pwaStatusText = computed(() => {
     const { online, offlineState, updateReady } = state.pwa;
@@ -46,45 +28,11 @@ export const pwaBadge = computed(() => {
     };
 });
 
-export const installLabel = computed(() => state.pwa.canPrompt ? 'Install app' : 'Get the app');
-export const showInstallButton = computed(() => !state.pwa.installed);
-
-export async function installApp(): Promise<void> {
-    if (!deferredInstallPrompt) { openDialog('install'); return; }
-    const event = deferredInstallPrompt;
-    deferredInstallPrompt = null;
-    state.pwa.canPrompt = false;
-    try {
-        await event.prompt();
-        const choice = await event.userChoice;
-        if (choice?.outcome === 'accepted') showToast('Goaal installed');
-    } catch {
-        openDialog('install');
-    }
-}
-
 export function setupPWA(): void {
-    const standalone = window.matchMedia('(display-mode: standalone)');
     const update = () => {
-        state.pwa.installed = standalone.matches || navigator.standalone === true;
         state.pwa.online = navigator.onLine;
     };
 
-    window.addEventListener('beforeinstallprompt', (e) => {
-        e.preventDefault();
-        deferredInstallPrompt = e as BeforeInstallPromptEvent;
-        state.pwa.canPrompt = true;
-    });
-
-    window.addEventListener('appinstalled', () => {
-        deferredInstallPrompt = null;
-        state.pwa.canPrompt = false;
-        if (state.ui.dialog === 'install') closeDialog();
-        update();
-        showToast('App installed to device');
-    });
-
-    standalone.addEventListener?.('change', update);
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
 

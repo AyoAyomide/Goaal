@@ -58,16 +58,10 @@ test('serves an installable manifest and all icon sizes', async ({ page, request
   }
 });
 
-test('always offers the app and explains how to install when the browser has no prompt', async ({ page }) => {
+test('reports offline readiness without an install item in the menu', async ({ page }) => {
   await page.goto('/');
+  await expect(page.locator('#pwa-status-badge')).toHaveAttribute('title', /Ready to work offline|Offline setup pending/);
   await page.getByLabel('More options', { exact: true }).click();
-  const button = page.locator('#btn-pwa-install');
-  await expect(button).toBeVisible();
-  await button.click();
-  const modal = page.locator('#install-modal-backdrop');
-  await expect(modal).toBeVisible();
-  await expect(modal).toContainText('Add to Home Screen');
-  await expect(page.locator('#install-modal-status')).toHaveText(/Ready to work offline|Offline setup pending/);
-  await page.keyboard.press('Escape');
-  await expect(modal).toBeHidden();
+  await expect(page.locator('#btn-agent-bridge')).toBeVisible();
+  await expect(page.locator('#btn-pwa-install')).toHaveCount(0);
 });

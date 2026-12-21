@@ -67,8 +67,7 @@ function onVisible(value: boolean): void {
 </script>
 
 <template>
-  <!-- Legacy kept the status badge in the DOM while the console was hidden (tests read it). -->
-  <span v-if="!visible" id="pwa-status-badge" hidden :title="pwaBadge.title">{{ pwaBadge.text }}</span>
+  <!-- While the console is closed, App.vue keeps a hidden copy of the status badge. -->
   <Dialog
     aria-labelledby="agent-modal-title"
     id="agent-modal-backdrop"

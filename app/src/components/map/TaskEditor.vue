@@ -1,13 +1,16 @@
 <!--
   The open dropdown of a card: the task's title, then a Notes and an Attachments tab. Notes are plain
   text or Markdown, shown rendered like a README; clicking them opens the text to edit. Anything
-  Markdown can say needs no change here. Typing saves through the store without re-rendering the
+  Markdown can say needs no change here. Task links ([text](#id_12), see task-links.ts) reveal the
+  linked task when clicked; "Linked from" lists the tasks whose notes link here. Typing saves through the store without re-rendering the
   fields (v-field-value), so the caret stays put. The bottom corners resize the card.
 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { Check, Copy, Pencil } from '@lucide/vue';
-import { activeTab, copyNodeDetails, findNode, panBy, setNodeTitle, setNoteCheck, setNotes, state } from '../../app/store.ts';
+import { Check, Copy, Link, Pencil } from '@lucide/vue';
+import { activeTab, copyNodeDetails, findNode, panBy, revealNode, setNodeTitle, setNoteCheck, setNotes, showToast, state } from '../../app/store.ts';
+import { findBacklinks, resolveTaskLink } from '../../task-links.ts';
+import type { LinkedTask } from '../../task-links.ts';
 import { TOP_OFFSET } from '../../app/model.ts';
 import { cardSize, resetCardSize, saveCardSizes, setCardSize } from '../../app/card-sizes.ts';
 import { MAX_NOTES_LENGTH } from '../../task-notes.ts';
@@ -104,9 +107,16 @@ function onTitleKeydown(e: KeyboardEvent): void {
 const showField = computed(() => editing.value || !notes.value.trim());
 
 // The renderer is loaded on demand; until then the notes show as plain text.
-const renderNotes = shallowRef<((notes: string) => string) | null>(null);
+const renderNotes = shallowRef<((notes: string, resolve?: (target: string) => LinkedTask | null) => string) | null>(null);
 import('../../app/rich-text.ts').then(module => { renderNotes.value = module.renderNotes; }, () => { /* plain text stays */ });
-const html = computed(() => (showField.value ? null : renderNotes.value?.(notes.value) ?? null));
+// Titles come from this workspace only, and update when a linked task is renamed.
+const resolveLink = (target: string): LinkedTask | null => resolveTaskLink(state.workspace, target);
+const html = computed(() => (showField.value ? null : renderNotes.value?.(notes.value, resolveLink) ?? null));
+const backlinks = computed(() => findBacklinks(state.workspace, props.nodeId));
+
+function showLinkedTask(nodeId: string): void {
+    if (!revealNode(nodeId)) showToast('That task no longer exists');
+}
 
 async function editNotes(): Promise<void> {
     tab.value = 'notes';
@@ -136,7 +146,12 @@ function onNotesKeydown(e: KeyboardEvent): void {
 }
 
 function onPreviewClick(e: MouseEvent): void {
-    if ((e.target as Element).closest('a, input')) return;
+    const link = (e.target as Element).closest<HTMLElement>('[data-task-link]');
+    if (link) {
+        if (link.dataset.taskNode) showLinkedTask(link.dataset.taskNode);
+        return;
+    }
+    if ((e.target as Element).closest('a, input, button')) return;
     // Selecting text to copy is not a click to edit.
     if (window.getSelection()?.toString()) return;
     void editNotes();
@@ -301,6 +316,24 @@ onBeforeUnmount(() => {
       <!-- eslint-disable-next-line vue/no-v-html -- renderNotes output is sanitized by DOMPurify. -->
       <div v-else-if="html !== null" data-notes-preview class="attachment-preview attachment-markdown task-notes" title="Click to edit" @click="onPreviewClick" @change="onPreviewChange" v-html="html" />
       <div v-else data-notes-preview class="task-notes whitespace-pre-wrap" @click="onPreviewClick">{{ notes }}</div>
+      <div v-if="backlinks.length" data-backlinks class="mt-4 pt-3 border-t border-slate-100 dark:border-neutral-800">
+        <div class="mb-1.5 text-[11px] font-semibold text-slate-400 dark:text-neutral-500">Linked from</div>
+        <ul class="space-y-0.5">
+          <li v-for="item in backlinks" :key="item.nodeId">
+            <button
+              type="button"
+              :data-backlink="item.nodeId"
+              class="w-full text-left rounded-md px-1.5 -mx-1.5 py-1 flex items-center gap-1.5 text-[12px] hover:bg-slate-50 dark:hover:bg-neutral-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 transition-colors"
+              :title="`Show ${item.title}`"
+              @click="showLinkedTask(item.nodeId)"
+            >
+              <Link class="w-3 h-3 shrink-0 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
+              <span class="min-w-0 truncate font-medium text-slate-700 dark:text-neutral-200">{{ item.title }}</span>
+              <span class="ml-auto shrink-0 max-w-[45%] truncate text-[11px] text-slate-400 dark:text-neutral-500">{{ item.goal }}</span>
+            </button>
+          </li>
+        </ul>
+      </div>
     </div>
     <!-- Kept in place while hidden, so the card's paperclip can open its file picker. -->
     <div v-show="tab === 'attachments'" :id="`task-panel-attachments-${nodeId}`" role="tabpanel" :aria-labelledby="`task-tab-attachments-${nodeId}`">
