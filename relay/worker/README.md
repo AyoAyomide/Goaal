@@ -61,6 +61,28 @@ closes the socket (1008).
 removed person who still has the code could join again under a new member ID. To shut
 someone out for good, stop sharing and share again: that makes a new key and a new code.
 
+## Source of truth
+
+The layout follows the Goaal service template (`relay/src`), with a small router in place
+of Express, which does not fit Workers.
+
+| Concern | File |
+| --- | --- |
+| Routes and their order | `src/routes/path.ts`, `src/routes/routes.ts` |
+| The router | `src/routes/router.ts` |
+| Middleware chains | `src/routes/middleware/index.ts` |
+| Body checks | `src/routes/middleware/body/*` |
+| Rate limits, proof, host token, socket checks | `src/routes/middleware/header/*` |
+| One action per route | `src/routes/service/*` |
+| Settings from `wrangler.jsonc` vars | `src/constants/config.ts` |
+| Protocol values (ID, proof, subprotocol) | `src/constants/index.ts` |
+| Share rooms and sockets | `src/models/room/shareRoom.ts` |
+| Create limit per address | `src/models/room/createLimiter.ts` |
+| Encrypted goals in R2 | `src/models/goals/goalStore.ts` |
+| Reply envelope | `src/helpers/@response.ts` |
+| Proofs and host tokens | `src/helpers/@crypto.ts` |
+| Types | `src/types/_interface.ts`, `src/types/_enums.ts` |
+
 ## Limits
 
 | Limit | Value | How |
@@ -146,6 +168,12 @@ Workers, SQLite-backed Durable Objects and R2):
 
 - Keep the protocol the same as Goaal's client (`cli/server/share-sync.ts`) and the other
   relays (`relay/src`, `cli/server/relay.ts`).
+- Checks go in middleware and put clean values in `c.locals`. A service only performs the
+  action with `c.locals`.
+- A new route needs a path in `path.ts`, a chain in `middleware/index.ts`, a service file
+  and a line in `routes.ts`.
+- Keep the Durable Object classes exported from `src/index.ts`, and keep their names: the
+  migrations in `wrangler.jsonc` refer to them.
 - The room is the only place that changes a share record. The Worker writes and deletes R2
   objects; the room decides which one is current.
 - Never log addresses, headers, share IDs, member IDs, proofs, tokens or payloads.

@@ -9,11 +9,20 @@
 //                  only the host's members list returns.
 //   removed:<id>   { at } for members the host removed
 //
-// Every call first checks the room proof (see shared.ts). A wrong proof and a share that
-// does not exist get the same NOT_FOUND answer.
+// Every call first checks the room proof (see helpers/@crypto.ts). A wrong proof and a
+// share that does not exist get the same NOT_FOUND answer.
 import { DurableObject } from 'cloudflare:workers';
-import type { EncryptedPayload, Env, MemberInfo, RoomResult } from './shared.ts';
-import { CLOSE, ID, NOT_FOUND, fromResult, limits, proofMatches, tokenMatches } from './shared.ts';
+import type { EncryptedPayload, Env, MemberInfo, RoomResult } from '../../types/_interface.ts';
+import { CLOSE } from '../../types/_enums.ts';
+import { ID, SUBPROTOCOL } from '../../constants/index.ts';
+import { serviceConfig } from '../../constants/config.ts';
+import { proofMatches, tokenMatches } from '../../helpers/@crypto.ts';
+import Echo from '../../helpers/@response.ts';
+import { deletePrefix, payloadPrefix } from '../goals/goalStore.ts';
+
+// The same answer for a share that does not exist and for a wrong room proof, so a caller
+// without the key cannot tell whether a room exists.
+export const NOT_FOUND: RoomResult = { status: 404, errors: 'share not found' };
 
 export interface ShareMeta {
   shareId: string;
@@ -39,8 +48,6 @@ interface MemberRecord {
 
 // Activity is saved at most once a day, so reads rarely write.
 const ACTIVE_WRITE_MS = 24 * 60 * 60 * 1000;
-export const SUBPROTOCOL = 'goaal-v1';
-export const payloadPrefix = (shareId: string): string => `shares/${shareId}/`;
 
 export class ShareRoom extends DurableObject<Env> {
   // HTTP visits, in memory only. Open sockets also count as online.
@@ -54,7 +61,7 @@ export class ShareRoom extends DurableObject<Env> {
 
   private get kv() { return this.ctx.storage.kv; }
   private meta(): ShareMeta | undefined { return this.kv.get<ShareMeta>('share'); }
-  private limits() { return limits(this.env); }
+  private limits() { return serviceConfig(this.env); }
 
   private async proven(proof: unknown): Promise<ShareMeta | null> {
     const meta = this.meta();
@@ -254,7 +261,7 @@ export class ShareRoom extends DurableObject<Env> {
     const proof = request.headers.get('x-goaal-proof');
     const memberId = request.headers.get('x-goaal-member') ?? '';
     const meta = await this.proven(proof);
-    if (!meta) return fromResult(NOT_FOUND);
+    if (!meta) return Echo.Result(NOT_FOUND);
     if (!ID.test(memberId)) return new Response(null, { status: 400 });
     if (this.kv.get(`removed:${memberId}`)) return new Response(null, { status: 403 });
     if (!this.isMember(meta, memberId)) return new Response(null, { status: 403 });
@@ -284,11 +291,3 @@ export class ShareRoom extends DurableObject<Env> {
   }
 }
 
-export async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<void> {
-  let cursor: string | undefined;
-  do {
-    const page = await bucket.list({ prefix, cursor });
-    if (page.objects.length) await bucket.delete(page.objects.map(object => object.key));
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-}

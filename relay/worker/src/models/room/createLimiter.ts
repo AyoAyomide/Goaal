@@ -2,7 +2,7 @@
 // SHA-256 hash of the address (the address itself is never stored). It keeps only the
 // times of recent creates and deletes everything an hour after the last one.
 import { DurableObject } from 'cloudflare:workers';
-import type { Env } from './shared.ts';
+import type { Env } from '../../types/_interface.ts';
 
 const HOUR_MS = 60 * 60 * 1000;
 
