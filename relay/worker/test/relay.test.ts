@@ -225,6 +225,63 @@ describe('removing members and stopping', () => {
   });
 });
 
+describe('member names', () => {
+  const stored = async (shareId: string, memberId: string) => {
+    const { runInDurableObject } = await import('cloudflare:test');
+    return runInDurableObject(env.ROOMS.get(env.ROOMS.idFromName(shareId)), async (_instance, state) => state.storage.kv.get<Record<string, unknown>>(`member:${memberId}`));
+  };
+
+  it('stores a name as an opaque blob and lists it to the host only', async () => {
+    const { shareId, proof, hostId, hostToken } = await newShare();
+    const ben = randomId();
+    const name = payload('ciphertext of a name');
+    const first = await call('read', { shareId, memberId: ben, knownVersion: 0, name: { ...name, extra: 'dropped' } }, { proof });
+    expect(first.status).toBe(200);
+    // Members never get names back: not in their read, not in socket messages.
+    expect(JSON.stringify(first.body)).not.toContain(name.data);
+    expect(await stored(shareId, ben)).toEqual({ joinedAt: expect.any(Number), name });
+
+    const host = (await connect(shareId, proof, hostId)).socket!;
+    const member = (await connect(shareId, proof, ben)).socket!;
+    await settle();
+    for (const message of [...host.messages, ...member.messages]) expect(JSON.stringify(message)).not.toContain(name.data);
+    host.ws.close();
+    member.ws.close();
+
+    const listed = await call('members', { shareId }, { proof, hostToken });
+    expect(listed.body.data.list).toEqual([{ memberId: ben, joinedAt: expect.any(Number), online: true, name }]);
+    expect((await call('members', { shareId }, { proof })).status).toBe(403);
+
+    // No name field keeps the name; a new one replaces it; null removes it.
+    await call('read', { shareId, memberId: ben, knownVersion: 1 }, { proof });
+    expect((await stored(shareId, ben))!.name).toEqual(name);
+    const renamed = payload('another name');
+    await call('read', { shareId, memberId: ben, knownVersion: 1, name: renamed }, { proof });
+    expect((await call('members', { shareId }, { proof, hostToken })).body.data.list[0].name).toEqual(renamed);
+    await call('read', { shareId, memberId: ben, knownVersion: 1, name: null }, { proof });
+    expect(await stored(shareId, ben)).toEqual({ joinedAt: expect.any(Number) });
+    expect((await call('members', { shareId }, { proof, hostToken })).body.data.list[0]).not.toHaveProperty('name');
+  });
+
+  it('refuses names that are too large or the wrong shape, and ignores the host\'s', async () => {
+    const { shareId, proof, hostId, hostToken } = await newShare();
+    const ben = randomId();
+    const big = { iv: randomId(12), data: 'A'.repeat(481) };
+    for (const name of [big, 'Ben', { iv: 'short', data: 'AAAA' }, { iv: randomId(12), data: 'not base64!' }]) {
+      const answer = await call('read', { shareId, memberId: ben, knownVersion: 0, name }, { proof });
+      expect(answer.status).toBe(400);
+      expect(answer.body.data.errors).toBe('invalid name');
+    }
+    // A refused read does not join.
+    expect((await call('members', { shareId }, { proof, hostToken })).body.data.joined).toBe(0);
+    const fits = { iv: randomId(12), data: 'A'.repeat(480) };
+    expect((await call('read', { shareId, memberId: ben, knownVersion: 0, name: fits }, { proof })).status).toBe(200);
+    expect((await call('read', { shareId, memberId: hostId, knownVersion: 0, name: payload('host') }, { proof })).status).toBe(200);
+    expect(await stored(shareId, hostId)).toBeUndefined();
+    expect((await call('members', { shareId }, { proof, hostToken })).body.data.list).toEqual([{ memberId: ben, joinedAt: expect.any(Number), online: true, name: fits }]);
+  });
+});
+
 describe('limits', () => {
   it('caps members per share', async () => {
     const { shareId, proof } = await newShare();

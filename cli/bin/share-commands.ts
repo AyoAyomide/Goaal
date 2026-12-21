@@ -55,7 +55,7 @@ export function registerShareCommands(program: Command) {
     .action(async () => print(await shares().status()));
   share.command('sync').description('Sync shared goals now (the background app also syncs every few seconds)')
     .action(async () => print(await shares().sync()));
-  share.command('members [goalId]').description('List the people who joined a goal you shared, with their member IDs')
+  share.command('members [goalId]').description('List the people who joined a goal you shared, with their names (when they set one) and member IDs')
     .action(async (goalId: string | undefined) => print(await shares().members(await goal(goalId))));
   share.command('remove <memberId> [goalId]').description('Remove one person from a goal you shared (they keep their copy; to shut them out for good, stop and share again)')
     .action(async (memberId: string, goalId: string | undefined) => print(await shares().remove(await goal(goalId), memberId)));

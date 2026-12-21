@@ -46,8 +46,15 @@ export function validPayload(payload: unknown): payload is EncryptedPayload {
   return typeof iv === 'string' && /^[A-Za-z0-9_-]{16}$/.test(iv) && typeof data === 'string' && BASE64URL.test(data);
 }
 
+// A member's display name, encrypted by the member with the share key. The relay stores it
+// as an opaque blob and lists it only to the host. At most MAX_NAME_CHARS of ciphertext.
+export const MAX_NAME_CHARS = 480;
+export function validName(name: unknown): name is EncryptedPayload {
+  return validPayload(name) && name.data.length <= MAX_NAME_CHARS;
+}
+
 // What a room answers to the Worker. `status` is the HTTP status to send.
-export interface MemberInfo { memberId: string; joinedAt: number; online: boolean }
+export interface MemberInfo { memberId: string; joinedAt: number; online: boolean; name?: EncryptedPayload }
 export type JsonValue = string | number | boolean | null | MemberInfo[];
 export interface RoomResult {
   status: number;

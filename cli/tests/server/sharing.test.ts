@@ -11,7 +11,8 @@ import { callGoalTool } from '../../server/goal-tools.ts';
 import { callAttachmentTool } from '../../server/attachment-tools.ts';
 import { createShares, startShareWatcher } from '../../server/share-sync.ts';
 import { startRelay } from '../../server/relay.ts';
-import { generateKey, makeCode, makeLink, parseCode, parseLink } from '../../server/share-crypto.ts';
+import { encryptName, generateKey, makeCode, makeLink, parseCode, parseLink } from '../../server/share-crypto.ts';
+import { createSettings } from '../../server/settings.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -167,6 +168,62 @@ test('a share link from an older version of Goaal still joins', async t => {
   const joined = await ben.shares.join(link);
   assert.deepEqual(await titles(ben.repository, joined.tabId), ['Still here']);
   assert.match(joined.code, /^GOAAL-/, 'joined goals show a code, not a link');
+});
+
+test('the host sees members by the name they set; the relay holds only ciphertext', async t => {
+  const hub = await relay(t);
+  const ada = await computer(t, 'ada');
+  const ben = await computer(t, 'ben');
+  const cara = await computer(t, 'cara');
+  const goal = await ada.call('create_goal', { title: 'Named team' });
+  // Ada's name is never sent: the host is not a member.
+  await createSettings(ada.directory).write({ name: 'Ada Host' });
+  await createSettings(ben.directory).write({ name: '  Ben\u0007   Okafor  ' });
+  assert.equal(await createSettings(ben.directory).name(), 'Ben Okafor', 'names are trimmed and cleaned');
+  const { code } = await ada.shares.share(goal.tabId, hub.url);
+  const benJoined = await ben.shares.join(code);
+  await cara.shares.join(code);
+
+  const list = async () => {
+    const { members } = await ada.shares.members(goal.tabId);
+    return members && Object.fromEntries(members.map(member => [member.name ?? 'no name', member.memberId]));
+  };
+  const first = await list();
+  if (!first) return t.skip('this relay does not list members');
+  assert.deepEqual(Object.keys(first).sort(), ['Ben Okafor', 'no name']);
+
+  // The relay data holds no name in plain text.
+  const relayText = async () => hub.directory ? (await Promise.all((await readdir(join(hub.directory, 'shares'))).map(file => readFile(join(hub.directory!, 'shares', file), 'utf8')))).join('') : '';
+  if (hub.directory) {
+    const stored = await relayText();
+    for (const secret of ['Ben Okafor', 'Ben', 'Okafor', 'Ada Host']) assert.ok(!stored.includes(secret), `the relay must not hold "${secret}"`);
+    assert.match(stored, /"name":\{"iv":/, 'the relay holds the name as ciphertext');
+  }
+
+  // A new name reaches the host on Ben's next sync; a removed name falls back to the member ID.
+  await createSettings(ben.directory).write({ name: 'Benny' });
+  await ben.shares.sync();
+  assert.deepEqual(Object.keys((await list())!).sort(), ['Benny', 'no name']);
+  if (hub.directory) assert.ok(!(await relayText()).includes('Benny'));
+  await createSettings(ben.directory).write({ name: '' });
+  await ben.shares.sync();
+  assert.deepEqual((await ada.shares.members(goal.tabId)).members!.map(member => member.name), [null, null]);
+
+  // A name sealed for another member (or with another key) does not decrypt: no name is shown.
+  const { shareId, key, relay: address } = parseCode(code);
+  const benId = first['Ben Okafor'];
+  const caraId = first['no name'];
+  const auth = (await ben.shares.connections()).find(item => item.shareId === shareId)!.auth;
+  const read = (memberId: string, name: unknown) => fetch(`${address}/v2/share/read`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${auth}` },
+    body: JSON.stringify({ shareId, memberId, knownVersion: 1, name }),
+  });
+  assert.equal((await read(caraId, await encryptName(key, shareId, benId, 'Not Cara'))).status, 200);
+  assert.equal((await read(benId, await encryptName(generateKey(), shareId, benId, 'Wrong key'))).status, 200);
+  assert.deepEqual((await ada.shares.members(goal.tabId)).members!.map(member => member.name), [null, null]);
+  // An oversized name is refused.
+  assert.equal((await read(benId, { iv: 'AAAAAAAAAAAAAAAA', data: 'A'.repeat(481) })).status, 400);
+  assert.ok(benJoined.tabId);
 });
 
 test('the host can remove someone: they are told, keep their copy, and their member ID is refused', async t => {

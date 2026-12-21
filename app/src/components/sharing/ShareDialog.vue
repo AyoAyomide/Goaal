@@ -1,8 +1,9 @@
 <!--
   Share dialog (state.ui.dialog === 'share'): share the active goal through a relay, see how many
   people joined / are working now, copy the share code, stop sharing (two clicks), or leave a
-  goal shared with you. The host also sees each person who joined and can remove one (the
-  dialog asks first); their copy then stops syncing. Actions come from src/app/sharing.ts and throw ready-to-show messages.
+  goal shared with you. The host also sees each person who joined, by the name they set (or
+  "Member abcdefgh"), with the short member ID beside it, and can remove one (the dialog asks
+  first); their copy then stops syncing. Actions come from src/app/sharing.ts and throw ready-to-show messages.
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
@@ -10,7 +11,7 @@ import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Message from 'primevue/message';
-import { activeShare, ago, copyShareCode, createShare, leaveShare, listShareMembers, relayHost, removeShareMember, SHARE_TEXT, sharing, stopShare } from '../../app/sharing.ts';
+import { activeShare, ago, copyShareCode, createShare, leaveShare, listShareMembers, memberLabel, relayHost, removeShareMember, SHARE_TEXT, sharing, shortMemberId, stopShare } from '../../app/sharing.ts';
 import type { ShareMember } from '../../app/sharing.ts';
 import { activeTab, closeDialog, state } from '../../app/store.ts';
 
@@ -128,7 +129,9 @@ watch(() => [share.value?.members?.joined, share.value?.members?.online], (now, 
   if (isHost.value && people.value.loaded && String(now) !== String(before)) void loadPeople(true);
 });
 
-const memberName = (member: ShareMember): string => SHARE_TEXT.memberName(member.memberId);
+const memberName = (member: ShareMember): string => memberLabel(member);
+// Named members also show their short ID, so two people with the same name can be told apart.
+const hasName = (member: ShareMember): boolean => memberName(member) !== SHARE_TEXT.memberName(member.memberId);
 const memberJoined = (member: ShareMember): string => { void state.ui.now; return SHARE_TEXT.memberJoined(member.joinedAt); };
 
 async function askRemove(member: ShareMember): Promise<void> {
@@ -143,13 +146,13 @@ function cancelRemove(memberId: string): void {
   void nextTick(() => document.querySelector<HTMLButtonElement>(`[data-remove-member="${memberId}"]`)?.focus());
 }
 
-async function confirmRemove(memberId: string): Promise<void> {
+async function confirmRemove(member: ShareMember): Promise<void> {
   const tabId = share.value?.tabId;
   if (!tabId) return;
   removing.value = true;
   removeError.value = '';
   try {
-    await removeShareMember(tabId, memberId);
+    await removeShareMember(tabId, member);
     confirming.value = null;
     await loadPeople(true);
   } catch (failure) {
@@ -228,13 +231,13 @@ function onVisible(value: boolean): void {
                 <div class="share-person-row">
                   <span class="share-person-dot" :class="{ online: member.online }" aria-hidden="true" />
                   <span class="share-person-text">
-                    <span class="share-person-name" :title="member.memberId">{{ memberName(member) }}</span>
+                    <span class="share-person-name" :class="{ named: hasName(member) }" :title="SHARE_TEXT.memberIdTitle(member.memberId)" data-member-name>{{ memberName(member) }}<span v-if="hasName(member)" class="share-person-id" data-member-id> · {{ shortMemberId(member.memberId) }}</span></span>
                     <span class="share-person-meta">{{ member.online ? SHARE_TEXT.memberOnline : SHARE_TEXT.memberOffline }} · {{ memberJoined(member) }}</span>
                   </span>
                   <Button
                     v-if="confirming !== member.memberId"
                     :label="SHARE_TEXT.remove"
-                    :aria-label="SHARE_TEXT.removeLabel(memberName(member))"
+                    :aria-label="SHARE_TEXT.removeLabel(hasName(member) ? `${memberName(member)} (${shortMemberId(member.memberId)})` : memberName(member))"
                     :data-remove-member="member.memberId"
                     size="small"
                     severity="danger"
@@ -247,7 +250,7 @@ function onVisible(value: boolean): void {
                   <p>{{ SHARE_TEXT.removeConfirm(memberName(member)) }}</p>
                   <Message v-if="removeError" severity="error" size="small" variant="simple" class="share-error" role="alert">{{ removeError }}</Message>
                   <div class="share-row">
-                    <Button :label="SHARE_TEXT.removeYes" size="small" severity="danger" :loading="removing" :disabled="removing" data-confirm-remove @click="confirmRemove(member.memberId)" />
+                    <Button :label="SHARE_TEXT.removeYes" size="small" severity="danger" :loading="removing" :disabled="removing" data-confirm-remove @click="confirmRemove(member)" />
                     <Button :label="SHARE_TEXT.removeCancel" size="small" severity="secondary" variant="outlined" :disabled="removing" @click="cancelRemove(member.memberId)" />
                   </div>
                 </div>
@@ -290,10 +293,12 @@ function onVisible(value: boolean): void {
 .share-person-dot.online { background: #16a34a; }
 .share-person-text { display: grid; flex: 1; min-width: 0; }
 .share-person-name { font: 600 12px ui-monospace, SFMono-Regular, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-person-name.named { font-family: inherit; font-size: 13px; }
+.share-person-id { font: 400 11px ui-monospace, SFMono-Regular, Consolas, monospace; color: #64748b; }
 .share-person-meta { font-size: 11px; color: #64748b; }
 .share-person-confirm { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0; }
 .dark .share-person, .dark .share-person-confirm { border-color: #404040; }
-.dark .share-person-meta { color: #a3a3a3; }
+.dark .share-person-meta, .dark .share-person-id { color: #a3a3a3; }
 .dark .share-person-dot { background: #737373; }
 .dark .share-person-dot.online { background: #4ade80; }
 </style>

@@ -4,9 +4,11 @@
 //   GET  /v2/status                    { status: "ok", sockets: true }
 //   GET  /v2/s/:shareId                a plain page for people who open an old share link
 //   POST /v2/share/create              { shareId, memberId, payload, verifier } -> { shareId, hostToken, version }
-//   POST /v2/share/read                { shareId, memberId, knownVersion } -> { version, payload | null }
+//   POST /v2/share/read                { shareId, memberId, knownVersion, name? } -> { version, payload | null }
+//                                        name: the member's encrypted display name ({ iv, data });
+//                                        missing keeps the stored one, null removes it
 //   POST /v2/share/update              { shareId, memberId, baseVersion, payload } -> { version } (409: someone saved first)
-//   POST /v2/share/members   (host)    { shareId } -> { joined, online, list }
+//   POST /v2/share/members   (host)    { shareId } -> { joined, online, list: [{ memberId, joinedAt, online, name? }] }
 //   POST /v2/share/remove    (host)    { shareId, memberId } -> { removed }
 //   POST /v2/share/stop      (host)    { shareId } -> { stopped }
 //   POST /v2/share/leave               { shareId, memberId } -> { left }
@@ -22,7 +24,7 @@
 // are R2 objects. Logs hold only the route, status and duration: no addresses, headers,
 // share IDs or member IDs.
 import type { Env, RoomResult } from './shared.ts';
-import { ID, PROOF, fromResult, hashToken, json, limits, newToken, reply, sha256, validPayload } from './shared.ts';
+import { ID, PROOF, fromResult, hashToken, json, limits, newToken, reply, sha256, validName, validPayload } from './shared.ts';
 import { SUBPROTOCOL, payloadPrefix } from './room.ts';
 
 export { ShareRoom } from './room.ts';
@@ -90,9 +92,12 @@ async function read(request: Request, env: Env, body: Body): Promise<Response> {
   const shareId = id(body.shareId);
   const memberId = id(body.memberId);
   if (!shareId || !memberId || !isVersion(body.knownVersion, 0)) return reply(400, {}, 'invalid read');
+  if (body.name !== undefined && body.name !== null && !validName(body.name)) return reply(400, {}, 'invalid name');
+  // Only the two fields are kept, so nothing else is stored.
+  const name = body.name ? { iv: body.name.iv, data: body.name.data } : body.name === null ? null : undefined;
   // An update can delete the object between the room's answer and the R2 read; ask again.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const result = await room(env, shareId).read({ proof: proofOf(request), memberId, knownVersion: body.knownVersion });
+    const result = await room(env, shareId).read({ proof: proofOf(request), memberId, knownVersion: body.knownVersion, name });
     if (result.status !== 200) return fromResult(result);
     const version = Number(result.data!.version);
     if (!result.ref) return reply(200, { version, payload: null });

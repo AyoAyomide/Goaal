@@ -42,29 +42,32 @@ async function hostSharedGoal(page: Page, members: () => MembersAnswer) {
   return state;
 }
 
-const listed = (): MembersAnswer => ({ status: 200, json: { tabId: '', joined: 1, online: 1, members: [{ memberId: MEMBER, joinedAt: Date.now() - 5 * 60_000, online: true }] } });
+// The server decrypts names; the app gets them as plain text (null: no name set).
+const listed = (name: string | null = null) => (): MembersAnswer => ({ status: 200, json: { tabId: '', joined: 1, online: 1, members: [{ memberId: MEMBER, joinedAt: Date.now() - 5 * 60_000, online: true, name }] } });
 
-test('the host sees who joined and removes one person after confirming', async ({ page }) => {
-  const state = await hostSharedGoal(page, listed);
+test('the host sees who joined by name and removes one person after confirming', async ({ page }) => {
+  const state = await hostSharedGoal(page, listed('  Sam Rivera '));
   const people = page.locator('[data-share-people]');
   await expect(people.getByRole('heading', { name: 'People who joined' })).toBeVisible();
   const person = people.locator(`[data-member="${MEMBER}"]`);
-  await expect(person).toContainText('Member abcdefgh');
+  await expect(person.locator('[data-member-name]')).toHaveText('Sam Rivera · abcdefgh');
+  await expect(person.locator('[data-member-name]')).toHaveAttribute('title', `Member ID: ${MEMBER}`);
+  await expect(person).not.toContainText('Member abcdefgh');
   await expect(person).toContainText('Online now');
   await expect(person).toContainText('joined 5 min ago');
 
   // Cancel first: nothing is removed and focus returns to the Remove button.
-  await person.getByRole('button', { name: 'Remove Member abcdefgh' }).click();
-  await expect(person).toContainText('Their copy stops syncing');
+  await person.getByRole('button', { name: 'Remove Sam Rivera' }).click();
+  await expect(person).toContainText('Remove Sam Rivera? Their copy stops syncing');
   await expect(person.getByRole('button', { name: 'Yes, remove' })).toBeFocused();
   await person.getByRole('button', { name: 'Cancel' }).click();
-  await expect(person.getByRole('button', { name: 'Remove Member abcdefgh' })).toBeFocused();
+  await expect(person.getByRole('button', { name: 'Remove Sam Rivera' })).toBeFocused();
   expect(state.removed).toEqual([]);
 
   // Now remove for real, using the keyboard.
-  await person.getByRole('button', { name: 'Remove Member abcdefgh' }).click();
+  await person.getByRole('button', { name: 'Remove Sam Rivera' }).click();
   await page.keyboard.press('Enter');
-  await expect(page.locator('#toast')).toContainText('Member abcdefgh was removed');
+  await expect(page.locator('#toast')).toContainText('Sam Rivera was removed');
   expect(state.removed).toEqual([MEMBER]);
   await expect(people).toContainText('No one has joined yet.');
 });
@@ -73,13 +76,25 @@ test('a relay that cannot be reached shows an error and a way to try again', asy
   let offline = true;
   await hostSharedGoal(page, () => offline
     ? { status: 400, json: { error: 'The relay cannot be reached. Check your connection and try again.' } }
-    : listed());
+    : listed()());
   const people = page.locator('[data-share-people]');
   await expect(people.getByRole('alert')).toHaveText('The relay cannot be reached. Check your connection and try again.');
   offline = false;
   await people.getByRole('button', { name: 'Try again' }).click();
-  await expect(people).toContainText('Member abcdefgh');
+  // No name set: the short member ID stands in, shown once.
+  await expect(people.locator('[data-member-name]')).toHaveText('Member abcdefgh');
+  await expect(people.locator('[data-member-id]')).toHaveCount(0);
+  await expect(people.getByRole('button', { name: 'Remove Member abcdefgh' })).toBeVisible();
   await expect(people.getByRole('alert')).toHaveCount(0);
+});
+
+test('names show as plain text, cut to 60 characters', async ({ page }) => {
+  const markup = '<img src=x onerror="window.injected=1"><b>Bold</b>';
+  await hostSharedGoal(page, listed(markup + 'x'.repeat(80)));
+  const name = page.locator(`[data-member="${MEMBER}"] [data-member-name]`);
+  await expect(name).toHaveText(`${[...(markup + 'x'.repeat(80))].slice(0, 60).join('')} · abcdefgh`);
+  await expect(name.locator('img, b')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { injected?: number }).injected)).toBeUndefined();
 });
 
 test('a relay that only counts people says so', async ({ page }) => {

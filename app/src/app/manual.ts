@@ -64,6 +64,7 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
             lines: [
                 'Share goal gives you a share code (GOAAL-…). People who paste it get a copy of this goal that stays in sync.',
                 'Join shared goal adds a goal from a share code someone sent you. Old share links still work.',
+                'If you shared the goal, the share dialog lists who joined. People show by name once they run `goaal config set name "Their name"`; otherwise as Member and a short ID.',
                 'Export saves all your goals to a JSON file.',
                 'Import loads a JSON file. A full backup replaces your goals. A single goal is added as a new tab.',
             ],

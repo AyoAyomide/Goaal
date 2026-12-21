@@ -13,7 +13,8 @@ import { assignShortIds } from '../../app/src/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../../app/src/task-links.ts';
 import type { GoalNode, Workspace } from '../../app/src/types.ts';
 import type { EncryptedPayload } from './share-crypto.ts';
-import { decryptGoal, deriveRoomAuth, encryptGoal, generateKey, generateMemberId, makeCode, parseInvite, relayUrl, roomVerifier } from './share-crypto.ts';
+import { createSettings } from './settings.ts';
+import { decryptGoal, decryptName, deriveRoomAuth, encryptGoal, encryptName, generateKey, generateMemberId, makeCode, parseInvite, relayUrl, roomVerifier } from './share-crypto.ts';
 
 const KEPT_NOTICES = 20;
 // The hosted relay new shares use when no other relay is set. Empty until the Cloudflare
@@ -38,6 +39,8 @@ export interface ShareEntry {
   version: number;
   base?: GoalNode;
   hostToken?: string;
+  // Members only: the name last sent to the relay ('' or missing: none).
+  sentName?: string;
   lastSyncAt?: string;
   error?: string;
 }
@@ -65,16 +68,27 @@ export interface RelayData {
   errors?: unknown;
   joined?: number;
   online?: number;
-  list?: ShareMember[];
+  list?: RelayMember[];
   sockets?: boolean;
   removed?: boolean;
 }
 
-// One person who joined a goal you host, from relays that list them (the Cloudflare relay).
+// One person who joined a goal you host, as the relay lists them (the Cloudflare relay and
+// `goaal relay`). `name` is their display name, encrypted with the share key.
+export interface RelayMember {
+  memberId: string;
+  joinedAt: number;
+  online: boolean;
+  name?: unknown;
+}
+
+// One person who joined, as Goaal shows them: name is null when they set none, or it
+// could not be decrypted.
 export interface ShareMember {
   memberId: string;
   joinedAt: number;
   online: boolean;
+  name: string | null;
 }
 
 // Which shared goals to sync. With no plan, every goal is synced with the relay.
@@ -111,6 +125,8 @@ export interface ShareSummary {
 
 export interface ShareOptions {
   fetch?: typeof globalThis.fetch;
+  // Your name for goals others share with you. Default: `goaal config set name`.
+  name?: () => Promise<string>;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object';
@@ -152,8 +168,19 @@ function withShortIds(tree: GoalNode, local: GoalNode): GoalNode {
   return tree;
 }
 
-export function createShares(repository: ShareRepository, { fetch: request = globalThis.fetch }: ShareOptions = {}) {
+export function createShares(repository: ShareRepository, { fetch: request = globalThis.fetch, name: nameSetting }: ShareOptions = {}) {
   const file = join(repository.directory, 'shares.json');
+  const settings = createSettings(repository.directory);
+  const myName = async (): Promise<string> => {
+    try { return await (nameSetting ?? settings.name)(); } catch { return ''; }
+  };
+
+  // The name field of a member's read: sent when the name changed since the last read, null
+  // when it was removed. Relays that do not know names ignore it.
+  async function nameField(entry: ShareEntry, name: string): Promise<{ name?: EncryptedPayload | null }> {
+    if (entry.role !== 'member' || name === (entry.sentName ?? '')) return {};
+    return { name: name ? await encryptName(entry.key, entry.shareId, entry.memberId, name) : null };
+  }
 
   async function readState(): Promise<ShareState> {
     try {
@@ -270,7 +297,9 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
   // ifChanged: contact the relay only when the goal changed here since the last sync.
   async function syncEntry(state: ShareState, entry: ShareEntry, ifChanged = false): Promise<boolean> {
     const found = await findTab(entry.tabId);
-    if (found && ifChanged && same(found.sent(), entry.base)) return false;
+    // A new name counts as a change, so it reaches the host soon.
+    const name = entry.role === 'member' ? await myName() : '';
+    if (found && ifChanged && same(found.sent(), entry.base) && (entry.role !== 'member' || name === (entry.sentName ?? ''))) return false;
     if (!found) {
       // The goal was deleted here: the host's deletion stops sharing; a member leaves.
       if (entry.role === 'host') await relay(entry, 'stop', { shareId: entry.shareId }, { hostToken: entry.hostToken });
@@ -279,10 +308,11 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
       return true;
     }
     const { tab } = found;
-    const got = await relay(entry, 'read', { shareId: entry.shareId, memberId: entry.memberId, knownVersion: entry.version });
+    const got = await relay(entry, 'read', { shareId: entry.shareId, memberId: entry.memberId, knownVersion: entry.version, ...await nameField(entry, name) });
     if (got.status === 404) { end(state, entry, tab.tree.title, entry.role === 'host' ? 'Sharing was stopped.' : 'The host stopped sharing this goal. Your copy is kept.'); return true; }
     if (wasRemoved(got)) { end(state, entry, tab.tree.title, REMOVED_NOTICE); return true; }
     if (got.status !== 200) throw relayError(got.status, got.data);
+    if (entry.role === 'member') entry.sentName = name;
 
     let target = found.sent();
     if (got.data.payload && got.data.version !== entry.version) {
@@ -345,7 +375,8 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
         if (already) throw new Error('This goal is already shared with you. Open it from your goals.');
         // tabId is set once the goal is in the workspace.
         const entry = { role: 'member', relay: address, shareId, key, memberId: generateMemberId(), version: 0 } as ShareEntry;
-        const got = await relay(entry, 'read', { shareId, memberId: entry.memberId, knownVersion: 0 });
+        const name = await myName();
+        const got = await relay(entry, 'read', { shareId, memberId: entry.memberId, knownVersion: 0, ...await nameField(entry, name) });
         // Relays that check the proof answer a wrong key like a share that does not exist.
         if (got.status === 404) throw new Error('This share code no longer works. Check that you copied the whole code; the host may have stopped sharing.');
         if (wasRemoved(got)) throw new Error('The host removed you from this goal.');
@@ -358,7 +389,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
           workspace.tabs.push(tab);
           localize(tab.tree, workspace);
         });
-        Object.assign(entry, { version: got.data.version, base: tree, lastSyncAt: new Date().toISOString() });
+        Object.assign(entry, { version: got.data.version, base: tree, sentName: name, lastSyncAt: new Date().toISOString() });
         state.shares.push(entry);
         return summary(entry, tree.title);
       });
@@ -396,15 +427,20 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
       } catch { return false; }
     },
 
-    // People who joined a goal you host. Relays that only count members return no list.
-    async members(tabId: string) {
+    // People who joined a goal you host, with the names they set (decrypted here). Relays
+    // that only count members return no list.
+    async members(tabId: string): Promise<{ tabId: string; joined: number; online: number; members: ShareMember[] | null }> {
       const state = await readState();
       const entry = state.shares.find(item => item.tabId === tabId);
       if (!entry) throw new Error('This goal is not shared.');
       if (entry.role !== 'host') throw new Error('Only the person who shared this goal can see who joined.');
       const result = await relay(entry, 'members', { shareId: entry.shareId }, { hostToken: entry.hostToken });
       if (result.status !== 200) throw relayError(result.status, result.data);
-      return { tabId, joined: result.data.joined ?? 0, online: result.data.online ?? 0, members: result.data.list ?? null };
+      const list = Array.isArray(result.data.list) ? await Promise.all(result.data.list.map(async member => ({
+        memberId: member.memberId, joinedAt: member.joinedAt, online: member.online,
+        name: await decryptName(entry.key, entry.shareId, member.memberId, member.name),
+      }))) : null;
+      return { tabId, joined: result.data.joined ?? 0, online: result.data.online ?? 0, members: list };
     },
 
     // Removes one person from a goal you host: the relay closes their connection and refuses

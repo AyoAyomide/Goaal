@@ -4,13 +4,15 @@
 //
 // Storage keys:
 //   share          the ShareMeta record
-//   member:<id>    { joinedAt } for each person who joined (the host is not a member)
+//   member:<id>    { joinedAt, name? } for each person who joined (the host is not a member).
+//                  name is the member's display name, encrypted by them: an opaque blob that
+//                  only the host's members list returns.
 //   removed:<id>   { at } for members the host removed
 //
 // Every call first checks the room proof (see shared.ts). A wrong proof and a share that
 // does not exist get the same NOT_FOUND answer.
 import { DurableObject } from 'cloudflare:workers';
-import type { Env, RoomResult } from './shared.ts';
+import type { EncryptedPayload, Env, MemberInfo, RoomResult } from './shared.ts';
 import { CLOSE, ID, NOT_FOUND, fromResult, limits, proofMatches, tokenMatches } from './shared.ts';
 
 export interface ShareMeta {
@@ -28,6 +30,11 @@ export interface ShareMeta {
 
 interface SocketInfo {
   memberId: string;
+}
+
+interface MemberRecord {
+  joinedAt: number;
+  name?: EncryptedPayload;
 }
 
 // Activity is saved at most once a day, so reads rarely write.
@@ -67,7 +74,11 @@ export class ShareRoom extends DurableObject<Env> {
     const connected = new Set(this.sockets().filter(ws => ws !== closing).map(ws => (ws.deserializeAttachment() as SocketInfo).memberId));
     const members = this.memberIds(meta);
     const online = (id: string): boolean => connected.has(id) || now - (this.seen.get(id) ?? 0) < this.limits().onlineMs;
-    return { joined: members.length, online: members.filter(online).length, list: members.map(id => ({ memberId: id, joinedAt: this.kv.get<{ joinedAt: number }>(`member:${id}`)!.joinedAt, online: online(id) })) };
+    const list = members.map((id): MemberInfo => {
+      const record = this.kv.get<MemberRecord>(`member:${id}`)!;
+      return { memberId: id, joinedAt: record.joinedAt, online: online(id), ...(record.name ? { name: record.name } : {}) };
+    });
+    return { joined: members.length, online: members.filter(online).length, list };
   }
 
   private send(message: unknown, except?: { memberId?: string; socket?: WebSocket }): void {
@@ -101,8 +112,16 @@ export class ShareRoom extends DurableObject<Env> {
     if (this.kv.get(`removed:${memberId}`)) return { status: 403, errors: 'you were removed from this share' };
     if (memberId === meta.hostMemberId || this.kv.get(`member:${memberId}`)) return null;
     if (this.memberIds(meta).length >= this.limits().maxMembers) return { status: 403, errors: 'this share is full' };
-    this.kv.put(`member:${memberId}`, { joinedAt: now });
+    this.kv.put(`member:${memberId}`, { joinedAt: now } satisfies MemberRecord);
     return null;
+  }
+
+  // Stores or removes a member's encrypted name. undefined: no change.
+  private rename(meta: ShareMeta, memberId: string, name: EncryptedPayload | null | undefined): void {
+    if (name === undefined || memberId === meta.hostMemberId) return;
+    const record = this.kv.get<MemberRecord>(`member:${memberId}`);
+    if (!record || (record.name?.iv === name?.iv && record.name?.data === name?.data)) return;
+    this.kv.put(`member:${memberId}`, { joinedAt: record.joinedAt, ...(name ? { name } : {}) } satisfies MemberRecord);
   }
 
   private isMember(meta: ShareMeta, memberId: string): boolean {
@@ -118,12 +137,16 @@ export class ShareRoom extends DurableObject<Env> {
   }
 
   // Returns the R2 key of the current version, or null when the caller has it already.
-  async read(input: { proof: unknown; memberId: string; knownVersion: number }): Promise<RoomResult & { ref?: string | null }> {
+  async read(input: { proof: unknown; memberId: string; knownVersion: number; name?: EncryptedPayload | null }): Promise<RoomResult & { ref?: string | null }> {
     const meta = await this.proven(input.proof);
     if (!meta) return NOT_FOUND;
     const now = Date.now();
     const before = this.counts(meta).online;
-    const refused = this.ctx.storage.transactionSync(() => this.admit(meta, input.memberId, now));
+    const refused = this.ctx.storage.transactionSync(() => {
+      const answer = this.admit(meta, input.memberId, now);
+      if (!answer) this.rename(meta, input.memberId, input.name);
+      return answer;
+    });
     if (refused) return refused;
     if (input.memberId !== meta.hostMemberId) {
       this.seen.set(input.memberId, now);

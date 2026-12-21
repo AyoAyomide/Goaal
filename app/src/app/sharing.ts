@@ -14,9 +14,10 @@
 //   leaveShare(tabId)              'Leave' (closes the dialog).
 //   joinShare(code)                'Join' (closes the dialog). Old share links work too.
 //   listShareMembers(tabId)        host only: who joined (members is null when the relay only counts).
-//   removeShareMember(tabId, id)   host only: removes one person; their copy stops syncing.
+//   removeShareMember(tabId, member) host only: removes one person; their copy stops syncing.
 //   copyShareCode(code) -> bool    copies; false means the UI should select the code input.
-// Helpers: ago(iso), relayHost(url), SHARE_TEXT (static copy used by the dialog).
+// Helpers: ago(iso), relayHost(url), memberLabel(member), shortMemberId(id),
+//   SHARE_TEXT (static copy used by the dialog).
 import { apiFetch } from '../local-api.ts';
 import { computed, reactive } from 'vue';
 import { activeTab, closeDialog, openDialog, showToast } from './store.ts';
@@ -36,11 +37,13 @@ export interface ShareInfo {
   members?: { joined: number; online: number };
 }
 
-// One person who joined a goal you host. The relay knows no names, only member IDs.
+// One person who joined a goal you host. name is the name they set (goaal config set name),
+// decrypted on this computer; the relay only sees it encrypted. null or missing: no name.
 export interface ShareMember {
   memberId: string;
   joinedAt: number;
   online: boolean;
+  name?: string | null;
 }
 
 // What the 'members' action answers. members is null when the relay only counts people.
@@ -95,7 +98,8 @@ export const SHARE_TEXT = {
   peopleEmpty: 'No one has joined yet.',
   peopleCountOnly: 'This relay shows how many people joined, but not who they are.',
   peopleRetry: 'Try again',
-  memberName: (memberId: string) => `Member ${memberId.slice(0, 8)}`,
+  memberName: (memberId: string) => `Member ${shortMemberId(memberId)}`,
+  memberIdTitle: (memberId: string) => `Member ID: ${memberId}`,
   memberOnline: 'Online now',
   memberOffline: 'Offline',
   memberJoined: (joinedAt: number) => `joined ${ago(new Date(joinedAt).toISOString())}`,
@@ -127,6 +131,15 @@ export const ago = (iso: string | null | undefined): string => {
 };
 
 export const relayHost = (url: string): string => new URL(url).host;
+
+export const shortMemberId = (memberId: string): string => memberId.slice(0, 8);
+
+// The name to show for a member: the name they set (trimmed, at most 60 characters), or
+// "Member abcdefgh" when they set none.
+export function memberLabel(member: Pick<ShareMember, 'memberId' | 'name'>): string {
+  const name = typeof member.name === 'string' ? [...member.name.replace(/\s+/g, ' ').trim()].slice(0, 60).join('').trim() : '';
+  return name || SHARE_TEXT.memberName(member.memberId);
+}
 
 export function shareFor(tabId: string | undefined): ShareInfo | undefined {
   return sharing.status?.shares?.find(share => share.tabId === tabId);
@@ -199,9 +212,9 @@ export async function listShareMembers(tabId: string): Promise<ShareMembers> {
   return api<ShareMembers>({ action: 'members', tabId });
 }
 
-export async function removeShareMember(tabId: string, memberId: string): Promise<void> {
-  await api({ action: 'remove', tabId, memberId });
-  showToast(`${SHARE_TEXT.memberName(memberId)} was removed. Their copy no longer syncs.`);
+export async function removeShareMember(tabId: string, member: Pick<ShareMember, 'memberId' | 'name'>): Promise<void> {
+  await api({ action: 'remove', tabId, memberId: member.memberId });
+  showToast(`${memberLabel(member)} was removed. Their copy no longer syncs.`);
   await refreshSharing();
 }
 

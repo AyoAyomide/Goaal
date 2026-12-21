@@ -44,7 +44,15 @@ const EXAMPLES: Record<string, string[][]> = {
   'goaal share': [
     ['goaal share create id_1', 'Share a goal and print its share code'],
     ['goaal share join GOAAL-…', 'Join a goal from a share code you were sent'],
-    ['goaal share status', 'See who joined'],
+    ['goaal share status', 'See how many people joined'],
+    ['goaal share members id_1', 'See who joined, by name'],
+    ['goaal config set name "Sam"', 'Show your name to people who share a goal with you'],
+  ],
+  'goaal config': [
+    ['goaal config get', 'Show all settings'],
+    ['goaal config set open hosted', 'Open goaal.app when you run goaal'],
+    ['goaal config set name "Sam"', 'Your name in goals shared with you (the host sees it)'],
+    ['goaal config set name ""', 'Remove your name; the host sees only a member ID'],
   ],
   'goaal chat': [
     ['goaal chat show id_2', 'Read the chat of a task'],

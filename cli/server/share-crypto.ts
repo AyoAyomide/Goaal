@@ -49,6 +49,47 @@ export async function decryptGoal(key: string, shareId: string, payload: Encrypt
   }
 }
 
+// A member's display name, so the host sees who joined. It is encrypted with the share key,
+// like the goal, so the relay stores only ciphertext. The share ID and member ID are bound in
+// as extra authenticated data, so the relay cannot move a name to another member. Names are
+// padded to NAME_BYTES, so the ciphertext does not show how long the name is.
+export const MAX_NAME_LENGTH = 60;
+const NAME_BYTES = 256;
+const nameData = (shareId: string, memberId: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(`goaal-member-name-v1:${shareId}:${memberId}`);
+
+// Trims a name, drops control characters, joins runs of spaces, and cuts it to 60 characters.
+// Returns '' for no name.
+export function cleanName(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const text = value.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+  return [...text].slice(0, MAX_NAME_LENGTH).join('').trim();
+}
+
+export async function encryptName(key: string, shareId: string, memberId: string, name: string): Promise<EncryptedPayload> {
+  const text = new TextEncoder().encode(cleanName(name));
+  const padded = new Uint8Array(NAME_BYTES);
+  padded.set(text.subarray(0, NAME_BYTES));
+  const iv = getRandomValues(new Uint8Array(12));
+  const data = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: nameData(shareId, memberId) }, await importKey(key), padded);
+  return { iv: toBase64Url(iv), data: toBase64Url(new Uint8Array(data)) };
+}
+
+// Returns null when there is no name or it cannot be decrypted; the app then shows the member ID.
+export async function decryptName(key: string, shareId: string, memberId: string, payload: unknown): Promise<string | null> {
+  if (!isPayload(payload)) return null;
+  try {
+    const plain = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(payload.iv), additionalData: nameData(shareId, memberId) },
+      await importKey(key), fromBase64Url(payload.data)));
+    const end = plain.indexOf(0);
+    return cleanName(new TextDecoder('utf-8', { fatal: true }).decode(end < 0 ? plain : plain.subarray(0, end))) || null;
+  } catch {
+    return null;
+  }
+}
+
+const isPayload = (value: unknown): value is EncryptedPayload => typeof value === 'object' && value !== null
+  && typeof (value as EncryptedPayload).iv === 'string' && typeof (value as EncryptedPayload).data === 'string';
+
 // Proof of key for the relay. The relay must not learn the key, and the share ID alone must
 // not be enough to read a share, so every request carries a value derived from the key:
 //   proof    = HKDF-SHA256(key, salt = share ID, info = "goaal-room-auth-v1"), 32 bytes, base64url

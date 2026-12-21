@@ -13,6 +13,7 @@ import { callGoalTool } from '../../server/goal-tools.ts';
 import { createShares } from '../../server/share-sync.ts';
 import { createShareApi } from '../../server/share-api.ts';
 import { startRelay } from '../../server/relay.ts';
+import { createSettings } from '../../server/settings.ts';
 
 async function relay(t: TestContext) {
   if (process.env.GOAAL_TEST_RELAY_URL) return process.env.GOAAL_TEST_RELAY_URL;
@@ -37,7 +38,7 @@ async function computer(t: TestContext, name: string) {
     return { status: response.status, data: await response.json() };
   };
   const createGoal = async (title: string) => (await callGoalTool(repository, 'create_goal', { title }) as { tabId: string }).tabId;
-  return { shares: createShares(repository), post, createGoal };
+  return { directory, shares: createShares(repository), post, createGoal };
 }
 
 test('the host lists who joined and removes one person; that copy stops syncing', async t => {
@@ -57,6 +58,7 @@ test('the host lists who joined and removes one person; that copy stops syncing'
   assert.equal(typeof member.memberId, 'string');
   assert.equal(typeof member.online, 'boolean');
   assert.equal(typeof member.joinedAt, 'number');
+  assert.equal(member.name, null, 'with no name set, the app shows the member ID');
 
   // A member cannot list or remove people.
   const refusedList = await ben.post({ action: 'members', tabId: joined.tabId });
@@ -104,4 +106,18 @@ test('members of a goal that is not shared, or on a relay that is down, give a p
   const offline = await ada.post({ action: 'members', tabId });
   assert.equal(offline.status, 400);
   assert.match(offline.data.error, /relay cannot be reached/);
+});
+
+test('the members list shows the name a member set, decrypted on the host', async t => {
+  const hub = await relay(t);
+  const ada = await computer(t, 'ada');
+  const ben = await computer(t, 'ben');
+  await createSettings(ben.directory).write({ name: 'Ben' });
+  const tabId = await ada.createGoal('Named goal');
+  const { code } = await ada.shares.share(tabId, hub);
+  await ben.shares.join(code);
+  const listed = await ada.post({ action: 'members', tabId });
+  if (!listed.data.members) return t.skip('this relay does not list members');
+  assert.deepEqual(listed.data.members.map((member: { name: string | null }) => member.name), ['Ben']);
+  assert.ok(!('iv' in listed.data.members[0]) && typeof listed.data.members[0].name === 'string', 'the app gets plain text, not the blob');
 });

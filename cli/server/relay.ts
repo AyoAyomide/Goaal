@@ -7,6 +7,8 @@
 // Shares created with a verifier (Goaal 1.3 and later) also need the room proof on every
 // call (Authorization: Goaal <proof>, see deriveRoomAuth), so the share ID alone is not
 // enough and a wrong key cannot join; a wrong proof gets the same answer as a missing share.
+// A member may send their display name with `read`, encrypted with the share key; it is
+// stored as an opaque blob and listed only to the host.
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual, randomUUID } from 'node:crypto';
@@ -16,6 +18,8 @@ import type { EncryptedPayload } from './share-crypto.ts';
 
 export interface RelayMember {
   joinedAt: number;
+  // The member's display name, encrypted by the member. This relay cannot read it.
+  name?: EncryptedPayload;
 }
 
 // One share as stored in shares/<shareId>.json: ciphertext plus who joined.
@@ -41,6 +45,7 @@ export interface RelayInput {
   knownVersion?: unknown;
   baseVersion?: unknown;
   verifier?: unknown;
+  name?: unknown;
 }
 
 type RelayError = Error & { status?: number };
@@ -68,6 +73,10 @@ function validPayload(payload: unknown): payload is EncryptedPayload {
   return typeof payload === 'object' && payload !== null && 'iv' in payload && 'data' in payload && typeof payload.iv === 'string' && /^[A-Za-z0-9_-]{16}$/.test(payload.iv) &&
     typeof payload.data === 'string' && BASE64URL.test(payload.data);
 }
+
+// An encrypted name: same shape as a payload, at most MAX_NAME_CHARS of ciphertext.
+export const MAX_NAME_CHARS = 480;
+const validName = (name: unknown): name is EncryptedPayload => validPayload(name) && name.data.length <= MAX_NAME_CHARS;
 
 export function createRelayHandler({ directory }: { directory: string }) {
   const folder = join(resolve(directory), 'shares');
@@ -155,10 +164,19 @@ export function createRelayHandler({ directory }: { directory: string }) {
     },
     async read(input: RelayInput, res: ServerResponse, share: RelayShare) {
       if (!ID.test(input.memberId || '') || !Number.isSafeInteger(input.knownVersion)) return fail(res, 400, 'invalid read');
+      // name: missing keeps the stored name, null removes it.
+      if (input.name !== undefined && input.name !== null && !validName(input.name)) return fail(res, 400, 'invalid name');
       if (share.removed?.includes(input.memberId)) return fail(res, 403, REMOVED);
       const visit = seen(input.shareId, share, input.memberId);
       if (!visit) return fail(res, 403, 'this share is full');
-      if (visit.joined) await store(input.shareId, share);
+      const member = share.members[input.memberId];
+      let named = false;
+      if (member && input.name !== undefined) {
+        const name = input.name ? { iv: (input.name as EncryptedPayload).iv, data: (input.name as EncryptedPayload).data } : undefined;
+        named = member.name?.iv !== name?.iv || member.name?.data !== name?.data;
+        if (name) member.name = name; else delete member.name;
+      }
+      if (visit.joined || named) await store(input.shareId, share);
       return reply(res, 200, { version: share.version, payload: input.knownVersion === share.version ? null : share.payload });
     },
     async update(input: RelayInput, res: ServerResponse, share: RelayShare) {
@@ -183,7 +201,9 @@ export function createRelayHandler({ directory }: { directory: string }) {
       const others = Object.entries(share.members).map(([memberId, member]) => lastSeen(input.shareId, memberId, member));
       return reply(res, 200, {
         joined: others.length, online: others.filter(seenAt => now - seenAt < ONLINE_MS).length,
-        list: Object.entries(share.members).map(([memberId, member]) => ({ memberId, joinedAt: member.joinedAt, online: now - lastSeen(input.shareId, memberId, member) < ONLINE_MS })),
+        list: Object.entries(share.members).map(([memberId, member]) => ({
+          memberId, joinedAt: member.joinedAt, online: now - lastSeen(input.shareId, memberId, member) < ONLINE_MS, ...(member.name ? { name: member.name } : {}),
+        })),
       });
     },
     // The removed member ID is refused from now on. Whoever holds the code can still join

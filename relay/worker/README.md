@@ -25,9 +25,9 @@ All answers use the envelope `{ code, data, success }`. Errors: `success: false`
 | `GET /v2/status` | none | | `status`, `sockets: true` | Goaal opens sockets only when `sockets` is true. |
 | `GET /v2/s/:shareId` | none | | plain text | Where an old share link lands. |
 | `POST /v2/share/create` | `shareId`, `memberId`, `payload: { iv, data }`, `verifier` | | `shareId`, `hostToken`, `version: 1` | `409` if the ID is taken. `hostToken` is returned once, stored as a SHA-256 hash. |
-| `POST /v2/share/read` | `shareId`, `memberId`, `knownVersion` | proof | `version`, `payload` or `null` | Joins on first read. `403` when full or removed. |
+| `POST /v2/share/read` | `shareId`, `memberId`, `knownVersion`, optional `name` | proof | `version`, `payload` or `null` | Joins on first read. `403` when full or removed. `name` is the member's encrypted display name (`{ iv, data }`, at most 480 characters of `data`); `null` removes it. |
 | `POST /v2/share/update` | `shareId`, `memberId`, `baseVersion`, `payload` | proof | `version` | `409` with the current `version` if someone saved first. Host or joined members only. |
-| `POST /v2/share/members` | `shareId` | proof, host token | `joined`, `online`, `list: [{ memberId, joinedAt, online }]` | Host only. The host is not counted. |
+| `POST /v2/share/members` | `shareId` | proof, host token | `joined`, `online`, `list: [{ memberId, joinedAt, online, name? }]` | Host only. `name` is returned as stored; only the host can decrypt it. The host is not counted. |
 | `POST /v2/share/remove` | `shareId`, `memberId` | proof, host token | `removed` | Host only. Closes that member's socket and refuses their member ID from now on. |
 | `POST /v2/share/stop` | `shareId` | proof, host token | `stopped` | Host only. Closes every socket, deletes the room's storage and every R2 object of the share. |
 | `POST /v2/share/leave` | `shareId`, `memberId` | proof | `left` | |
@@ -74,7 +74,7 @@ someone out for good, stop sharing and share again: that makes a new key and a n
 
 ## Storage
 
-- Room storage (SQLite-backed Durable Object): `share` (the record), `member:<id>`,
+- Room storage (SQLite-backed Durable Object): `share` (the record), `member:<id>` (`joinedAt` and the encrypted `name`, if any),
   `removed:<id>`.
 - R2 bucket `goaal-shared-goals` (binding `GOALS`): `shares/<shareId>/<version>-<uuid>.json`.
 - An update writes the new object first, then makes it current in the room (a storage

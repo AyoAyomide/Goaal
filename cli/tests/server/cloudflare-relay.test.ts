@@ -14,6 +14,7 @@ import { createWorkspaceRepository } from '../../server/workspace-repository.ts'
 import type { WorkspaceRepository } from '../../server/workspace-repository.ts';
 import { callGoalTool } from '../../server/goal-tools.ts';
 import { createShares, startShareWatcher } from '../../server/share-sync.ts';
+import { createSettings } from '../../server/settings.ts';
 
 const WORKER = resolve(import.meta.dirname, '../../../relay/worker');
 const WRANGLER = join(WORKER, 'node_modules/.bin/wrangler');
@@ -62,7 +63,7 @@ async function computer(t: TestContext, name: string) {
   // Counts calls to the relay, to show that nothing polls.
   const calls: string[] = [];
   const counted: typeof fetch = (input, init) => { calls.push(new URL(String(input)).pathname.split('/').slice(2).join('/')); return fetch(input, init); };
-  return { repository, calls, shares: createShares(repository, { fetch: counted }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
+  return { directory, repository, calls, shares: createShares(repository, { fetch: counted }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
 }
 
 const titles = async (repository: WorkspaceRepository, tabId: string): Promise<string[]> => {
@@ -84,6 +85,7 @@ test('two Goaal apps sync a shared goal through the Cloudflare relay over socket
   const ada = await computer(t, 'ada');
   const ben = await computer(t, 'ben');
   const goal = await ada.call('create_goal', { title: 'Live together' });
+  await createSettings(ben.directory).write({ name: 'Ben' });
   const { code } = await ada.shares.share(goal.tabId, url);
   const joined = await ben.shares.join(code);
 
@@ -114,6 +116,11 @@ test('two Goaal apps sync a shared goal through the Cloudflare relay over socket
   const members = await ada.shares.members(goal.tabId);
   assert.equal(members.joined, 1);
   assert.equal(members.online, 1);
+  assert.equal(members.members![0].name, 'Ben', 'the host sees Ben by name');
+  // A new name reaches the host on Ben's next local check.
+  await createSettings(ben.directory).write({ name: 'Benjamin' });
+  await benWatcher.localChange();
+  assert.equal((await ada.shares.members(goal.tabId)).members![0].name, 'Benjamin');
   await ada.shares.remove(goal.tabId, members.members![0].memberId);
   const removedMs = await until(async () => (await ben.shares.status()).shares.length === 0, 'Ben\'s app ends the share when removed', 5000);
   console.log(`Ben's app ended the share ${removedMs} ms after the host removed him.`);
