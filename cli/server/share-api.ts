@@ -1,5 +1,6 @@
 // /api/shares for the web app: list shared goals, share, join, stop, and leave.
-// Same-origin only, like the workspace API; links include keys, so they are never cached.
+// The host can also list the people who joined ('members') and remove one ('remove').
+// Same-origin only, like the workspace API; share codes include keys, so they are never cached.
 import { isPaired } from './trusted-requests.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createWorkspaceRepository } from './workspace-repository.ts';
@@ -22,6 +23,18 @@ export function createShareApi({ directory }: { directory?: string }) {
     catch { return true; }
   };
 
+  // A relay that cannot be reached makes fetch throw a TypeError ("fetch failed") or time out.
+  // Say that in plain words instead.
+  async function reachRelay<T>(action: () => Promise<T>): Promise<T> {
+    try { return await action(); }
+    catch (error) {
+      const { name, message } = error as Error;
+      const offline = (name === 'TypeError' && message === 'fetch failed') || name === 'TimeoutError' || name === 'AbortError';
+      if (offline) throw new Error('The relay cannot be reached. Check your connection and try again.');
+      throw error;
+    }
+  }
+
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       if (req.method === 'GET') return reply(res, 200, await shares.status());
@@ -41,9 +54,14 @@ export function createShareApi({ directory }: { directory?: string }) {
       catch { return reply(res, 400, { error: 'Invalid JSON.' }); }
       const text = (value: unknown): string => (typeof value === 'string' && value.length <= 4096 ? value : '');
       if (body.action === 'create') return reply(res, 200, await shares.share(text(body.tabId), text(body.relay) || undefined));
-      if (body.action === 'join') return reply(res, 200, await shares.join(text(body.link)));
+      if (body.action === 'join') return reply(res, 200, await shares.join(text(body.code) || text(body.link)));
       if (body.action === 'stop') return reply(res, 200, await shares.stop(text(body.tabId)));
       if (body.action === 'leave') return reply(res, 200, await shares.leave(text(body.tabId)));
+      if (body.action === 'members') return reply(res, 200, await reachRelay(() => shares.members(text(body.tabId))));
+      if (body.action === 'remove') {
+        if (!text(body.memberId)) return reply(res, 400, { error: 'Say which person to remove.' });
+        return reply(res, 200, await reachRelay(() => shares.remove(text(body.tabId), text(body.memberId))));
+      }
       if (body.action === 'dismiss') return reply(res, 200, await shares.dismissNotices());
       return reply(res, 400, { error: 'Unknown action.' });
     } catch (error) {

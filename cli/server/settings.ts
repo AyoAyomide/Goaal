@@ -10,7 +10,8 @@ import { join } from 'node:path';
 export const DEFAULT_HOSTED_URL = 'https://goaal.app/';
 // Bump when the local API changes in a way the hosted app must know about. The hosted
 // app asks users to update goaal when their computer's version is older than it needs.
-export const API_VERSION = 1;
+// 2: share codes ({ action: 'join', code }), member lists and removal in /api/shares.
+export const API_VERSION = 2;
 
 export type OpenPreference = 'local' | 'hosted';
 export interface Settings { open: OpenPreference; hostedUrl: string }

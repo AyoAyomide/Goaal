@@ -1,15 +1,17 @@
 <!--
   Share dialog (state.ui.dialog === 'share'): share the active goal through a relay, see how many
-  people joined / are working now, copy the invite link, stop sharing (two clicks), or leave a
-  goal shared with you. Actions come from src/app/sharing.ts and throw ready-to-show messages.
+  people joined / are working now, copy the share code, stop sharing (two clicks), or leave a
+  goal shared with you. The host also sees each person who joined and can remove one (the
+  dialog asks first); their copy then stops syncing. Actions come from src/app/sharing.ts and throw ready-to-show messages.
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Message from 'primevue/message';
-import { activeShare, ago, copyInviteLink, createShare, leaveShare, relayHost, SHARE_TEXT, sharing, stopShare } from '../../app/sharing.ts';
+import { activeShare, ago, copyShareCode, createShare, leaveShare, listShareMembers, relayHost, removeShareMember, SHARE_TEXT, sharing, stopShare } from '../../app/sharing.ts';
+import type { ShareMember } from '../../app/sharing.ts';
 import { activeTab, closeDialog, state } from '../../app/store.ts';
 
 const visible = computed(() => state.ui.dialog === 'share');
@@ -21,7 +23,7 @@ const relayEdited = ref(false);
 const error = ref('');
 const busy = ref(false);
 const armed = ref(false);
-const linkInput = ref<{ $el: HTMLInputElement } | null>(null);
+const codeInput = ref<{ $el: HTMLInputElement } | null>(null);
 
 const title = computed(() => share.value ? SHARE_TEXT.titleShared(activeTab.value.tree.title) : SHARE_TEXT.titleNone);
 
@@ -49,7 +51,7 @@ function reset(): void {
   armed.value = false;
 }
 
-watch(visible, open => { if (open) reset(); });
+watch(visible, open => { if (open) reset(); }, { immediate: true });
 // Switching between "not shared", host and member views starts that view fresh.
 watch([role, () => activeTab.value.id], () => { armed.value = false; error.value = ''; });
 // Fill in the saved relay once the status arrives, unless the user already typed one.
@@ -74,9 +76,9 @@ function create(): void {
 }
 
 async function copy(): Promise<void> {
-  const link = share.value?.link;
-  if (!link) return;
-  if (!(await copyInviteLink(link))) linkInput.value?.$el.select();
+  const code = share.value?.code;
+  if (!code) return;
+  if (!(await copyShareCode(code))) codeInput.value?.$el.select();
 }
 
 function stop(): void {
@@ -88,6 +90,73 @@ function stop(): void {
 function leave(): void {
   const tabId = activeTab.value.id;
   void act(() => leaveShare(tabId));
+}
+
+// People who joined (host only). list is null when the relay only counts people.
+const people = ref<{ loading: boolean; error: string; list: ShareMember[] | null; loaded: boolean }>({ loading: false, error: '', list: null, loaded: false });
+const confirming = ref<string | null>(null);
+const removing = ref(false);
+const removeError = ref('');
+const isHost = computed(() => visible.value && sharing.available && share.value?.role === 'host');
+let loadId = 0;
+
+// quiet: refresh without the loading line (used when the joined count changes).
+async function loadPeople(quiet = false): Promise<void> {
+  const tabId = share.value?.tabId;
+  if (!tabId) return;
+  const id = ++loadId;
+  if (!quiet || !people.value.loaded) people.value = { ...people.value, loading: true, error: '' };
+  try {
+    const result = await listShareMembers(tabId);
+    if (id !== loadId) return;
+    people.value = { loading: false, error: '', list: result.members, loaded: true };
+    if (confirming.value && !result.members?.some(member => member.memberId === confirming.value)) confirming.value = null;
+  } catch (failure) {
+    if (id !== loadId) return;
+    people.value = { ...people.value, loading: false, error: (failure as Error).message };
+  }
+}
+
+watch([isHost, () => share.value?.tabId], ([host]) => {
+  confirming.value = null;
+  removeError.value = '';
+  people.value = { loading: false, error: '', list: null, loaded: false };
+  if (host) void loadPeople();
+}, { immediate: true });
+// The 5 s poll updates the counts; when they change, read the list again.
+watch(() => [share.value?.members?.joined, share.value?.members?.online], (now, before) => {
+  if (isHost.value && people.value.loaded && String(now) !== String(before)) void loadPeople(true);
+});
+
+const memberName = (member: ShareMember): string => SHARE_TEXT.memberName(member.memberId);
+const memberJoined = (member: ShareMember): string => { void state.ui.now; return SHARE_TEXT.memberJoined(member.joinedAt); };
+
+async function askRemove(member: ShareMember): Promise<void> {
+  confirming.value = member.memberId;
+  removeError.value = '';
+  await nextTick();
+  document.querySelector<HTMLButtonElement>('[data-confirm-remove]')?.focus();
+}
+
+function cancelRemove(memberId: string): void {
+  confirming.value = null;
+  void nextTick(() => document.querySelector<HTMLButtonElement>(`[data-remove-member="${memberId}"]`)?.focus());
+}
+
+async function confirmRemove(memberId: string): Promise<void> {
+  const tabId = share.value?.tabId;
+  if (!tabId) return;
+  removing.value = true;
+  removeError.value = '';
+  try {
+    await removeShareMember(tabId, memberId);
+    confirming.value = null;
+    await loadPeople(true);
+  } catch (failure) {
+    removeError.value = (failure as Error).message;
+  } finally {
+    removing.value = false;
+  }
 }
 
 function onVisible(value: boolean): void {
@@ -142,9 +211,53 @@ function onVisible(value: boolean): void {
             <span>{{ SHARE_TEXT.onlineLabel }}</span>
           </div>
         </div>
+        <section class="share-people" aria-labelledby="share-people-title" data-share-people>
+          <h3 id="share-people-title" class="share-people-title">{{ SHARE_TEXT.peopleTitle }}</h3>
+          <p v-if="people.loading" role="status" data-people-loading>{{ SHARE_TEXT.peopleLoading }}</p>
+          <template v-else-if="people.error">
+            <Message severity="error" size="small" variant="simple" class="share-error" role="alert" data-people-error>{{ people.error }}</Message>
+            <div class="share-row">
+              <Button :label="SHARE_TEXT.peopleRetry" size="small" severity="secondary" variant="outlined" @click="loadPeople()" />
+            </div>
+          </template>
+          <template v-else-if="people.loaded">
+            <p v-if="people.list === null" data-people-count-only>{{ SHARE_TEXT.peopleCountOnly }}</p>
+            <p v-else-if="!people.list.length" data-people-empty>{{ SHARE_TEXT.peopleEmpty }}</p>
+            <ul v-else class="share-people-list" aria-labelledby="share-people-title">
+              <li v-for="member in people.list" :key="member.memberId" class="share-person" :data-member="member.memberId">
+                <div class="share-person-row">
+                  <span class="share-person-dot" :class="{ online: member.online }" aria-hidden="true" />
+                  <span class="share-person-text">
+                    <span class="share-person-name" :title="member.memberId">{{ memberName(member) }}</span>
+                    <span class="share-person-meta">{{ member.online ? SHARE_TEXT.memberOnline : SHARE_TEXT.memberOffline }} · {{ memberJoined(member) }}</span>
+                  </span>
+                  <Button
+                    v-if="confirming !== member.memberId"
+                    :label="SHARE_TEXT.remove"
+                    :aria-label="SHARE_TEXT.removeLabel(memberName(member))"
+                    :data-remove-member="member.memberId"
+                    size="small"
+                    severity="danger"
+                    variant="text"
+                    :disabled="removing"
+                    @click="askRemove(member)"
+                  />
+                </div>
+                <div v-if="confirming === member.memberId" class="share-person-confirm" role="group" :aria-label="SHARE_TEXT.removeLabel(memberName(member))">
+                  <p>{{ SHARE_TEXT.removeConfirm(memberName(member)) }}</p>
+                  <Message v-if="removeError" severity="error" size="small" variant="simple" class="share-error" role="alert">{{ removeError }}</Message>
+                  <div class="share-row">
+                    <Button :label="SHARE_TEXT.removeYes" size="small" severity="danger" :loading="removing" :disabled="removing" data-confirm-remove @click="confirmRemove(member.memberId)" />
+                    <Button :label="SHARE_TEXT.removeCancel" size="small" severity="secondary" variant="outlined" :disabled="removing" @click="cancelRemove(member.memberId)" />
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </template>
+        </section>
         <label class="share-label">
-          {{ SHARE_TEXT.inviteLabel }}
-          <InputText ref="linkInput" :model-value="share.link" readonly class="share-input" @focus="(event: FocusEvent) => (event.target as HTMLInputElement).select()" />
+          {{ SHARE_TEXT.codeLabel }}
+          <InputText ref="codeInput" :model-value="share.code" readonly class="share-input" spellcheck="false" @focus="(event: FocusEvent) => (event.target as HTMLInputElement).select()" />
         </label>
         <p>{{ SHARE_TEXT.inviteWarning }}</p>
         <Message v-if="errorText" severity="error" size="small" variant="simple" class="share-error" role="alert">{{ errorText }}</Message>
@@ -166,3 +279,21 @@ function onVisible(value: boolean): void {
     </div>
   </Dialog>
 </template>
+
+<style>
+.share-people { display: grid; gap: 6px; }
+.share-people-title { font-size: 12px; font-weight: 600; }
+.share-people-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.share-person { display: grid; gap: 8px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 10px; }
+.share-person-row { display: flex; gap: 10px; align-items: center; }
+.share-person-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
+.share-person-dot.online { background: #16a34a; }
+.share-person-text { display: grid; flex: 1; min-width: 0; }
+.share-person-name { font: 600 12px ui-monospace, SFMono-Regular, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-person-meta { font-size: 11px; color: #64748b; }
+.share-person-confirm { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0; }
+.dark .share-person, .dark .share-person-confirm { border-color: #404040; }
+.dark .share-person-meta { color: #a3a3a3; }
+.dark .share-person-dot { background: #737373; }
+.dark .share-person-dot.online { background: #4ade80; }
+</style>

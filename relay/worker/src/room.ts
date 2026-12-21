@@ -1,0 +1,271 @@
+// One Durable Object per share (ROOMS.idFromName(shareId)). It keeps the share record in
+// its own storage and holds the members' WebSockets with the Hibernation API, so an idle
+// room is evicted from memory and costs nothing while its sockets stay open.
+//
+// Storage keys:
+//   share          the ShareMeta record
+//   member:<id>    { joinedAt } for each person who joined (the host is not a member)
+//   removed:<id>   { at } for members the host removed
+//
+// Every call first checks the room proof (see shared.ts). A wrong proof and a share that
+// does not exist get the same NOT_FOUND answer.
+import { DurableObject } from 'cloudflare:workers';
+import type { Env, RoomResult } from './shared.ts';
+import { CLOSE, ID, NOT_FOUND, fromResult, limits, proofMatches, tokenMatches } from './shared.ts';
+
+export interface ShareMeta {
+  shareId: string;
+  verifier: string;
+  hostTokenHash: string;
+  hostMemberId: string;
+  version: number;
+  // The R2 key of the current encrypted goal.
+  ref: string;
+  createdAt: number;
+  updatedAt: number;
+  lastActiveAt: number;
+}
+
+interface SocketInfo {
+  memberId: string;
+}
+
+// Activity is saved at most once a day, so reads rarely write.
+const ACTIVE_WRITE_MS = 24 * 60 * 60 * 1000;
+export const SUBPROTOCOL = 'goaal-v1';
+export const payloadPrefix = (shareId: string): string => `shares/${shareId}/`;
+
+export class ShareRoom extends DurableObject<Env> {
+  // HTTP visits, in memory only. Open sockets also count as online.
+  private seen = new Map<string, number>();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Keep-alive pings are answered without waking the room.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  private get kv() { return this.ctx.storage.kv; }
+  private meta(): ShareMeta | undefined { return this.kv.get<ShareMeta>('share'); }
+  private limits() { return limits(this.env); }
+
+  private async proven(proof: unknown): Promise<ShareMeta | null> {
+    const meta = this.meta();
+    return (await proofMatches(proof, meta?.verifier)) && meta ? meta : null;
+  }
+
+  private memberIds(meta: ShareMeta): string[] {
+    return [...this.kv.list({ prefix: 'member:' })].map(([key]) => key.slice('member:'.length)).filter(id => id !== meta.hostMemberId);
+  }
+
+  private sockets(memberId?: string): WebSocket[] {
+    return this.ctx.getWebSockets(memberId).filter(ws => ws.readyState === WebSocket.READY_STATE_OPEN);
+  }
+
+  private counts(meta: ShareMeta, closing?: WebSocket) {
+    const now = Date.now();
+    const connected = new Set(this.sockets().filter(ws => ws !== closing).map(ws => (ws.deserializeAttachment() as SocketInfo).memberId));
+    const members = this.memberIds(meta);
+    const online = (id: string): boolean => connected.has(id) || now - (this.seen.get(id) ?? 0) < this.limits().onlineMs;
+    return { joined: members.length, online: members.filter(online).length, list: members.map(id => ({ memberId: id, joinedAt: this.kv.get<{ joinedAt: number }>(`member:${id}`)!.joinedAt, online: online(id) })) };
+  }
+
+  private send(message: unknown, except?: { memberId?: string; socket?: WebSocket }): void {
+    const text = JSON.stringify(message);
+    for (const ws of this.sockets()) {
+      if (ws === except?.socket || (except?.memberId && (ws.deserializeAttachment() as SocketInfo).memberId === except.memberId)) continue;
+      try { ws.send(text); } catch { /* The socket is closing; its close handler cleans up. */ }
+    }
+  }
+
+  // Tells a socket why it is closing, then closes it. The message arrives at once, even
+  // where the closing handshake is slow.
+  private end(ws: WebSocket, code: number, reason: 'removed' | 'stopped' | 'left' | 'replaced'): void {
+    try { ws.send(JSON.stringify({ type: 'ended', reason })); } catch { /* Already closing. */ }
+    try { ws.close(code, reason); } catch { /* Already closed. */ }
+  }
+
+  private announceMembers(meta: ShareMeta, closing?: WebSocket): void {
+    const { joined, online } = this.counts(meta, closing);
+    this.send({ type: 'members', joined, online }, { socket: closing });
+  }
+
+  private touch(meta: ShareMeta, now: number): void {
+    if (now - meta.lastActiveAt < ACTIVE_WRITE_MS) return;
+    this.kv.put('share', { ...meta, lastActiveAt: now });
+    void this.ctx.storage.setAlarm(now + this.limits().inactiveMs);
+  }
+
+  // A member who is new joins here, while the share has room. The host is not a member.
+  private admit(meta: ShareMeta, memberId: string, now: number): RoomResult | null {
+    if (this.kv.get(`removed:${memberId}`)) return { status: 403, errors: 'you were removed from this share' };
+    if (memberId === meta.hostMemberId || this.kv.get(`member:${memberId}`)) return null;
+    if (this.memberIds(meta).length >= this.limits().maxMembers) return { status: 403, errors: 'this share is full' };
+    this.kv.put(`member:${memberId}`, { joinedAt: now });
+    return null;
+  }
+
+  private isMember(meta: ShareMeta, memberId: string): boolean {
+    return memberId === meta.hostMemberId || this.kv.get(`member:${memberId}`) !== undefined;
+  }
+
+  async create(input: { shareId: string; verifier: string; hostTokenHash: string; hostMemberId: string; ref: string }): Promise<RoomResult> {
+    if (this.meta()) return { status: 409, errors: 'share already exists' };
+    const now = Date.now();
+    this.kv.put('share', { ...input, version: 1, createdAt: now, updatedAt: now, lastActiveAt: now } satisfies ShareMeta);
+    await this.ctx.storage.setAlarm(now + this.limits().inactiveMs);
+    return { status: 200, data: { shareId: input.shareId, version: 1 } };
+  }
+
+  // Returns the R2 key of the current version, or null when the caller has it already.
+  async read(input: { proof: unknown; memberId: string; knownVersion: number }): Promise<RoomResult & { ref?: string | null }> {
+    const meta = await this.proven(input.proof);
+    if (!meta) return NOT_FOUND;
+    const now = Date.now();
+    const before = this.counts(meta).online;
+    const refused = this.ctx.storage.transactionSync(() => this.admit(meta, input.memberId, now));
+    if (refused) return refused;
+    if (input.memberId !== meta.hostMemberId) {
+      this.seen.set(input.memberId, now);
+      if (this.counts(meta).online !== before) this.announceMembers(meta);
+    }
+    this.touch(meta, now);
+    return { status: 200, data: { version: meta.version }, ref: input.knownVersion === meta.version ? null : meta.ref };
+  }
+
+  // A quick check before the Worker uploads a new version, so strangers cannot fill R2.
+  async canUpdate(input: { proof: unknown; memberId: string; baseVersion: number }): Promise<RoomResult> {
+    const meta = await this.proven(input.proof);
+    if (!meta) return NOT_FOUND;
+    if (this.kv.get(`removed:${input.memberId}`)) return { status: 403, errors: 'you were removed from this share' };
+    if (!this.isMember(meta, input.memberId)) return { status: 403, errors: 'join the share before saving to it' };
+    if (input.baseVersion !== meta.version) return { status: 409, errors: 'someone saved first', data: { version: meta.version } };
+    return { status: 200 };
+  }
+
+  // Makes an uploaded version current. Returns the key the Worker should delete: the old
+  // version when saved, or the new upload when refused.
+  async commit(input: { proof: unknown; memberId: string; baseVersion: number; ref: string }): Promise<RoomResult & { discard: string }> {
+    const checked = await this.canUpdate(input);
+    if (checked.status !== 200) return { ...checked, discard: input.ref };
+    const now = Date.now();
+    const result = this.ctx.storage.transactionSync(() => {
+      const meta = this.meta()!;
+      if (meta.version !== input.baseVersion) return { status: 409, errors: 'someone saved first', data: { version: meta.version }, discard: input.ref };
+      this.kv.put('share', { ...meta, version: meta.version + 1, ref: input.ref, updatedAt: now, lastActiveAt: now });
+      return { status: 200, data: { version: meta.version + 1 }, discard: meta.ref };
+    });
+    if (result.status === 200) {
+      await this.ctx.storage.setAlarm(now + this.limits().inactiveMs);
+      if (input.memberId !== this.meta()!.hostMemberId) this.seen.set(input.memberId, now);
+      this.send({ type: 'version', version: result.data!.version }, { memberId: input.memberId });
+    }
+    return result;
+  }
+
+  async members(input: { proof: unknown; hostToken: unknown }): Promise<RoomResult> {
+    const meta = await this.proven(input.proof);
+    if (!meta) return NOT_FOUND;
+    if (!(await tokenMatches(input.hostToken, meta.hostTokenHash))) return { status: 403, errors: 'only the host can do this' };
+    return { status: 200, data: this.counts(meta) };
+  }
+
+  async leave(input: { proof: unknown; memberId: string }): Promise<RoomResult> {
+    const meta = await this.proven(input.proof);
+    if (!meta) return NOT_FOUND;
+    this.kv.delete(`member:${input.memberId}`);
+    this.seen.delete(input.memberId);
+    for (const ws of this.sockets(input.memberId)) this.end(ws, CLOSE.left, 'left');
+    this.announceMembers(meta);
+    return { status: 200, data: { left: true } };
+  }
+
+  // The host removes one member: their sockets close at once and their member ID is refused
+  // from now on. They still hold the key, so they could join again under a new member ID;
+  // to shut someone out for good, stop sharing and share again (a new key).
+  async remove(input: { proof: unknown; hostToken: unknown; memberId: string }): Promise<RoomResult> {
+    const meta = await this.proven(input.proof);
+    if (!meta) return NOT_FOUND;
+    if (!(await tokenMatches(input.hostToken, meta.hostTokenHash))) return { status: 403, errors: 'only the host can do this' };
+    if (!ID.test(input.memberId) || input.memberId === meta.hostMemberId) return { status: 400, errors: 'invalid member' };
+    const known = this.kv.get(`member:${input.memberId}`) !== undefined;
+    this.ctx.storage.transactionSync(() => {
+      this.kv.delete(`member:${input.memberId}`);
+      this.kv.put(`removed:${input.memberId}`, { at: Date.now() });
+    });
+    this.seen.delete(input.memberId);
+    for (const ws of this.sockets(input.memberId)) this.end(ws, CLOSE.removed, 'removed');
+    this.announceMembers(meta);
+    return { status: 200, data: { removed: known } };
+  }
+
+  // Ends the share: closes every socket and deletes the record and every stored version.
+  async stop(input: { proof: unknown; hostToken: unknown }): Promise<RoomResult> {
+    const meta = await this.proven(input.proof);
+    if (!meta) return NOT_FOUND;
+    if (!(await tokenMatches(input.hostToken, meta.hostTokenHash))) return { status: 403, errors: 'only the host can do this' };
+    await this.wipe(meta);
+    return { status: 200, data: { stopped: true } };
+  }
+
+  private async wipe(meta: ShareMeta): Promise<void> {
+    for (const ws of this.ctx.getWebSockets()) this.end(ws, CLOSE.stopped, 'stopped');
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.seen.clear();
+    await deletePrefix(this.env.GOALS, payloadPrefix(meta.shareId));
+  }
+
+  // Shares nobody used for INACTIVE_DAYS are deleted, like the Cloud Run relay's sweep.
+  async alarm(): Promise<void> {
+    const meta = this.meta();
+    if (!meta) return;
+    const due = meta.lastActiveAt + this.limits().inactiveMs;
+    if (due > Date.now()) await this.ctx.storage.setAlarm(due);
+    else await this.wipe(meta);
+  }
+
+  // WebSocket upgrade, forwarded by the Worker with the proof and member ID it read from
+  // the Sec-WebSocket-Protocol header.
+  async fetch(request: Request): Promise<Response> {
+    const proof = request.headers.get('x-goaal-proof');
+    const memberId = request.headers.get('x-goaal-member') ?? '';
+    const meta = await this.proven(proof);
+    if (!meta) return fromResult(NOT_FOUND);
+    if (!ID.test(memberId)) return new Response(null, { status: 400 });
+    if (this.kv.get(`removed:${memberId}`)) return new Response(null, { status: 403 });
+    if (!this.isMember(meta, memberId)) return new Response(null, { status: 403 });
+    // One socket per member: a new one (a reconnect) replaces the old.
+    for (const ws of this.sockets(memberId)) this.end(ws, CLOSE.replaced, 'replaced');
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server, [memberId]);
+    server.serializeAttachment({ memberId } satisfies SocketInfo);
+    this.announceMembers(meta);
+    return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': SUBPROTOCOL } });
+  }
+
+  // Clients only send "ping", which the auto-response answers. Anything else is refused.
+  async webSocketMessage(ws: WebSocket): Promise<void> {
+    ws.close(CLOSE.unexpected, 'unexpected message');
+  }
+
+  async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+    try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'closed'); } catch { /* Already closed. */ }
+    const meta = this.meta();
+    if (meta) this.announceMembers(meta, ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    const meta = this.meta();
+    if (meta) this.announceMembers(meta, ws);
+  }
+}
+
+export async function deletePrefix(bucket: R2Bucket, prefix: string): Promise<void> {
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ prefix, cursor });
+    if (page.objects.length) await bucket.delete(page.objects.map(object => object.key));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+}

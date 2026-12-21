@@ -9,9 +9,9 @@ import { createWorkspaceRepository } from '../../server/workspace-repository.ts'
 import type { WorkspaceRepository } from '../../server/workspace-repository.ts';
 import { callGoalTool } from '../../server/goal-tools.ts';
 import { callAttachmentTool } from '../../server/attachment-tools.ts';
-import { createShares } from '../../server/share-sync.ts';
+import { createShares, startShareWatcher } from '../../server/share-sync.ts';
 import { startRelay } from '../../server/relay.ts';
-import { parseLink } from '../../server/share-crypto.ts';
+import { generateKey, makeCode, makeLink, parseCode, parseLink } from '../../server/share-crypto.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -47,10 +47,11 @@ test('two people share one goal: edits merge both ways and the host sees who joi
 
   const shared = await ada.shares.share(goal.tabId, hub.url);
   assert.equal(shared.role, 'host');
-  assert.ok(parseLink(shared.link));
+  assert.match(shared.code, /^GOAAL-/);
+  assert.equal(parseCode(shared.code).relay, hub.url);
   assert.deepEqual((await ada.shares.status()).shares[0].members, { joined: 0, online: 0 });
 
-  const joined = await ben.shares.join(shared.link);
+  const joined = await ben.shares.join(shared.code);
   assert.deepEqual(await titles(ben.repository, joined.tabId), ['Write plan']);
   assert.equal((await ben.repository.read()).workspace!.tabs.length, 1, 'only the shared goal reaches Ben');
   assert.deepEqual((await ada.shares.status()).shares[0].members, { joined: 1, online: 1 });
@@ -84,7 +85,7 @@ test('two people share one goal: edits merge both ways and the host sees who joi
   assert.equal(status.shares.length, 0);
   assert.match(status.notices[0].reason, /stopped sharing/);
   assert.deepEqual(await titles(ben.repository, joined.tabId), ['Ada task', 'Ben task', 'Write plan']);
-  await assert.rejects(ben.shares.join(shared.link), /no longer works|already shared/);
+  await assert.rejects(ben.shares.join(shared.code), /no longer works|already shared/);
 });
 
 test('a member can leave, and the host count drops', async t => {
@@ -93,9 +94,9 @@ test('a member can leave, and the host count drops', async t => {
   const ben = await computer(t, 'ben');
   const cy = await computer(t, 'cy');
   const goal = await ada.call('create_goal', { title: 'Team goal' });
-  const { link } = await ada.shares.share(goal.tabId, hub.url);
-  const benGoal = await ben.shares.join(link);
-  await cy.shares.join(link);
+  const { code } = await ada.shares.share(goal.tabId, hub.url);
+  const benGoal = await ben.shares.join(code);
+  await cy.shares.join(code);
   assert.equal((await ada.shares.status()).shares[0]!.members!.joined, 2);
   await assert.rejects(ada.shares.leave(goal.tabId), /Use stop/);
   await ben.shares.leave(benGoal.tabId);
@@ -108,10 +109,14 @@ test('a wrong key, a tampered payload, or an http relay on another host is refus
   const ada = await computer(t, 'ada');
   const ben = await computer(t, 'ben');
   const goal = await ada.call('create_goal', { title: 'Secret' });
-  const { link } = await ada.shares.share(goal.tabId, hub.url);
+  const { code } = await ada.shares.share(goal.tabId, hub.url);
+  const link = makeLink(hub.url, parseCode(code).shareId, parseCode(code).key);
   const wrongKey = link.replace(/#k=.*/, `#k=${'A'.repeat(43)}`);
-  await assert.rejects(ben.shares.join(wrongKey), /Could not decrypt/);
+  // Relays that check the room proof refuse a wrong key before sending anything; older relays
+  // send the goal, which then does not decrypt.
+  await assert.rejects(ben.shares.join(wrongKey), /no longer works|Could not decrypt/);
   await assert.rejects(ben.shares.join(link.replace(/#.*/, '')), /complete Goaal share link/);
+  await assert.rejects(ben.shares.join(code.slice(0, 40)), /code is incomplete/);
   await assert.rejects(ada.shares.share((await ada.call('create_goal', { title: 'Other' })).tabId, 'http://relay.example.com'), /https/);
 });
 
@@ -126,8 +131,81 @@ test('the relay for new shares can be set, and a share needs one', async t => {
   await assert.rejects(ada.shares.setRelay('http://relay.example.com'), /https/);
   assert.equal((await ada.shares.setRelay(hub.url)).relay, hub.url);
   assert.equal((await ada.shares.status()).relay, hub.url);
-  const { link } = await ada.shares.share(goal.tabId);
-  assert.ok(link.startsWith(`${hub.url}/v2/s/`));
-  assert.equal(parseLink(link).relay, hub.url);
+  const { code } = await ada.shares.share(goal.tabId);
+  assert.equal(parseCode(code).relay, hub.url, 'with no default relay, the code holds the relay');
   assert.equal((await ada.shares.setRelay('')).relay, null);
+});
+
+test('a share code with the wrong key is refused, and nothing is saved', async t => {
+  const hub = await relay(t);
+  const ada = await computer(t, 'ada');
+  const ben = await computer(t, 'ben');
+  const goal = await ada.call('create_goal', { title: 'Locked' });
+  const { code } = await ada.shares.share(goal.tabId, hub.url);
+  // Another key with a correct check, so it passes the typo check and only the key is wrong.
+  const wrongKey = makeCode({ ...parseCode(code), key: generateKey() });
+  assert.notEqual(wrongKey, code);
+  await assert.rejects(ben.shares.join(wrongKey), /no longer works|Could not decrypt the shared goal/);
+  assert.equal((await ben.repository.read()).workspace?.tabs.length ?? 0, 0, 'no goal reaches Ben');
+  assert.equal((await ben.shares.status()).shares.length, 0, 'no share is saved');
+  if (!process.env.GOAAL_TEST_RELAY_URL) assert.equal((await ada.shares.status()).shares[0].members!.joined, 0, 'a wrong key does not add a member');
+  // The right code still works afterwards.
+  const joined = await ben.shares.join(code);
+  assert.equal(joined.title, 'Locked');
+});
+
+test('a share link from an older version of Goaal still joins', async t => {
+  const hub = await relay(t);
+  const ada = await computer(t, 'ada');
+  const ben = await computer(t, 'ben');
+  const goal = await ada.call('create_goal', { title: 'Old link' });
+  await ada.call('add_task', { tabId: goal.tabId, title: 'Still here' });
+  const { code } = await ada.shares.share(goal.tabId, hub.url);
+  const { relay: address, shareId, key } = parseCode(code);
+  const link = makeLink(address, shareId, key);
+  assert.deepEqual(parseLink(link), parseCode(code));
+  const joined = await ben.shares.join(link);
+  assert.deepEqual(await titles(ben.repository, joined.tabId), ['Still here']);
+  assert.match(joined.code, /^GOAAL-/, 'joined goals show a code, not a link');
+});
+
+test('the host can remove someone: they are told, keep their copy, and their member ID is refused', async t => {
+  const hub = await relay(t);
+  const ada = await computer(t, 'ada');
+  const ben = await computer(t, 'ben');
+  const goal = await ada.call('create_goal', { title: 'Small team' });
+  const { code } = await ada.shares.share(goal.tabId, hub.url);
+  const joined = await ben.shares.join(code);
+  const { members } = await ada.shares.members(goal.tabId);
+  if (!members) return t.skip('this relay does not list members');
+  assert.equal(members.length, 1);
+  await assert.rejects(ben.shares.remove(joined.tabId, members[0].memberId), /Only the person who shared/);
+  assert.deepEqual(await ada.shares.remove(goal.tabId, members[0].memberId), { tabId: goal.tabId, memberId: members[0].memberId, removed: true });
+  assert.equal((await ada.shares.members(goal.tabId)).joined, 0);
+  await ben.shares.sync();
+  const status = await ben.shares.status();
+  assert.equal(status.shares.length, 0);
+  assert.match(status.notices[0].reason, /removed you/);
+  assert.ok(await titles(ben.repository, joined.tabId), 'Ben keeps his copy');
+});
+
+test('the background watcher keeps a shared goal in sync (by polling on relays without sockets)', async t => {
+  const hub = await relay(t);
+  const ada = await computer(t, 'ada');
+  const ben = await computer(t, 'ben');
+  const goal = await ada.call('create_goal', { title: 'Polled' });
+  const { code } = await ada.shares.share(goal.tabId, hub.url);
+  const joined = await ben.shares.join(code);
+  const watchers = [startShareWatcher(ada.shares, { pollMs: 50 }), startShareWatcher(ben.shares, { pollMs: 50 })];
+  t.after(() => Promise.all(watchers.map(watcher => watcher.stop())));
+  await ada.call('add_task', { tabId: goal.tabId, title: 'From Ada' });
+  const deadline = Date.now() + 10000;
+  while (!(await titles(ben.repository, joined.tabId))!.includes('From Ada')) {
+    assert.ok(Date.now() < deadline, 'Ben gets Ada\'s task by polling');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const sockets = await ada.shares.relaySupportsSockets(hub.url) ? 1 : 0;
+  assert.deepEqual(watchers.map(watcher => watcher.openSockets().length), [sockets, sockets], 'a socket per share only where the relay supports them');
+  // Stop before the folders are deleted (after hooks run in order, and those were added first).
+  await Promise.all(watchers.map(watcher => watcher.stop()));
 });

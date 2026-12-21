@@ -8,7 +8,7 @@ import type { PreviewState, WorkerMessage } from './preview.ts';
 import { createAppHandler } from './app-server.ts';
 import { createJsonEvents } from './json-events.ts';
 import { createWorkspaceRepository } from './workspace-repository.ts';
-import { createShares } from './share-sync.ts';
+import { createShares, startShareWatcher } from './share-sync.ts';
 
 // Written by startPreview in preview.ts, always as the last argument (the binary puts a marker before it).
 const { directory, port, distDirectory, token }: { directory: string; port: number; distDirectory: string; token: string } = JSON.parse(process.argv.at(-1)!);
@@ -17,8 +17,7 @@ let handler: AppHandler | undefined;
 let state: Omit<PreviewState, 'token'> | undefined;
 let stopping = false;
 let events: JsonEvents | undefined;
-let shareTimer: NodeJS.Timeout | undefined;
-const SHARE_SYNC_MS = 3000;
+let shareWatcher: ReturnType<typeof startShareWatcher> | undefined;
 const server = createServer((req, res) => {
   const path = req.url?.split('?')[0];
   if (path?.startsWith('/api/goaal/')) {
@@ -43,7 +42,7 @@ const server = createServer((req, res) => {
 function shutdown() {
   if (stopping) return;
   stopping = true;
-  clearInterval(shareTimer);
+  void shareWatcher?.stop();
   events?.close();
   server.close();
   // Let current writes finish, but do not let idle or stalled clients block shutdown.
@@ -63,16 +62,13 @@ try {
   handler = createAppHandler({ directory, port: state.port, distDirectory, events });
   // Started with an IPC channel by startPreview.
   process.send!({ type: 'ready', state } satisfies WorkerMessage);
-  // Keep shared goals in sync with the relay while the app runs.
-  const shares = createShares(createWorkspaceRepository(directory));
-  let syncing = false;
-  shareTimer = setInterval(async () => {
-    if (syncing || stopping) return;
-    syncing = true;
-    try { if (await shares.hasShares()) await shares.sync(); }
-    catch (error) { console.error('Shared goal sync failed:', (error as Error).message); }
-    finally { syncing = false; }
-  }, SHARE_SYNC_MS);
+  // Keep shared goals in sync with the relay while the app runs: over a WebSocket per share
+  // when the relay supports it, otherwise by polling every few seconds.
+  shareWatcher = startShareWatcher(createShares(createWorkspaceRepository(directory)), {
+    onError: message => console.error('Shared goal sync failed:', message),
+  });
+  // Push local edits to socket relays right away instead of waiting for the next check.
+  events.on('tick', () => { void shareWatcher?.localChange(); });
 } catch (error) {
   events?.close();
   const message = (error as NodeJS.ErrnoException).code === 'EADDRINUSE'

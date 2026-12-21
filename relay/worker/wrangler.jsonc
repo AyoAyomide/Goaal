@@ -1,0 +1,35 @@
+// Goaal share relay on Cloudflare Workers. See README.md for local runs and deploys.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "goaal-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Only the Worker's own log lines are kept (route, status, duration). Invocation logs are
+  // off because they record request details such as headers.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "ShareRoom" },
+      { "name": "CREATE_LIMITS", "class_name": "CreateLimiter" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ShareRoom", "CreateLimiter"] }
+  ],
+  "r2_buckets": [
+    // Encrypted goals, one object per saved version: shares/<shareId>/<version>-<uuid>.json
+    { "binding": "GOALS", "bucket_name": "goaal-shared-goals" }
+  ],
+  "ratelimits": [
+    // 600 requests per 5 minutes per address, as on the Cloud Run relay (the binding
+    // counts per 60 s). namespace_id is any number unique in your account.
+    { "name": "REQUEST_LIMITER", "namespace_id": "7731", "simple": { "limit": 120, "period": 60 } }
+  ],
+  "vars": {
+    "MAX_BODY_MB": "30",
+    "MAX_MEMBERS": "100",
+    "ONLINE_SECONDS": "30",
+    "CREATE_LIMIT_PER_HOUR": "30",
+    "INACTIVE_DAYS": "90"
+  }
+}

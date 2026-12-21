@@ -1,0 +1,89 @@
+import { test, expect, type Page } from '@playwright/test';
+
+// The preview server has no /api/shares, so these tests answer it here. The active goal is
+// shared, with this page as the host.
+const MEMBER = 'abcdefgh12345678ijklmnop';
+
+type MembersAnswer = { status: number; json: unknown };
+
+async function hostSharedGoal(page: Page, members: () => MembersAnswer) {
+  const state = { tabId: '', removed: [] as string[] };
+  await page.route('**/api/shares', async route => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      const shares = state.tabId ? [{
+        tabId: state.tabId, title: 'Shared team goal', role: 'host', relay: 'https://relay.example', code: 'GOAAL-test',
+        lastSyncAt: new Date().toISOString(), error: null, members: { joined: 1 - state.removed.length, online: 1 - state.removed.length },
+      }] : [];
+      return route.fulfill({ json: { relay: 'https://relay.example', shares, notices: [] } });
+    }
+    const body = request.postDataJSON() as { action: string; tabId?: string; memberId?: string };
+    if (body.action === 'members') {
+      const answer = members();
+      if (answer.status === 200 && state.removed.length) return route.fulfill({ json: { tabId: state.tabId, joined: 0, online: 0, members: [] } });
+      return route.fulfill(answer);
+    }
+    if (body.action === 'remove') {
+      expect(body).toEqual({ action: 'remove', tabId: state.tabId, memberId: MEMBER });
+      state.removed.push(body.memberId!);
+      return route.fulfill({ json: { tabId: state.tabId, memberId: body.memberId, removed: true } });
+    }
+    return route.fulfill({ status: 400, json: { error: 'Unknown action.' } });
+  });
+
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Shared team goal"'));
+  const list = await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal list')) as string;
+  state.tabId = /^\* .*\[tab: ([^\]]+)\]$/m.exec(list)![1];
+
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-share').click();
+  return state;
+}
+
+const listed = (): MembersAnswer => ({ status: 200, json: { tabId: '', joined: 1, online: 1, members: [{ memberId: MEMBER, joinedAt: Date.now() - 5 * 60_000, online: true }] } });
+
+test('the host sees who joined and removes one person after confirming', async ({ page }) => {
+  const state = await hostSharedGoal(page, listed);
+  const people = page.locator('[data-share-people]');
+  await expect(people.getByRole('heading', { name: 'People who joined' })).toBeVisible();
+  const person = people.locator(`[data-member="${MEMBER}"]`);
+  await expect(person).toContainText('Member abcdefgh');
+  await expect(person).toContainText('Online now');
+  await expect(person).toContainText('joined 5 min ago');
+
+  // Cancel first: nothing is removed and focus returns to the Remove button.
+  await person.getByRole('button', { name: 'Remove Member abcdefgh' }).click();
+  await expect(person).toContainText('Their copy stops syncing');
+  await expect(person.getByRole('button', { name: 'Yes, remove' })).toBeFocused();
+  await person.getByRole('button', { name: 'Cancel' }).click();
+  await expect(person.getByRole('button', { name: 'Remove Member abcdefgh' })).toBeFocused();
+  expect(state.removed).toEqual([]);
+
+  // Now remove for real, using the keyboard.
+  await person.getByRole('button', { name: 'Remove Member abcdefgh' }).click();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#toast')).toContainText('Member abcdefgh was removed');
+  expect(state.removed).toEqual([MEMBER]);
+  await expect(people).toContainText('No one has joined yet.');
+});
+
+test('a relay that cannot be reached shows an error and a way to try again', async ({ page }) => {
+  let offline = true;
+  await hostSharedGoal(page, () => offline
+    ? { status: 400, json: { error: 'The relay cannot be reached. Check your connection and try again.' } }
+    : listed());
+  const people = page.locator('[data-share-people]');
+  await expect(people.getByRole('alert')).toHaveText('The relay cannot be reached. Check your connection and try again.');
+  offline = false;
+  await people.getByRole('button', { name: 'Try again' }).click();
+  await expect(people).toContainText('Member abcdefgh');
+  await expect(people.getByRole('alert')).toHaveCount(0);
+});
+
+test('a relay that only counts people says so', async ({ page }) => {
+  await hostSharedGoal(page, () => ({ status: 200, json: { tabId: '', joined: 2, online: 0, members: null } }));
+  await expect(page.locator('[data-share-people]')).toContainText('This relay shows how many people joined, but not who they are.');
+  await expect(page.locator('[data-remove-member]')).toHaveCount(0);
+});
