@@ -63,7 +63,7 @@ async function computer(t: TestContext, name: string) {
   // Counts calls to the relay, to show that nothing polls.
   const calls: string[] = [];
   const counted: typeof fetch = (input, init) => { calls.push(new URL(String(input)).pathname.split('/').slice(2).join('/')); return fetch(input, init); };
-  return { directory, repository, calls, shares: createShares(repository, { fetch: counted }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
+  return { directory, repository, calls, shares: createShares(repository, { fetch: counted, defaultRelay: '' }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
 }
 
 const titles = async (repository: WorkspaceRepository, tabId: string): Promise<string[]> => {

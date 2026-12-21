@@ -89,7 +89,7 @@ Your goals live in `~/.goaal/`. Nothing is uploaded unless you share a goal.
 - Local-first: the app runs on your computer. goaal.app is the same app, using the goals on your computer.
 - Works with MCP apps: Claude Code, Claude Desktop, Cursor, Codex, and any other MCP client (`goaal connect --print`).
 - No ChatGPT app yet.
-- Sharing needs a relay. There is no default hosted relay yet, so run your own: see [docs/self-hosting-relay.md](docs/self-hosting-relay.md).
+- Shared goals go through a relay that stores only encrypted data. Goaal's hosted relay is the default; you can run your own: see [docs/self-hosting-relay.md](docs/self-hosting-relay.md).
 
 ## For AI agents
 

@@ -2,8 +2,8 @@
 
 > **Being replaced.** The Cloudflare relay in [`worker/`](worker/README.md) speaks the same
 > protocol and adds live updates over WebSockets, a proof of key on every call, and member
-> removal. Keep this service running until the Worker is deployed and `DEFAULT_RELAY_URL`
-> points at it; then retire it (see "Deploy" in `worker/README.md`).
+> removal. It is live at `https://relay.goaal.app` and is Goaal's default since 1.3.1. Keep this
+> service running until no shares use it; then retire it (see "Deploy" in `worker/README.md`).
 
 Relay for Goaal shared goals, built from the TypeScript Express micro-service
 template. Each Goaal app encrypts a shared goal before sending it; the key is in the

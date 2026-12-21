@@ -142,7 +142,8 @@ Ben's app can only get Ada's change from a socket message.
 
 ## Deploy
 
-Not deployed yet. To deploy (needs a Cloudflare account; check the current plan limits for
+Live at `https://relay.goaal.app`, deployed by Cloudflare Workers Builds from `main` (root
+directory `relay/worker`). It is Goaal's default relay since 1.3.1. To deploy it by hand (needs a Cloudflare account; check the current plan limits for
 Workers, SQLite-backed Durable Objects and R2):
 
 1. `cd relay/worker && npm install`

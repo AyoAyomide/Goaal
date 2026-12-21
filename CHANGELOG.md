@@ -6,6 +6,12 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- New shares use Goaal's hosted relay, `https://relay.goaal.app`, by default, so sharing works
+  without setting up a relay. Its share codes leave the address out, so they are shorter.
+  Existing shares keep their relay, and `goaal share relay <url>` still picks your own.
+
 ## [1.3.0] - 2026-12-21
 
 ### Added

@@ -70,7 +70,7 @@ A goal is a map of tasks. Tasks can have subtasks, notes in Markdown (ticked che
 - Local-first: Goaal runs on your computer and keeps goals in a folder there. The web app at https://goaal.app talks to Goaal on your computer; it does not store your goals.
 - Works with apps that support MCP (Model Context Protocol) over stdio.
 - No ChatGPT app yet.
-- Sharing needs a relay server. Run your own with \`goaal relay\`, then point Goaal at it with \`goaal share relay <url>\`. The relay only stores encrypted data.
+- Shared goals go through a relay that only stores encrypted data. New shares use Goaal's hosted relay (https://relay.goaal.app) unless you set another with \`goaal share relay <url>\`. Run your own with \`goaal relay\`.
 
 ## Install
 
