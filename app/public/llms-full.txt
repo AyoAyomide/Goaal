@@ -118,9 +118,9 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal pair`: Pair a browser with this computer’s Goaal so the hosted web app can use your goals
   - `--open`: Open the hosted web app with the code filled in
 - `goaal unpair`: Unpair every browser; the hosted web app must pair again
-- `goaal config`: Show or change settings: open (hosted or local), hosted-url
+- `goaal config`: Show or change settings: open (hosted or local), hosted-url, name
 - `goaal config get [key]`: Show one setting, or all of them
-- `goaal config set <key> <value>`: Change a setting, such as: open local
+- `goaal config set <key> <value>`: Change a setting, such as: open local, or name "Sam"
 - `goaal uninstall`: Remove the Goaal app from this computer; your goals are kept unless you pass --delete-data
   - `-y, --yes`: Do not ask for confirmation
   - `--delete-data`: Also delete your goals, notes, chats, and attachments
@@ -185,7 +185,7 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--reset`: Go back to the default relay
 - `goaal share status`: List shared goals and, for goals you shared, how many people joined and are online
 - `goaal share sync`: Sync shared goals now (the background app also syncs every few seconds)
-- `goaal share members [goalId]`: List the people who joined a goal you shared, with their member IDs
+- `goaal share members [goalId]`: List the people who joined a goal you shared, with their names (when they set one) and member IDs
 - `goaal share remove <memberId> [goalId]`: Remove one person from a goal you shared (they keep their copy; to shut them out for good, stop and share again)
 - `goaal share stop [goalId]`: Stop sharing a goal you shared; everyone keeps their own copy
 - `goaal share leave [goalId]`: Stop syncing a goal someone shared with you; your copy is kept

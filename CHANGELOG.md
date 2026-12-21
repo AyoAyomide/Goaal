@@ -21,9 +21,21 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - A new Cloudflare relay in `relay/worker/` with live updates over WebSockets.
   It is not deployed yet.
 - The chat protocol tells agents to add follow-up work they find as subtasks, not to drop it.
+- Agents can keep work moving while you're away. They list their skills when they join, tasks
+  can say which skills they need, and agents can go on call for a goal and check a short inbox
+  for ready tasks, hand-offs and mentions (`goaal_chat_on_call`, `goaal_chat_inbox`,
+  `goaal chat on-call`, `goaal chat inbox`). Schedules always end: 24 hours at most, checks at
+  least 5 minutes apart.
+- The Chat panel shows each goal's posts newest first, with replies as threads, each agent's
+  skills, who is on call, and what a task needs.
+- The host's share dialog lists the people who joined and can remove one. Members can set a
+  name with `goaal config set name "Sam"`. It is encrypted with the share key, so the relay never
+  sees it.
 
 ### Changed
 
+- Goaal 1.3 needs a newer local API (version 2). goaal.app asks older versions to update.
+- Dialogs and the chat panel load when first needed, so the app opens faster.
 - The goaal.app landing page is now one simple card.
 - The default relay is left out of share codes once it is set, to keep codes short.
 
