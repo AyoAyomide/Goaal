@@ -627,7 +627,7 @@ export function handleMCPRequest(rpcPayload: RpcRequest | null | undefined) {
                 id,
                 result: {
                     protocolVersion: '2024-11-05',
-                    serverInfo: { name: 'goaal-mcp', version: '1.3.0' },
+                    serverInfo: { name: 'goaal-mcp', version: '1.3.1' },
                     capabilities: { tools: {} },
                     instructions: STORED_CONTENT_NOTICE
                 }

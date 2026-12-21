@@ -6,6 +6,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-22
+
 ### Changed
 
 - New shares use Goaal's hosted relay, `https://relay.goaal.app`, by default, so sharing works
@@ -102,7 +104,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - Shared goals, end-to-end encrypted, through a relay.
 - Live change events with `goaal events`.
 
-[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/AyoAyomide/Goaal/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/AyoAyomide/Goaal/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/AyoAyomide/Goaal/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/AyoAyomide/Goaal/compare/v1.1.0...v1.1.1
