@@ -111,7 +111,7 @@ async function computer(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `goaal-links-${name}-`));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const repository = createWorkspaceRepository(directory);
-  return { repository, shares: createShares(repository), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<Record<string, any>> };
+  return { repository, shares: createShares(repository, { defaultRelay: '' }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<Record<string, any>> };
 }
 
 test('a shared goal sends task links with internal IDs, and each member sees their own short IDs', async t => {
@@ -161,8 +161,8 @@ test('a shared goal sends task links with internal IDs, and each member sees the
   // Syncing with no edits sends nothing, however often it runs.
   let updates = 0;
   const counting: typeof fetch = (input, init) => { if (String(input).endsWith('/update')) updates++; return fetch(input, init); };
-  const adaCounted = createShares(ada.repository, { fetch: counting });
-  const benCounted = createShares(ben.repository, { fetch: counting });
+  const adaCounted = createShares(ada.repository, { fetch: counting, defaultRelay: '' });
+  const benCounted = createShares(ben.repository, { fetch: counting, defaultRelay: '' });
   for (let round = 0; round < 2; round++) { await adaCounted.sync(); await benCounted.sync(); }
   assert.equal(updates, 0);
 

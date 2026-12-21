@@ -3,7 +3,8 @@
 A relay carries shared goals between computers. It stores only encrypted goals.
 The key is in the share code and never reaches the relay. See [sharing.md](sharing.md).
 
-Goaal has no default hosted relay yet, so to share you need one of these.
+New shares use Goaal's hosted relay (`https://relay.goaal.app`) by default. Run your own if you
+want your shared goals on your own server. Then point Goaal at it with `goaal share relay <url>`.
 
 ## Option 1: `goaal relay` (simplest)
 

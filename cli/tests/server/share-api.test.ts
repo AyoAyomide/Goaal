@@ -38,7 +38,7 @@ async function computer(t: TestContext, name: string) {
     return { status: response.status, data: await response.json() };
   };
   const createGoal = async (title: string) => (await callGoalTool(repository, 'create_goal', { title }) as { tabId: string }).tabId;
-  return { directory, shares: createShares(repository), post, createGoal };
+  return { directory, shares: createShares(repository, { defaultRelay: '' }), post, createGoal };
 }
 
 test('the host lists who joined and removes one person; that copy stops syncing', async t => {

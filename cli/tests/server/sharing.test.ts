@@ -9,18 +9,18 @@ import { createWorkspaceRepository } from '../../server/workspace-repository.ts'
 import type { WorkspaceRepository } from '../../server/workspace-repository.ts';
 import { callGoalTool } from '../../server/goal-tools.ts';
 import { callAttachmentTool } from '../../server/attachment-tools.ts';
-import { createShares, startShareWatcher } from '../../server/share-sync.ts';
+import { createShares, DEFAULT_RELAY_URL, startShareWatcher } from '../../server/share-sync.ts';
 import { startRelay } from '../../server/relay.ts';
 import { encryptName, generateKey, makeCode, makeLink, parseCode, parseLink } from '../../server/share-crypto.ts';
 import { createSettings } from '../../server/settings.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-async function computer(t: TestContext, name: string) {
+async function computer(t: TestContext, name: string, defaultRelay = '') {
   const directory = await mkdtemp(join(tmpdir(), `goaal-${name}-`));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const repository = createWorkspaceRepository(directory);
-  return { directory, repository, shares: createShares(repository), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
+  return { directory, repository, shares: createShares(repository, { defaultRelay }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
 }
 
 // GOAAL_TEST_RELAY_URL runs these tests against another relay, such as the relay/ service.
@@ -135,6 +135,26 @@ test('the relay for new shares can be set, and a share needs one', async t => {
   const { code } = await ada.shares.share(goal.tabId);
   assert.equal(parseCode(code).relay, hub.url, 'with no default relay, the code holds the relay');
   assert.equal((await ada.shares.setRelay('')).relay, null);
+});
+
+test('new shares use the default relay, and its codes leave the address out', async t => {
+  assert.equal(DEFAULT_RELAY_URL, 'https://relay.goaal.app', 'share codes depend on this address: never change it');
+  const hub = await relay(t);
+  const saved = process.env.GOAAL_RELAY_URL;
+  delete process.env.GOAAL_RELAY_URL;
+  t.after(() => { if (saved !== undefined) process.env.GOAAL_RELAY_URL = saved; });
+  const ada = await computer(t, 'ada', hub.url);
+  const ben = await computer(t, 'ben', hub.url);
+  assert.deepEqual(await ada.shares.setRelay(''), { relay: hub.url, default: hub.url });
+  const goal = await ada.call('create_goal', { title: 'On the default relay' });
+  const { code, relay: used } = await ada.shares.share(goal.tabId);
+  assert.equal(used, hub.url);
+  const withAddress = makeCode({ relay: hub.url, shareId: parseCode(code, hub.url).shareId, key: parseCode(code, hub.url).key });
+  assert.ok(code.length < withAddress.length, 'the code leaves the default relay out');
+  assert.equal((await ben.shares.join(code)).role, 'member');
+  // A Goaal with another default cannot tell where the share is, and says so.
+  const old = await computer(t, 'old');
+  await assert.rejects(old.shares.join(code), /relay/i);
 });
 
 test('a share code with the wrong key is refused, and nothing is saved', async t => {

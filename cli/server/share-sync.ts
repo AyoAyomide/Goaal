@@ -17,11 +17,10 @@ import { createSettings } from './settings.ts';
 import { decryptGoal, decryptName, deriveRoomAuth, encryptGoal, encryptName, generateKey, generateMemberId, makeCode, parseInvite, relayUrl, roomVerifier } from './share-crypto.ts';
 
 const KEPT_NOTICES = 20;
-// The hosted relay new shares use when no other relay is set. Empty until the Cloudflare
-// relay (relay/worker) is deployed; set it to that Worker's https:// address then (see
-// relay/worker/README.md, "Deploy"). Share codes for shares on this relay leave the relay
-// out, so changing it later breaks those codes (not the shares).
-export const DEFAULT_RELAY_URL = '';
+// The hosted relay new shares use when no other relay is set: the Cloudflare relay in
+// relay/worker. Share codes for shares on this relay leave the relay out, so never change
+// this address: that would break those codes (not the shares).
+export const DEFAULT_RELAY_URL = 'https://relay.goaal.app';
 // Relays accept 30 MB requests (the most Cloud Run allows is 32 MB); keep room for the envelope.
 const MAX_RELAY_BYTES = 30 * 1024 * 1024 - 64 * 1024;
 const NO_CHANGE = Symbol('no change');
@@ -127,6 +126,9 @@ export interface ShareOptions {
   fetch?: typeof globalThis.fetch;
   // Your name for goals others share with you. Default: `goaal config set name`.
   name?: () => Promise<string>;
+  // The relay new shares use when none is set, and that share codes leave out.
+  // Default: DEFAULT_RELAY_URL. Tests pass '' (no default) or a local relay.
+  defaultRelay?: string;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object';
@@ -168,7 +170,7 @@ function withShortIds(tree: GoalNode, local: GoalNode): GoalNode {
   return tree;
 }
 
-export function createShares(repository: ShareRepository, { fetch: request = globalThis.fetch, name: nameSetting }: ShareOptions = {}) {
+export function createShares(repository: ShareRepository, { fetch: request = globalThis.fetch, name: nameSetting, defaultRelay = DEFAULT_RELAY_URL }: ShareOptions = {}) {
   const file = join(repository.directory, 'shares.json');
   const settings = createSettings(repository.directory);
   const myName = async (): Promise<string> => {
@@ -336,11 +338,11 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
   }
 
   // Relay for new shares: GOAAL_RELAY_URL, then the one you set or last used, then the default.
-  const currentRelay = (state: ShareState): string | null => process.env.GOAAL_RELAY_URL || state.relay || DEFAULT_RELAY_URL || null;
+  const currentRelay = (state: ShareState): string | null => process.env.GOAAL_RELAY_URL || state.relay || defaultRelay || null;
 
   const summary = (entry: ShareEntry, title: string | null): ShareSummary => ({
     tabId: entry.tabId, title, role: entry.role, relay: entry.relay,
-    code: makeCode(entry, DEFAULT_RELAY_URL), lastSyncAt: entry.lastSyncAt || null, error: entry.error || null,
+    code: makeCode(entry, defaultRelay), lastSyncAt: entry.lastSyncAt || null, error: entry.error || null,
   });
 
   return {
@@ -370,7 +372,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
     // Takes a share code, or a share link from older versions of Goaal.
     async join(code: string) {
       return withState(async state => {
-        const { relay: address, shareId, key } = parseInvite(code, DEFAULT_RELAY_URL);
+        const { relay: address, shareId, key } = parseInvite(code, defaultRelay);
         const already = state.shares.find(item => item.shareId === shareId);
         if (already) throw new Error('This goal is already shared with you. Open it from your goals.');
         // tabId is set once the goal is in the workspace.
@@ -466,7 +468,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
       return withState(async state => {
         if (address) state.relay = relayUrl(address);
         else delete state.relay;
-        return { relay: currentRelay(state), default: DEFAULT_RELAY_URL || null };
+        return { relay: currentRelay(state), default: defaultRelay || null };
       });
     },
 

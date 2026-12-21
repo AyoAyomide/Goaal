@@ -3,14 +3,15 @@
 Share one goal with people on other computers. Everyone keeps their own copy, and changes sync
 every few seconds while Goaal runs.
 
-> **Sharing needs a relay.** Goaal has no default hosted relay yet. Until it does, the person who
-> shares must run one or point Goaal at one. See [self-hosting-relay.md](self-hosting-relay.md).
+> **The relay.** New shares use Goaal's hosted relay, `https://relay.goaal.app`, unless you set
+> another. It stores only encrypted goals; the key never leaves your computers. To run your own,
+> see [self-hosting-relay.md](self-hosting-relay.md).
 
 ## Share a goal
 
 ```sh
-goaal share relay https://relay.example.com    # once: the relay new shares use
 goaal share create id_1                         # prints a share code: GOAAL-…
+goaal share relay https://relay.example.com    # optional: use your own relay for new shares
 ```
 
 In the app: **More > Share goal**. Send the code to the people you want, over a private channel.
