@@ -16,7 +16,7 @@ Bug reports, fixes, documentation, and small improvements are welcome.
 
 Run `npm run test:server` for CLI changes. For full checks, install Chromium with
 `npx playwright install chromium` and run `npm run check`. This runs the type check, server tests, the build, and browser tests.
-Browser tests start their own server on port 4175 (set `PLAYWRIGHT_PORT` to change it) and use `.test-data/`;
+Browser tests start their own server on port 4175 (set `PLAYWRIGHT_PORT` to change it) and use a fresh `.test-data/run-<port>/` folder each run;
 server tests use temporary folders. Keep your real workspace in `data/`.
 On Linux, `npx playwright install --with-deps chromium` installs browser dependencies.
 

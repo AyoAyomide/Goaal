@@ -3,9 +3,9 @@ import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createChatRepository } from '../../../cli/server/chat-repository.ts';
 import { callChatTool } from '../../../cli/server/chat-tools.ts';
+import { TEST_DATA } from './test-data.ts';
 
-const chats = createChatRepository('.test-data');
-// .test-data is kept between runs, so goal names must differ each time.
+const chats = createChatRepository(TEST_DATA);
 const run = Date.now();
 const [SILENT, CHATTY, BUSY, FEED] = [`Silent goal ${run}`, `Chatty goal ${run}`, `Busy goal ${run}`, `Feed goal ${run}`];
 
