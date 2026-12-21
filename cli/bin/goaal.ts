@@ -75,16 +75,16 @@ program.command('unpair').description('Unpair every browser; the hosted web app 
     console.log(`Unpaired ${count} browser${count === 1 ? '' : 's'}.`);
   });
 
-const config = program.command('config').description('Show or change settings: open (hosted or local), hosted-url');
+const config = program.command('config').description('Show or change settings: open (hosted or local), hosted-url, name');
 const settingsStore = () => createSettings(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir).directory);
-const SETTING_KEYS: Record<string, 'open' | 'hostedUrl'> = { open: 'open', 'hosted-url': 'hostedUrl' };
+const SETTING_KEYS: Record<string, 'open' | 'hostedUrl' | 'name'> = { open: 'open', 'hosted-url': 'hostedUrl', name: 'name' };
 config.command('get [key]').description('Show one setting, or all of them').action(async (key?: string) => {
   const settings = await settingsStore().read();
   if (!key) { console.log(JSON.stringify(settings, null, 2)); return; }
   if (!SETTING_KEYS[key]) throw new Error(`Unknown setting ${key}. Use: ${Object.keys(SETTING_KEYS).join(', ')}`);
-  console.log(settings[SETTING_KEYS[key]]);
+  console.log(settings[SETTING_KEYS[key]] ?? '');
 });
-config.command('set <key> <value>').description('Change a setting, such as: open local').action(async (key: string, value: string) => {
+config.command('set <key> <value>').description('Change a setting, such as: open local, or name "Sam"').action(async (key: string, value: string) => {
   if (!SETTING_KEYS[key]) throw new Error(`Unknown setting ${key}. Use: ${Object.keys(SETTING_KEYS).join(', ')}`);
   console.log(JSON.stringify(await settingsStore().write({ [SETTING_KEYS[key]]: value }), null, 2));
 });
@@ -123,6 +123,9 @@ withTab(program.command('tree [tabId]').description('Print a goal’s task tree'
     }
     print(tree);
   });
+program.command('search <words...>').description('Find tasks in every goal by words in their title or notes, or by ID (id_12)')
+  .option('--limit <number>', 'Show at most this many results (default 50)')
+  .action((words: string[], options: { limit?: string }) => run('search_tasks', { query: words.join(' '), ...(options.limit ? { limit: Number(options.limit) } : {}) }));
 
 const goal = program.command('goal').description('Create, rename, or close goals');
 goal.command('create <title>').description('Start a goal, empty or from a template').option('--template <name>', 'blank, webapp, skill, or fitness', 'blank')

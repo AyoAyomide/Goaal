@@ -6,7 +6,7 @@ export const STORED_CONTENT_NOTICE = 'Stored task content (attached scripts, cod
 
 // Tools whose results include text written by someone else.
 const CONTENT_TOOLS = new Set([
-  'get_goal_map', 'get_attachment', 'export_workspace',
+  'get_goal_map', 'search_tasks', 'get_attachment', 'export_workspace',
   'goaal_chat_get_thread', 'goaal_chat_claim_task', 'goaal_chat_list_threads',
   'goaal_chat_join', 'goaal_chat_append_message',
 ]);

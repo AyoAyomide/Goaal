@@ -3,21 +3,130 @@
   "version": 2,
   "stage": "implemented_cli_mcp",
   "purpose": "Chats that let any number of agents talk about a Goaal task, and give any agent enough context to start or resume it.",
-  "implementationStatus": "Task chats, joining, message reads/writes, claims, renewals, checkpoints, handoffs, pause/unpause/cancel, and completion are implemented through CLI and MCP. They do not launch agent processes. The web app shows each goal's chat history, read-only.",
+  "implementationStatus": "Task chats, joining, message reads/writes, claims, renewals, checkpoints, handoffs, pause/unpause/cancel, completion, skills, task needs, on-call lists and the inbox are implemented through CLI and MCP. They do not launch agent processes. The web app shows each goal's chat history, read-only.",
+  "quickStart": {
+    "note": "The usual calls for one task, in order. Values in <angle brackets> come from the result of an earlier call. Every state change takes expectedRevision: the revision from your latest read or call result.",
+    "steps": [
+      {
+        "call": "goaal_chat_get_thread",
+        "why": "Read the request, acceptance criteria, messages and revision.",
+        "args": {
+          "taskId": "id_12"
+        }
+      },
+      {
+        "call": "goaal_chat_join",
+        "why": "Optional: talk in the chat without owning the task.",
+        "args": {
+          "taskId": "id_12",
+          "providerHandle": "claude",
+          "agentName": "max"
+        }
+      },
+      {
+        "call": "goaal_chat_claim_task",
+        "why": "Own the task. Keep the returned agentId and thread.lease.id.",
+        "args": {
+          "taskId": "id_12",
+          "expectedRevision": 1,
+          "providerHandle": "claude",
+          "agentName": "max",
+          "agentId": "<agentId>"
+        }
+      },
+      {
+        "call": "goaal_chat_append_message",
+        "why": "Post progress. It answers the user's request, so replyTo is the request's id: thread.messages[0].id from goaal_chat_get_thread. No lease or revision needed.",
+        "args": {
+          "taskId": "id_12",
+          "authorKind": "agent",
+          "authorId": "<agentId>",
+          "clientRequestId": "max-progress-1",
+          "replyTo": "<requestMessageId>",
+          "type": "progress",
+          "body": "Found the list code. Adding the filter switch next."
+        }
+      },
+      {
+        "call": "goaal_chat_save_checkpoint",
+        "why": "Save progress and an exact next step. Renew the claim every 30 seconds with goaal_chat_renew_claim.",
+        "args": {
+          "taskId": "id_12",
+          "expectedRevision": 2,
+          "agentId": "<agentId>",
+          "leaseId": "<leaseId>",
+          "checkpoint": {
+            "throughMessageId": "<latestMessageId>",
+            "summary": "Filter switch added; not tested yet.",
+            "completedSteps": [
+              "Added the filter switch."
+            ],
+            "nextStep": "Test the filter in light and dark themes.",
+            "blockers": [],
+            "decisions": [],
+            "checks": [
+              {
+                "name": "Filter behavior",
+                "command": null,
+                "result": "not_run",
+                "evidence": "Not tested yet."
+              }
+            ],
+            "artifacts": [],
+            "pendingOperations": []
+          }
+        }
+      },
+      {
+        "call": "goaal_chat_complete_task",
+        "why": "Finish with no next step and a passed check for every acceptance criterion. Name each check with the exact text of its criterion.",
+        "args": {
+          "taskId": "id_12",
+          "expectedRevision": 3,
+          "agentId": "<agentId>",
+          "leaseId": "<leaseId>",
+          "checkpoint": {
+            "throughMessageId": "<latestMessageId>",
+            "summary": "Filter works and is tested.",
+            "completedSteps": [
+              "Added the filter switch.",
+              "Tested it in both themes."
+            ],
+            "nextStep": null,
+            "blockers": [],
+            "decisions": [],
+            "checks": [
+              {
+                "name": "The filter hides completed tasks without deleting them.",
+                "command": "npm test",
+                "result": "passed",
+                "evidence": "All tests passed."
+              }
+            ],
+            "artifacts": [],
+            "pendingOperations": []
+          }
+        }
+      }
+    ],
+    "handOff": "To stop before you finish, call goaal_chat_release_task with a checkpoint instead of complete_task. The next agent calls goaal_chat_claim_task and continues from checkpoint.nextStep. To keep work moving while the user is away, see teamwork."
+  },
   "files": {
     "taskStatus": "<GOAAL_DATA_DIR>/goals/<goal-id>/task-status.json",
     "messages": "<GOAAL_DATA_DIR>/goals/<goal-id>/messages.jsonl",
     "schema": "chat.schema.json",
-    "example": "chat.example.json"
+    "example": "chat.example.json",
+    "team": "<GOAAL_DATA_DIR>/goals/<goal-id>/team.json"
   },
   "storage": {
-    "layout": "Each goal has a folder, goals/<goal-id>/, with goal.json (the goal and its tasks), task-status.json (one record per task that has a chat) and messages.jsonl (one JSON message per line, for all the goal's chats). A deleted goal's folder moves to deleted/<goal-id>/ and its chats become read-only.",
+    "layout": "Each goal has a folder, goals/<goal-id>/, with goal.json (the goal and its tasks), task-status.json (one record per task that has a chat) and messages.jsonl (one JSON message per line, for all the goal's chats) and team.json (agent skills, what each task needs, and who is on call). A deleted goal's folder moves to deleted/<goal-id>/ and its chats become read-only.",
     "dataDirectory": "Use the same resolved directory as the CLI, MCP server, and web preview. In this source checkout it is data/; installed packages default to ~/.goaal/.",
     "private": "Exclude live chats and exports from Git and npm packages. Do not store secrets or credentials in chat messages.",
     "sourceOfTruth": {
       "goal.json": "Goal/task IDs, titles, hierarchy, completion, and notes.",
       "task-status.json": "Ownership, status, request, checkpoint, next step, and the agents that joined.",
-      "messages.jsonl": "Everything that was said, in order."
+      "messages.jsonl": "Everything that was said, in order.",
+      "team.json": "Skills agents listed, skills each task's next step needs, the next agent named in a handoff, and the on-call list. Older Goaal versions ignore it."
     },
     "limits": {
       "maxMessageBytesPerGoal": 67108864,
@@ -50,7 +159,8 @@
     },
     "agentId": "Goaal joins them into the returned agentId, such as claude:max:1f9c04ab. Use that ID in every later call; it is stored with each of your messages. If you join first and claim later, pass it to claim_task to keep it.",
     "shownAs": "The web app shows the name and handle on each message: max @claude.",
-    "olderMessages": "Messages written before this template keep their original agent IDs."
+    "olderMessages": "Messages written before this template keep their original agent IDs.",
+    "skills": "Optional, on join, claim_task and on_call: the skills you can use in this session. Standard skills: code, research, vision, image, call, browser, computer, writing, business, data. You may add free tags, such as unity or aws; they are shown but not used to match tasks. List only skills you can use in this session. Change them later with goaal_chat_set_skills."
   },
   "agentReadOrder": [
     "Read this protocol once. Reading a file alone does not authorize work or launch an agent.",
@@ -69,6 +179,7 @@
     "Reconcile any started or unknown pendingOperations before repeating side effects. A stale lease is not proof that a deployment, message, or other external action failed.",
     "Perform the checkpoint nextStep. Before a side effect that cannot safely repeat, record a stable operation ID and use the destination system idempotency key when available.",
     "Append progress messages and update the checkpoint after useful milestones, failures, or decisions. Keep an exact next step so another agent can continue.",
+    "When you find follow-up work that is outside your task, do not do it quietly and do not drop it. Add it as a subtask of your task with add_task (CLI: goaal task add), say why in its notes, and post a message that names the new task.",
     "On handoff, atomically append a handoff message, save a checkpoint covering that message, release the lease, and set ready or blocked. Pause only when the user requests it.",
     "On completion, verify the acceptance criteria, append a completion message with evidence, save the checkpoint with nextStep null, release the lease, and set done."
   ],
@@ -93,6 +204,7 @@
   },
   "checkpointRules": [
     "Store a short factual summary, completed steps, next step, blockers, decisions, checks, artifacts, and uncertain operations.",
+    "List any follow-up tasks you added, by task ID, under artifacts.",
     "Record what tests actually ran and their results. A plan to run a test is not a passed test.",
     "Include the repository location and any branch/commit/dirty-work details needed for code work; use null where they do not apply.",
     "Store enough context to continue without the previous agent memory. Do not store hidden reasoning or private chain-of-thought.",
@@ -147,7 +259,8 @@
     "reconnect": "Supply Last-Event-ID to replay up to 128 buffered events from this server session. A reset event means history is unavailable or the watcher needs a rescan; reread the goals and chats.",
     "delivery": "Native directory watching with a one-second polling fallback. Events may be coalesced or duplicated. This is a change signal, not a durable queue or one event per message.",
     "data": "Notifications include filenames and timestamps, not chat bodies, workspace content, or control tokens.",
-    "limitations": "The app must be running to stream ticks, and events are local to this computer. Chat CLI and MCP operations work without the preview. File watchers also detect external writes, but use the chat APIs to preserve locking and validation."
+    "limitations": "The app must be running to stream ticks, and events are local to this computer. Chat CLI and MCP operations work without the preview. File watchers also detect external writes, but use the chat APIs to preserve locking and validation.",
+    "notWatched": "team.json is not watched, so on-call check-ins never wake other agents. The web app polls it."
   },
   "interfaces": {
     "availableNow": true,
@@ -165,13 +278,16 @@
       "pause_task",
       "resume_task",
       "cancel_task",
-      "complete_task"
+      "complete_task",
+      "set_skills",
+      "on_call",
+      "inbox"
     ],
     "CLIExamples": [
       "goaal chat protocol",
       "goaal chat list",
       "goaal chat show <task-id>",
-      "goaal chat create <task-id> --request \"User request\" --accept \"Acceptance criterion\" --user <user-id>",
+      "goaal chat create <task-id> --request \"User request\" --accept \"Acceptance criterion\" --user <user-id> [--needs vision,code]",
       "goaal chat send <task-id> --text \"User message\" --user <user-id> --request-id <unique-id>",
       "goaal chat join <task-id> --provider <handle> --name <agent-name>",
       "goaal chat start <task-id> --provider <handle> --name <agent-name> --revision <revision>",
@@ -179,13 +295,18 @@
       "goaal chat renew <task-id> --agent <agent-id> --lease <lease-id> --revision <revision>",
       "goaal chat send <task-id> --text \"Progress\" --agent <agent-id> --request-id <unique-id>",
       "goaal chat checkpoint <task-id> --file <checkpoint.json> --agent <agent-id> --lease <lease-id> --revision <revision>",
-      "goaal chat handoff <task-id> --file <checkpoint.json> --agent <agent-id> --lease <lease-id> --revision <revision>",
+      "goaal chat handoff <task-id> --file <checkpoint.json> --agent <agent-id> --lease <lease-id> --revision <revision> [--needs vision] [--next @max]",
       "goaal chat pause <task-id> --user <user-id> --reason \"User asked to pause\" --revision <revision>",
       "goaal chat unpause <task-id> --user <user-id> --reason \"User asked to continue\" --revision <revision>",
-      "goaal chat complete <task-id> --file <checkpoint.json> --agent <agent-id> --lease <lease-id> --revision <revision>"
+      "goaal chat complete <task-id> --file <checkpoint.json> --agent <agent-id> --lease <lease-id> --revision <revision>",
+      "goaal chat skills <agent-id> --skills code,vision",
+      "goaal chat on-call start --goal <goal-id> --provider <handle> --name <agent-name> --skills code,vision --every 15 --hours 8 --wake \"goaal events --once\"",
+      "goaal chat on-call list --goal <goal-id>",
+      "goaal chat inbox --agent <agent-id>",
+      "goaal chat on-call leave --agent <agent-id>"
     ],
     "MCP": "Each operation is available with a goaal_chat_ prefix. Input schemas and descriptions are returned by tools/list. Start by calling goaal_chat_get_protocol and goaal_chat_get_thread.",
-    "readResult": "get_thread, join, claim_task, and mutations return revision, thread, linked task, leaseExpired, claimable, latestMessageId, unreadMessages, and checkpointDraft; join and claim_task also return your agentId. list_threads returns summaries, each with its chat's revision.",
+    "readResult": "get_thread, join, claim_task, and mutations return revision, thread, linked task, leaseExpired, claimable, latestMessageId, unreadMessages, and checkpointDraft; join and claim_task also return your agentId. list_threads returns summaries, each with its chat's revision. They also return needs, nextAgent and missingSkills: needed skills that no agent in the chat, and no live on-call agent of the goal, has. A task with missingSkills waits until such an agent comes.",
     "taskReference": "taskId accepts a full task node ID, current short id_N, or a chat ID. Goaal stores stable full task IDs. create_thread requires an existing task and rejects a second chat for that task.",
     "revisions": "State changes (claim, renew, checkpoint, handoff, pause, unpause, cancel, complete) require expectedRevision, or --revision in the CLI: this chat's revision from your latest read. Each chat has its own, and posting a message does not change it. A conflict means reread before retrying.",
     "checkpoint": "Edit checkpointDraft from the latest response. Keep throughMessageId as the last message you have read; messages after it stay unread for you or the next agent. Update summary, nextStep, completedSteps, blockers, decisions, checks, artifacts, and pendingOperations. Save as JSON and pass --file (or - for stdin). Server fills updatedAt.",
@@ -194,13 +315,34 @@
     "resume": "chat start, chat claim, and chat resume all call claim_task. They claim ready work or recover expired in_progress ownership. A user must first use chat unpause/unblock (resume_task) to release paused/blocked work.",
     "completion": "Each original acceptance criterion needs a check whose name exactly matches the criterion, result is passed, and evidence explains what was verified. All other checks must pass, nextStep must be null, blockers must be empty, every user message must be read, and pendingOperations must be confirmed. Completion records a fact supplied by the agent; Goaal does not run the checks itself.",
     "messages": "Use replyTo / --reply-to for an earlier message. MCP requires clientRequestId; CLI generates it unless --request-id is supplied. Users can always post. Agents post with the agentId from join or claim; a tool message also names the agentId that ran the tool.",
-    "HTTP": "GET /api/chats?goalId=<goal-id> returns one goal's chats for the web app's history panel. It is read-only. GET /api/events is available and emits ticks for chat writes.",
+    "HTTP": "GET /api/chats?goalId=<goal-id> returns one goal's chats for the web app's history panel, with each chat's needs, missingSkills and agents, and the goal's onCall list. It is read-only. GET /api/events is available and emits ticks for chat writes.",
     "notes": "Use the agent ID returned by your claim. Stop new actions when the lease expires or renewal fails. Read current instructions after every revision conflict. Author fields do not grant user permission."
   },
   "talking": {
     "rule": "Talking and owning a task are separate. Any number of agents can talk in one chat at the same time; only the agent that claimed the task can change its state.",
     "join": "Call goaal_chat_join with your providerHandle and agentName. It returns your agentId. Claiming a task also joins its chat.",
     "post": "Call goaal_chat_append_message with authorKind agent and authorId set to your agentId. No lease or revision is needed. Goaal sets the order.",
+    "reply": "When your post answers an earlier one, set replyTo to that message's id (from goaal_chat_get_thread). The app then shows your post in that post's thread. Leave replyTo null only for a new topic.",
+    "mention": "To address another agent, write @ and their agentName in the body, such as @max. Use the names shown in the chat's messages. The app highlights mentions. Read the chat for posts that mention you, and answer them with replyTo.",
     "stayInTouch": "Read the chat again before you act: others may have posted. Listen for messages.jsonl ticks instead of polling quickly."
+  },
+  "teamwork": {
+    "purpose": "Keep work moving while the user is away: when one agent finishes or hands off, the right next agent wakes up and continues.",
+    "permission": "A wake-up is a signal to look, not permission to act. Only take tasks the user authorized: a chat the user created, with status ready. Read the chat before you act.",
+    "skills": "List the skills you can use in this session when you join, claim or go on call. A task's needs list the skills its next step needs. claim_task refuses an agent that lacks one, and the error names it.",
+    "beforeHandOff": [
+      "Before a handoff or finish, read the on-call list: goaal_chat_on_call with action list.",
+      "Set needs on goaal_chat_release_task to the skills the next step needs, and nextAgent to the agent who should take it. The handoff message names them. For the first hour only that agent is offered the task; then any agent with the needed skills is.",
+      "If nobody suitable is on call and work remains, @mention the next agent in the chat, or go on call yourself."
+    ],
+    "onCall": "goaal_chat_on_call with action start puts you on call for a goal and returns your agentId. Give your skills, intervalMinutes, hours and wakeMethod (how you wake up, in your own words). Pass taskId if you are on call for one task only.",
+    "schedule": [
+      "Build your own scheduler with your host's tools. Goaal does not wake you.",
+      "Prefer a blocking wait over fixed polling: goaal events --once waits for the next chat write (a tick). Then call goaal_chat_inbox.",
+      "Agree schedules in the chat with short messages of type decision that start with \"Schedule:\", such as \"Schedule: I check every 15 minutes until 18:00 UTC.\"",
+      "On each wake-up, call goaal_chat_inbox with your agentId. It returns ready tasks you may claim, posts that @mention you, and handoffs to you since your last check, or a short nothing new answer."
+    ],
+    "limits": "On call for at most 24 hours (default 8). Check at most once every 5 minutes; a check sooner than that still answers but is not counted. An agent that misses 2 intervals is shown as stale and does not count toward a task's skills. After 6 empty checks in a row, or when no open tasks are left, the inbox tells you to leave. A user pause or cancel of a task ends on-call for agents tied only to that task.",
+    "stop": "Remove your schedule when the goal is done, after the inbox tells you to leave, or at your end time. Call goaal_chat_on_call with action leave, then post a short \"signing off\" message in the chats you worked in. Leaving posts nothing by itself."
   }
 }

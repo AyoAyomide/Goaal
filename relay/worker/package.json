@@ -1,0 +1,21 @@
+{
+  "name": "goaal-relay-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Goaal share relay on Cloudflare Workers: one Durable Object room per share, encrypted goals in R2, live changes over WebSockets.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:goaal": "cd ../.. && GOAAL_WORKER_E2E=1 node --test cli/tests/server/cloudflare-relay.test.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.176.2"
+  }
+}

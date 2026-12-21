@@ -31,16 +31,16 @@ export function registerShareCommands(program: Command) {
   }
 
   const share = program.command('share').description('Share a goal with people on other computers, and see who is working on it');
-  share.command('create [goalId]').description('Share a goal and print its private invite link')
+  share.command('create [goalId]').description('Share a goal and print its private share code')
     .option('--relay <url>', 'Relay address for this share (default: goaal share relay, or GOAAL_RELAY_URL); remembered for next time')
     .action(async (goalId: string | undefined, options: { relay?: string }) => {
       const result = await shares().share(await goal(goalId), options.relay);
       await keepSyncing();
-      print({ ...result, note: 'Send the link only to people you trust: anyone with it can read and edit this goal.' });
+      print({ ...result, note: 'Send the code only to people you trust: anyone with it can read and edit this goal. They join with: goaal share join <code>' });
     });
-  share.command('join <link>').description('Add a goal someone shared with you; it stays in sync')
-    .action(async (link: string) => {
-      const result = await shares().join(link);
+  share.command('join <code>').description('Add a goal someone shared with you, using the share code they sent (old share links work too); it stays in sync')
+    .action(async (code: string) => {
+      const result = await shares().join(code);
       await keepSyncing();
       print(result);
     });
@@ -55,6 +55,10 @@ export function registerShareCommands(program: Command) {
     .action(async () => print(await shares().status()));
   share.command('sync').description('Sync shared goals now (the background app also syncs every few seconds)')
     .action(async () => print(await shares().sync()));
+  share.command('members [goalId]').description('List the people who joined a goal you shared, with their names (when they set one) and member IDs')
+    .action(async (goalId: string | undefined) => print(await shares().members(await goal(goalId))));
+  share.command('remove <memberId> [goalId]').description('Remove one person from a goal you shared (they keep their copy; to shut them out for good, stop and share again)')
+    .action(async (memberId: string, goalId: string | undefined) => print(await shares().remove(await goal(goalId), memberId)));
   share.command('stop [goalId]').description('Stop sharing a goal you shared; everyone keeps their own copy')
     .action(async (goalId: string | undefined) => print(await shares().stop(await goal(goalId))));
   share.command('leave [goalId]').description('Stop syncing a goal someone shared with you; your copy is kept')

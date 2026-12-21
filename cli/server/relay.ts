@@ -1,9 +1,14 @@
 // Goaal share relay for running on your own machine or network (`goaal relay`).
 // It speaks the same protocol as the hosted relay service in relay/: every call is a
 // POST to /v2/share/<action> answered with { code, data, success }. It holds one
-// encrypted copy of each shared goal. The key is in the share link after `#` and never
-// reaches this server, so it stores only ciphertext plus who is connected. Only the
-// host (who holds the host token) can see members or stop sharing.
+// encrypted copy of each shared goal. The key is in the share code (or, in older share
+// links, after `#`) and never reaches this server, so it stores only ciphertext plus who is connected. Only the
+// host (who holds the host token) can see members, remove someone, or stop sharing.
+// Shares created with a verifier (Goaal 1.3 and later) also need the room proof on every
+// call (Authorization: Goaal <proof>, see deriveRoomAuth), so the share ID alone is not
+// enough and a wrong key cannot join; a wrong proof gets the same answer as a missing share.
+// A member may send their display name with `read`, encrypted with the share key; it is
+// stored as an opaque blob and listed only to the host.
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual, randomUUID } from 'node:crypto';
@@ -13,6 +18,8 @@ import type { EncryptedPayload } from './share-crypto.ts';
 
 export interface RelayMember {
   joinedAt: number;
+  // The member's display name, encrypted by the member. This relay cannot read it.
+  name?: EncryptedPayload;
 }
 
 // One share as stored in shares/<shareId>.json: ciphertext plus who joined.
@@ -22,6 +29,10 @@ export interface RelayShare {
   version: number;
   payload: EncryptedPayload;
   members: Record<string, RelayMember>;
+  // SHA-256 of the room proof, when the host sent one.
+  verifier?: string;
+  // Member IDs the host removed.
+  removed?: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -33,6 +44,8 @@ export interface RelayInput {
   payload?: unknown;
   knownVersion?: unknown;
   baseVersion?: unknown;
+  verifier?: unknown;
+  name?: unknown;
 }
 
 type RelayError = Error & { status?: number };
@@ -44,11 +57,26 @@ const ID = /^[A-Za-z0-9_-]{16,64}$/;
 const token = (bytes: number): string => randomBytes(bytes).toString('base64url');
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 const hash = (value: unknown): Buffer => createHash('sha256').update(String(value)).digest();
+const PROOF = /^[A-Za-z0-9_-]{43}$/;
+const REMOVED = 'you were removed from this share';
+
+// Constant-time check of the room proof against the stored verifier.
+function proofMatches(share: RelayShare, req: IncomingMessage): boolean {
+  if (!share.verifier) return true;
+  const proof = /^Goaal ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
+  const given = createHash('sha256').update(Buffer.from(proof ?? '', 'base64url')).digest();
+  const expected = Buffer.from(share.verifier, 'base64url');
+  return Boolean(proof) && expected.length === given.length && timingSafeEqual(given, expected);
+}
 
 function validPayload(payload: unknown): payload is EncryptedPayload {
   return typeof payload === 'object' && payload !== null && 'iv' in payload && 'data' in payload && typeof payload.iv === 'string' && /^[A-Za-z0-9_-]{16}$/.test(payload.iv) &&
     typeof payload.data === 'string' && BASE64URL.test(payload.data);
 }
+
+// An encrypted name: same shape as a payload, at most MAX_NAME_CHARS of ciphertext.
+export const MAX_NAME_CHARS = 480;
+const validName = (name: unknown): name is EncryptedPayload => validPayload(name) && name.data.length <= MAX_NAME_CHARS;
 
 export function createRelayHandler({ directory }: { directory: string }) {
   const folder = join(resolve(directory), 'shares');
@@ -92,6 +120,7 @@ export function createRelayHandler({ directory }: { directory: string }) {
     if (!presence.has(id)) presence.set(id, new Map());
     presence.get(id)!.set(memberId, Date.now());
     if (memberId === share.hostMemberId || share.members[memberId]) return { joined: false };
+    if (share.removed?.includes(memberId)) return false;
     if (Object.keys(share.members).length >= MAX_MEMBERS) return false;
     share.members[memberId] = { joinedAt: Date.now() };
     return { joined: true };
@@ -129,18 +158,30 @@ export function createRelayHandler({ directory }: { directory: string }) {
       await store(shareId, {
         hostTokenHash: hash(hostToken).toString('base64'), hostMemberId: input.memberId, version: 1,
         payload: input.payload, members: {}, createdAt: now, updatedAt: now,
+        ...(typeof input.verifier === 'string' && PROOF.test(input.verifier) ? { verifier: input.verifier } : {}),
       });
       return reply(res, 200, { shareId, hostToken, version: 1 });
     },
     async read(input: RelayInput, res: ServerResponse, share: RelayShare) {
       if (!ID.test(input.memberId || '') || !Number.isSafeInteger(input.knownVersion)) return fail(res, 400, 'invalid read');
+      // name: missing keeps the stored name, null removes it.
+      if (input.name !== undefined && input.name !== null && !validName(input.name)) return fail(res, 400, 'invalid name');
+      if (share.removed?.includes(input.memberId)) return fail(res, 403, REMOVED);
       const visit = seen(input.shareId, share, input.memberId);
       if (!visit) return fail(res, 403, 'this share is full');
-      if (visit.joined) await store(input.shareId, share);
+      const member = share.members[input.memberId];
+      let named = false;
+      if (member && input.name !== undefined) {
+        const name = input.name ? { iv: (input.name as EncryptedPayload).iv, data: (input.name as EncryptedPayload).data } : undefined;
+        named = member.name?.iv !== name?.iv || member.name?.data !== name?.data;
+        if (name) member.name = name; else delete member.name;
+      }
+      if (visit.joined || named) await store(input.shareId, share);
       return reply(res, 200, { version: share.version, payload: input.knownVersion === share.version ? null : share.payload });
     },
     async update(input: RelayInput, res: ServerResponse, share: RelayShare) {
       if (!validPayload(input.payload) || !Number.isSafeInteger(input.baseVersion)) return fail(res, 400, 'invalid update');
+      if (share.removed?.includes(input.memberId)) return fail(res, 403, REMOVED);
       if (input.memberId !== share.hostMemberId && !share.members[input.memberId]) return fail(res, 403, 'join the share before saving to it');
       presence.get(input.shareId)?.set(input.memberId, Date.now());
       if (input.baseVersion !== share.version) return fail(res, 409, 'someone saved first', { version: share.version });
@@ -158,7 +199,24 @@ export function createRelayHandler({ directory }: { directory: string }) {
       if (!isHost(share, req)) return fail(res, 403, 'only the host can do this');
       const now = Date.now();
       const others = Object.entries(share.members).map(([memberId, member]) => lastSeen(input.shareId, memberId, member));
-      return reply(res, 200, { joined: others.length, online: others.filter(seenAt => now - seenAt < ONLINE_MS).length });
+      return reply(res, 200, {
+        joined: others.length, online: others.filter(seenAt => now - seenAt < ONLINE_MS).length,
+        list: Object.entries(share.members).map(([memberId, member]) => ({
+          memberId, joinedAt: member.joinedAt, online: now - lastSeen(input.shareId, memberId, member) < ONLINE_MS, ...(member.name ? { name: member.name } : {}),
+        })),
+      });
+    },
+    // The removed member ID is refused from now on. Whoever holds the code can still join
+    // under a new member ID; stop sharing and share again to change the key.
+    async remove(input: RelayInput, res: ServerResponse, share: RelayShare, req: IncomingMessage) {
+      if (!isHost(share, req)) return fail(res, 403, 'only the host can do this');
+      if (!ID.test(input.memberId || '') || input.memberId === share.hostMemberId) return fail(res, 400, 'invalid member');
+      const known = Boolean(share.members[input.memberId]);
+      delete share.members[input.memberId];
+      share.removed = [...new Set([...(share.removed ?? []), input.memberId])];
+      presence.get(input.shareId)?.delete(input.memberId);
+      await store(input.shareId, share);
+      return reply(res, 200, { removed: known });
     },
     async leave(input: RelayInput, res: ServerResponse, share: RelayShare) {
       delete share.members[input.memberId];
@@ -185,7 +243,7 @@ export function createRelayHandler({ directory }: { directory: string }) {
 
     return serial(input.shareId, async () => {
       const share = await load(input.shareId);
-      if (!share) return fail(res, 404, 'share not found');
+      if (!share || !proofMatches(share, req)) return fail(res, 404, 'share not found');
       return action(input, res, share, req);
     });
   }

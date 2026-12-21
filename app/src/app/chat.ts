@@ -1,13 +1,13 @@
-// Chat history of the active goal, read from GET /api/chats while the panel is open.
-// Read-only: agents write chats through the goaal_chat_* tools.
+// The chat of the active goal: the posts of its task chats, read from GET /api/chats while the
+// panel is open. Read-only: agents post through the goaal_chat_* tools.
 //
 // State (`chat`, reactive): open, goalId (whose chats are loaded), threads (null until the first
-//   answer), selectedId (the chat being read; null shows the list), error.
-// Getters: selectedThread.
-// Actions: toggleChat(), closeChat(), selectThread(id | null).
-import { computed, reactive, watch } from 'vue';
+//   answer), postId (the post whose thread is open; null shows every post), focusId (a post to
+//   mark in that thread), error, onCall (agents watching the goal; empty from older servers).
+// Actions: toggleChat(), closeChat(), openThread(postId | null, focusId?).
+import { reactive, watch } from 'vue';
 import { apiFetch } from '../local-api.ts';
-import type { ChatHistory, ChatHistoryThread } from '../types.ts';
+import type { ChatHistory, ChatHistoryThread, ChatOnCall } from '../types.ts';
 import { activeTab } from './store.ts';
 
 // /api/events does not serve the hosted site, so the open panel polls, like the goals do.
@@ -17,18 +17,19 @@ export interface ChatState {
   open: boolean;
   goalId: string | null;
   threads: ChatHistoryThread[] | null;
-  selectedId: string | null;
+  postId: string | null;
+  focusId: string | null;
   error: string | null;
+  onCall: ChatOnCall[];
 }
 
-export const chat = reactive<ChatState>({ open: false, goalId: null, threads: null, selectedId: null, error: null });
-
-export const selectedThread = computed<ChatHistoryThread | null>(() =>
-  chat.threads?.find(thread => thread.id === chat.selectedId) ?? null);
+export const chat = reactive<ChatState>({ open: false, goalId: null, threads: null, postId: null, focusId: null, error: null, onCall: [] });
 
 export function toggleChat(): void { chat.open = !chat.open; }
 export function closeChat(): void { chat.open = false; }
-export function selectThread(id: string | null): void { chat.selectedId = id; }
+export function openThread(postId: string | null, focusId: string | null = null): void {
+  Object.assign(chat, { postId, focusId: postId ? focusId : null });
+}
 
 let revision = -1;
 
@@ -48,12 +49,11 @@ async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
       const history = await fetchHistory(goalId);
       if (!isCurrent()) return;
       chat.error = null;
+      // Last checks move on without a new revision, so this is read every time.
+      chat.onCall = Array.isArray(history.onCall) ? history.onCall : [];
       if (history.revision !== revision) {
-        const first = chat.threads === null;
         revision = history.revision;
         chat.threads = history.threads;
-        // With a single chat there is nothing to choose from.
-        if (first && history.threads.length === 1) chat.selectedId = history.threads[0].id;
       }
     } catch (error) {
       if (!isCurrent()) return;
@@ -68,7 +68,7 @@ watch(() => chat.open ? activeTab.value.id : null, (goalId, _previous, onCleanup
   let current = true;
   onCleanup(() => { current = false; });
   // Start fresh each time, so one goal's chats never show under another.
-  Object.assign(chat, { goalId, threads: null, selectedId: null, error: null });
+  Object.assign(chat, { goalId, threads: null, postId: null, focusId: null, error: null, onCall: [] });
   revision = -1;
   void follow(goalId, () => current);
 });

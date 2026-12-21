@@ -12,6 +12,8 @@ async function editor(page: Page, title: string) {
 
 test('task attachments render Markdown and highlighted scripts, preview images, download, and persist', async ({ page }) => {
   await page.goto('/');
+  // Until the saved goals have loaded, loading them can switch back to another goal.
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Files goal"'));
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Files task"'));
   const card = page.locator('[data-node-card]', { has: page.locator('[data-node-title]', { hasText: 'Files task' }) });
@@ -82,6 +84,8 @@ test('task attachments render Markdown and highlighted scripts, preview images, 
 
 test('goal attachments work and unsupported files leave attachments unchanged', async ({ page }) => {
   await page.goto('/');
+  // Until the saved goals have loaded, loading them can switch back to another goal.
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Goal documents"'));
   const details = await editor(page, 'Goal documents');
   await details.getByRole('tab', { name: 'Attachments' }).click();
@@ -94,6 +98,8 @@ test('goal attachments work and unsupported files leave attachments unchanged', 
 
 test('images are saved as their own files, served back, and included in exports', async ({ page, request }) => {
   await page.goto('/');
+  // Until the saved goals have loaded, loading them can switch back to another goal.
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
   const title = `Image goal ${Date.now()}`;
   await page.evaluate(title => window.GoalOrganogramAgent.execCLI(`goaal goal create "${title}"`), title);

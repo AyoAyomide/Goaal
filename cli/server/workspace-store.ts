@@ -4,6 +4,7 @@ import type { Plugin } from 'vite';
 import { createWorkspaceRepository, validWorkspace } from './workspace-repository.ts';
 import type { WorkspaceChanges } from './workspace-repository.ts';
 import { createChatRepository } from './chat-repository.ts';
+import { chatAgents, emptyTeam, missingSkills, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
 import { isSafeId } from '../../app/src/short-ids.ts';
 import { imageMime, MAX_IMAGE_BYTES, MAX_WORKSPACE_BYTES, SHA256_PATTERN } from '../../app/src/attachments.ts';
 import type { ChatHistory } from '../../app/src/types.ts';
@@ -84,15 +85,22 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
     if (!goalId) return reply(res, 400, { error: 'goalId is required.' });
     try {
       const threads = isSafeId(goalId) ? await chats.readGoal(goalId) : [];
+      const team = isSafeId(goalId) ? await chats.readGoalTeam(goalId) : emptyTeam('none');
+      const now = chats.now();
       const history: ChatHistory = {
-        // Both only ever grow, so this changes with every message and every change of state.
-        revision: threads.reduce((sum, thread) => sum + thread.revision + thread.messages.length, 0),
+        // All parts only ever grow, so this changes with every message, change of state, change
+        // of the team file, and on-call entry that turns stale or ends.
+        revision: threads.reduce((sum, thread) => sum + thread.revision + thread.messages.length, 0) + teamRevision(team, now),
         threads: threads
           .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-          .map(({ id, taskId, title, status, updatedAt, messages }) => ({
-            id, taskId, title, status, updatedAt,
-            messages: messages.map(({ id, author, type, createdAt, body }) => ({ id, author, type, createdAt, body })),
+          .map(thread => ({
+            id: thread.id, taskId: thread.taskId, title: thread.title, status: thread.status, updatedAt: thread.updatedAt,
+            messages: thread.messages.map(({ id, author, type, createdAt, replyTo, body }) => ({ id, author, type, createdAt, replyTo: replyTo ?? null, body })),
+            needs: taskNeeds(team, thread.taskId)?.needs ?? [],
+            missingSkills: missingSkills(team, thread, now),
+            agents: chatAgents(team, thread),
           })),
+        onCall: onCallView(team, now),
       };
       reply(res, 200, history);
     } catch (error) {

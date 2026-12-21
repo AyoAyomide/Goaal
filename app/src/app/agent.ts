@@ -18,6 +18,10 @@ import {
 } from './store.ts';
 import type { CreateGoalResult } from './store.ts';
 
+// Errors say what to call next, so an agent can recover on its own.
+const LIST_GOALS_HINT = 'Call list_goals to see goal IDs.';
+const GOAL_MAP_HINT = 'Call get_goal_map to see task IDs.';
+
 // Arguments of the in-app MCP tools and CLI commands.
 export interface ToolArgs {
     tabId?: string;
@@ -103,13 +107,18 @@ export interface RpcRequest {
     params?: { name?: string; arguments?: ToolArgs };
 }
 
+// Until this module loads, window.GoalOrganogramAgent is a stand-in whose methods return a
+// Promise of the result (see agent-api.ts). After that they return the result directly.
+type MaybeLater<F extends (...args: never[]) => unknown> = (...args: Parameters<F>) => ReturnType<F> | Promise<ReturnType<F>>;
+
 declare global {
     interface Window {
         GoalOrganogramAgent: {
-            tools: typeof MCP_TOOLS;
-            handleMCP: typeof handleMCPRequest;
-            callTool: typeof executeMCPTool;
-            execCLI: typeof execCLICommand;
+            // Present once this module has loaded.
+            tools?: typeof MCP_TOOLS;
+            handleMCP: MaybeLater<typeof handleMCPRequest>;
+            callTool: MaybeLater<typeof executeMCPTool>;
+            execCLI: MaybeLater<typeof execCLICommand>;
         };
     }
 }
@@ -380,7 +389,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
                 : getActiveTab();
-            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             computeProgress(tab.tree);
             return {
                 tabId: tab.id,
@@ -393,14 +402,14 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
         }
         case 'switch_goal': {
             const target = activateTab(args.tabId);
-            if (!target) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!target) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             return { activeTabId: target.id, title: target.tree.title };
         }
         case 'rename_goal': {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
                 : getActiveTab();
-            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             const nextTitle = String(args.title || '').trim();
             if (!nextTitle) throw new Error('Goal title cannot be empty');
             tab.tree.title = nextTitle;
@@ -412,7 +421,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
                 throw new Error('Cannot close the last remaining goal tab');
             }
             const exists = workspace.tabs.some((t) => t.id === args.tabId);
-            if (!exists) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!exists) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             removeTab(args.tabId);
             return { closedTabId: args.tabId, activeTabId: state.workspace.activeTabId };
         }
@@ -420,7 +429,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
                 : getActiveTab();
-            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             if (args.deadline !== null && args.deadline !== undefined && args.deadline !== '') {
                 const iso = normalizeDeadline(args.deadline);
                 if (!iso) throw new Error(`Invalid deadline date: ${args.deadline}`);
@@ -441,10 +450,10 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
                 : getActiveTab();
-            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             const targetParentId = args.parentId || tab.tree.id;
             const found = findNodeAndParent(tab.tree, targetParentId);
-            if (!found) throw new Error(`Parent node not found: ${targetParentId}`);
+            if (!found) throw new Error(`Parent node not found: ${targetParentId}. ${GOAL_MAP_HINT}`);
             if (!args.title || !String(args.title).trim()) {
                 throw new Error('Task title is required');
             }
@@ -469,9 +478,9 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
                 : getActiveTab();
-            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             const found = findNodeAndParent(tab.tree, args.nodeId);
-            if (!found) throw new Error(`Node not found: ${args.nodeId}`);
+            if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
             const nextTitle = String(args.title || '').trim();
             if (!nextTitle) throw new Error('Node title cannot be empty');
             found.node.title = nextTitle;
@@ -482,9 +491,9 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
                 : getActiveTab();
-            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             const found = findNodeAndParent(tab.tree, args.nodeId);
-            if (!found) throw new Error(`Node not found: ${args.nodeId}`);
+            if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
             found.node.collapsed = typeof args.collapsed === 'boolean'
                 ? args.collapsed
                 : !found.node.collapsed;
@@ -495,10 +504,10 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
                 : getActiveTab();
-            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             computeProgress(tab.tree);
             const found = findNodeAndParent(tab.tree, args.nodeId);
-            if (!found) throw new Error(`Node not found: ${args.nodeId}`);
+            if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
             const nextState = typeof args.completed === 'boolean'
                 ? args.completed
                 : (found.node._progress! < 100);
@@ -517,9 +526,9 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
                 : workspace.tabs.find((t) => findNodeAndParent(t.tree, args.nodeId)) || getActiveTab();
-            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             const found = findNodeAndParent(tab.tree, args.nodeId);
-            if (!found) throw new Error(`Node not found: ${args.nodeId}`);
+            if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
             const items = editNotes(found.node, toolName, args);
             saveWorkspace();
             computeProgress(tab.tree);
@@ -535,9 +544,9 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
                 : getActiveTab();
-            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}`);
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             const found = findNodeAndParent(tab.tree, args.nodeId);
-            if (!found) throw new Error(`Node not found: ${args.nodeId}`);
+            if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
             if (!found.parent) throw new Error('Cannot delete the root goal node; close the tab instead.');
             found.parent.children = found.parent.children!.filter((c) => c.id !== args.nodeId);
             saveWorkspace();
@@ -901,6 +910,7 @@ export function execCLICommand(rawInput: unknown) {
 // ---------------------------------------------------------------------------
 
 // Expose programmatic Agent API on window (tests and external agents drive the app with it).
+// It replaces the stand-in from agent-api.ts.
 export function installAgentApi(): void {
     window.GoalOrganogramAgent = {
         tools: MCP_TOOLS,

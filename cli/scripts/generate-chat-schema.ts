@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { messageLineSchema, statusFileSchema } from '../server/chat-schema.ts';
+import { teamFileSchema } from '../server/chat-team.ts';
 
 const status = z.toJSONSchema(statusFileSchema, { target: 'draft-2020-12' });
 // Task records are an array schema; zod types `items` loosely, so name the shape used here.
@@ -12,10 +13,12 @@ tasks.items.allOf = [
 delete status.$schema;
 const line = z.toJSONSchema(messageLineSchema, { target: 'draft-2020-12' });
 delete line.$schema;
+const team = z.toJSONSchema(teamFileSchema, { target: 'draft-2020-12' });
+delete team.$schema;
 const schema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   title: 'Goaal task chat files, version 1',
   description: 'The chat files in each goal folder. Goaal also validates unique IDs, message ordering and references, ownership, and checkpoint state.',
-  $defs: { 'task-status.json': status, 'messages.jsonl line': line },
+  $defs: { 'task-status.json': status, 'messages.jsonl line': line, 'team.json': team },
 };
 await writeFile(new URL('../protocol/chat.schema.json', import.meta.url), JSON.stringify(schema, null, 2) + '\n');

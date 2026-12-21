@@ -1,16 +1,16 @@
-// Starts the app logic. src/main.ts calls installAgentApi() before mounting and startApp()
+// Starts the app logic. src/main.ts calls installAgentStub() before mounting and startApp()
 // after mounting the Vue app.
 import { ensureViewInitialized, initTheme, startSync } from './store.ts';
-import { installAgentApi } from './agent.ts';
+import { installAgentStub, preloadAgentApi } from './agent-api.ts';
 import { removeDevelopmentWorkers, setupPWA } from './pwa.ts';
 import { startSharing } from './sharing.ts';
 import { connectLocal } from './local-connect.ts';
-import { loadOpenPreference } from './open-preference.ts';
 
-export { installAgentApi, removeDevelopmentWorkers };
+export { installAgentStub, removeDevelopmentWorkers };
 
 // Theme and PWA listeners, then (hosted site only) the local goaal app, then the first file sync (state.ui.ready becomes true), then
-// share polling, then fit the active goal into the viewport if it was never fitted.
+// share polling, then fit the active goal into the viewport if it was never fitted. Last, load the
+// agent API (agent.ts) in idle time; until then the stand-in on window loads it on first call.
 export async function startApp(): Promise<void> {
     initTheme();
     setupPWA();
@@ -18,6 +18,6 @@ export async function startApp(): Promise<void> {
     await connectLocal();
     await startSync();
     startSharing();
-    void loadOpenPreference();
     ensureViewInitialized();
+    preloadAgentApi();
 }

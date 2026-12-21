@@ -17,7 +17,10 @@ const parseCsv = (value: string | undefined): string[] =>
       .filter(Boolean);
 
 const serviceEnvironment = nodeEnv as ServiceEnvironment;
-const logFormat = process.env.LOG_FORMAT ?? (serviceEnvironment === "production" ? "combined" : "dev");
+// Request logs never hold addresses: morgan's combined and common formats start with the caller's IP,
+// so production uses this format instead. :route is the path with share IDs hidden (see index.ts).
+export const PRIVATE_LOG_FORMAT = ":method :route :status :res[content-length] - :response-time ms";
+const logFormat = process.env.LOG_FORMAT ?? (serviceEnvironment === "production" ? PRIVATE_LOG_FORMAT : "dev");
 const allowedOrigins = parseCsv(process.env.ALLOWED_URLS ?? process.env.CORS_URL);
 
 export const ServiceConfig = {

@@ -86,7 +86,7 @@ test('CLI agent hands off complete context to a fresh MCP agent, which resumes a
     return response.structuredContent as ChatState;
   };
   const listed = await client.listTools();
-  assert.equal(listed.tools.filter(tool => tool.name.startsWith('goaal_chat_')).length, 14);
+  assert.equal(listed.tools.filter(tool => tool.name.startsWith('goaal_chat_')).length, 17);
   state = await invoke('get_thread', { taskId });
   assert.equal(state.thread.checkpoint.artifacts[0].path, 'src/example.js');
   assert.equal(state.thread.messages.at(-1)!.type, 'handoff');
@@ -95,7 +95,7 @@ test('CLI agent hands off complete context to a fresh MCP agent, which resumes a
   assert.match(state.thread.lease!.agentId, /^claude:agent-b:/);
   assert.notEqual(state.thread.lease!.id, oldLease);
   assert.equal(state.task.node.id, taskId);
-  await assert.rejects(cli('chat', 'renew', taskId, '--agent', oldAgent, '--lease', oldLease, '--revision', state.revision), /matching agent lease/);
+  await assert.rejects(cli('chat', 'renew', taskId, '--agent', oldAgent, '--lease', oldLease, '--revision', state.revision), /You need a current lease/);
   state = await invoke('renew_claim', owner(state));
   const completion = { ...state.checkpointDraft, summary: 'Reviewed and verified the work.', nextStep: null, checks: [{ name: 'Task verified', command: null, result: 'passed', evidence: 'Verified the expected output in this isolated fixture.' }] };
   state = await invoke('complete_task', { ...owner(state), checkpoint: completion });
@@ -139,16 +139,16 @@ test('expired claims recover safely and user pause, unblock, and cancellation re
   state = await call('claim_task', { taskId, expectedRevision: state.revision, providerHandle: 'claude', agentName: 'agent-a' });
   const staleOwner = owner(state);
   now += (CLAIM_SECONDS + 1) * 1000;
-  await assert.rejects(call('renew_claim', staleOwner), /matching agent lease/);
+  await assert.rejects(call('renew_claim', staleOwner), /You need a current lease/);
   assert.equal((await call('get_thread', { taskId })).leaseExpired, true);
   state = await call('claim_task', { taskId, expectedRevision: state.revision, providerHandle: 'claude', agentName: 'agent-b' });
   assert.match(state.message.body, /expired claim/);
-  await assert.rejects(call('renew_claim', { ...staleOwner, expectedRevision: state.revision }), /matching agent lease/);
+  await assert.rejects(call('renew_claim', { ...staleOwner, expectedRevision: state.revision }), /You need a current lease/);
   const currentOwner = owner(state);
   state = await call('pause_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Wait for my review.' });
   assert.equal(state.thread.status, 'paused');
   await assert.rejects(call('claim_task', { taskId, expectedRevision: state.revision, providerHandle: 'claude', agentName: 'agent-c' }), /cannot be claimed/);
-  await assert.rejects(call('renew_claim', { ...currentOwner, expectedRevision: state.revision }), /matching agent lease/);
+  await assert.rejects(call('renew_claim', { ...currentOwner, expectedRevision: state.revision }), /You need a current lease/);
   state = await call('resume_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Review finished; continue.' });
   state = await call('claim_task', { taskId, expectedRevision: state.revision, providerHandle: 'claude', agentName: 'agent-c' });
   const blocked = { ...state.checkpointDraft, summary: 'Waiting on a required fixture.', nextStep: 'Use the fixture once it is supplied.', blockers: ['User needs to supply the fixture.'] };

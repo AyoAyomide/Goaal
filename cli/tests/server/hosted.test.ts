@@ -54,7 +54,7 @@ test('the hosted site needs a pairing token for data, and other sites are refuse
 
   const info = await f.call('/api/info', { origin: SITE });
   assert.equal(info.status, 200);
-  assert.deepEqual({ ...(await info.json()), version: 'x' }, { app: 'goaal', version: 'x', apiVersion: 1, paired: false });
+  assert.deepEqual({ ...(await info.json()), version: 'x' }, { app: 'goaal', version: 'x', apiVersion: 2, paired: false });
   assert.equal((await f.call('/api/workspace', { origin: SITE })).status, 401);
   assert.equal((await f.call('/api/workspace', { origin: SITE, token: 'made-up' })).status, 401);
 

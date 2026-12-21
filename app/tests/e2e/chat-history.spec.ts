@@ -3,11 +3,11 @@ import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createChatRepository } from '../../../cli/server/chat-repository.ts';
 import { callChatTool } from '../../../cli/server/chat-tools.ts';
+import { TEST_DATA } from './test-data.ts';
 
-const chats = createChatRepository('.test-data');
-// .test-data is kept between runs, so goal names must differ each time.
+const chats = createChatRepository(TEST_DATA);
 const run = Date.now();
-const [SILENT, CHATTY, BUSY] = [`Silent goal ${run}`, `Chatty goal ${run}`, `Busy goal ${run}`];
+const [SILENT, CHATTY, BUSY, FEED] = [`Silent goal ${run}`, `Chatty goal ${run}`, `Busy goal ${run}`, `Feed goal ${run}`];
 
 // Goals are made in the app and reach the file a moment later.
 async function createGoal(page: Page, title: string): Promise<void> {
@@ -28,15 +28,29 @@ async function addMessage(taskId: string, body: string): Promise<void> {
   await callChatTool(chats, 'goaal_chat_append_message', { taskId, authorKind: 'user', authorId: 'sam', type: 'answer', body, clientRequestId: randomUUID() });
 }
 
-test('the chat icon opens the history of the goal on screen', async ({ page }) => {
+async function join(taskId: string, providerHandle: string, agentName: string): Promise<string> {
+  return (await callChatTool(chats, 'goaal_chat_join', { taskId, providerHandle, agentName }) as { agentId: string }).agentId;
+}
+
+async function post(taskId: string, authorId: string, type: string, body: string, replyTo: string | null = null): Promise<string> {
+  const { message } = await callChatTool(chats, 'goaal_chat_append_message', { taskId, authorKind: 'agent', authorId, type, body, replyTo, clientRequestId: randomUUID() }) as { message: { id: string } };
+  return message.id;
+}
+
+// Messages written in the same millisecond have no order across chats.
+const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test('the chat icon opens the chat of the goal on screen', async ({ page }) => {
   await page.goto('/');
+  // Until the saved goals have loaded, loading them can switch back to another goal.
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await createGoal(page, SILENT);
   await createGoal(page, CHATTY);
   const { tree } = await goal(CHATTY);
   await startChat(tree.id, 'Please **build** it.\n\n<img src=x onerror="window.executed = true">');
 
   // The icon sits at the bottom right, in the zoom bar, after its other buttons.
-  const icon = page.getByRole('button', { name: 'Chat history', exact: true });
+  const icon = page.getByRole('button', { name: 'Chat', exact: true });
   const box = (await icon.boundingBox())!;
   const zoom = (await page.locator('#btn-center').boundingBox())!;
   const { width, height } = page.viewportSize()!;
@@ -46,7 +60,10 @@ test('the chat icon opens the history of the goal on screen', async ({ page }) =
   expect(box.x).toBeGreaterThanOrEqual(zoom.x + zoom.width);
 
   await icon.click();
-  const panel = page.getByRole('dialog', { name: 'Chat history' });
+  const panel = page.getByRole('dialog', { name: 'Chat' });
+  await expect(panel.getByRole('heading', { name: 'Chat', exact: true })).toBeVisible();
+  await expect(panel).toContainText(CHATTY);
+  await expect(panel.getByRole('tab')).toHaveCount(0);
   const messages = panel.locator('[data-chat-message]');
   await expect(messages).toHaveCount(1);
   // The open panel leaves the bar usable.
@@ -56,70 +73,188 @@ test('the chat icon opens the history of the goal on screen', async ({ page }) =
   await expect(messages.first().locator('strong')).toHaveText('build');
   await expect(messages.locator('img')).toHaveCount(0);
   expect(await page.evaluate(() => window.executed)).toBeUndefined();
+  // With one chat, posts do not name their task.
+  await expect(messages.first().locator('.chat-task')).toHaveCount(0);
 
-  // A new message appears without reopening.
+  // A new message appears without reopening, at the top.
   await addMessage(tree.id, 'One more thing');
   await expect(messages).toHaveCount(2);
-  await expect(messages.last()).toContainText('One more thing');
+  await expect(messages.first()).toContainText('One more thing');
 
-  // An agent's messages carry its name and provider.
+  // An agent's posts carry its name and provider.
   await callChatTool(chats, 'goaal_chat_claim_task', { taskId: tree.id, expectedRevision: 1, providerHandle: 'claude', agentName: 'max' });
   await expect(messages).toHaveCount(3);
-  await expect(messages.last()).toContainText('max');
-  await expect(messages.last()).toContainText('@claude');
+  await expect(messages.first()).toContainText('max');
+  await expect(messages.first()).toContainText('@claude');
 
-  // Switching goals switches the history; Escape closes it.
+  // Switching goals switches the chat; Escape closes it.
   await page.getByRole('tab', { name: new RegExp(SILENT) }).click();
-  await expect(panel).toContainText('No chats for this goal yet');
+  await expect(panel).toContainText('No posts yet');
   await expect(messages).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(icon).toBeFocused();
 });
 
-test('several chats are listed first, and a long one opens at its latest message', async ({ page }) => {
+test('posts from several chats show newest first, and new posts keep the reader in place', async ({ page }) => {
   await page.goto('/');
+  // Until the saved goals have loaded, loading them can switch back to another goal.
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await createGoal(page, BUSY);
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "First milestone"'));
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
   const { tree } = await goal(BUSY);
   const milestone = tree.children![0];
   await startChat(milestone.id, 'Short chat');
+  await tick();
   await startChat(tree.id, 'Long chat');
   for (let index = 1; index <= 90; index++) await addMessage(tree.id, `Message number ${index}`);
 
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.getByRole('button', { name: 'Chat history', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Chat history' });
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Chat' });
   expect(await panel.boundingBox()).toEqual({ x: 0, y: 0, width: 375, height: 812 });
-  await expect(panel.getByRole('listitem')).toHaveCount(2);
-  await panel.getByRole('button', { name: new RegExp(BUSY) }).click();
-  await expect(panel.locator('[data-chat-message]')).toHaveCount(91);
+  const messages = panel.locator('[data-chat-message]');
+  await expect(messages).toHaveCount(92);
   await expect(panel.getByText('Message number 90', { exact: true })).toBeInViewport();
+  // With several chats, each post names its task, as plain text.
+  await expect(messages.first().locator('.chat-task')).toHaveText(`in ${BUSY}`);
+  await expect(messages.last().locator('.chat-task')).toHaveText('in First milestone');
+  await expect(messages.last().locator('.chat-task button, .chat-task a')).toHaveCount(0);
 
-  // Reading older messages is not interrupted by a new one.
-  const scroller = panel.getByRole('region', { name: 'Messages' });
-  await scroller.evaluate(el => { el.scrollTop = 0; });
+  // At the top, a new post shows at once.
   await addMessage(tree.id, 'Message number 91');
-  await expect(panel.locator('[data-chat-message]')).toHaveCount(92);
-  expect(await scroller.evaluate(el => el.scrollTop)).toBe(0);
+  await expect(messages).toHaveCount(93);
+  await expect(panel.getByText('Message number 91', { exact: true })).toBeInViewport();
 
-  await panel.getByRole('button', { name: 'Back to all chats' }).click();
-  await panel.getByRole('button', { name: new RegExp(milestone.title) }).click();
-  await expect(panel.locator('[data-chat-message]')).toHaveCount(1);
-  await panel.getByRole('button', { name: 'Close chat history' }).click();
+  // Reading older posts is not interrupted by a new one.
+  const scroller = panel.getByRole('region', { name: 'Posts' });
+  await panel.getByText('Message number 40', { exact: true }).scrollIntoViewIfNeeded();
+  await addMessage(tree.id, 'Message number 92');
+  await expect(messages).toHaveCount(94);
+  await expect(panel.getByText('Message number 40', { exact: true })).toBeInViewport();
+  expect(await scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+
+  await panel.getByRole('button', { name: 'Close chat' }).click();
   await expect(panel).toHaveCount(0);
 });
 
-test('chat history explains an older goaal and a failed load', async ({ page }) => {
+test('the chat explains an older goaal and a failed load', async ({ page }) => {
   await page.goto('/');
+  // Until the saved goals have loaded, loading them can switch back to another goal.
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
   let status = 404;
   await page.route('**/api/chats?*', route => route.fulfill({ status, json: { error: 'x' } }));
-  await page.getByRole('button', { name: 'Chat history', exact: true }).click();
-  const alert = page.getByRole('dialog', { name: 'Chat history' }).getByRole('alert');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const alert = page.getByRole('dialog', { name: 'Chat' }).getByRole('alert');
   await expect(alert).toContainText('Update goaal');
   status = 500;
   await expect(alert).toContainText('Could not load the chats');
   await page.unroute('**/api/chats?*');
   await expect(alert).toHaveCount(0);
+});
+
+test('posts show replies and mentions, and a reply count opens the thread', async ({ page }) => {
+  await page.goto('/');
+  // Until the saved goals have loaded, loading them can switch back to another goal.
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await createGoal(page, FEED);
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Pick colors"'));
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  const { tree } = await goal(FEED);
+  const colors = tree.children![0];
+  await startChat(colors.id, 'Choose the colors');
+  await tick();
+  await startChat(tree.id, 'Build the chat');
+  const max = await join(tree.id, 'claude', 'max');
+  const nova = await join(tree.id, 'codex', 'nova');
+  await tick();
+  const question = await post(tree.id, nova, 'question', 'Hi @max, which theme should we use?');
+  await tick();
+  const answer = await post(tree.id, max, 'answer', 'Indigo, like the rest of Goaal.', question);
+  await tick();
+  await post(tree.id, nova, 'answer', 'Sounds good.', answer);
+  await tick();
+  await post(tree.id, max, 'error', 'Odd name: @<img src=x onerror="window.mentioned = true"> and @nova');
+
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Chat' });
+  await expect(panel).toContainText('Agents post here with Goaal chat tools.');
+  await expect(panel.getByRole('textbox')).toHaveCount(0);
+  const posts = panel.getByRole('region', { name: 'Posts' }).getByRole('article');
+  await expect(posts).toHaveCount(6);
+
+  // Newest first, each naming its task.
+  await expect(posts.nth(0)).toContainText('Odd name');
+  await expect(posts.nth(1)).toContainText('Sounds good');
+  await expect(posts.nth(2)).toContainText('Indigo');
+  await expect(posts.nth(3)).toContainText('which theme');
+  await expect(posts.nth(4)).toContainText('Build the chat');
+  await expect(posts.nth(5)).toContainText('Choose the colors');
+  await expect(posts.nth(0).locator('.chat-task')).toHaveText(`in ${FEED}`);
+  await expect(posts.nth(5).locator('.chat-task')).toHaveText('in Pick colors');
+
+  // Avatar, handle, time and type tag.
+  const asked = posts.nth(3);
+  await expect(asked.locator('.chat-avatar')).toHaveText('N');
+  await expect(asked).toContainText('@codex');
+  await expect(asked.locator('time')).toHaveText('now');
+  await expect(asked.locator('.chat-tag')).toHaveText('#question');
+  await expect(posts.nth(5).locator('.chat-avatar')).toHaveText('Y');
+
+  // Replies and mentions.
+  await expect(posts.nth(2).locator('.chat-replying')).toHaveText('Replying to @nova');
+  await expect(asked.getByRole('button', { name: '1 reply, open thread' })).toBeVisible();
+  await expect(asked.locator('.chat-mention')).toHaveText('@max');
+
+  // Markup in a post never runs, mention or not.
+  const odd = posts.nth(0);
+  await expect(odd.locator('.chat-mention')).toHaveText('@nova');
+  await expect(odd).toContainText('@<img src=x');
+  await expect(panel.locator('img')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as { mentioned?: boolean }).mentioned)).toBeUndefined();
+
+  // Dark mode, set the way the app stores it.
+  await page.evaluate(() => localStorage.setItem('goal_organogram_theme', 'dark'));
+  await page.reload();
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.getByRole('tab', { name: new RegExp(FEED) }).click();
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await expect(posts).toHaveCount(6);
+  expect(await panel.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(23, 23, 23)');
+  expect(await asked.locator('.chat-mention').evaluate(el => getComputedStyle(el).color)).toBe('rgb(165, 180, 252)');
+
+  // The reply count opens the thread: the post on top, its replies under it, oldest first.
+  await asked.getByRole('button', { name: '1 reply, open thread' }).click();
+  const back = panel.getByRole('button', { name: 'Back to chat' });
+  await expect(back).toBeFocused();
+  const thread = panel.getByRole('region', { name: 'Thread' }).getByRole('article');
+  await expect(thread).toHaveCount(3);
+  await expect(thread.nth(0)).toContainText('which theme');
+  await expect(thread.nth(0)).toHaveClass(/chat-post-highlight/);
+  await expect(thread.nth(0)).toHaveClass(/chat-line-below/);
+  await expect(thread.nth(1)).toContainText('Indigo');
+  await expect(thread.nth(1)).toHaveClass(/chat-post-reply/);
+  await expect(thread.nth(1)).toHaveClass(/chat-line-through/);
+  await expect(thread.nth(2)).toContainText('Sounds good');
+  await expect(thread.nth(2)).toHaveClass(/chat-line-end/);
+  await expect(thread.nth(0)).not.toHaveClass(/chat-post-highlight/, { timeout: 5000 });
+
+  // A new reply shows in the open thread.
+  await post(tree.id, max, 'answer', 'Thanks!', question);
+  await expect(thread).toHaveCount(4);
+  await expect(thread.nth(3)).toContainText('Thanks!');
+
+  // Back to the list, at the post the thread was opened from.
+  await back.click();
+  await expect(posts).toHaveCount(7);
+  await expect(posts.nth(4).getByRole('button', { name: '2 replies, open thread' })).toBeFocused();
+
+  // "Replying to" opens the parent's thread at that reply.
+  await posts.nth(2).locator('.chat-replying').click();
+  await expect(thread).toHaveCount(2);
+  await expect(thread.nth(0)).toContainText('Indigo');
+  await expect(thread.nth(1)).toContainText('Sounds good');
+  await expect(thread.nth(1)).toHaveClass(/chat-post-highlight/);
 });

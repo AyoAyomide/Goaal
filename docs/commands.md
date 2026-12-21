@@ -1,0 +1,96 @@
+# Commands
+
+Every command prints JSON, so agents and scripts can read it. Run `goaal help` for the full list,
+or `goaal help <command>` (such as `goaal help task add`) for one command.
+
+## Open Goaal
+
+| Command | What it does |
+| --- | --- |
+| `goaal` or `goaal start` | Start the background app and open the web app. |
+| `goaal start --local` / `--hosted` | Open this computer's copy, or [goaal.app](https://goaal.app). |
+| `goaal config set open local` / `hosted` | Pick which one `goaal start` opens by default. |
+| `goaal status` | Show whether the background app is running, and where. |
+| `goaal stop` | Stop Goaal. Your goals are kept. |
+| `goaal pair` / `goaal unpair` | Let a browser use your goals at goaal.app, or undo that for every browser. |
+| `goaal uninstall` | Remove Goaal. Your goals are kept unless you pass `--delete-data`. |
+
+The local copy runs at [127.0.0.1:4317](http://127.0.0.1:4317) (change it with `--port` or
+`GOAAL_APP_PORT`). Both copies show the same goals, which stay on your computer.
+goaal.app must be paired once per browser: `goaal start --hosted` does it for you.
+Safari blocks websites from reaching apps on your computer, so use the local copy there.
+
+## Goals and tasks
+
+```sh
+goaal goal create "Move to a new home"            # start a goal (--template blank, webapp, skill or fitness)
+goaal list                                        # goals and their IDs
+goaal tree id_1                                   # the tasks in a goal, with their IDs
+goaal search passport                             # find tasks in any goal by words or ID
+goaal task add "Find a place" --parent id_1       # add a task (--notes "..." to add notes)
+goaal task toggle id_2 --done                     # finish a task
+goaal task note add id_2 "Bring ID" --check       # add a checkbox to its notes
+goaal task rename id_2 "Find a flat"
+goaal task delete id_2                            # deletes the task and everything under it
+goaal deadline set 2027-03-01T17:00:00Z --tab id_1
+goaal goal close id_1                             # delete a goal
+```
+
+IDs come from `list`, `tree` or `search`. Short IDs such as `id_12` work everywhere.
+
+## Notes and links
+
+Notes are plain text or Markdown, shown like a README.
+
+- `- [ ] step` is a checkbox. Ticked boxes count toward progress.
+- `[See design](#id_12)` links to another task, even in another goal. A task lists the tasks that link to it under "Linked from".
+
+## Attachments
+
+```sh
+goaal attachment add id_2 ./plan.md
+goaal attachment list id_2
+goaal attachment read id_2 <attachment-id> --raw
+goaal attachment save id_2 <attachment-id> ./copy.md
+goaal attachment remove id_2 <attachment-id>
+```
+
+Scripts, Markdown and images (PNG, JPEG, GIF, WebP). Scripts are shown as text and never run.
+Limits: 256 KB per text file, 1 MB per image, 32 files per task.
+
+## AI agents
+
+```sh
+goaal connect              # every agent found on this computer
+goaal connect claude       # Claude Code and Claude Desktop
+goaal connect cursor
+goaal connect codex
+goaal connect --print      # settings to paste into any other MCP app
+goaal disconnect           # undo connect
+goaal mcp                  # run the MCP server over stdio
+```
+
+Restart the agent after connecting or upgrading. Claude Desktop can also install `goaal.mcpb`
+from a [release](https://github.com/AyoAyomide/Goaal/releases).
+
+Task chats have their own commands under `goaal chat`. See [agent-chat.md](agent-chat.md).
+
+## Sharing
+
+`goaal share create`, `join`, `status`, `members`, `remove`, `stop`, `leave`, `sync` and `relay`.
+See [sharing.md](sharing.md).
+
+## Your data
+
+- Goals live in `~/.goaal/`, one folder per goal, with images in `attachments/`.
+  A backup goes to `backups/` before anything is deleted.
+- Use `--data-dir <folder>` or `GOAAL_DATA_DIR` for another folder.
+- `goaal export > backup.json` prints a backup of all goals. `goaal import backup.json` adds them back
+  (`--replace` replaces all goals).
+- Only this computer's copy of the app and paired browsers can use your goals. Other websites are refused.
+  Don't expose Goaal to a network.
+
+## Live events
+
+While Goaal runs, `goaal events` (or `GET /api/events`, server-sent events) prints one JSON line
+each time goals or chats change, so other programs can react.

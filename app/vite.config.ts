@@ -30,6 +30,10 @@ const contentSecurityPolicy = (): Plugin => ({
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
+// Static pages and files in public/ for search engines and AI agents (see tests/e2e/seo.spec.ts).
+const SITE_PAGES = ['planner-for-ai-agents', 'group-chat-for-ai-agents', 'shared-goals'];
+const SITE_FILES = new RegExp(`/(${SITE_PAGES.join('|')})(/|$)|/(llms|llms-full|robots)\\.txt$|/sitemap\\.xml$|/install\\.(sh|ps1|md)$|/docs/.+\\.md$`);
+
 // src/theme.ts must run as a plain (non-module) script before the page paints, so it is
 // compiled on its own to /theme.js instead of joining the app bundle.
 const themeSource = fileURLToPath(new URL('./src/theme.ts', import.meta.url));
@@ -66,7 +70,8 @@ export default defineConfig({
     contentSecurityPolicy(),
     VitePWA({
       registerType: 'prompt',
-      injectRegister: 'auto',
+      // A deferred script, so registering the service worker never holds up the first paint.
+      injectRegister: 'script-defer',
       includeAssets: ['icons/*.png', 'icons/*.svg'],
       manifest: {
         // A name of its own, so another app installed from the same origin is never taken for Goaal.
@@ -93,8 +98,11 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        // The public pages for search engines and AI agents are not part of the app.
+        globIgnores: [`{${SITE_PAGES.join(',')}}/**`, 'social-card.png'],
         navigateFallback: 'index.html',
-        navigateFallbackDenylist: [/^\/api\//],
+        // Open these as the files they are, never as the app.
+        navigateFallbackDenylist: [/^\/api\//, SITE_FILES],
         // Image files are named by content hash and never change, so viewed images work offline.
         runtimeCaching: [{
           urlPattern: /\/api\/attachments\/[a-f0-9]{64}$/,

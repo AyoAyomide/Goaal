@@ -2,11 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { resolveNodeId } from '../../app/src/short-ids.ts';
+import { FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
 import { AGENT_NAME_PATTERN, agentSessionId, parseAgentId, PROVIDER_PATTERN } from '../../app/src/agent-identity.ts';
 import { fromRoot } from './paths.ts';
 import { identifier, isTerminal, text, statusSchema, contextSchema, checkpointInput } from './chat-schema.ts';
 import type { ChatMessage, ChatThread, CheckpointInput } from './chat-schema.ts';
 import type { ChatRepository } from './chat-repository.ts';
+import { agentSkills, missingSkills, needsInput, ON_CALL_LIMITS, rememberSkills, setTaskNeeds, skillsInput, splitSkills, taskNeeds } from './chat-team.ts';
+import type { Team } from './chat-team.ts';
+import { inbox, onCall, setSkills } from './chat-on-call.ts';
 import type { GoalNode, Workspace } from '../../app/src/types.ts';
 
 export const CLAIM_SECONDS = 120;
@@ -19,44 +23,67 @@ const identity = {
   providerHandle: z.string().regex(PROVIDER_PATTERN, 'Use lowercase letters, digits and dashes, such as claude.').describe('The AI provider you run on, in lowercase: claude, codex, gemini.'),
   agentName: z.string().regex(AGENT_NAME_PATTERN, 'Use up to 40 letters, digits, spaces, dots, dashes or underscores, such as max.').describe('Your own name, such as max. Use the name the user gave you, and keep it for the whole task.'),
 };
+const nextAgent = z.string().trim().regex(/^@?[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/, 'Use an agent name, such as max or @max.');
+const goalId = identifier.describe('Goal ID (tabId) from list_goals, or the short ID (id_N) of any task in it.');
 const owner = { ...reference, ...revision, agentId, leaseId: identifier.describe('Lease ID returned when this agent claimed the task.') };
-const user = { ...reference, ...revision, userId: identifier, reason: text };
+const user = { ...reference, ...revision, userId: identifier.describe('ID of the user who asked.'), reason: text.describe("Why, in the user's words.") };
 const definition = <Fields extends z.ZodRawShape>(description: string, fields: Fields, readOnly = false, destructive = false) => ({
   description, schema: z.object(fields).strict(), readOnly, destructive,
 });
 
 export const CHAT_TOOLS = {
-  goaal_chat_get_protocol: definition('Read instructions for chats, claims, checkpoints, and resuming work. Start here.', {}, true),
-  goaal_chat_list_threads: definition('List task chats, each with its own revision, status, owner, and next step. Chats of deleted goals are marked deleted and are read-only.', { status: statusSchema.optional() }, true),
-  goaal_chat_get_thread: definition('Read the entire conversation, linked task, current revision, unread messages, and checkpoint draft. Does not claim or start work.', reference, true),
-  goaal_chat_create_thread: definition('Create one chat for an existing task from an authorized user request.', {
+  goaal_chat_get_protocol: definition('Start here for task chats. Returns how chats, claims, checkpoints, handoffs and resuming work, plus a quickStart example of the usual calls.', {}, true),
+  goaal_chat_list_threads: definition('List task chats, each with its own revision, status, owner, next step, and needed skills. missingSkills lists needed skills that no agent in the chat or on call has; such a task waits. Chats of deleted goals are marked deleted and are read-only.', { status: statusSchema.optional() }, true),
+  goaal_chat_get_thread: definition('Read the entire conversation, linked task, current revision, unread messages, checkpoint draft, needed skills and missingSkills. Does not claim or start work.', reference, true),
+  goaal_chat_create_thread: definition('Create the chat for an existing task, from a request the user made. A task has at most one chat.', {
     ...reference, ...optionalRevision, userId: identifier, request: text, acceptanceCriteria: z.array(text).min(1),
     constraints: z.array(text).default([]), context: contextSchema.omit({ dataDirectory: true }).optional(),
+    needs: needsInput.optional(),
   }),
-  goaal_chat_join: definition('Join a chat to talk in it, without taking over its task. Identify yourself with providerHandle and agentName, then post with append_message as the returned agentId. Any number of agents can be in a chat at once.', {
-    ...reference, ...identity,
+  goaal_chat_join: definition('Join a chat to talk in it, without taking over its task. Identify yourself with providerHandle and agentName, and list your skills, then post with append_message as the returned agentId. Any number of agents can be in a chat at once.', {
+    ...reference, ...identity, skills: skillsInput.optional(),
   }),
-  goaal_chat_append_message: definition('Post a message as a user, or as an agent that joined or claimed this chat. Several agents can post at once; no lease or revision is needed. For a tool message, also give your agentId. Reuse clientRequestId only for identical retries.', {
+  goaal_chat_append_message: definition('Post a message as a user, or as an agent that joined or claimed this chat. Several agents can post at once; no lease or revision is needed. For a tool message, also give your agentId. When you answer an earlier post, set replyTo to its id. Write @name, with the agentName of another agent, to address them. Reuse clientRequestId only for identical retries.', {
     ...reference, ...optionalRevision, authorId: identifier, authorKind: z.enum(['user', 'agent', 'tool']),
     clientRequestId: identifier, body: text, type: z.enum(['progress', 'decision', 'question', 'answer', 'error']).default('progress'),
-    replyTo: identifier.nullable().default(null), agentId: identifier.optional(), leaseId: identifier.optional().describe('Not needed; ignored.'),
+    replyTo: identifier.nullable().default(null).describe('The id of the message this post answers, from goaal_chat_get_thread. Null for a new topic.'), agentId: identifier.optional(), leaseId: identifier.optional().describe('Not needed; ignored.'),
   }),
-  goaal_chat_claim_task: definition('Start or resume an authorized ready task, or recover an expired claim. Identify yourself with providerHandle and agentName; use the returned agentId and thread.lease.id in every later call. If you joined this chat first, also pass that agentId to keep it. Returns all messages and the last handoff. Renew every 30 seconds. Does not launch an agent process.', {
-    ...reference, ...revision, ...identity, agentId: agentId.optional(),
+  goaal_chat_claim_task: definition('Start or resume an authorized ready task, or recover an expired claim. Identify yourself with providerHandle and agentName; use the returned agentId and thread.lease.id in every later call. If you joined this chat first, also pass that agentId to keep it. Returns all messages and the last handoff. Renew every 30 seconds with goaal_chat_renew_claim. Refused when the task needs a skill you did not list. Does not launch an agent process.', {
+    ...reference, ...revision, ...identity, agentId: agentId.optional(), skills: skillsInput.optional(),
   }),
-  goaal_chat_renew_claim: definition('Renew the current agent lease for 120 seconds. Reread on revision conflicts.', owner),
+  goaal_chat_renew_claim: definition('Keep your claim: renew your lease for 120 seconds. On a revision conflict, call goaal_chat_get_thread and retry.', owner),
   goaal_chat_save_checkpoint: definition('Save progress with a precise next step. throughMessageId is the last message you have read; later ones stay unread.', {
     ...owner, checkpoint: checkpointInput, context: contextSchema.omit({ dataDirectory: true }).optional(),
   }),
-  goaal_chat_release_task: definition('Hand work to another agent: atomically save a checkpoint and release ownership. Use blocked if something must be resolved first.', {
+  goaal_chat_release_task: definition('Hand the task to another agent: save a checkpoint and release your claim in one step. Use status blocked if something must be fixed first. Before you hand off, read the on-call list (goaal_chat_on_call action list). Set needs to the skills the next step needs, and nextAgent to name who should take it; the handoff message names them.', {
     ...owner, checkpoint: checkpointInput, status: z.enum(['ready', 'blocked']).default('ready'),
     context: contextSchema.omit({ dataDirectory: true }).optional(),
+    needs: needsInput.optional().describe('Skills the next step needs. Leave out to keep the current ones; pass [] to clear them.'),
+    nextAgent: nextAgent.optional().describe(`Name of the agent who should take the next step, such as max. For the first ${ON_CALL_LIMITS.nextAgentWaitMinutes} minutes only they are offered the task in their inbox; then any agent with the needed skills is.`),
   }),
-  goaal_chat_pause_task: definition('Record an explicit user pause request and revoke any agent lease.', user),
-  goaal_chat_resume_task: definition('Record user authorization to unblock or unpause a task. Returns it to ready; an agent must then claim it.', user),
-  goaal_chat_cancel_task: definition('Record an explicit user cancellation and revoke any agent lease. Keeps history.', user, false, true),
-  goaal_chat_complete_task: definition('Finish the chat with passed evidence for every acceptance criterion and no remaining blockers, uncertain operations, or unread user messages. Does not toggle Goaal task descendants.', {
+  goaal_chat_pause_task: definition('Pause a task because the user asked. Revokes any agent lease.', user),
+  goaal_chat_resume_task: definition('Unpause or unblock a task because the user asked. Sets it to ready; an agent must then claim it.', user),
+  goaal_chat_cancel_task: definition('Cancel a task because the user asked. Revokes any agent lease and keeps the history.', user, false, true),
+  goaal_chat_complete_task: definition('Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. Does not tick the task in its goal: use toggle_task for that.', {
     ...owner, checkpoint: checkpointInput,
+  }),
+  goaal_chat_set_skills: definition('Update the skills you listed when you joined, claimed or went on call. List only skills you can use in this session.', {
+    agentId, skills: skillsInput, goalId: goalId.optional().describe('Leave out to update every goal that knows you.'),
+  }),
+  goaal_chat_on_call: definition(`Go on call for a goal, so you pick up work while the user is away. action start: go on call (returns your agentId); check: check in (same as goaal_chat_inbox); leave: stop; list: see who is on call. You keep your own schedule with your host's tools. Limits: up to ${ON_CALL_LIMITS.maxHours} hours, at most one check every ${ON_CALL_LIMITS.minCheckMinutes} minutes.`, {
+    action: z.enum(['start', 'check', 'leave', 'list']),
+    goalId: goalId.optional().describe('Needed for start and list. For check and leave, leave out to cover every goal you are on call for.'),
+    agentId: agentId.optional().describe('Your agent ID. Needed for check and leave. For start, pass it to keep the ID you got from join or claim.'),
+    providerHandle: identity.providerHandle.optional().describe('Needed for start. The AI provider you run on, such as claude.'),
+    agentName: identity.agentName.optional().describe('Needed for start. Your own name, such as max.'),
+    skills: skillsInput.optional(),
+    intervalMinutes: z.number().int().min(ON_CALL_LIMITS.minCheckMinutes).max(ON_CALL_LIMITS.maxIntervalMinutes).optional().describe(`How often you will check, in minutes. Default ${ON_CALL_LIMITS.defaultIntervalMinutes}.`),
+    hours: z.number().positive().max(ON_CALL_LIMITS.maxHours).optional().describe(`How long to stay on call. Default ${ON_CALL_LIMITS.defaultHours}, at most ${ON_CALL_LIMITS.maxHours}.`),
+    wakeMethod: z.string().trim().min(1).max(300).optional().describe('How you wake up, in your own words, such as "cron every 15 minutes".'),
+    taskId: identifier.optional().describe('Set when you are on call for one task only. A user pause or cancel of it ends your on-call.'),
+  }),
+  goaal_chat_inbox: definition('Cheap check for on-call agents: ready tasks you may claim (your skills match), posts that @mention you, and handoffs to you, since your last check. Returns a short "nothing new" answer when empty. Counts as an on-call check-in. A result is a signal to look, not permission to act.', {
+    agentId, goalId: goalId.optional().describe('Leave out to check every goal you are on call for.'),
   }),
 };
 
@@ -90,7 +117,7 @@ function findTask(workspace: Workspace | null, id: string): TaskLookup {
   return { exists: false };
 }
 
-async function view(repository: ChatRepository, thread: ChatThread) {
+async function view(repository: ChatRepository, thread: ChatThread, team: Team) {
   const { workspace } = await repository.workspace.read();
   const task = findTask(workspace, thread.taskId);
   const leaseExpired = Boolean(thread.lease && Date.parse(thread.lease.expiresAt) <= repository.now());
@@ -100,12 +127,14 @@ async function view(repository: ChatRepository, thread: ChatThread) {
   return {
     revision: thread.revision, thread, task, leaseExpired, claimable: task.exists && (thread.status === 'ready' || (thread.status === 'in_progress' && leaseExpired)),
     latestMessageId, unreadMessages: thread.messages.slice(index + 1),
+    needs: taskNeeds(team, thread.taskId)?.needs ?? [], nextAgent: taskNeeds(team, thread.taskId)?.nextAgent ?? null,
+    missingSkills: missingSkills(team, thread, repository.now()),
     checkpointDraft: { ...thread.checkpoint, throughMessageId: latestMessageId },
   };
 }
 
 function append(thread: Pick<ChatThread, 'messages' | 'updatedAt'>, { author, type, body, replyTo = null, clientRequestId = randomUUID() }: NewMessage, time: string): ChatMessage {
-  if (replyTo && !thread.messages.some(message => message.id === replyTo)) throw new Error('Reply message not found in this chat.');
+  if (replyTo && !thread.messages.some(message => message.id === replyTo)) throw new Error('Reply message not found in this chat. Call goaal_chat_get_thread to see its message ids.');
   const message: ChatMessage = { id: `msg_${randomUUID()}`, clientRequestId, sequence: thread.messages.length + 1, author, type, createdAt: time, replyTo, body };
   thread.messages.push(message);
   thread.updatedAt = time;
@@ -115,14 +144,14 @@ function append(thread: Pick<ChatThread, 'messages' | 'updatedAt'>, { author, ty
 function requireOwner(repository: ChatRepository, thread: ChatThread, args: { agentId?: string; leaseId?: string }): NonNullable<ChatThread['lease']> {
   if (thread.status !== 'in_progress' || !thread.lease || thread.lease.agentId !== args.agentId ||
       thread.lease.id !== args.leaseId || Date.parse(thread.lease.expiresAt) <= repository.now()) {
-    throw new Error('A current matching agent lease is required. Read the chat and claim it before continuing.');
+    throw new Error('You need a current lease for this task. Call goaal_chat_get_thread, then goaal_chat_claim_task, before you continue.');
   }
   return thread.lease;
 }
 
 function requireRevision(thread: ChatThread, expected: number | undefined): void {
   if (thread.revision !== expected) {
-    throw new Error(`Chat revision conflict: expected ${expected}, current ${thread.revision}. Read the chat again before retrying.`);
+    throw new Error(`Chat revision conflict: expected ${expected}, current ${thread.revision}. Call goaal_chat_get_thread for the current revision, then retry.`);
   }
 }
 
@@ -139,7 +168,7 @@ function addAgent(thread: ChatThread, provider: string, name: string, time: stri
   return id;
 }
 
-function saveCheckpoint(thread: ChatThread, checkpoint: CheckpointInput, time: string, author: ChatMessage['author'], type: ChatMessage['type']): ChatMessage {
+function saveCheckpoint(thread: ChatThread, checkpoint: CheckpointInput, time: string, author: ChatMessage['author'], type: ChatMessage['type'], note = ''): ChatMessage {
   const position = (id: string): number => thread.messages.findIndex(message => message.id === id);
   const read = position(checkpoint.throughMessageId);
   if (read < 0) throw new Error('Checkpoint throughMessageId is not a message in this chat. Use the last message you have read.');
@@ -148,7 +177,8 @@ function saveCheckpoint(thread: ChatThread, checkpoint: CheckpointInput, time: s
   if (type === 'completion' && unread.some(message => message.author.kind === 'user')) {
     throw new Error('Unread user messages: read the chat before completing it.');
   }
-  const message = append(thread, { author, type, body: checkpoint.summary }, time);
+  const body = note ? `${checkpoint.summary.slice(0, 20000 - note.length - 1)} ${note}` : checkpoint.summary;
+  const message = append(thread, { author, type, body }, time);
   // With nothing unread in between, the checkpoint also covers its own message.
   thread.checkpoint = { ...checkpoint, throughMessageId: unread.length ? checkpoint.throughMessageId : message.id, updatedAt: time };
   return message;
@@ -170,20 +200,28 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
       id: thread.id, taskId: thread.taskId, goalId: thread.goalId, title: thread.title, status: thread.status, revision: thread.revision,
       owner: thread.lease?.agentId || null, leaseExpired: Boolean(thread.lease && Date.parse(thread.lease.expiresAt) <= repository.now()),
       taskExists: findTask(workspace, thread.taskId).exists, ...(thread.deleted ? { deleted: true } : {}), nextStep: thread.checkpoint.nextStep,
+      needs: taskNeeds(thread.team, thread.taskId)?.needs ?? [], nextAgent: taskNeeds(thread.team, thread.taskId)?.nextAgent ?? null,
+      missingSkills: missingSkills(thread.team, thread, repository.now()),
       messageCount: thread.messages.length, updatedAt: thread.updatedAt,
     })) };
   }
-  if (name === 'goaal_chat_get_thread') return view(repository, await repository.readThread(await repository.find(args.taskId!)));
+  if (name === 'goaal_chat_get_thread') {
+    const place = await repository.find(args.taskId!);
+    return view(repository, await repository.readThread(place), await repository.readPlaceTeam(place));
+  }
+  if (name === 'goaal_chat_inbox') return inbox(repository, args);
+  if (name === 'goaal_chat_on_call') return onCall(repository, args);
+  if (name === 'goaal_chat_set_skills') return setSkills(repository, args);
 
   const now = repository.now();
   if (name === 'goaal_chat_create_thread') {
     const { workspace } = await repository.workspace.read();
-    const taskId = resolveNodeId(workspace ?? { tabs: [] }, args.taskId!);
+    const taskId = withTaskHint(() => resolveNodeId(workspace ?? { tabs: [] }, args.taskId!));
     const task = findTask(workspace, taskId);
-    if (!task.exists) throw new Error(`Task not found: ${args.taskId}`);
+    if (!task.exists) throw new Error(`Task not found: ${args.taskId}. ${FIND_TASK_HINT}`);
     if (new Set(args.acceptanceCriteria).size !== args.acceptanceCriteria!.length) throw new Error('Acceptance criteria must be unique.');
-    return repository.change(task.goalId, async (threads, earlier) => {
-      if (threads.some(thread => thread.taskId === taskId)) throw new Error('This task already has a chat. Read it instead of creating another.');
+    return repository.change(task.goalId, async (threads, earlier, team) => {
+      if (threads.some(thread => thread.taskId === taskId)) throw new Error('This task already has a chat. Call goaal_chat_get_thread to read it instead of creating another.');
       const time = new Date(now).toISOString();
       const draft = { messages: earlier(taskId), updatedAt: time };
       const message = append(draft, { author: { kind: 'user', id: args.userId! }, type: 'request', body: args.request! }, time);
@@ -195,13 +233,14 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
         checkpoint: { throughMessageId: message.id, summary: 'Request recorded; work has not started.', completedSteps: [], nextStep: 'Read the request, inspect the linked task, and begin the first step.', blockers: [], decisions: [], checks: [], artifacts: [], pendingOperations: [], updatedAt: time },
       };
       threads.push(thread);
-      return view(repository, thread);
+      if (args.needs?.length) setTaskNeeds(team, taskId, [...new Set(args.needs)], null, time);
+      return view(repository, thread, team);
     });
   }
 
   const place = await repository.find(args.taskId!);
   if (place.deleted) throw new Error('This goal was deleted. Its chats are kept in the deleted folder but can no longer be changed.');
-  return repository.change(place.goalId, async threads => {
+  return repository.change(place.goalId, async (threads, _earlier, team) => {
     const thread = threads.find(item => item.taskId === place.taskId);
     if (!thread) throw new Error('This chat is no longer in its goal. Read the chats again.');
     // Taken under the lock, so message times follow their order.
@@ -209,8 +248,10 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
     const time = new Date(now).toISOString();
     let message: ChatMessage | undefined;
     if (name === 'goaal_chat_join') {
+      const said = args.skills ? splitSkills(args.skills) : null;
       const agentId = addAgent(thread, args.providerHandle!, args.agentName!, time);
-      return { agentId, ...await view(repository, thread) };
+      if (said) rememberSkills(team, { id: agentId, provider: args.providerHandle!, name: args.agentName!, ...said }, time);
+      return { agentId, ...await view(repository, thread, team) };
     }
     if (name === 'goaal_chat_append_message') {
       const earlier = thread.messages.find(item => item.author.kind === args.authorKind && item.author.id === args.authorId && item.clientRequestId === args.clientRequestId);
@@ -218,14 +259,14 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
         if (earlier.body !== args.body || earlier.type !== args.type || earlier.replyTo !== args.replyTo) {
           throw new Error('clientRequestId was already used with different message content.');
         }
-        return { replayed: true, ...await view(repository, thread), message: earlier };
+        return { replayed: true, ...await view(repository, thread, team), message: earlier };
       }
       if (args.authorKind !== 'user') requireJoined(thread, args.authorKind === 'agent' ? args.authorId : args.agentId);
       message = append(thread, {
         author: { kind: args.authorKind!, id: args.authorId! }, type: args.type!,
         body: args.body!, replyTo: args.replyTo, clientRequestId: args.clientRequestId,
       }, time);
-      return { ...await view(repository, thread), message };
+      return { ...await view(repository, thread, team), message };
     }
     if (name === 'goaal_chat_renew_claim') {
       const lease = requireOwner(repository, thread, args);
@@ -233,21 +274,31 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
       // Not a change of state: the revision stays, so it never gets in anyone's way.
       lease.heartbeatAt = time;
       lease.expiresAt = new Date(now + CLAIM_SECONDS * 1000).toISOString();
-      return view(repository, thread);
+      return view(repository, thread, team);
     }
 
     requireRevision(thread, args.expectedRevision);
     let agentId: string | undefined;
     if (name === 'goaal_chat_claim_task') {
-      const current = await view(repository, thread);
+      const current = await view(repository, thread, team);
       if (!current.task.exists) throw new Error('The linked task was deleted. Chat history is preserved, but this task cannot be claimed.');
-      if (!current.claimable) throw new Error(`Task cannot be claimed: ${thread.status}${thread.lease ? `, owned by ${thread.lease.agentId}` : ''}. Read its messages and status.`);
+      if (!current.claimable) throw new Error(`Task cannot be claimed: ${thread.status}${thread.lease ? `, owned by ${thread.lease.agentId}` : ''}. Call goaal_chat_get_thread to see its messages and status.`);
+      const said = args.skills ? splitSkills(args.skills) : null;
+      const known = args.agentId ? agentSkills(team, args.agentId) : null;
       if (args.agentId) {
-        requireJoined(thread, args.agentId);
         const joined = parseAgentId(args.agentId);
         if (joined?.provider !== args.providerHandle || joined?.name !== args.agentName) throw new Error('That agentId belongs to another agent. Leave it out to get your own.');
+        // An ID from going on call in this goal also counts as joined.
+        if (!known) requireJoined(thread, args.agentId);
+      }
+      const skills = (said ?? known)?.skills ?? [];
+      const lacking = (taskNeeds(team, thread.taskId)?.needs ?? []).filter(skill => !skills.includes(skill));
+      if (lacking.length) {
+        throw new Error(`This task needs skills you did not list: ${lacking.join(', ')}. Leave it for an agent that has them. If you can use them in this session, pass skills to goaal_chat_claim_task or call goaal_chat_set_skills.`);
       }
       agentId = args.agentId ?? addAgent(thread, args.providerHandle!, args.agentName!, time);
+      if (!thread.agents.some(agent => agent.id === agentId)) thread.agents.push({ id: agentId, joinedAt: time });
+      if (said) rememberSkills(team, { id: agentId, provider: args.providerHandle!, name: args.agentName!, ...said }, time);
       thread.status = 'in_progress';
       thread.lease = { id: `lease_${randomUUID()}`, agentId, heartbeatAt: time, expiresAt: new Date(now + CLAIM_SECONDS * 1000).toISOString() };
       message = append(thread, { author: { kind: 'agent', id: agentId }, type: 'progress', body: current.leaseExpired ? 'Recovered an expired claim. Review uncertain operations before repeating any actions.' : 'Claimed this task. Read the checkpoint and newer messages before starting.' }, time);
@@ -258,6 +309,8 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
       thread.lease = null;
       message = append(thread, { author: { kind: 'user', id: args.userId! }, type: 'decision', body: `${thread.status}: ${args.reason}` }, time);
       if (thread.status === 'cancelled') thread.checkpoint.nextStep = null;
+      // Agents on call for this task only stop when the user pauses or cancels it.
+      if (thread.status !== 'ready') team.onCall = team.onCall.filter(entry => entry.taskId !== thread.taskId);
       if (thread.status === 'ready') thread.checkpoint.blockers = [];
     } else {
       requireOwner(repository, thread, args);
@@ -268,12 +321,19 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
           throw new Error('Completion requires no next step, blockers, or unfinished operations.');
         }
         if (checkpoint.checks.some(check => check.result !== 'passed') || thread.request.acceptanceCriteria.some(criterion => !checkpoint.checks.some(check => check.name === criterion && check.result === 'passed'))) {
-          throw new Error('Each acceptance criterion needs a matching passed check with evidence; all recorded checks must pass.');
+          throw new Error('Each acceptance criterion needs a passed check with evidence, named with the exact text of the criterion. All recorded checks must pass. Call goaal_chat_get_thread to see the criteria.');
         }
       } else if (!checkpoint.nextStep) throw new Error('A checkpoint needs a concrete next step.');
       if (name === 'goaal_chat_release_task' && args.status === 'blocked' && !checkpoint.blockers.length) throw new Error('A blocked handoff must explain its blockers.');
       if (name === 'goaal_chat_release_task' && args.status === 'ready' && checkpoint.blockers.length) throw new Error('Resolve blockers or hand off with status blocked.');
-      message = saveCheckpoint(thread, checkpoint, time, { kind: 'agent', id: args.agentId! }, finishing ? 'completion' : name === 'goaal_chat_release_task' ? 'handoff' : 'progress');
+      let note = '';
+      if (name === 'goaal_chat_release_task') {
+        const needs = args.needs ? [...new Set(args.needs)] : taskNeeds(team, thread.taskId)?.needs ?? [];
+        const next = args.nextAgent?.replace(/^@/, '') ?? null;
+        setTaskNeeds(team, thread.taskId, needs, next, time);
+        note = [next ? `Next: @${next}.` : '', needs.length ? `Needs: ${needs.join(', ')}.` : ''].filter(Boolean).join(' ');
+      }
+      message = saveCheckpoint(thread, checkpoint, time, { kind: 'agent', id: args.agentId! }, finishing ? 'completion' : name === 'goaal_chat_release_task' ? 'handoff' : 'progress', note);
       if (args.context) thread.context = { ...args.context, dataDirectory: repository.directory };
       if (finishing || name === 'goaal_chat_release_task') {
         thread.status = finishing ? 'done' : args.status!;
@@ -281,6 +341,6 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
       }
     }
     thread.revision++;
-    return { ...(agentId ? { agentId } : {}), ...await view(repository, thread), message };
+    return { ...(agentId ? { agentId } : {}), ...await view(repository, thread, team), message };
   });
 }

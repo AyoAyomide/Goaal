@@ -5,7 +5,6 @@
 import { apiFetch, apiUrl } from '../local-api.ts';
 import { attachmentFormat, attachmentBytes, createAttachment, imagePath, inlineImage, isStoredImage, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, storedImage, validAttachments, attachmentLoaded, ATTACHMENT_ACCEPT } from '../attachments.ts';
 import type { Attachment, GoalNode, Workspace } from '../types.ts';
-import '../styles/attachments.css';
 
 export { ATTACHMENT_ACCEPT, MAX_ATTACHMENTS, attachmentLoaded, validAttachments, isStoredImage, imagePath };
 

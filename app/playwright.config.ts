@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { TEST_DATA } from './tests/e2e/test-data.ts';
 
 const port = Number(process.env.PLAYWRIGHT_PORT || 4175);
 const baseURL = `http://localhost:${port}`;
@@ -7,6 +8,7 @@ export default defineConfig({
   testDir: './tests/e2e',
   testMatch: '**/*.spec.ts',
   workers: 1,
+  globalSetup: './tests/e2e/global-setup.ts',
   forbidOnly: Boolean(process.env.CI),
   use: {
     baseURL,
@@ -17,6 +19,6 @@ export default defineConfig({
     command: `npm run preview -- --port ${port} --strictPort`,
     url: baseURL,
     reuseExistingServer: false,
-    env: { GOAAL_DATA_DIR: '.test-data' }, // relative to where Playwright runs: the repo root
+    env: { GOAAL_DATA_DIR: TEST_DATA }, // relative to where Playwright runs: the repo root
   },
 });

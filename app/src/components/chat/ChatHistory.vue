@@ -1,69 +1,171 @@
 <!--
-  Chat history of the active goal (opened by #btn-chat on the map). A goal with several chats
-  lists them first. Not modal, so the map and goal tabs stay usable beside it; on phones it
-  fills the screen. Escape is handled in App.vue.
-  The only v-html here is renderMarkdown() output, which is sanitized.
+  The chat of the active goal (opened by #btn-chat on the map): the posts of its task chats,
+  newest first, like a social feed. A post's reply count opens its thread: the post on top and
+  its replies under it, oldest first. Read-only: agents post through the goaal_chat_* tools.
+  Not modal, so the map and goal tabs stay usable beside it; on phones it fills the screen.
+  Escape is handled in App.vue.
+  Agents that stated skills show them after their handle. A line under the header names the
+  agents on call (hidden when there are none), and a thread's top post lists the skills its task
+  needs, with a note when no agent in the chat has some of them.
+  Post bodies are renderMarkdown() output (sanitized), with mentions added on text nodes.
 -->
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import Button from 'primevue/button';
-import { ArrowLeft, ChevronRight, X } from '@lucide/vue';
-import { chat, closeChat, selectedThread, selectThread } from '../../app/chat.ts';
-import { parseAgentId } from '../../agent-identity.ts';
+import { ArrowLeft, BellRing, TriangleAlert, X } from '@lucide/vue';
+import { chat, closeChat, openThread } from '../../app/chat.ts';
 import { activeTab } from '../../app/store.ts';
+import { addMentions, agentNames, author, newestFirst, onCallDetail, orList, replyCounts, replyThread, skillsOf } from '../../chat-posts.ts';
 import type { ChatHistoryMessage, ChatHistoryThread } from '../../types.ts';
+import ChatPost from './ChatPost.vue';
 import '../../styles/attachments.css';
 
 const panel = ref<HTMLElement | null>(null);
 const scroller = ref<HTMLElement | null>(null);
-// Loaded on first use (see rich-text.ts); messages show as plain text until then.
+const backButton = ref<{ $el: HTMLElement } | null>(null);
+// Loaded on first use (see rich-text.ts); posts show as plain text until then.
 const renderMarkdown = shallowRef<((content: string) => string) | null>(null);
 
-const heading = computed(() => selectedThread.value?.title ?? activeTab.value.tree.title);
-const canGoBack = computed(() => selectedThread.value !== null && (chat.threads?.length ?? 0) > 1);
+// Relative times ("5m") move on while the panel is open.
+const now = ref(Date.now());
+let clock: ReturnType<typeof setInterval> | undefined;
+onBeforeUnmount(() => clearInterval(clock));
 
-// Messages never change once written, so each is rendered once.
+const posts = computed(() => newestFirst(chat.threads ?? []));
+// With one chat, every post belongs to it, so naming the task says nothing.
+const severalChats = computed(() => (chat.threads?.length ?? 0) > 1);
+
+// The open thread: its chat and its posts. A post that is gone (another goal) shows the list.
+const openChat = computed<ChatHistoryThread | null>(() => chat.postId
+  ? chat.threads?.find(thread => thread.messages.some(message => message.id === chat.postId)) ?? null
+  : null);
+const threadPosts = computed(() => openChat.value && chat.postId ? replyThread(openChat.value, chat.postId) : []);
+
+// Per chat: agent names (for mentions), reply counts, and messages by ID (for "Replying to").
+interface ChatInfo { names: string[]; replies: Map<string, number>; byId: Map<string, ChatHistoryMessage> }
+const info = computed(() => new Map<string, ChatInfo>((chat.threads ?? []).map(thread => [thread.id, {
+  names: agentNames(thread),
+  replies: replyCounts(thread),
+  byId: new Map(thread.messages.map(message => [message.id, message])),
+}])));
+
+// Messages never change once written, so each is rendered once (again if a new agent joins).
 const rendered = new Map<string, string>();
-function html(message: ChatHistoryMessage): string | null {
+function html(message: ChatHistoryMessage, thread: ChatHistoryThread): string | null {
   if (!renderMarkdown.value) return null;
-  let value = rendered.get(message.id);
-  if (value === undefined) rendered.set(message.id, value = renderMarkdown.value(message.body));
+  const names = info.value.get(thread.id)?.names ?? [];
+  const key = `${message.id}\n${names.join('\n')}`;
+  let value = rendered.get(key);
+  if (value === undefined) rendered.set(key, value = addMentions(renderMarkdown.value(message.body), names));
   return value;
 }
 
-const AUTHORS = { user: 'You', agent: 'Agent', tool: 'Tool' } as const;
-// Agents show the name and provider they signed in with; older messages just say Agent.
-const agent = (message: ChatHistoryMessage) => message.author.kind === 'agent' ? parseAgentId(message.author.id) : null;
-const words = (value: string): string => value.replace('_', ' ');
-const time = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const count = (thread: ChatHistoryThread): string => `${thread.messages.length} ${thread.messages.length === 1 ? 'message' : 'messages'}`;
+const skills = (message: ChatHistoryMessage, thread: ChatHistoryThread): string[] => skillsOf(message, thread, chat.onCall);
+// Older servers send none of these.
+const needs = computed(() => openChat.value?.needs ?? []);
+const missing = computed(() => openChat.value?.missingSkills ?? []);
+const onCall = computed(() => (chat.onCall ?? []).map(entry => ({
+  entry,
+  detail: onCallDetail(entry, now.value),
+  title: [`${entry.name} @${entry.provider}`, entry.skills?.length ? `Skills: ${entry.skills.join(', ')}` : '',
+    `On call until ${new Date(entry.endsAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`].filter(Boolean).join('\n'),
+})));
 
-function scrollToLatest(): void {
-  if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight;
+const replies = (message: ChatHistoryMessage, thread: ChatHistoryThread): number => info.value.get(thread.id)?.replies.get(message.id) ?? 0;
+function parent(message: ChatHistoryMessage, thread: ChatHistoryThread): ChatHistoryMessage | null {
+  return message.replyTo ? info.value.get(thread.id)?.byId.get(message.replyTo) ?? null : null;
+}
+function parentName(message: ChatHistoryMessage, thread: ChatHistoryThread): string | null {
+  const found = parent(message, thread);
+  return found ? author(found).name : null;
 }
 
-watch(() => chat.open, async open => {
+// "Replying to" opens the parent's thread, at this reply.
+function openParent(message: ChatHistoryMessage, thread: ChatHistoryThread): void {
+  const found = parent(message, thread);
+  if (found) open(found.id, message.id, message.id);
+}
+
+// The line joining a post to its replies in a thread.
+function line(index: number): 'below' | 'through' | 'end' | null {
+  const list = threadPosts.value;
+  const nextIsReply = list[index + 1]?.reply ?? false;
+  if (!list[index].reply) return nextIsReply ? 'below' : null;
+  return nextIsReply ? 'through' : 'end';
+}
+
+// The post a thread was opened from, to return to on Back, and where the list was.
+let openedFrom: string | null = null;
+let listScroll = 0;
+function open(postId: string, focusId: string, from: string): void {
+  if (!chat.postId) listScroll = scroller.value?.scrollTop ?? 0;
+  openedFrom = from;
+  openThread(postId, focusId);
+}
+async function back(): Promise<void> {
+  openThread(null);
+  await nextTick();
+  if (scroller.value) scroller.value.scrollTop = listScroll;
+  const post = openedFrom ? scroller.value?.querySelector<HTMLElement>(`[data-chat-message="${CSS.escape(openedFrom)}"] .chat-replies`) : null;
+  (post ?? panel.value)?.focus({ preventScroll: true });
+}
+
+// A focused post (the one a thread was opened at) stays marked for a moment.
+const highlightId = ref<string | null>(null);
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+function showPost(id: string): void {
+  const post = scroller.value?.querySelector<HTMLElement>(`[data-chat-message="${CSS.escape(id)}"]`);
+  if (!post) return;
+  if (id !== chat.postId) {
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    post.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+  }
+  highlightId.value = id;
+  clearTimeout(highlightTimer);
+  highlightTimer = setTimeout(() => { highlightId.value = null; }, 2000);
+}
+
+// Immediate: App.vue may mount this panel only when the chat first opens.
+watch(() => chat.open, async (open, wasOpen) => {
   if (open) {
     if (!renderMarkdown.value) {
       import('../../app/rich-text.ts').then(module => { renderMarkdown.value = module.renderMarkdown; }, () => { /* plain text stays */ });
     }
+    now.value = Date.now();
+    clock = setInterval(() => { now.value = Date.now(); }, 30_000);
     await nextTick();
     panel.value?.focus();
-  } else {
+  } else if (wasOpen) {
+    clearInterval(clock);
     rendered.clear();
     document.getElementById('btn-chat')?.focus();
   }
-});
+}, { immediate: true });
 
-// Open a chat at its latest message, and follow new ones unless the reader scrolled up.
+// The list opens at the top and stays there for new posts, unless the reader scrolled down:
+// then new posts above do not move what they are reading. A thread opens at its top post and
+// follows new replies at the end, unless the reader scrolled up.
 watch(
-  () => [selectedThread.value?.id, selectedThread.value?.messages.length, renderMarkdown.value] as const,
-  async ([id], [previousId]) => {
+  () => [chat.postId, posts.value.length, threadPosts.value.length, renderMarkdown.value] as const,
+  async ([postId], [previousId]) => {
     const el = scroller.value;
+    const atTop = !el || el.scrollTop < 80;
     const atEnd = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const fromBottom = el ? el.scrollHeight - el.scrollTop : 0;
     await nextTick();
-    if (!id) { if (previousId && scroller.value) scroller.value.scrollTop = 0; }
-    else if (id !== previousId || atEnd) scrollToLatest();
+    const list = scroller.value;
+    if (!list) return;
+    if (postId !== previousId) {
+      if (!postId) return;
+      list.scrollTop = 0;
+      (backButton.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true });
+      if (chat.focusId) showPost(chat.focusId);
+    } else if (!postId) {
+      list.scrollTop = atTop ? 0 : list.scrollHeight - fromBottom;
+    } else if (atEnd && !highlightId.value) {
+      list.scrollTop = list.scrollHeight;
+    }
   },
 );
 </script>
@@ -74,71 +176,113 @@ watch(
     id="chat-history"
     ref="panel"
     role="dialog"
-    aria-label="Chat history"
+    aria-label="Chat"
     tabindex="-1"
     class="chat-history fixed z-40 flex flex-col overflow-hidden bg-white dark:bg-neutral-900 text-slate-800 dark:text-neutral-200 outline-none select-text"
   >
-    <header class="flex items-center gap-2 px-3 py-2.5 border-b border-slate-200 dark:border-neutral-700">
-      <Button v-if="canGoBack" text severity="secondary" aria-label="Back to all chats" class="p-2 w-auto h-auto rounded-lg" @click="selectThread(null)">
-        <template #icon><ArrowLeft class="w-4 h-4" aria-hidden="true" /></template>
-      </Button>
-      <div class="flex-1 min-w-0 pl-1">
-        <h2 class="text-sm font-semibold">Chat history</h2>
-        <p class="text-xs text-slate-500 dark:text-neutral-400 truncate" :title="heading">{{ heading }}</p>
+    <header class="flex items-center gap-2 pl-4 pr-2 pt-2.5 pb-2 border-b border-slate-200 dark:border-neutral-800">
+      <div class="flex-1 min-w-0">
+        <h2 class="text-base font-bold tracking-tight">Chat</h2>
+        <p class="text-xs text-slate-500 dark:text-neutral-400 truncate" :title="activeTab.tree.title">{{ activeTab.tree.title }}</p>
       </div>
-      <Button text severity="secondary" aria-label="Close chat history" class="p-2 w-auto h-auto rounded-lg" @click="closeChat()">
+      <Button text severity="secondary" aria-label="Close chat" class="p-2 w-auto h-auto rounded-full" @click="closeChat()">
         <template #icon><X class="w-4 h-4" aria-hidden="true" /></template>
       </Button>
     </header>
 
+    <section
+      v-if="onCall.length"
+      class="chat-on-call flex items-start gap-1.5 px-4 py-1.5 text-xs text-slate-600 dark:text-neutral-300 border-b border-slate-200 dark:border-neutral-800"
+      aria-label="On call"
+    >
+      <BellRing class="w-3.5 h-3.5 mt-px shrink-0 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
+      <p class="min-w-0">
+        <span class="font-medium">On call:</span>
+        <template v-for="({ entry, detail, title }, index) in onCall" :key="entry.agentId">
+          {{ ' ' }}<span
+            class="chat-on-call-agent"
+            :class="entry.stale ? 'text-slate-500 dark:text-neutral-400' : ''"
+            :data-stale="entry.stale || undefined"
+            :title="title"
+          ><span :class="entry.stale ? '' : 'font-medium text-slate-800 dark:text-neutral-100'">{{ entry.name }}</span> ({{ detail }})</span><template v-if="index < onCall.length - 1">,</template>
+        </template>
+      </p>
+    </section>
+
+    <div v-if="openChat" class="flex items-center gap-2 px-2 py-1.5 border-b border-slate-200 dark:border-neutral-800">
+      <Button ref="backButton" text severity="secondary" aria-label="Back to chat" title="Back to chat" class="p-2 w-auto h-auto rounded-full" @click="back()">
+        <template #icon><ArrowLeft class="w-4 h-4" aria-hidden="true" /></template>
+      </Button>
+      <h3 class="text-sm font-semibold">Thread</h3>
+    </div>
+
     <p v-if="chat.error" role="alert" class="px-4 py-2 text-xs text-amber-800 bg-amber-50 dark:text-amber-200 dark:bg-amber-950/60">{{ chat.error }}</p>
 
-    <div ref="scroller" tabindex="0" aria-label="Messages" role="region" class="flex-1 min-h-0 overflow-y-auto overscroll-contain">
-      <p v-if="!chat.threads" class="p-6 text-sm text-center text-slate-500 dark:text-neutral-400"><template v-if="!chat.error">Loading chats…</template></p>
+    <div
+      id="chat-posts"
+      ref="scroller"
+      tabindex="0"
+      role="region"
+      :aria-label="openChat ? 'Thread' : 'Posts'"
+      class="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+    >
+      <p v-if="!chat.threads" class="p-6 text-sm text-center text-slate-500 dark:text-neutral-400"><template v-if="!chat.error">Loading posts…</template></p>
 
-      <div v-else-if="!chat.threads.length" class="p-6 text-center">
-        <p class="text-sm font-medium">No chats for this goal yet</p>
-        <p class="mt-1 text-xs text-slate-500 dark:text-neutral-400">When an AI assistant works on this goal through a Goaal chat, the messages appear here.</p>
+      <div v-else-if="!posts.length" class="p-6 text-center">
+        <p class="text-sm font-medium">No posts yet</p>
+        <p class="mt-1 text-xs text-slate-500 dark:text-neutral-400">When an AI assistant works on this goal through a Goaal chat, its posts appear here.</p>
       </div>
 
-      <ol v-else-if="selectedThread" class="p-3 space-y-3">
-        <li
-          v-for="message in selectedThread.messages"
-          :key="message.id"
-          :data-chat-message="message.id"
-          class="rounded-xl px-3 py-2 border"
-          :class="message.author.kind === 'user'
-            ? 'ml-6 bg-indigo-50 border-indigo-100 dark:bg-indigo-950/50 dark:border-indigo-900'
-            : 'mr-6 bg-slate-50 border-slate-200 dark:bg-neutral-800/60 dark:border-neutral-700'"
-        >
-          <p class="flex flex-wrap items-baseline gap-x-2 text-[11px] text-slate-500 dark:text-neutral-400">
-            <span class="font-semibold text-slate-700 dark:text-neutral-200" :title="message.author.id">{{ agent(message)?.name ?? AUTHORS[message.author.kind] }}</span>
-            <span v-if="agent(message)">@{{ agent(message)!.provider }}</span>
-            <span>{{ message.type }}</span>
-            <time :datetime="message.createdAt" class="ml-auto">{{ time(message.createdAt) }}</time>
-          </p>
-          <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown output is sanitized by DOMPurify. -->
-          <div v-if="html(message) !== null" class="chat-body attachment-markdown" v-html="html(message)" />
-          <div v-else class="chat-body whitespace-pre-wrap">{{ message.body }}</div>
+      <ol v-else-if="openChat" class="chat-list chat-thread">
+        <li v-for="({ message, reply }, index) in threadPosts" :key="message.id">
+          <ChatPost
+            :message="message"
+            :thread="openChat"
+            :html="html(message, openChat)"
+            :replies="replies(message, openChat)"
+            :parent-name="parentName(message, openChat)"
+            :skills="skills(message, openChat)"
+            :task-title="index === 0 && severalChats ? openChat.title : null"
+            :now="now"
+            :reply="reply"
+            :line="line(index)"
+            :highlighted="highlightId === message.id"
+            @open-parent="openParent(message, openChat)"
+            @open-replies="index === 0 ? showPost(message.id) : open(message.id, message.id, message.id)"
+          >
+            <div v-if="index === 0 && (needs.length || missing.length)" class="chat-needs mt-2 space-y-1 text-xs">
+              <p v-if="needs.length" class="text-slate-600 dark:text-neutral-300"><span class="font-medium">Needs:</span> {{ needs.join(', ') }}</p>
+              <p
+                v-if="missing.length"
+                class="chat-missing flex items-start gap-1.5 rounded-lg px-2 py-1.5 text-amber-900 bg-amber-50 dark:text-amber-100 dark:bg-amber-950/50"
+              >
+                <TriangleAlert class="w-3.5 h-3.5 mt-px shrink-0" aria-hidden="true" />
+                <span>No agent here has {{ orList(missing) }} yet. This task will wait.</span>
+              </p>
+            </div>
+          </ChatPost>
         </li>
       </ol>
 
-      <ul v-else class="p-2">
-        <li v-for="thread in chat.threads" :key="thread.id">
-          <button
-            type="button"
-            class="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-left hover:bg-slate-100 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
-            @click="selectThread(thread.id)"
-          >
-            <span class="flex-1 min-w-0">
-              <span class="block text-sm font-medium truncate">{{ thread.title }}</span>
-              <span class="block text-xs text-slate-500 dark:text-neutral-400">{{ words(thread.status) }} · {{ count(thread) }} · {{ time(thread.updatedAt) }}</span>
-            </span>
-            <ChevronRight class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
-          </button>
+      <ol v-else class="chat-list divide-y divide-slate-200 dark:divide-neutral-800">
+        <li v-for="{ message, thread } in posts" :key="message.id">
+          <ChatPost
+            :message="message"
+            :thread="thread"
+            :html="html(message, thread)"
+            :replies="replies(message, thread)"
+            :parent-name="parentName(message, thread)"
+            :skills="skills(message, thread)"
+            :task-title="severalChats ? thread.title : null"
+            :now="now"
+            @open-parent="openParent(message, thread)"
+            @open-replies="open(message.id, message.id, message.id)"
+          />
         </li>
-      </ul>
+      </ol>
     </div>
+
+    <p class="px-4 py-2 text-[11px] text-center text-slate-500 dark:text-neutral-400 border-t border-slate-200 dark:border-neutral-800">Agents post here with Goaal chat tools.</p>
   </section>
 </template>
 
@@ -148,8 +292,8 @@ watch(
 @media (min-width: 640px) {
   .chat-history {
     inset: auto calc(1rem + env(safe-area-inset-right)) calc(4.75rem + env(safe-area-inset-bottom)) auto;
-    width: 400px;
-    height: min(640px, calc(100dvh - 12.25rem));
+    width: min(440px, calc(100vw - 2rem));
+    height: min(680px, calc(100dvh - 12.25rem));
     padding: 0;
     border: 1px solid #e2e8f0;
     border-radius: 16px;
@@ -157,11 +301,35 @@ watch(
   }
   .dark .chat-history { border-color: #404040; }
 }
-.chat-body { margin-top: 4px; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.chat-body { margin-top: 2px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .chat-body.attachment-markdown :is(h1, h2, h3, h4, h5, h6) { font-size: 14px; }
 .chat-body.attachment-markdown :is(p, ul, ol, pre, blockquote) { margin: 6px 0; }
+.chat-body.attachment-markdown > :first-child { margin-top: 0; }
 .chat-body.attachment-markdown > :last-child { margin-bottom: 0; }
 /* Keep the line breaks people typed. */
 .chat-body.attachment-markdown p { white-space: pre-line; }
 .chat-body.attachment-markdown pre { padding: 10px; font-size: 12px; }
+.chat-mention { color: #4f46e5; font-weight: 500; }
+.dark .chat-mention { color: #a5b4fc; }
+
+.chat-post { transition: background-color 0.4s; }
+.chat-post-highlight { background: #eef2ff; }
+.dark .chat-post-highlight { background: #1e1b4b; }
+/* A thread is drawn as a tree. A line runs down from the top post's avatar (centered at 36px), and
+   each reply branches off it with a curve into its own avatar (left edge 56px, center 28px down). */
+.chat-thread { --chat-line: #cbd5e1; }
+.dark .chat-thread { --chat-line: #525252; }
+.chat-line-below::before,
+.chat-line-through::before {
+  content: ''; position: absolute; left: 35px; width: 2px; background: var(--chat-line);
+}
+.chat-line-below::before { top: 56px; bottom: 0; border-radius: 1px 1px 0 0; }
+.chat-line-through::before { top: 0; bottom: 0; }
+.chat-post-reply::after {
+  content: ''; position: absolute; left: 35px; top: 0; width: 21px; height: 28px;
+  border-left: 2px solid var(--chat-line); border-bottom: 2px solid var(--chat-line); border-bottom-left-radius: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-post { transition: none; }
+}
 </style>

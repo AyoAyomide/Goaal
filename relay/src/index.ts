@@ -49,16 +49,18 @@ const limiter = rateLimit({
     return allowedUrls.includes(origin as string);
   },
   handler: (req, res, _next, options) => {
+    // No address or share ID in logs.
     logger.warn("rate limit exceeded", {
-      path: req.originalUrl,
+      path: req.path.replace(/\/s\/[^/]+/, "/s/:shareId"),
       method: req.method,
-      ip: req.ip,
     });
 
     res.status(options.statusCode).json(options.message);
   },
 });
 
+// The request path without the share ID that old share links carry.
+morgan.token("route", (req: Request) => (req.originalUrl || req.url || "").split("?")[0].replace(/\/s\/[^/]+/, "/s/:shareId"));
 app.use(morgan(requestLogFormat));
 app.use(helmet());
 app.use(express.json({ limit: `${ServiceConfig.service.maxBodyMB}mb` }));

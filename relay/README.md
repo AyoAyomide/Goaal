@@ -1,8 +1,13 @@
 ## About
 
+> **Being replaced.** The Cloudflare relay in [`worker/`](worker/README.md) speaks the same
+> protocol and adds live updates over WebSockets, a proof of key on every call, and member
+> removal. Keep this service running until the Worker is deployed and `DEFAULT_RELAY_URL`
+> points at it; then retire it (see "Deploy" in `worker/README.md`).
+
 Relay for Goaal shared goals, built from the TypeScript Express micro-service
 template. Each Goaal app encrypts a shared goal before sending it; the key is in the
-share link after `#` and never reaches this service. The relay stores that ciphertext,
+share code (`GOAAL-…`; in older share links, after `#`) and never reaches this service. The relay stores that ciphertext,
 hands the newest version to everyone in the share, counts who joined and who is online
 for the host, and deletes everything when the host stops sharing.
 
@@ -14,7 +19,7 @@ envelope.
 | Route | Body | Response data | Notes |
 | --- | --- | --- | --- |
 | `GET /v2/status` | none | `message`, `status`, `environment`, `timestamp`, `uptimeSeconds` | Health check. |
-| `GET /v2/s/:shareId` | none | plain text | Where a share link opened in a browser lands. Explains how to join. |
+| `GET /v2/s/:shareId` | none | plain text | Where an old share link opened in a browser lands. Explains how to join. |
 | `POST /v2/share/create` | `shareId`, `memberId`, `payload: { iv, data }` | `shareId`, `hostToken`, `version` | `409` if the ID is taken. `hostToken` is returned once and stored only as a SHA-256 hash. At most `CREATE_LIMIT_PER_HOUR` per address. |
 | `POST /v2/share/read` | `shareId`, `memberId`, `knownVersion` | `version`, `payload` or `null` | Joins the share on first read. `payload` is `null` when the caller already has `version`. `403` when the share is full, `404` once sharing stopped. |
 | `POST /v2/share/update` | `shareId`, `memberId`, `baseVersion`, `payload` | `version` | Compare-and-swap: `409` with the current `version` if someone saved first. Only the host or a joined member may save. |

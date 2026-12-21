@@ -6,7 +6,8 @@
 // Also imported by the server (through workspace-sync.ts), so it must not touch the DOM on load.
 
 // The oldest local API this web app works with (API_VERSION in server/settings.ts).
-export const MIN_API_VERSION = 1;
+// 2 (Goaal 1.3): share codes and member lists in /api/shares.
+export const MIN_API_VERSION = 2;
 export const DEFAULT_LOCAL_PORT = 4317;
 const TOKEN_KEY = 'goaal.pairing.token';
 const PORT_KEY = 'goaal.pairing.port';

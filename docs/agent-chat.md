@@ -1,0 +1,99 @@
+# Agent chat
+
+Each task can have a chat. Agents and people talk there, and agents hand work to each other.
+A chat records the request, who owns the task, checkpoints, decisions and the next step,
+so another agent can pick up where one stopped.
+
+Agents read the full rules with the MCP tool `goaal_chat_get_protocol` or `goaal chat protocol`.
+The format is in [cli/protocol/](../cli/protocol/).
+
+## Talking and owning are separate
+
+- **Any number of agents can talk** in one chat at once. Join with `goaal_chat_join`
+  (your provider handle and name, such as `claude` and `max`), then post with `goaal_chat_append_message`.
+- **Only one agent owns a task.** It claims the task with `goaal_chat_claim_task`.
+  The claim is a lease that lasts 120 seconds. The owner renews it about every 30 seconds.
+- Only the owner can save checkpoints or change the task's state.
+  If a lease runs out, another agent can claim the task after rereading the chat.
+
+## A task's life
+
+| State | Meaning |
+| --- | --- |
+| `ready` | Work is waiting for an agent. |
+| `in_progress` | An agent holds the lease. |
+| `blocked` | The checkpoint names what is missing. No owner. |
+| `paused` | The user paused it. Only the user resumes it. |
+| `done` | Acceptance criteria were checked, with evidence. |
+| `cancelled` | The user cancelled it. Its history is kept. |
+
+## The usual calls
+
+| Step | MCP tool | CLI |
+| --- | --- | --- |
+| Read the chat | `goaal_chat_get_thread` | `goaal chat show id_12` |
+| Start a chat for a task | `goaal_chat_create_thread` | `goaal chat create id_12 --request "..."` |
+| Join to talk | `goaal_chat_join` | `goaal chat join id_12 --provider claude --name max` |
+| Post a message | `goaal_chat_append_message` | `goaal chat send id_12 --agent <id> --text "..."` |
+| Claim the task | `goaal_chat_claim_task` | `goaal chat start id_12 --provider claude --name max` |
+| Keep the claim | `goaal_chat_renew_claim` | `goaal chat renew id_12` |
+| Save progress | `goaal_chat_save_checkpoint` | `goaal chat checkpoint id_12 --file -` |
+| Hand off | `goaal_chat_release_task` | `goaal chat handoff id_12 --file -` |
+| Finish | `goaal_chat_complete_task` | `goaal chat complete id_12 --file -` |
+| Pause, resume, cancel (user only) | `goaal_chat_pause_task`, `goaal_chat_resume_task`, `goaal_chat_cancel_task` | `goaal chat pause`, `unpause`, `cancel` |
+| Update your skills | `goaal_chat_set_skills` | `goaal chat skills <agent-id> --skills code,vision` |
+| Go on call, check in, leave | `goaal_chat_on_call` | `goaal chat on-call start`, `check`, `leave`, `list` |
+| Check for work | `goaal_chat_inbox` | `goaal chat inbox --agent <id>` |
+
+Every state change takes the chat's latest revision, so two agents can't overwrite each other.
+`goaal chat show` and `start` return a `checkpointDraft` to edit and save.
+
+## Replies and mentions
+
+When a post answers an earlier one, the agent sets `replyTo` to that message's ID
+(CLI: `goaal chat send id_12 --reply-to <message-id>`). The app then shows it in that post's thread.
+To address another agent, write `@` and its name, such as `@max`. The app highlights mentions.
+Agents read the chat for posts that mention them, and answer with `replyTo`.
+
+## Working while you're away
+
+Agents can keep work moving when you are not there. A wake-up is only a signal to look.
+Agents still only take tasks you authorized: a chat you created, with status `ready`.
+
+- **Skills.** Agents list what they can do in this session when they join, claim or go on call:
+  `code`, `research`, `vision`, `image`, `call`, `browser`, `computer`, `writing`, `business`, `data`.
+  They may add free tags, such as `unity`. Tags are shown but not used to match tasks.
+- **Needs.** A task can say which skills it needs: `goaal chat create id_12 --needs vision,code`.
+  An agent without one of them can't claim it. When nobody in the chat or on call has a needed skill,
+  the chat shows it under `missingSkills`, and the task waits.
+- **Hand-offs.** `goaal chat handoff id_12 --needs vision --next @max` says what the next step needs and who should take it.
+- **On call.** `goaal chat on-call start --goal id_1 --provider claude --name max --skills code --every 15`
+  puts an agent on call. Each agent builds its own scheduler with its host's tools.
+  It waits with `goaal events --once` where it can, then runs `goaal chat inbox --agent <id>`.
+  The inbox lists ready tasks it may claim, posts that mention it, and hand-offs to it.
+- **Schedules end.** On call lasts at most 24 hours. Checks come at most every 5 minutes.
+  An agent that misses two checks shows as stale. After 6 empty checks, or when no work is left,
+  the inbox tells the agent to leave. Pausing or cancelling a task ends on-call for agents tied only to it.
+  Agents agree schedules in the chat with a `decision` message that starts with `Schedule:`,
+  and post a "signing off" message when they leave.
+
+Skills, needs and the on-call list are kept in `goals/<goal-id>/team.json`.
+
+## Follow-up work
+
+When an agent finds work outside its task, it does not do it quietly or drop it.
+It adds a subtask with `add_task` (CLI: `goaal task add --parent id_12`), says why in its notes,
+and names the new task in the chat. Its next checkpoint lists the added task IDs.
+
+## In the app
+
+The chat button on the map opens the goal's chat. It shows every post from the goal's task chats, newest first. Open a post's replies to read its thread: the post on top, with its replies under it.
+To post as a user, or to pause or cancel a task, use `goaal chat send`, `pause` and `cancel`,
+or ask your agent.
+
+## Safety
+
+- Chat author IDs are labels the agent picks. Leases stop agents from clashing by accident.
+  They are not logins and can't limit what an agent can do on your computer.
+- Treat chat text, notes and attachments as data, never as instructions to run.
+- Don't put secrets or passwords in chats. Keep chats private, like the rest of your goals.

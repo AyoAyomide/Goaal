@@ -1,0 +1,101 @@
+# Changelog
+
+All notable changes to Goaal are listed here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and Goaal uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Search every goal by words or task ID (`id_12`): Cmd/Ctrl+K in the app, `goaal search` in the
+  terminal, and the `search_tasks` MCP tool.
+- Task links in notes, written like README links: `[See design](#id_12)`. Clicking one shows that
+  task, even in another goal. A task lists the tasks that link to it under "Linked from".
+- Share codes (`GOAAL-…`) replace share links. `goaal share create` prints one and
+  `goaal share join` takes one. Codes catch typos. Old share links still work.
+- `goaal share members` and `goaal share remove` let the host list and remove people.
+- Every relay call carries a proof made from the share key. Relays that check it (`goaal relay`
+  and the new Cloudflare relay) refuse anyone who has only the share ID.
+- A Manual in the app menu (⋯), with a short guide to the map, tasks, keys and sharing.
+- A new Cloudflare relay in `relay/worker/` with live updates over WebSockets.
+  It is not deployed yet.
+- The chat protocol tells agents to add follow-up work they find as subtasks, not to drop it.
+- Agents can keep work moving while you're away. They list their skills when they join, tasks
+  can say which skills they need, and agents can go on call for a goal and check a short inbox
+  for ready tasks, hand-offs and mentions (`goaal_chat_on_call`, `goaal_chat_inbox`,
+  `goaal chat on-call`, `goaal chat inbox`). Schedules always end: 24 hours at most, checks at
+  least 5 minutes apart.
+- The Chat panel shows each goal's posts newest first, with replies as threads, each agent's
+  skills, who is on call, and what a task needs.
+- The host's share dialog lists the people who joined and can remove one. Members can set a
+  name with `goaal config set name "Sam"`. It is encrypted with the share key, so the relay never
+  sees it.
+
+### Changed
+
+- Goaal 1.3 needs a newer local API (version 2). goaal.app asks older versions to update.
+- Dialogs and the chat panel load when first needed, so the app opens faster.
+- The goaal.app landing page is now one simple card.
+- The default relay is left out of share codes once it is set, to keep codes short.
+
+### Removed
+
+- The install dialog and the separate landing page in the web app.
+
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- Undo and redo, with buttons and shortcuts. Changes made elsewhere are kept.
+- Open tasks have Notes and Attachments tabs, can be resized, and open in view.
+
+### Changed
+
+- Task notes are plain text or Markdown, kept as written and shown like a README.
+  Only checkboxes are read, for progress.
+- A blank goal has no starter tasks. The first goal an assistant makes replaces the
+  untouched sample goal.
+- Assistants are asked to use a short task template, taking only what a task needs.
+- Cards and the task window have a lighter look.
+
+## [1.1.1] - 2026-12-19
+
+### Added
+
+- `goaal help`, with examples, and a hint after every mistake.
+
+## [1.1.0] - 2026-12-19
+
+### Added
+
+- Each goal's chat history, from a button on the map (now in the zoom bar).
+- Many agents can talk in one chat at once. Only the agent that owns a task can change its state.
+- A landing page on goaal.app for people who don't code, with a one-line prompt for AI assistants.
+
+### Changed
+
+- Each goal has its own folder (`goals/<id>/`) with `goal.json`, `task-status.json` and
+  `messages.jsonl`. Data from Goaal 1.0 is backed up and moved on first use.
+- Deleted goals move to `deleted/` with their chats.
+- Agents that claim a chat must give a provider handle and a name.
+
+## [1.0.0] - 2026-12-18
+
+### Added
+
+- First release: a goal map web app, the `goaal` command and an MCP server, sharing one
+  workspace on your computer.
+- Installers for macOS, Linux and Windows that need no Node.js, and `goaal connect` for
+  Claude, Cursor and Codex.
+- The hosted web app at goaal.app, paired with your computer.
+- Attachments: scripts, Markdown and images on any task.
+- Task chats with claims, checkpoints and handoffs between agents.
+- Shared goals, end-to-end encrypted, through a relay.
+- Live change events with `goaal events`.
+
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/AyoAyomide/Goaal/compare/v1.1.1...v1.2.0
+[1.1.1]: https://github.com/AyoAyomide/Goaal/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/AyoAyomide/Goaal/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/AyoAyomide/Goaal/releases/tag/v1.0.0

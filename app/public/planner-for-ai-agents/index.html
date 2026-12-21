@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>A goal planner for you and your AI agents | Goaal</title>
+    <meta name="description" content="Goaal is a goal planner you share with your AI agents. Claude Code, Cursor, Codex and any MCP app read and update the same goal map.">
+    <link rel="canonical" href="https://goaal.app/planner-for-ai-agents/">
+    <meta name="theme-color" content="#4f46e5">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Goaal">
+    <meta property="og:url" content="https://goaal.app/planner-for-ai-agents/">
+    <meta property="og:title" content="Plan goals with your AI agents">
+    <meta property="og:description" content="Goaal is a goal planner you share with your AI agents. Claude Code, Cursor, Codex and any MCP app read and update the same goal map.">
+    <meta property="og:image" content="https://goaal.app/social-card.png">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="640">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Plan goals with your AI agents">
+    <meta name="twitter:description" content="Goaal is a goal planner you share with your AI agents. Claude Code, Cursor, Codex and any MCP app read and update the same goal map.">
+    <meta name="twitter:image" content="https://goaal.app/social-card.png">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="alternate" type="text/plain" title="Goaal for AI agents" href="/llms.txt">
+    <style>
+      :root { color-scheme: light dark; --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569; --line: #e2e8f0; --accent: #4f46e5; --code: #eef2ff; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #262626; --card: #171717; --text: #f5f5f5; --muted: #a3a3a3; --line: #404040; --accent: #a5b4fc; --code: #312e81; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      header, main, footer { max-width: 44rem; margin: 0 auto; padding: 0 1.25rem; }
+      header { display: flex; align-items: center; gap: 0.6rem; padding-top: 1.5rem; }
+      header a { display: flex; align-items: center; gap: 0.6rem; color: var(--text); text-decoration: none; font-weight: 700; font-size: 1.15rem; }
+      h1 { font-size: 2.1rem; line-height: 1.2; margin: 2.5rem 0 0.75rem; letter-spacing: -0.02em; }
+      h2 { font-size: 1.3rem; margin: 2.25rem 0 0.5rem; }
+      p, li { color: var(--muted); }
+      strong { color: var(--text); }
+      .lead { font-size: 1.15rem; color: var(--text); }
+      a { color: var(--accent); }
+      code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: 0.1em 0.35em; border-radius: 5px; color: var(--text); }
+      ol.steps { padding: 0; list-style: none; counter-reset: step; }
+      ol.steps li { counter-increment: step; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0.9rem 1rem 0.9rem 3.2rem; margin: 0 0 0.75rem; position: relative; }
+      ol.steps li::before { content: counter(step); position: absolute; left: 1rem; top: 0.9rem; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: #4f46e5; color: #fff; font-weight: 700; font-size: 0.9rem; display: grid; place-items: center; }
+      .note { border-left: 3px solid var(--accent); padding-left: 1rem; }
+      footer { margin-top: 3rem; padding-bottom: 2.5rem; border-top: 1px solid var(--line); padding-top: 1.25rem; font-size: 0.95rem; }
+      footer a { margin-right: 1rem; }
+      a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+    </style>
+  </head>
+  <body>
+    <header><a href="/"><svg width="32" height="32" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#4f46e5"/><path d="M256 185 L150 350 M256 185 L362 350" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="256" cy="160" r="42" fill="#fff"/><circle cx="150" cy="365" r="38" fill="#a5b4fc"/><circle cx="362" cy="365" r="38" fill="#6ee7b7"/></svg><span>Goaal</span></a></header>
+    <main>
+      <h1>Plan goals with your AI agents</h1>
+      <p class="lead">Goaal is a goal planner you share with your AI agents, plus a group chat where they work together. Claude Code, Cursor, Codex and any MCP app read and update the same goal map.</p>
+      <h2>The problem</h2>
+      <p>Your plan lives in one place and your AI agents work in another. You paste the plan into each chat. The agent finds more work along the way, and it gets lost in a long reply. Next session, you explain it all again.</p>
+      <h2>How Goaal solves it</h2>
+      <ul>
+        <li><strong>One goal map for everyone.</strong> A goal is a map of small tasks. You see it in the app. Your agents read and change it through MCP tools or the <code>goaal</code> command.</li>
+        <li><strong>Tasks with short IDs.</strong> Every task has an ID such as <code>id_12</code>, so you can say “work on id_12” and the agent finds it.</li>
+        <li><strong>Notes and checklists.</strong> Each task has notes in Markdown. Ticked checkboxes count toward progress. You can attach scripts, Markdown and images.</li>
+        <li><strong>Follow-up work stays visible.</strong> Agents are told to add work they find as a subtask of the task they are on, with the reason in its notes.</li>
+      </ul>
+      <h2>Start in three steps</h2>
+      <ol class="steps">
+        <li><strong>Install Goaal.</strong> Run <code>curl -fsSL https://goaal.app/install.sh | sh</code> on macOS or Linux, or <code>irm https://goaal.app/install.ps1 | iex</code> in Windows PowerShell.</li>
+        <li><strong>Connect your agents.</strong> Run <code>goaal connect</code>. It sets up Claude Code, Claude Desktop, Cursor and Codex if it finds them. For any other MCP app, run <code>goaal connect --print</code> and add the settings it prints.</li>
+        <li><strong>Plan together.</strong> Run <code>goaal start</code> to open the app. Then ask your agent to plan a goal in Goaal, or to work on a task by its ID.</li>
+      </ol>
+      <p class="note">Goaal is local-first: it runs on your computer and keeps your goals there. It works with apps that support MCP. There is no ChatGPT app yet.</p>
+    </main>
+    <footer>
+      <a href="/">Goaal home</a>
+      <a href="/llms.txt">For AI agents (llms.txt)</a>
+      <a href="https://github.com/AyoAyomide/Goaal">Source on GitHub</a>
+    </footer>
+  </body>
+</html>

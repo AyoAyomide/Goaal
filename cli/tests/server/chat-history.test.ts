@@ -57,9 +57,10 @@ test('a goal gets only its own chats, newest first, without lease IDs or local p
   assert.ok((await (await f.get(`?goalId=${first}`)).json() as ChatHistory).revision > revision);
   assert.deepEqual(history.threads.map(thread => thread.taskId), [newer, older]);
   assert.equal(history.threads[0].status, 'in_progress');
-  assert.deepEqual(Object.keys(history.threads[0]).sort(), ['id', 'messages', 'status', 'taskId', 'title', 'updatedAt']);
-  assert.deepEqual(Object.keys(history.threads[0].messages[0]).sort(), ['author', 'body', 'createdAt', 'id', 'type']);
+  assert.deepEqual(Object.keys(history.threads[0]).sort(), ['agents', 'id', 'messages', 'missingSkills', 'needs', 'status', 'taskId', 'title', 'updatedAt']);
+  assert.deepEqual(Object.keys(history.threads[0].messages[0]).sort(), ['author', 'body', 'createdAt', 'id', 'replyTo', 'type']);
   assert.equal(history.threads[0].messages[0].body, 'Please do Newer task');
+  assert.equal(history.threads[0].messages[0].replyTo, null);
   assert.ok(!JSON.stringify(history).includes(f.directory));
 
   assert.deepEqual((await (await f.get(`?goalId=${empty}`)).json() as ChatHistory).threads, []);
@@ -76,4 +77,17 @@ test('chat history is read-only, needs a goal, and is refused to unpaired sites'
   const pairing = createPairing(f.directory);
   const token = await pairing.redeem((await pairing.createCode()).code, SITE);
   assert.equal((await f.get('?goalId=x', { headers: { Origin: SITE, Authorization: `Bearer ${token}` } })).status, 200);
+});
+
+test('each message says which earlier message it replies to', async t => {
+  const f = await fixture(t);
+  const tabId = await f.goal('Replies');
+  const taskId = await f.chat(tabId, 'Talk');
+  const read = async () => ((await (await f.get(`?goalId=${tabId}`)).json()) as ChatHistory).threads[0].messages;
+  const [request] = await read();
+  await callChatTool(f.repository, 'goaal_chat_append_message', { taskId, authorKind: 'user', authorId: 'sam', clientRequestId: 'reply', replyTo: request.id, body: 'More detail' });
+  const messages = await read();
+  assert.equal(messages[0].replyTo, null);
+  assert.equal(messages.at(-1)!.replyTo, request.id);
+  assert.equal(messages.at(-1)!.body, 'More detail');
 });

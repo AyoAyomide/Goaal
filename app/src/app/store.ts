@@ -15,7 +15,8 @@
  *                       TEMPLATE_KEYS, AppNode/AppTab/AppWorkspace types ...
  *   sync.ts             storage keys, legacy migration, view-state persistence, file-sync wiring.
  *   agent.ts            MCP tools / CLI / window.GoalOrganogramAgent + agent-console helpers.
- *   pwa.ts              install prompt, service worker status (`pwaStatusText`, `pwaBadge`, `installApp`).
+ *   agent-api.ts        the stand-in window.GoalOrganogramAgent that loads agent.ts on first use.
+ *   pwa.ts              service worker and online status (`pwaStatusText`, `pwaBadge`).
  *   sharing.ts          /api/shares client (`sharing` state, create/stop/leave/join, indicator text).
  *   attachments-view.ts reading files, previews (renderMarkdown / highlightCode: SAFE for v-html),
  *                       downloads, labels.
@@ -34,7 +35,7 @@
  *   state.ui.openDetailIds: string[]        node IDs whose editor dropdown is open, oldest first (the
  *                                           newest sits on top: z-index 30 + index). Many can be open.
  *   state.ui.editingTabId: string | null    tab whose title is being renamed inline.
- *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'install' | 'share' | 'join'.
+ *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join'.
  *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
  *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel } — show a confirm dialog;
  *                                           call confirmAccept() / confirmCancel().
@@ -51,7 +52,8 @@
  *   state.ui.now: number                    Date.now(), ticking every second (for live countdowns).
  *   state.ui.theme: 'light' | 'dark'        current theme (class "dark" on <html>).
  *   state.ui.canUndo / canRedo: boolean     whether undo() / redo() have a step to take.
- *   state.pwa: { online, installed, offlineState, updateReady, canPrompt } — see pwa.ts for derived text.
+ *   state.ui.highlightNodeId: string | null the card revealNode() just showed; cleared after a moment.
+ *   state.pwa: { online, offlineState, updateReady } — see pwa.ts for derived text.
  *
  * ----------------------------------------------------------------------------
  * GETTERS  (Vue computed refs; use `.value` in script, auto-unwrapped in templates if exposed)
@@ -106,6 +108,8 @@
  *   deleteNode(nodeId)                        confirm 'Delete Branch' when it has sub-tasks; toast 'Task removed'.
  *   toggleCollapsed(nodeId)                   collapse / expand a branch.
  *   copyShortId(nodeId)                       copies e.g. 'id_12', toast 'id_12 copied'.
+ *   revealNode(nodeId) -> boolean             show a task in any goal: switch tab, expand its parents, pan to it,
+ *                                             highlight it briefly (search, task links). false if not found.
  *   copyNodeDetails(nodeId)                   copies describeNode() text, toast 'Task details copied'.
  *   requestAttach(nodeId) / clearAttachRequest()   card "Attach files" button (opens editor + file picker).
  * Task editor (notes = plain text or Markdown)
@@ -155,7 +159,7 @@ import { inlineImages, readAttachment } from './attachments-view.ts';
 // Types
 // ---------------------------------------------------------------------------
 
-export type DialogName = 'templates' | 'deadline' | 'agent' | 'install' | 'share' | 'join';
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join';
 
 export interface ConfirmRequest {
     id: number;
@@ -175,12 +179,8 @@ export type OfflineState = 'pending' | 'dev' | 'ready' | 'failed' | 'insecure';
 
 export interface PwaState {
     online: boolean;
-    // Running as an installed app (display-mode: standalone or iOS home screen).
-    installed: boolean;
     offlineState: OfflineState;
     updateReady: boolean;
-    // The browser offered an install prompt (beforeinstallprompt); the install button says 'Install app'.
-    canPrompt: boolean;
 }
 
 export interface UiState {
@@ -200,6 +200,7 @@ export interface UiState {
     theme: ThemeName;
     canUndo: boolean;
     canRedo: boolean;
+    highlightNodeId: string | null;
 }
 
 export interface AppState {
@@ -255,13 +256,12 @@ export const state: AppState = reactive<AppState>({
         theme: initialTheme(),
         canUndo: false,
         canRedo: false,
+        highlightNodeId: null,
     },
     pwa: {
         online: navigator.onLine,
-        installed: false,
         offlineState: import.meta.env.PROD ? 'pending' : 'dev',
         updateReady: false,
-        canPrompt: false,
     },
 });
 
@@ -825,6 +825,44 @@ export function toggleCollapsed(nodeId: string): void {
 export function copyShortId(nodeId: string): void {
     const shortId = findNode(nodeId)?.node.shortId || '';
     void copyText(shortId, `${shortId} copied`);
+}
+
+const HIGHLIGHT_MS = 1800;
+let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Shows a task wherever it is: opens its goal, expands the collapsed tasks above it, pans the map
+// so it sits in the middle, and highlights its card for a moment. Returns false if it does not exist.
+export function revealNode(nodeId: string): boolean {
+    const tab = findTabOf(nodeId);
+    if (!tab) return false;
+    const above: AppNode[] = [];
+    const walk = (node: AppNode): boolean => {
+        if (node.id === nodeId) return true;
+        above.push(node);
+        if ((node.children || []).some(walk)) return true;
+        above.pop();
+        return false;
+    };
+    walk(tab.tree);
+    const hidden = above.filter(node => node.collapsed);
+    for (const node of hidden) node.collapsed = false;
+    if (state.workspace.activeTabId !== tab.id) activateTab(tab.id);
+    else if (hidden.length) saveWorkspace();
+    const placed = layoutTree(tab.tree).nodes.find(item => item.node.id === nodeId);
+    if (placed) {
+        const vp = tab.viewport;
+        // Small cards are hard to spot, so zoom in a little if needed.
+        vp.scale = Math.max(vp.scale, 0.75);
+        const { width, height } = state.ui.viewportSize;
+        vp.x = Math.round(width / 2 - (placed.x + NODE_WIDTH / 2) * vp.scale);
+        vp.y = Math.round(TOP_OFFSET + Math.max(0, height - TOP_OFFSET) / 2 - (placed.y + NODE_HEIGHT / 2) * vp.scale);
+        vp.initialized = true;
+        saveViewState(state.workspace);
+    }
+    state.ui.highlightNodeId = nodeId;
+    if (highlightTimer) clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => { state.ui.highlightNodeId = null; }, HIGHLIGHT_MS);
+    return true;
 }
 
 export function copyNodeDetails(nodeId: string): void {

@@ -50,6 +50,20 @@ body {
     will-change: transform;
 }
 
+/* A card that revealNode() just showed (after a search pick). */
+.node-card.node-card-highlight {
+    box-shadow: 0 0 0 3px #6366f1, 0 12px 32px -8px rgba(79, 70, 229, 0.45);
+    animation: node-card-highlight 0.6s ease-out 2;
+}
+
+@keyframes node-card-highlight {
+    50% { box-shadow: 0 0 0 7px rgba(99, 102, 241, 0.35), 0 12px 32px -8px rgba(79, 70, 229, 0.45); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .node-card.node-card-highlight { animation: none; }
+}
+
 /* Keep floating controls clear of notches and home indicators (viewport-fit=cover). */
 .fixed.bottom-4 { bottom: calc(1rem + env(safe-area-inset-bottom)); }
 .fixed.bottom-4.left-4 { left: calc(1rem + env(safe-area-inset-left)); }

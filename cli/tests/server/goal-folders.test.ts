@@ -81,7 +81,7 @@ test('talking does not get in the way of the agent that owns the task, and a goa
 
   // Only the owner may change the task's state.
   const mine = { taskId: rootId, expectedRevision: owner.revision, leaseId: owner.thread.lease!.id };
-  await assert.rejects(f.call('save_checkpoint', { ...mine, agentId: helper.agentId, checkpoint: owner.checkpointDraft }), /matching agent lease/);
+  await assert.rejects(f.call('save_checkpoint', { ...mine, agentId: helper.agentId, checkpoint: owner.checkpointDraft }), /You need a current lease/);
   await assert.rejects(f.call('append_message', { taskId: rootId, authorKind: 'agent', authorId: 'claude:max:00000000', clientRequestId: 'b', body: 'Not joined' }), /Join this chat first/);
 
   // The owner's checkpoint still saves, and the message it has not read stays unread.
