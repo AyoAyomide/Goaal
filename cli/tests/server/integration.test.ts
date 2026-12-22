@@ -154,6 +154,11 @@ test('malformed imports and corrupt files cannot overwrite saved data', async t 
   await writeFile(invalidFile, '{"workspace":{"tabs":[{"tree":{"title":"Broken","children":42}}]}}');
   await assert.rejects(cli('import', invalidFile, '--replace'), /Invalid imported task tree/);
   assert.equal(await readFile(repository.file, 'utf8'), before);
+  await assert.rejects(cli('import', join(directory, 'missing.json')), /File not found: .*missing\.json/);
+  const notJson = join(directory, 'notes.txt');
+  await writeFile(notJson, 'not json');
+  await assert.rejects(cli('import', notJson), /it is not a Goaal JSON backup\./);
+  assert.equal(await readFile(repository.file, 'utf8'), before);
   await writeFile(repository.file, '{broken');
   await assert.rejects(cli('goal', 'create', 'Do not overwrite'));
   assert.equal(await readFile(repository.file, 'utf8'), '{broken');

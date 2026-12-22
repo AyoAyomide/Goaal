@@ -41,6 +41,16 @@ const EXAMPLES: Record<string, string[][]> = {
     ['goaal task toggle id_2 --done', 'Finish it'],
     ['goaal task note add id_2 "Bring ID" --check', 'Add a checkbox to its notes'],
   ],
+  'goaal attachment': [
+    ['goaal attachment add id_2 ./plan.md', 'Attach a file to a task'],
+    ['goaal attachment list id_2', 'See its files and their IDs'],
+    ['goaal attachment read id_2 <attachment-id> --raw', 'Print a text file as it is'],
+    ['goaal attachment save id_2 <attachment-id> ./copy.md', 'Download a file'],
+  ],
+  'goaal deadline': [
+    ['goaal deadline set 2027-03-01T17:00:00Z --tab id_1', 'Set the goal deadline'],
+    ['goaal deadline clear --tab id_1', 'Remove it'],
+  ],
   'goaal share': [
     ['goaal share create id_1', 'Share a goal and print its share code'],
     ['goaal share join GOAAL-…', 'Join a goal from a share code you were sent'],

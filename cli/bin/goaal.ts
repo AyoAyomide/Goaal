@@ -14,6 +14,7 @@ import { VERSION } from '../server/version.ts';
 import { createPairing } from '../server/pairing.ts';
 import { createSettings } from '../server/settings.ts';
 import type { GoalSummary } from '../server/goal-tools.ts';
+import { wholeNumber, userFile } from './parse.ts';
 
 interface GlobalOptions { dataDir?: string; port?: number; open: boolean }
 interface LaunchOptions { port?: number; open?: boolean; hosted?: boolean; local?: boolean }
@@ -125,7 +126,7 @@ withTab(program.command('tree [tabId]').description('Print a goal’s task tree'
   });
 program.command('search <words...>').description('Find tasks in every goal by words in their title or notes, or by ID (id_12)')
   .option('--limit <number>', 'Show at most this many results (default 50)')
-  .action((words: string[], options: { limit?: string }) => run('search_tasks', { query: words.join(' '), ...(options.limit ? { limit: Number(options.limit) } : {}) }));
+  .action((words: string[], options: { limit?: string }) => run('search_tasks', { query: words.join(' '), ...(options.limit ? { limit: wholeNumber(options.limit, 1, 200, '--limit must be a whole number from 1 to 200.') } : {}) }));
 
 const goal = program.command('goal').description('Create, rename, or close goals');
 goal.command('create <title>').description('Start a goal, empty or from a template').option('--template <name>', 'blank, webapp, skill, or fitness', 'blank')
@@ -149,7 +150,7 @@ withTab(note.command('add <nodeId> <text>').description('Add text or a checkbox 
   .action((nodeId: string, text: string, options: TabOption & { check?: boolean; done?: boolean }) => run('add_note', { nodeId, text, checkbox: Boolean(options.check), done: Boolean(options.done), tabId: options.tab }));
 withTab(note.command('check <nodeId> <item>')).description('Tick or untick checkbox number <item> (1 = first)')
   .option('--done', 'Tick it').option('--undone', 'Untick it')
-  .action((nodeId: string, item: string, options: TabOption & CompletionOptions) => run('check_note', { nodeId, item: Number(item), done: completion(options), tabId: options.tab }));
+  .action((nodeId: string, item: string, options: TabOption & CompletionOptions) => run('check_note', { nodeId, item: wholeNumber(item, 1, Number.MAX_SAFE_INTEGER, 'Item must be a checkbox number, 1 or more.'), done: completion(options), tabId: options.tab }));
 withTab(note.command('set <nodeId> <notes>')).description('Replace all notes; use "-" to read them from stdin, "" to clear')
   .action(async (nodeId: string, value: string, options: TabOption) => {
     let notes = value;
@@ -168,9 +169,14 @@ withTab(deadline.command('set <iso>').description('Set the deadline, such as 202
 withTab(deadline.command('clear').description('Remove the deadline')).action((options: TabOption) => run('set_deadline', { deadline: null, tabId: options.tab }));
 program.command('export').description('Print an importable workspace JSON backup').action(() => run('export_workspace'));
 program.command('import <file>').description('Append goals from a JSON backup or a single goal file').option('--replace', 'Replace all existing goals')
-  .action(async (file: string, options: { replace?: boolean }) => run('import_workspace', {
-    data: JSON.parse(await readFile(file, 'utf8')) as unknown, mode: options.replace ? 'replace' : 'append_tab',
-  }));
+  .action(async (file: string, options: { replace?: boolean }) => {
+    await userFile(file);
+    const text = await readFile(file, 'utf8');
+    let data: unknown;
+    try { data = JSON.parse(text); }
+    catch { throw new Error(`Could not read ${file}: it is not a Goaal JSON backup.`); }
+    await run('import_workspace', { data, mode: options.replace ? 'replace' : 'append_tab' });
+  });
 
 registerChatCommands(program);
 registerAttachmentCommands(program);

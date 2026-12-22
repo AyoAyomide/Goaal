@@ -105,6 +105,8 @@ test('invalid, binary, oversized, and forged attachments cannot overwrite worksp
   const oversized = new Uint8Array(MAX_IMAGE_BYTES + 1);
   await writeFile(join(directory, 'huge.png'), oversized);
   await assert.rejects(cli('attachment', 'add', task.id, join(directory, 'huge.png')), /too large/);
+  await assert.rejects(cli('attachment', 'add', task.id, join(directory, 'missing.md')), /File not found: .*missing\.md/);
+  await assert.rejects(cli('attachment', 'add', task.id, directory), /is a folder, not a file\./);
 });
 
 test('parallel file attachments survive concurrent CLI processes', async t => {

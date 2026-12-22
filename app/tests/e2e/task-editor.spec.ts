@@ -181,3 +181,15 @@ test('notes cannot smuggle HTML in through a checkbox', async ({ page }) => {
   // Nothing of the broken-out title shows up as text.
   await expect(preview.locator('p').first()).toHaveText('link');
 });
+
+test('card buttons name their task, so a screen reader can tell the cards apart', async ({ page }) => {
+  const { nodeId, card } = await openTask(page, 'Labelled task');
+  const shortId = (await savedTask(page, nodeId))?.shortId;
+  expect(shortId).toMatch(/^id_\d+$/);
+  await expect(card.locator(`[data-node-toggle="${nodeId}"]`)).toHaveAttribute('aria-label', `Mark ${shortId} complete`);
+  await expect(card.locator(`[data-node-add="${nodeId}"]`)).toHaveAttribute('aria-label', `Add sub-task to ${shortId}`);
+  await expect(card.locator(`[data-node-attach="${nodeId}"]`)).toHaveAttribute('aria-label', `Attach files to ${shortId}`);
+  await expect(card.locator(`[data-node-delete="${nodeId}"]`)).toHaveAttribute('aria-label', `Delete ${shortId}`);
+  await card.locator(`[data-node-toggle="${nodeId}"]`).click();
+  await expect(card.locator(`[data-node-toggle="${nodeId}"]`)).toHaveAttribute('aria-label', `Mark ${shortId} incomplete`);
+});

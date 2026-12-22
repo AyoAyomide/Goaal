@@ -25,6 +25,8 @@ const isRoot = computed(() => depth.value === 0);
 const theme = computed(() => getDepthTheme(depth.value));
 const pct = computed(() => node.value?._progress ?? 0);
 const shortId = computed(() => node.value?.shortId ?? '');
+// Names the task in button labels, so a screen reader can tell the cards apart.
+const taskLabel = computed(() => shortId.value || 'this task');
 const childCount = computed(() => node.value?.children?.length ?? 0);
 const checks = computed(() => checklistStats(node.value?.notes));
 const fileCount = computed(() => node.value?.attachments?.length ?? 0);
@@ -106,7 +108,7 @@ async function addChild(): Promise<void> {
             ? 'bg-indigo-500 text-white hover:bg-indigo-600'
             : 'text-slate-400 dark:text-neutral-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 hover:text-indigo-600 dark:hover:text-indigo-300'"
           :title="pct === 100 ? 'Mark incomplete' : 'Mark complete'"
-          :aria-label="pct === 100 ? 'Mark incomplete' : 'Mark complete'"
+          :aria-label="pct === 100 ? `Mark ${taskLabel} incomplete` : `Mark ${taskLabel} complete`"
           @click.stop="toggleNodeCompletion(node.id)"
         >
           <Check class="w-3.5 h-3.5" aria-hidden="true" />
@@ -117,7 +119,7 @@ async function addChild(): Promise<void> {
           :class="iconButton"
           class="hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-indigo-600 dark:hover:text-indigo-300"
           title="Add sub-task"
-          aria-label="Add sub-task"
+          :aria-label="`Add sub-task to ${taskLabel}`"
           @click.stop="addChild()"
         >
           <Plus class="w-3.5 h-3.5" aria-hidden="true" />
@@ -128,7 +130,7 @@ async function addChild(): Promise<void> {
           :class="iconButton"
           class="hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-indigo-600 dark:hover:text-indigo-300"
           title="Attach an image, script, or Markdown file"
-          :aria-label="`Attach files to ${shortId}`"
+          :aria-label="`Attach files to ${taskLabel}`"
           @click.stop="requestAttach(node.id)"
         >
           <Paperclip class="w-3.5 h-3.5" aria-hidden="true" />
@@ -140,7 +142,7 @@ async function addChild(): Promise<void> {
           :class="iconButton"
           class="hover:bg-rose-50 dark:hover:bg-rose-950/80 hover:text-rose-600 dark:hover:text-rose-300"
           title="Delete task"
-          aria-label="Delete task"
+          :aria-label="`Delete ${taskLabel}`"
           @click.stop="deleteNode(node.id)"
         >
           <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
