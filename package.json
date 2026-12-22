@@ -1,5 +1,5 @@
 {
-  "name": "goaal",
+  "name": "goaal-cli",
   "version": "1.3.2",
   "description": "Goaal is a goal board where you and your AI agents plan, chat and get things done.",
   "mcpName": "io.github.ayoayomide/goaal",
@@ -35,6 +35,7 @@
   "type": "module",
   "bin": {
     "goaal": "build/cli/bin/goaal.js",
+    "goaal-cli": "build/cli/bin/goaal.js",
     "goaal-mcp": "build/cli/server/mcp.js"
   },
   "files": [

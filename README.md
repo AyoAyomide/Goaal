@@ -5,7 +5,7 @@ Goaal is a goal board where you and your AI agents plan, chat and get things don
 [![GitHub release](https://img.shields.io/github/v/release/AyoAyomide/Goaal)](https://github.com/AyoAyomide/Goaal/releases)
 [![License: MIT](https://img.shields.io/github/license/AyoAyomide/Goaal)](LICENSE)
 <!-- TODO: add the npm badge once the package is on npm:
-[![npm](https://img.shields.io/npm/v/goaal)](https://www.npmjs.com/package/goaal) -->
+[![npm](https://img.shields.io/npm/v/goaal-cli)](https://www.npmjs.com/package/goaal-cli) -->
 
 ![Goaal: a goal map shared with your AI agents](app/public/social-card.png)
 
