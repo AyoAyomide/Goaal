@@ -1,8 +1,9 @@
-import { readFile, writeFile, stat } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { createWorkspaceRepository } from '../server/workspace-repository.ts';
 import { callAttachmentTool } from '../server/attachment-tools.ts';
 import type { Command } from 'commander';
+import { userFile } from './parse.ts';
 import type { InlineAttachment } from '../server/attachment-tools.ts';
 import { attachmentFormat, attachmentBytes, MAX_IMAGE_BYTES, MAX_TEXT_BYTES } from '../../app/src/attachments.ts';
 
@@ -16,9 +17,10 @@ export function registerAttachmentCommands(program: Command) {
   const print = (result: unknown) => console.log(JSON.stringify(result, null, 2));
   attachment.command('add <targetId> <file>').description('Copy a file into a task or goal')
     .action(async (targetId: string, file: string) => {
+      const { size } = await userFile(file);
       const name = basename(file);
       const format = attachmentFormat(name);
-      if ((await stat(file)).size > (format.kind === 'image' ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES)) throw new Error('File is too large. Images: 1 MB; text: 256 KB.');
+      if (size > (format.kind === 'image' ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES)) throw new Error('File is too large. Images: 1 MB; text: 256 KB.');
       const bytes = await readFile(file);
       const content = format.encoding === 'base64' ? bytes.toString('base64') : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
       print(await call('add_attachment', { targetId, name, content, encoding: format.encoding }));

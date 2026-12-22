@@ -49,6 +49,7 @@ test('the CLI edits notes and checkbox progress rolls up to the goal', async t =
   assert.equal(ticked.taskProgress, 50);
   assert.ok(ticked.goalProgress > 0);
   await assert.rejects(cli('task', 'note', 'check', task, '3'), /has 2 checkbox/);
+  for (const item of ['first', '0']) await assert.rejects(cli('task', 'note', 'check', task, item), /Item must be a checkbox number, 1 or more\./);
 
   const done = await cli('task', 'toggle', task, '--done');
   assert.equal(done.completed, true);

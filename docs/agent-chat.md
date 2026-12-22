@@ -31,6 +31,7 @@ The format is in [cli/protocol/](../cli/protocol/).
 
 | Step | MCP tool | CLI |
 | --- | --- | --- |
+| List chats | `goaal_chat_list_threads` | `goaal chat list` |
 | Read the chat | `goaal_chat_get_thread` | `goaal chat show id_12` |
 | Start a chat for a task | `goaal_chat_create_thread` | `goaal chat create id_12 --request "..."` |
 | Join to talk | `goaal_chat_join` | `goaal chat join id_12 --provider claude --name max` |

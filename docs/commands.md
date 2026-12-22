@@ -1,6 +1,9 @@
 # Commands
 
-Every command prints JSON, so agents and scripts can read it. Run `goaal help` for the full list,
+Most commands print JSON, so agents and scripts can read it. A few print plain text instead:
+`goaal tree` prints a text tree. `start`, `pair`, `unpair`, `connect`, `disconnect` and `uninstall`
+print short sentences. `config get <key>` prints just the value, and `attachment read --raw` prints
+the file's text as it is. Run `goaal help` for the full list,
 or `goaal help <command>` (such as `goaal help task add`) for one command.
 
 ## Open Goaal
@@ -10,6 +13,7 @@ or `goaal help <command>` (such as `goaal help task add`) for one command.
 | `goaal` or `goaal start` | Start the background app and open the web app. |
 | `goaal start --local` / `--hosted` | Open this computer's copy, or [goaal.app](https://goaal.app). |
 | `goaal config set open local` / `hosted` | Pick which one `goaal start` opens by default. |
+| `goaal config get` / `goaal config get open` | Show all settings, or one. |
 | `goaal status` | Show whether the background app is running, and where. |
 | `goaal stop` | Stop Goaal. Your goals are kept. |
 | `goaal pair` / `goaal unpair` | Let a browser use your goals at goaal.app, or undo that for every browser. |
@@ -24,15 +28,22 @@ Safari blocks websites from reaching apps on your computer, so use the local cop
 
 ```sh
 goaal goal create "Move to a new home"            # start a goal (--template blank, webapp, skill or fitness)
+goaal goal rename "Move to Leeds" --tab id_1      # rename a goal
 goaal list                                        # goals and their IDs
 goaal tree id_1                                   # the tasks in a goal, with their IDs
 goaal search passport                             # find tasks in any goal by words or ID
+goaal search passport --limit 5                   # show at most 5 results (default 50)
 goaal task add "Find a place" --parent id_1       # add a task (--notes "..." to add notes)
 goaal task toggle id_2 --done                     # finish a task
 goaal task note add id_2 "Bring ID" --check       # add a checkbox to its notes
+goaal task note check id_2 1 --done               # tick its first checkbox (--undone to untick)
+goaal task note set id_2 "New notes"              # replace all its notes ("" clears them)
+cat notes.md | goaal task note set id_2 -         # read the new notes from stdin
+goaal task collapse id_2                          # hide the tasks under it on the map (--expand to show)
 goaal task rename id_2 "Find a flat"
 goaal task delete id_2                            # deletes the task and everything under it
 goaal deadline set 2027-03-01T17:00:00Z --tab id_1
+goaal deadline clear --tab id_1                   # remove the deadline
 goaal goal close id_1                             # delete a goal
 ```
 
@@ -73,7 +84,8 @@ goaal mcp                  # run the MCP server over stdio
 Restart the agent after connecting or upgrading. Claude Desktop can also install `goaal.mcpb`
 from a [release](https://github.com/AyoAyomide/Goaal/releases).
 
-Task chats have their own commands under `goaal chat`. See [agent-chat.md](agent-chat.md).
+Task chats have their own commands under `goaal chat`. `goaal chat list` lists them, each with its
+revision, status and owner. See [agent-chat.md](agent-chat.md).
 
 ## Sharing
 
@@ -93,4 +105,4 @@ See [sharing.md](sharing.md).
 ## Live events
 
 While Goaal runs, `goaal events` (or `GET /api/events`, server-sent events) prints one JSON line
-each time goals or chats change, so other programs can react.
+each time goals or chats change, so other programs can react. `goaal events --once` exits after the first change.

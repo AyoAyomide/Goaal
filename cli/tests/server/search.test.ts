@@ -81,6 +81,9 @@ test('goaal search and the search_tasks MCP tool find tasks across goals', async
   assert.equal(byId.results[0].title, 'Pack boxes');
   assert.equal(byId.results[0].match, 'id');
   assert.equal((await cli<SearchOutput>('search', 'a', '--limit', '1')).results.length, 1);
+  for (const limit of ['abc', '0', '201']) {
+    await assert.rejects(exec(process.execPath, [cliPath, 'search', 'a', '--limit', limit], { env }), /--limit must be a whole number from 1 to 200\./);
+  }
   assert.deepEqual((await cli<SearchOutput>('search', 'nothing')).results, []);
   await assert.rejects(exec(process.execPath, [cliPath, 'search'], { env }), /missing required argument 'words'/);
 

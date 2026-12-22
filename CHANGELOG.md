@@ -6,6 +6,24 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-22
+
+### Fixed
+
+- Plain error messages for a bad `goaal search --limit`, a bad `goaal task note check` item,
+  and a missing or wrong file in `goaal import` and `goaal attachment add`.
+- Screen readers can tell task cards apart: the complete, add, attach and delete buttons
+  name their task (`Delete id_12`).
+- A chat post with a bad date shows "now" instead of "Invalid Date".
+- Docs list every command, `goaal chat list` included, and say which commands print text
+  instead of JSON. `goaal help attachment` and `goaal help deadline` show examples.
+
+### Changed
+
+- The npm package installs only what the `goaal` command needs. The web app ships already
+  built, so Vue, PrimeVue and the other web libraries are no longer installed with it
+  (about 29 MB instead of 128 MB).
+
 ### Removed
 
 - The old Cloud Run relay (Express, Firestore and Cloud Storage) in `relay/`. It was never
@@ -109,7 +127,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - Shared goals, end-to-end encrypted, through a relay.
 - Live change events with `goaal events`.
 
-[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/AyoAyomide/Goaal/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/AyoAyomide/Goaal/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/AyoAyomide/Goaal/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/AyoAyomide/Goaal/compare/v1.1.1...v1.2.0

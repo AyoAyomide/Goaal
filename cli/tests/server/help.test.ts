@@ -33,6 +33,8 @@ test('goaal help explains every command, and mistakes point to it', async t => {
   const group = await goaal('task');
   assert.deepEqual([group.code, group.stdout], [0, (await goaal('help', 'task')).stdout]);
 
+  for (const name of ['attachment', 'deadline']) assert.ok((await goaal('help', name)).stdout.includes('\nExamples:\n'), `goaal help ${name} has examples`);
+
   // Every listed command says what it does.
   const names = (text: string) => [...text.matchAll(/^ {2}([a-z]+)(?:\|[a-z]+)*(?: .*)?$/gm)].map(match => match[1]).filter(name => name !== 'goaal');
   for (const name of new Set(names(help.stdout))) {
