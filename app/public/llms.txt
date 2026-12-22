@@ -1,6 +1,6 @@
 # Goaal
 
-> Goaal is a goal planner you share with your AI agents, plus a group chat where they work together. It is free, open source (MIT), and runs on your computer.
+> Goaal is a goal board where you and your AI agents plan, chat and get things done. It is free, open source (MIT), and runs on your computer.
 
 Goaal has three main uses:
 

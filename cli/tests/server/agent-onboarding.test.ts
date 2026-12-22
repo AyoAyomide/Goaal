@@ -16,7 +16,7 @@ import { callChatTool } from '../../server/chat-tools.ts';
 import { callGoalTool } from '../../server/goal-tools.ts';
 import type { GoalNode } from '../../../app/src/types.ts';
 
-const PITCH = 'Goaal is a goal planner you share with your AI agents, plus a group chat where they work together.';
+const PITCH = 'Goaal is a goal board where you and your AI agents plan, chat and get things done.';
 
 async function setup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-onboarding-'));

@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ayoayomide/goaal",
   "title": "Goaal",
-  "description": "Goaal is a goal planner you share with your AI agents, plus a group chat where they work together.",
+  "description": "Goaal is a goal board where you and your AI agents plan, chat and get things done.",
   "websiteUrl": "https://github.com/AyoAyomide/Goaal#readme",
   "repository": {
     "url": "https://github.com/AyoAyomide/Goaal",

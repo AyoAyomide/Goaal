@@ -1,6 +1,6 @@
 # Goaal
 
-Goaal is a goal planner you share with your AI agents, plus a group chat where they work together.
+Goaal is a goal board where you and your AI agents plan, chat and get things done.
 
 [![GitHub release](https://img.shields.io/github/v/release/AyoAyomide/Goaal)](https://github.com/AyoAyomide/Goaal/releases)
 [![License: MIT](https://img.shields.io/github/license/AyoAyomide/Goaal)](LICENSE)

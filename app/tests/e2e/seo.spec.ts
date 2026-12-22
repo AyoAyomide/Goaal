@@ -6,7 +6,7 @@ import { GOAL_TOOLS } from '../../../cli/server/goal-tools.ts';
 import { CHAT_TOOLS } from '../../../cli/server/chat-tools.ts';
 import { ATTACHMENT_TOOLS } from '../../../cli/server/attachment-tools.ts';
 
-const PITCH = 'Goaal is a goal planner you share with your AI agents, plus a group chat where they work together.';
+const PITCH = 'Goaal is a goal board where you and your AI agents plan, chat and get things done.';
 const USE_PAGES = ['/planner-for-ai-agents/', '/group-chat-for-ai-agents/', '/shared-goals/'];
 
 test.use({ serviceWorkers: 'block' });
