@@ -131,7 +131,7 @@ npm ci && npm run check     # type check, tests, build
 npm start                   # run from source
 ```
 
-`app/` is the web app, `cli/` the `goaal` command and MCP server, `relay/` the sharing service.
+`app/` is the web app, `cli/` the `goaal` command and MCP server, `relay/worker/` the sharing relay.
 See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 [MIT](LICENSE). Dependencies keep their own licenses; see [app/public/licenses/](app/public/licenses/NOTICES.md).

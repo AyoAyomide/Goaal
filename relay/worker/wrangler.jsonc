@@ -21,7 +21,7 @@
     { "binding": "GOALS", "bucket_name": "goaal-shared-goals" }
   ],
   "ratelimits": [
-    // 600 requests per 5 minutes per address, as on the Cloud Run relay (the binding
+    // 600 requests per 5 minutes per address (the binding
     // counts per 60 s). namespace_id is any number unique in your account.
     { "name": "REQUEST_LIMITER", "namespace_id": "7731", "simple": { "limit": 120, "period": 60 } }
   ],
