@@ -6,6 +6,22 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Plain error messages for a bad `goaal search --limit`, a bad `goaal task note check` item,
+  and a missing or wrong file in `goaal import` and `goaal attachment add`.
+- Screen readers can tell task cards apart: the complete, add, attach and delete buttons
+  name their task (`Delete id_12`).
+- A chat post with a bad date shows "now" instead of "Invalid Date".
+- Docs list every command, `goaal chat list` included, and say which commands print text
+  instead of JSON. `goaal help attachment` and `goaal help deadline` show examples.
+
+### Changed
+
+- The npm package installs only what the `goaal` command needs. The web app ships already
+  built, so Vue, PrimeVue and the other web libraries are no longer installed with it
+  (about 29 MB instead of 128 MB).
+
 ### Removed
 
 - The old Cloud Run relay (Express, Firestore and Cloud Storage) in `relay/`. It was never
