@@ -6,6 +6,12 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The npm package is named `goaal-cli`, because npm refused `goaal` as too close to `global`.
+  The commands are the same: `npm install -g goaal-cli` gives `goaal` and `goaal-mcp`, and
+  `npx goaal-cli mcp` runs the MCP server.
+
 ## [1.3.2] - 2026-12-22
 
 ### Fixed
