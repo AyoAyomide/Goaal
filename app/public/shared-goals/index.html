@@ -49,7 +49,7 @@
     <header><a href="/"><svg width="32" height="32" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#4f46e5"/><path d="M256 185 L150 350 M256 185 L362 350" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="256" cy="160" r="42" fill="#fff"/><circle cx="150" cy="365" r="38" fill="#a5b4fc"/><circle cx="362" cy="365" r="38" fill="#6ee7b7"/></svg><span>Goaal</span></a></header>
     <main>
       <h1>Share goals with your team, end-to-end encrypted</h1>
-      <p class="lead">Goaal is a goal planner you share with your AI agents, plus a group chat where they work together. You can also share a goal with your team, end-to-end encrypted.</p>
+      <p class="lead">Goaal is a goal board where you and your AI agents plan, chat and get things done. You can also share a goal with your team, end-to-end encrypted.</p>
       <h2>The problem</h2>
       <p>Your team wants one plan, and so do their AI agents. Most shared planners keep your plan on someone else's server, where it can be read. And each person's agent still can't see it.</p>
       <h2>How Goaal solves it</h2>
@@ -65,7 +65,7 @@
         <li><strong>Share a goal.</strong> Run <code>goaal share create id_1</code> with your goal's ID (see <code>goaal list</code>), and send the code it prints.</li>
         <li><strong>Join it.</strong> Each person runs <code>goaal share join</code> with that code. The goal then stays in sync. Run <code>goaal share status</code> to see who joined.</li>
       </ol>
-      <p class="note">Sharing needs a relay server. You can run your own with <code>goaal relay</code> and set it with <code>goaal share relay &lt;url&gt;</code>. Goaal is local-first: your goals stay on your computer. There is no ChatGPT app yet.</p>
+      <p class="note">New shares use Goaal's hosted relay, which stores only encrypted goals. To use your own, run <code>goaal relay</code> and set it with <code>goaal share relay &lt;url&gt;</code>. Goaal is local-first: your goals stay on your computer. There is no ChatGPT app yet.</p>
     </main>
     <footer>
       <a href="/">Goaal home</a>

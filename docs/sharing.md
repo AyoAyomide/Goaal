@@ -72,7 +72,6 @@ host's computer decrypts it. Relays that do not know names just ignore it.
 - **Anyone with the code can join.** Treat it like a password.
 - **Removing someone** refuses their member ID. They still hold the key, so they could join again
   with a new ID. To shut someone out for good, stop sharing and share again (a new code, a new key).
-- Removing members needs a relay that supports it: `goaal relay` or the Cloudflare relay.
-  The older Cloud Run relay in `relay/` does not.
+- Removing members works on both relays: `goaal relay` and the Cloudflare relay.
 - `shares.json` in your data folder holds share keys. It is readable only by you and never
   included in exports.

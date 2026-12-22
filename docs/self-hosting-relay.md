@@ -22,9 +22,9 @@ goaal relay --host 0.0.0.0 --port 8787 --relay-dir /var/lib/goaal-relay
 
 ## Option 2: Cloudflare relay (`relay/worker/`)
 
-The new relay. It adds live updates over WebSockets, a key proof on every call and removing members.
-It runs on Cloudflare Workers with Durable Objects and R2.
-**It is not deployed as a public relay yet.** You can run it on your own Cloudflare account.
+The relay behind `https://relay.goaal.app`. It adds live updates over WebSockets, a key proof on
+every call and removing members. It runs on Cloudflare Workers with Durable Objects and R2.
+You can run your own copy on your Cloudflare account.
 
 ```sh
 cd relay/worker
@@ -34,11 +34,6 @@ goaal share relay http://localhost:8787
 ```
 
 To deploy it, follow "Deploy" in [relay/worker/README.md](../relay/worker/README.md).
-
-## Option 3: Cloud Run relay (`relay/`)
-
-The older relay: Express, Firestore and Cloud Storage. It is being replaced by the Cloudflare relay.
-It does not support removing members. See [relay/README.md](../relay/README.md).
 
 ## Safety
 

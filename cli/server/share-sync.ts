@@ -21,7 +21,7 @@ const KEPT_NOTICES = 20;
 // relay/worker. Share codes for shares on this relay leave the relay out, so never change
 // this address: that would break those codes (not the shares).
 export const DEFAULT_RELAY_URL = 'https://relay.goaal.app';
-// Relays accept 30 MB requests (the most Cloud Run allows is 32 MB); keep room for the envelope.
+// Relays accept 30 MB requests; keep room for the envelope.
 const MAX_RELAY_BYTES = 30 * 1024 * 1024 - 64 * 1024;
 const NO_CHANGE = Symbol('no change');
 
@@ -559,7 +559,7 @@ const ENDED_CODES = new Set([4003, 4004, 4005]);
 // Goaal read the new version. Local edits are pushed when the goal changes here (call
 // localChange(), and a cheap local check runs every pollMs). If a socket is down, Goaal
 // reconnects with backoff and checks the share over HTTP once a minute meanwhile. Relays
-// without sockets (the Cloud Run relay, `goaal relay`) are polled every pollMs, as before.
+// without sockets (`goaal relay`) are polled every pollMs, as before.
 export function startShareWatcher(shares: Shares, options: ShareWatcherOptions = {}) {
   const {
     pollMs = 3000, fallbackMs = 60_000, maxBackoffMs = 60_000, pingMs = 30_000, supportCacheMs = 10 * 60_000,

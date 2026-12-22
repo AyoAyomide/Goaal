@@ -1,7 +1,7 @@
 ## About
 
-Goaal share relay on Cloudflare Workers. It replaces the Cloud Run relay in `relay/`
-(Express + Firestore + Cloud Storage) and speaks the same `/v2` protocol, plus:
+Goaal share relay on Cloudflare Workers. It speaks the same `/v2` protocol as `goaal relay`
+(`cli/server/relay.ts`), plus:
 
 - **Live updates.** Each share is one private room: a Durable Object
   (`ROOMS.idFromName(shareId)`). Members keep a WebSocket open to their room and hear at once
@@ -63,8 +63,8 @@ someone out for good, stop sharing and share again: that makes a new key and a n
 
 ## Source of truth
 
-The layout follows the Goaal service template (`relay/src`), with a small router in place
-of Express, which does not fit Workers.
+The layout follows the Goaal service template, with a small router in place of Express,
+which does not fit Workers.
 
 | Concern | File |
 | --- | --- |
@@ -157,18 +157,11 @@ Workers, SQLite-backed Durable Objects and R2):
 7. Set `DEFAULT_RELAY_URL` in `cli/server/share-sync.ts` to that address and release Goaal.
    Share codes for the default relay leave the address out, so pick the final address
    (custom domain) before this step.
-8. Retire the Cloud Run relay once no shares use it. Existing shares keep the relay they were
-   made on, so wait until people have re-shared (or until the 90-day inactivity window has
-   passed), then:
-   - `gcloud run services delete goaal-relay --region <region>`
-   - delete the Cloud Scheduler sweep job, if any
-   - delete the Firestore collection `goaal_shares` and the Cloud Storage bucket
-   - remove `relay/src` and its files, and move this folder up.
 
 ## Change rules
 
-- Keep the protocol the same as Goaal's client (`cli/server/share-sync.ts`) and the other
-  relays (`relay/src`, `cli/server/relay.ts`).
+- Keep the protocol the same as Goaal's client (`cli/server/share-sync.ts`) and
+  `goaal relay` (`cli/server/relay.ts`).
 - Checks go in middleware and put clean values in `c.locals`. A service only performs the
   action with `c.locals`.
 - A new route needs a path in `path.ts`, a chain in `middleware/index.ts`, a service file

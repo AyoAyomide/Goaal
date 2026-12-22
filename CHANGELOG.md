@@ -6,6 +6,11 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+
+- The old Cloud Run relay (Express, Firestore and Cloud Storage) in `relay/`. It was never
+  deployed. The Cloudflare relay in `relay/worker/` and `goaal relay` remain.
+
 ## [1.3.1] - 2026-12-22
 
 ### Changed

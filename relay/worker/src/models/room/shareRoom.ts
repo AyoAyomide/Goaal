@@ -246,7 +246,7 @@ export class ShareRoom extends DurableObject<Env> {
     await deletePrefix(this.env.GOALS, payloadPrefix(meta.shareId));
   }
 
-  // Shares nobody used for INACTIVE_DAYS are deleted, like the Cloud Run relay's sweep.
+  // Shares nobody used for INACTIVE_DAYS are deleted.
   async alarm(): Promise<void> {
     const meta = this.meta();
     if (!meta) return;

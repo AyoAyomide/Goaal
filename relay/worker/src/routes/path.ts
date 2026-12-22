@@ -1,4 +1,4 @@
-// The /v2 protocol, the same as the Cloud Run relay (relay/src) and `goaal relay`:
+// The /v2 protocol, the same as `goaal relay` (cli/server/relay.ts):
 //
 //   GET  status                 { status: "ok", sockets: true }
 //   GET  s/:shareId             a plain page for people who open an old share link
