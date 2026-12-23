@@ -121,3 +121,55 @@ test('the members list shows the name a member set, decrypted on the host', asyn
   assert.deepEqual(listed.data.members.map((member: { name: string | null }) => member.name), ['Ben']);
   assert.ok(!('iv' in listed.data.members[0]) && typeof listed.data.members[0].name === 'string', 'the app gets plain text, not the blob');
 });
+
+test('people and agents can share a name, edit their own profile and keep the same member ID', async t => {
+  const hub = await relay(t);
+  const host = await computer(t, 'profile-host');
+  const person = await computer(t, 'profile-person');
+  const agent = await computer(t, 'profile-agent');
+  const tabId = await host.createGoal('Profiles');
+  const { code } = await host.shares.share(tabId, hub);
+  const join = (profile: unknown) => agent.post({ action: 'join', code, profile });
+  for (const invalid of [null, {}, { kind: 'person', name: '   ' }, { kind: 'agent', name: 'Max' },
+    { kind: 'agent', name: 'Max', providerHandle: 'bad handle' }, { kind: 'unknown', name: 'Max' }]) {
+    assert.equal((await join(invalid)).status, 400);
+  }
+  assert.equal((await host.shares.members(tabId)).joined, 0);
+  const sam = await person.post({ action: 'join', code, profile: { kind: 'person', name: '  Sam  ' } });
+  const bot = await join({ kind: 'agent', name: 'Sam', providerHandle: '@Codex' });
+  assert.equal(sam.status, 200);
+  assert.equal(bot.status, 200);
+  assert.notEqual(sam.data.memberId, bot.data.memberId);
+  const list = async () => (await host.shares.members(tabId)).members;
+  const members = await list();
+  if (!members) return t.skip('this relay does not list members');
+  const user = members.find(m => m.memberId === sam.data.memberId)!;
+  const ai = members.find(m => m.memberId === bot.data.memberId)!;
+  assert.deepEqual([user.name, user.kind, user.providerHandle], ['Sam', 'person', undefined]);
+  assert.deepEqual([ai.name, ai.kind, ai.providerHandle], ['Sam', 'agent', 'codex']);
+  const profile = { kind: 'agent', name: 'Sam', providerHandle: 'claude' };
+  assert.equal((await host.post({ action: 'profile', tabId, profile })).status, 400);
+  assert.equal((await agent.post({ action: 'profile', tabId: bot.data.tabId, profile: { ...profile, name: '' } })).status, 400);
+  // Profile updates must not advance the saved goal version or drop pending edits.
+  await callGoalTool(createWorkspaceRepository(host.directory), 'add_task', { tabId, title: 'While editing' });
+  await host.shares.sync();
+  const update = await agent.post({ action: 'profile', tabId: bot.data.tabId, memberId: user.memberId, profile });
+  assert.equal(update.status, 200);
+  assert.equal(update.data.memberId, ai.memberId);
+  assert.deepEqual(update.data.profile, profile);
+  await createSettings(agent.directory).write({ name: 'Computer name' });
+  const restarted = createShares(createWorkspaceRepository(agent.directory));
+  await restarted.sync();
+  const [saved] = (await restarted.status()).shares;
+  assert.deepEqual(saved.profile, profile);
+  assert.equal(saved.memberId, ai.memberId);
+  const tree = (await callGoalTool(createWorkspaceRepository(agent.directory), 'get_goal_map', { tabId: saved.tabId })).tree;
+  assert.ok(tree.children.some(child => child.title === 'While editing'));
+  assert.ok(!JSON.stringify(tree).includes('claude'));
+  const updated = (await list())!;
+  assert.equal(updated.find(m => m.memberId === ai.memberId)?.providerHandle, 'claude');
+  assert.equal(updated.find(m => m.memberId === user.memberId)?.kind, 'person');
+  await restarted.updateProfile(saved.tabId, { kind: 'person', name: 'Sam Rivera' });
+  const changed = (await list())!.find(m => m.memberId === ai.memberId)!;
+  assert.deepEqual([changed.name, changed.kind, changed.providerHandle], ['Sam Rivera', 'person', undefined]);
+});

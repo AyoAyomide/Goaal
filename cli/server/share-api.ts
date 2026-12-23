@@ -53,8 +53,13 @@ export function createShareApi({ directory }: { directory?: string }) {
       try { body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>; }
       catch { return reply(res, 400, { error: 'Invalid JSON.' }); }
       const text = (value: unknown): string => (typeof value === 'string' && value.length <= 4096 ? value : '');
-      if (body.action === 'create') return reply(res, 200, await shares.share(text(body.tabId), text(body.relay) || undefined));
-      if (body.action === 'join') return reply(res, 200, await shares.join(text(body.code) || text(body.link)));
+      if (body.action === 'create') return reply(res, 200, await shares.share(text(body.tabId), text(body.relay) || undefined, { chats: body.chats !== false }));
+      if (body.action === 'chats') {
+        if (typeof body.on !== 'boolean') return reply(res, 400, { error: 'Say whether chats are shared: on true or false.' });
+        return reply(res, 200, await shares.setChats(text(body.tabId), body.on));
+      }
+      if (body.action === 'join') return reply(res, 200, await reachRelay(() => shares.join(text(body.code) || text(body.link), body.profile)));
+      if (body.action === 'profile') return reply(res, 200, await reachRelay(() => shares.updateProfile(text(body.tabId), body.profile)));
       if (body.action === 'stop') return reply(res, 200, await shares.stop(text(body.tabId)));
       if (body.action === 'leave') return reply(res, 200, await shares.leave(text(body.tabId)));
       if (body.action === 'members') return reply(res, 200, await reachRelay(() => shares.members(text(body.tabId))));

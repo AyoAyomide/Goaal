@@ -40,8 +40,13 @@ body {
     cursor: grab;
 }
 
-#viewport:active {
+#viewport:active, #viewport.is-panning {
     cursor: grabbing;
+}
+
+/* A Space drag starts on the map even when the pointer is over a card button. */
+#viewport.pan-mode .node-card {
+    pointer-events: none;
 }
 
 /* Transform origin at top-left for exact screen-to-world math */

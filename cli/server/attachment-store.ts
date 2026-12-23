@@ -105,7 +105,8 @@ export function createAttachmentStore(dataDirectory: string) {
     // Deletes images no goal uses once they have been unused for the grace period. The time an
     // image first became unused is recorded, so deleting a task never removes old images at once.
     // `otherGoals` lists goals outside the workspace whose images must stay (deleted goals).
-    async sweep(workspace: Workspace, otherGoals: () => Promise<Tab[]> = async () => []): Promise<void> {
+    async sweep(workspace: Workspace, otherGoals: () => Promise<Tab[]> = async () => [],
+      historicalImages: () => Promise<Set<string>> = async () => new Set()): Promise<void> {
       const used = new Set<string>();
       eachAttachmentList(workspace, node => node.attachments.forEach(item => isStoredImage(item) && used.add(item.sha256)));
       let names: string[];
@@ -122,12 +123,20 @@ export function createAttachmentStore(dataDirectory: string) {
       const now = Date.now();
       const cutoff = now - UNUSED_GRACE_MS;
       const next: Record<string, number> = {};
+      // Consult the catalogues only when a file is actually due for removal.
+      let retained: Promise<Set<string>> | undefined;
       await Promise.all(names.filter(name => SHA256_PATTERN.test(name) && !used.has(name)).map(async name => {
         const recorded = unused[name];
         const since = typeof recorded === 'number' && Number.isFinite(recorded) ? recorded : now;
         const file = join(directory, name);
         // A recent upload refreshes the file time, so it is kept too.
-        if (since < cutoff && (await stat(file)).mtimeMs < cutoff) return unlink(file).catch(() => {});
+        if (since < cutoff && (await stat(file)).mtimeMs < cutoff) {
+          retained ??= historicalImages();
+          if (!(await retained).has(name)) return unlink(file).catch(() => {});
+          // Check again tomorrow, after old versions may have expired.
+          next[name] = now;
+          return;
+        }
         next[name] = since;
       }));
       if (Object.keys(next).length || Object.keys(unused).length) {

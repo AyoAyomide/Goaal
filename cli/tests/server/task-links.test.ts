@@ -114,7 +114,7 @@ async function computer(t: TestContext, name: string) {
   return { repository, shares: createShares(repository, { defaultRelay: '' }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<Record<string, any>> };
 }
 
-test('a shared goal sends task links with internal IDs, and each member sees their own short IDs', async t => {
+test('a shared goal sends task links with internal IDs, and both members use the same short IDs', async t => {
   const relayDirectory = await mkdtemp(join(tmpdir(), 'goaal-links-relay-'));
   const server = await startRelay({ port: 0, directory: relayDirectory });
   t.after(async () => { server.close(); await rm(relayDirectory, { recursive: true, force: true }); });
@@ -149,9 +149,22 @@ test('a shared goal sends task links with internal IDs, and each member sees the
   const joined = await ben.shares.join(code);
   const benTab = async () => (await ben.repository.read()).workspace!.tabs.find(tab => tab.id === joined.tabId)!.tree;
   const benBudget = (await benTab()).children!.find(node => node.id === budget.id)!;
-  assert.notEqual(benBudget.shortId, budget.shortId);
+  const adaWorkspace = (await ada.repository.read()).workspace!;
+  const shared = resolveTaskLink(adaWorkspace, budget.shortId)!;
+  assert.match(shared.shortId!, /^G[A-Z0-9]{3}-[A-Z0-9]{10}$/);
+  assert.equal(benBudget.shortId, shared.shortId);
+  assert.equal(benBudget.localId, undefined);
+  assert.equal(resolveTaskLink(adaWorkspace, secret.shortId)?.nodeId, secret.id);
+  assert.equal(resolveTaskLink(adaWorkspace, shared.shortId!.toLowerCase())?.nodeId, budget.id);
+  assert.equal(findBacklinks(adaWorkspace, budget.id)[0].nodeId, linking.id);
+  for (const query of [budget.shortId, shared.shortId!.toLowerCase()]) {
+    const [hit] = (await ada.call('search_tasks', { query })).results;
+    assert.equal(hit.nodeId, budget.id);
+    assert.equal(hit.shortId, shared.shortId);
+    assert.equal(hit.match, 'id');
+  }
   const benNotes = (await benTab()).children!.find(node => node.id === linking.id)!.notes;
-  // A link to a task in the goal uses Ben's short ID; a link to Ada's private task keeps its opaque ID.
+  // A link to a task in the goal uses the shared ID; a link to Ada's private task keeps its opaque ID.
   assert.equal(benNotes, `Needs [the budget](#${benBudget.shortId}), [salary](#${secret.id}), [gone](#id_999) and [top](#top).`);
   const benWorkspace = (await ben.repository.read()).workspace!;
   assert.equal(resolveTaskLink(benWorkspace, benBudget.shortId!)?.title, 'Set budget');
@@ -166,15 +179,19 @@ test('a shared goal sends task links with internal IDs, and each member sees the
   for (let round = 0; round < 2; round++) { await adaCounted.sync(); await benCounted.sync(); }
   assert.equal(updates, 0);
 
-  // Ben links back with his own short ID; Ada sees her short ID for the same task.
+  // Ben can address the task and its goal with the same public ID.
   const back = `Back to [the plan](#${(await benTab()).children!.find(node => node.id === linking.id)!.shortId}).`;
-  await ben.call('set_notes', { tabId: joined.tabId, nodeId: budget.id, notes: back });
+  await ben.call('set_notes', { tabId: benBudget.shortId, nodeId: benBudget.shortId, notes: back });
   await benCounted.sync();
   await adaCounted.sync();
   assert.equal(updates, 1);
   const adaBudget = (await ada.repository.read()).workspace!.tabs.find(tab => tab.id === sharedGoal.tabId)!.tree.children!.find(node => node.id === budget.id)!;
-  assert.equal(adaBudget.notes, `Back to [the plan](#${linking.shortId}).`);
-  assert.equal(await adaNotes(), notes);
+  assert.equal(adaBudget.notes, back);
+  assert.equal(adaBudget.localId, budget.shortId);
+  assert.equal(await adaNotes(), notes.replace(budget.shortId, benBudget.shortId!));
+  const refreshed = (await ada.repository.read()).workspace!;
+  assert.equal(resolveTaskLink(refreshed, budget.shortId)?.nodeId, budget.id);
+  assert.equal(findBacklinks(refreshed, linking.id)[0].nodeId, budget.id);
   for (let round = 0; round < 2; round++) { await adaCounted.sync(); await benCounted.sync(); }
   assert.equal(updates, 1, 'the round trip settles');
 });

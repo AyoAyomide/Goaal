@@ -1,6 +1,6 @@
 // Task search, shared by the app's search box, the CLI (goaal search) and the MCP server
 // (search_tasks). Pure: it only reads the workspace it is given.
-import { isShortId } from './short-ids.ts';
+import { isShortId, matchesShortId } from './short-ids.ts';
 import type { GoalNode, Workspace } from './types.ts';
 
 export const SEARCH_LIMIT = 50;
@@ -67,7 +67,7 @@ export function searchTasks(workspace: Workspace | null | undefined, query: stri
       const notes = typeof node.notes === 'string' ? node.notes : '';
       const titleText = title.toLowerCase();
       let match: SearchMatch | null = null;
-      if (wantedId && node.shortId?.toLowerCase() === wantedId) match = 'id';
+      if (wantedId && matchesShortId(node, wantedId)) match = 'id';
       else if (hasAll(titleText, words)) match = 'title';
       else if (notes && hasAll(`${titleText}\n${notes.toLowerCase()}`, words)) match = 'notes';
       if (match) {

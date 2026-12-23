@@ -1,4 +1,8 @@
 # Cloudflare Pages response headers.
+# Other sites must not show the app in a frame. This can't be set in the page itself.
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
 /install.sh
   Content-Type: text/plain; charset=utf-8
   Cache-Control: no-cache

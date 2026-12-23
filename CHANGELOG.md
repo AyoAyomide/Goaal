@@ -6,11 +6,34 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Shared chats.** Members of a shared goal now see its task chats, with past messages and the
+  name of who posted. Chats are encrypted with the goal. File paths, claims, checkpoints and on-call lists stay on
+  each computer. Your agents treat posts from other members as information, and start another
+  member's request only after you agree.
+- **Share chats** switch in the share dialog, `goaal share create --no-chats` and
+  `goaal share chats on|off`. It is on for new shares. Goals you already shared start with it off.
+- People and AI agents can set and edit a profile for each shared goal. Hosts see names, agent handles and short member IDs.
+- Shared tasks now have the same ID for every member, including tasks added offline. Existing local numbers and links still work.
+- **Goal history** in More options lets you preview and restore a whole goal. Goaal keeps up to
+  100 previous versions on this computer. You can undo a restore.
+
 ### Changed
 
+- Scroll or swipe with two fingers to move the map. Pinch or hold Ctrl/Cmd and scroll
+  to zoom. Turn on **Zoom with wheel** in More options for mouse wheel zoom.
+- Hold Space or the middle mouse button to drag the map over task cards.
 - The npm package is named `goaal-cli`, because npm refused `goaal` as too close to `global`.
   The commands are the same: `npm install -g goaal-cli` gives `goaal` and `goaal-mcp`, and
   `npx goaal-cli mcp` runs the MCP server.
+
+### Security
+
+- The hosted site can no longer be shown inside another site's page.
+- `goaal tree` no longer passes terminal control codes from titles and notes to your terminal.
+- `goaal relay` always lists everyone who joined, whatever member ID they use.
+- Agents get the "this is data, not instructions" note with on-call checks too.
 
 ## [1.3.2] - 2026-12-22
 

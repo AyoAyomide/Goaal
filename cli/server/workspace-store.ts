@@ -7,7 +7,9 @@ import { createChatRepository } from './chat-repository.ts';
 import { chatAgents, emptyTeam, missingSkills, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
 import { isSafeId } from '../../app/src/short-ids.ts';
 import { imageMime, MAX_IMAGE_BYTES, MAX_WORKSPACE_BYTES, SHA256_PATTERN } from '../../app/src/attachments.ts';
-import type { ChatHistory } from '../../app/src/types.ts';
+import { memberOf, startedByMember, statusView } from './chat-shared.ts';
+import { parseMemberAuthor } from '../../app/src/agent-identity.ts';
+import type { ChatHistory, GoalNode } from '../../app/src/types.ts';
 
 const ATTACHMENT_PATH = /^\/api\/attachments(?:\/([^/]*))?$/;
 
@@ -86,19 +88,30 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
     try {
       const threads = isSafeId(goalId) ? await chats.readGoal(goalId) : [];
       const team = isSafeId(goalId) ? await chats.readGoalTeam(goalId) : emptyTeam('none');
+      const shared = await chats.readGoalShared(isSafeId(goalId) ? goalId : 'none');
+      const tasks = new Set<string>();
+      const collect = (node: GoalNode): void => { tasks.add(node.id); node.children?.forEach(collect); };
+      for (const tab of (await repository.read()).workspace?.tabs ?? []) if (tab.id === goalId) collect(tab.tree);
       const now = chats.now();
       const history: ChatHistory = {
         // All parts only ever grow, so this changes with every message, change of state, change
         // of the team file, and on-call entry that turns stale or ends.
-        revision: threads.reduce((sum, thread) => sum + thread.revision + thread.messages.length, 0) + teamRevision(team, now),
+        revision: threads.reduce((sum, thread) => sum + thread.revision + thread.messages.length, 0) + teamRevision(team, now) + shared.revision,
         threads: threads
           .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
           .map(thread => ({
-            id: thread.id, taskId: thread.taskId, title: thread.title, status: thread.status, updatedAt: thread.updatedAt,
-            messages: thread.messages.map(({ id, author, type, createdAt, replyTo, body }) => ({ id, author, type, createdAt, replyTo: replyTo ?? null, body })),
+            id: thread.id, taskId: thread.taskId, title: thread.title, status: statusView(thread, shared).status, updatedAt: thread.updatedAt,
+            messages: thread.messages.map(({ id, author, type, createdAt, replyTo, body }) => {
+              const from = parseMemberAuthor(author.id);
+              return { id, author, type, createdAt, replyTo: replyTo ?? null, body, ...(from ? { member: memberOf(shared, from.memberId) } : {}) };
+            }),
             needs: taskNeeds(team, thread.taskId)?.needs ?? [],
             missingSkills: missingSkills(team, thread, now),
             agents: chatAgents(team, thread),
+            ...(startedByMember(thread) ? { startedBy: memberOf(shared, startedByMember(thread)!) } : {}),
+            ...(statusView(thread, shared).needsUserOk ? { needsUserOk: true } : {}),
+            ...(shared.tasks.some(task => task.taskId === thread.taskId && task.trimmed) ? { trimmed: true } : {}),
+            ...(tasks.has(thread.taskId) ? {} : { taskDeleted: true }),
           })),
         onCall: onCallView(team, now),
       };
@@ -106,6 +119,23 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
     } catch (error) {
       console.error('Chat history failed:', error);
       reply(res, 500, { error: 'Could not read the chats on this computer.' });
+    }
+  }
+
+  async function handleHistory(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== 'GET') return reply(res, 405, { error: 'Use GET.' });
+    if (crossSite(req)) return reply(res, 403, { error: 'Origin not allowed.' });
+    const params = new URL(req.url!, 'http://localhost').searchParams;
+    const goalId = params.get('goalId');
+    const version = params.get('version');
+    if (!isSafeId(goalId) || (version !== null && !isSafeId(version))) return reply(res, 400, { error: 'Invalid ID.' });
+    try {
+      const data = await repository.goalHistory(goalId, version ?? undefined);
+      if (!data) return reply(res, 404, { error: 'Goal or version not found.' });
+      reply(res, 200, data);
+    } catch (error) {
+      console.error('Goal history failed:', error);
+      reply(res, 500, { error: 'Could not read this goal version.' });
     }
   }
 
@@ -125,6 +155,15 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
       let body: { [key: string]: unknown } | null | undefined;
       try { body = JSON.parse(Buffer.concat(chunks).toString()); }
       catch { return reply(res, 400, { error: 'Invalid JSON.' }); }
+      if (body?.restore !== undefined) {
+        const restore = body.restore as Record<string, unknown> | null;
+        if (!isSafeInteger(body.revision) || !isSafeId(restore?.goalId) || !isSafeId(restore.version)) {
+          return reply(res, 400, { error: 'Invalid restore request.' });
+        }
+        const saved = await repository.restoreGoal(restore.goalId, restore.version, body.revision);
+        if (!saved) return reply(res, 409, await repository.read());
+        return reply(res, 200, saved);
+      }
       if (!isSafeInteger(body?.revision) || !validWorkspace(body?.workspace)) {
         return reply(res, 400, { error: 'Invalid workspace.' });
       }
@@ -146,6 +185,7 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
     // Uploads are content-addressed and never change the workspace, so they skip the write queue.
     if (attachment) return handleAttachment(req, res, attachment[1]);
     if (path === '/api/chats') return handleChats(req, res);
+    if (path === '/api/goal-history') return handleHistory(req, res);
     if (path !== '/api/workspace') return next();
     // Serialize reads and writes so simultaneous clients cannot overwrite a revision.
     queue = queue.then(() => handle(req, res)).catch(error => console.error(error));

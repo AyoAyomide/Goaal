@@ -160,3 +160,19 @@ test('one goal file can be imported as a new goal', async t => {
   assert.notEqual(added.tree.id, shared.tree.id);
   assert.ok(added.tree.children!.some(node => node.title === 'Shared task'));
 });
+
+test('links in an imported shared goal follow the copy, including old local numbers', async t => {
+  const { repository, call, a } = await setup(t);
+  const { added } = await call('add_task', { tabId: a.tabId, title: 'Plan' }) as { added: GoalNode };
+  await repository.enableSharedIds(a.tabId);
+  const original = (await repository.read()).workspace!.tabs.find(tab => tab.id === a.tabId)!.tree;
+  const sharedId = original.children!.find(node => node.id === added.id)!.shortId!;
+  original.notes = `[plan](#${sharedId}) [before](#${added.shortId}) [full](#${added.id})`;
+  const result = await call('import_workspace', { data: original, mode: 'append_tab' }) as { importedTabIds: string[] };
+  const copy = (await repository.read()).workspace!.tabs.find(tab => tab.id === result.importedTabIds[0])!.tree;
+  const child = copy.children!.find(node => node.title === 'Plan')!;
+  assert.notEqual(child.id, added.id);
+  assert.match(child.shortId!, /^id_\d+$/);
+  assert.notEqual(child.shortId, added.shortId);
+  assert.equal(copy.notes, `[plan](#${child.shortId}) [before](#${child.shortId}) [full](#${child.shortId})`);
+});

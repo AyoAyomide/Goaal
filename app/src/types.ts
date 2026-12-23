@@ -32,8 +32,12 @@ export interface GoalNode {
   notes?: string;
   deadline?: string | null;
   attachments?: Attachment[];
-  // Short ID such as id_12, unique across the workspace.
+  // Public task reference, shown on cards and accepted by search, CLI and MCP.
   shortId?: string;
+  // Previous workspace number for links made before sharing. Never sent to peers.
+  localId?: string;
+  // Set on a goal root once shared, even if the owner later stops sharing.
+  sharedIds?: boolean;
 }
 
 export interface Viewport {
@@ -53,6 +57,19 @@ export interface Workspace {
   activeTabId?: string;
 }
 
+export interface GoalVersion {
+  id: string;
+  title: string;
+  savedAt: string;
+  tasks: number;
+}
+
+export interface GoalPreview {
+  version: string;
+  revision: number;
+  tree: GoalNode;
+}
+
 // One message of a task chat, as GET /api/chats returns it.
 export interface ChatHistoryMessage {
   id: string;
@@ -62,6 +79,16 @@ export interface ChatHistoryMessage {
   // An earlier message in the same chat that this one answers.
   replyTo: string | null;
   body: string;
+  // Set when another member of a shared goal wrote it.
+  member?: ChatMember;
+}
+
+// A member of a shared goal, by the name they chose. Null: they set none.
+export interface ChatMember {
+  id: string;
+  name: string | null;
+  kind?: 'person' | 'agent';
+  providerHandle?: string;
 }
 
 export interface ChatHistoryThread {
@@ -76,6 +103,13 @@ export interface ChatHistoryThread {
   missingSkills?: string[];
   // The agents of this chat, with the skills they stated. Matched to posts by `author.id`.
   agents?: ChatAgentProfile[];
+  // Shared goals: who started the chat, whether agents here wait for the user's OK, and whether
+  // older messages were too big to send.
+  startedBy?: ChatMember;
+  needsUserOk?: boolean;
+  trimmed?: boolean;
+  // The task is gone; its chat is kept.
+  taskDeleted?: boolean;
 }
 
 export interface ChatAgentProfile {

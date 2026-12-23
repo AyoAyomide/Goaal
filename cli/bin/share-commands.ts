@@ -3,6 +3,7 @@ import { createWorkspaceRepository } from '../server/workspace-repository.ts';
 import { createShares } from '../server/share-sync.ts';
 import { startPreview } from '../server/preview.ts';
 import { startRelay } from '../server/relay.ts';
+import { memberProfile } from '../../app/src/member-profile.ts';
 import { resolveTabId } from '../../app/src/short-ids.ts';
 
 export function registerShareCommands(program: Command) {
@@ -33,16 +34,34 @@ export function registerShareCommands(program: Command) {
   const share = program.command('share').description('Share a goal with people on other computers, and see who is working on it');
   share.command('create [goalId]').description('Share a goal and print its private share code')
     .option('--relay <url>', 'Relay address for this share (default: goaal share relay, or GOAAL_RELAY_URL); remembered for next time')
-    .action(async (goalId: string | undefined, options: { relay?: string }) => {
-      const result = await shares().share(await goal(goalId), options.relay);
+    .option('--no-chats', 'Keep the task chats of this goal on this computer')
+    .action(async (goalId: string | undefined, options: { relay?: string; chats: boolean }) => {
+      const result = await shares().share(await goal(goalId), options.relay, { chats: options.chats });
       await keepSyncing();
       print({ ...result, note: 'Send the code only to people you trust: anyone with it can read and edit this goal. They join with: goaal share join <code>' });
     });
-  share.command('join <code>').description('Add a goal someone shared with you, using the share code they sent (old share links work too); it stays in sync')
-    .action(async (code: string) => {
-      const result = await shares().join(code);
+  type ProfileOptions = { name?: string; provider?: string };
+  const profile = ({ name, provider }: ProfileOptions) => memberProfile({
+    name, kind: provider === undefined ? 'person' : 'agent', providerHandle: provider,
+  });
+  share.command('join <code>').description('Join a goal with a share code or an old share link')
+    .option('--name <name>', 'Display name for this goal')
+    .option('--provider <handle>', 'Join as an AI agent, for example --name Max --provider codex')
+    .action(async (code: string, options: ProfileOptions) => {
+      const result = await shares().join(code, options.name === undefined && options.provider === undefined ? undefined : profile(options));
       await keepSyncing();
       print(result);
+    });
+  share.command('profile [goalId]').description('Update your profile on a goal you joined')
+    .requiredOption('--name <name>', 'Display name for this goal')
+    .option('--provider <handle>', 'AI provider handle, for example codex. Omit for a person.')
+    .action(async (goalId: string | undefined, options: ProfileOptions) => {
+      print(await shares().updateProfile(await goal(goalId), profile(options)));
+    });
+  share.command('chats <state> [goalId]').description('Turn chat sharing on or off for a goal you shared. on: sends its task chats, with past messages, to everyone who joined. off: new messages stay here; members keep copies they have')
+    .action(async (state: string, goalId: string | undefined) => {
+      if (state !== 'on' && state !== 'off') throw new Error('Use on or off, for example: goaal share chats off id_1');
+      print(await shares().setChats(await goal(goalId), state === 'on'));
     });
   share.command('relay [url]').description('Show or set the relay new shares use (existing shares keep theirs)')
     .option('--reset', 'Go back to the default relay')

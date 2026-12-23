@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { createWorkspaceRepository } from '../../server/workspace-repository.ts';
 import { searchTasks } from '../../../app/src/search.ts';
 import { STORED_CONTENT_NOTICE } from '../../../app/src/content-notice.ts';
 import type { Workspace } from '../../../app/src/types.ts';
@@ -87,6 +88,7 @@ test('goaal search and the search_tasks MCP tool find tasks across goals', async
   assert.deepEqual((await cli<SearchOutput>('search', 'nothing')).results, []);
   await assert.rejects(exec(process.execPath, [cliPath, 'search'], { env }), /missing required argument 'words'/);
 
+  await createWorkspaceRepository(directory).enableSharedIds(trip.tabId);
   const client = new Client({ name: 'goaal-search-test', version: '1.0.0' });
   t.after(() => client.close());
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [mcpPath], env, stderr: 'pipe', cwd: tmpdir() }));
@@ -99,6 +101,16 @@ test('goaal search and the search_tasks MCP tool find tasks across goals', async
   assert.equal(output.results[0].goal, 'Trip');
   assert.equal(output.results[0].tabId, trip.tabId);
   assert.equal(output.results[0].completed, false);
+  const ref = output.results[0].shortId;
+  assert.match(ref, /^G[A-Z0-9]{3}-[A-Z0-9]{10}$/);
+  const bySharedId = await client.callTool({ name: 'search_tasks', arguments: { query: ref.toLowerCase() } });
+  const hit = (bySharedId.structuredContent as unknown as SearchOutput).results[0];
+  assert.equal(hit.match, 'id');
+  assert.equal(hit.nodeId, output.results[0].nodeId);
+  const toggled = await client.callTool({ name: 'toggle_task', arguments: { nodeId: ref, completed: true } });
+  const updated = toggled.structuredContent as Pick<Found, 'shortId' | 'completed'>;
+  assert.equal(updated.shortId, ref);
+  assert.equal(updated.completed, true);
   // Titles and notes are stored content, so agents are told to treat them as data.
   assert.equal((called.content as { text: string }[])[0].text, STORED_CONTENT_NOTICE);
   assert.equal((await client.callTool({ name: 'search_tasks', arguments: { query: '' } })).isError, true);

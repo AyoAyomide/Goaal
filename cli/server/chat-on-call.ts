@@ -3,12 +3,13 @@
 // permission to act: agents still only claim ready tasks from chats the user created.
 import { randomUUID } from 'node:crypto';
 import { resolveTabId } from '../../app/src/short-ids.ts';
-import { agentSessionId, parseAgentId } from '../../app/src/agent-identity.ts';
+import { agentSessionId, parseAgentId, parseMemberAuthor } from '../../app/src/agent-identity.ts';
 import { withTaskHint } from './goal-tools.ts';
 import {
   agentSkills, hasEnded, mentions, ON_CALL_LIMITS, onCallView, rememberSkills, reservedFor, splitSkills, taskNeeds,
 } from './chat-team.ts';
 import type { OnCallEntry, Team } from './chat-team.ts';
+import { statusView } from './chat-shared.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import type { ChatThread } from './chat-schema.ts';
 import type { GoalNode, Workspace } from '../../app/src/types.ts';
@@ -82,7 +83,7 @@ export async function setSkills(repository: ChatRepository, args: { agentId?: st
 
 // What one agent should look at in one goal, since its last check.
 async function goalInbox(repository: ChatRepository, goalId: string, agentId: string, known: Map<string, GoalNode>) {
-  return repository.change(goalId, async (threads, _earlier, team) => {
+  return repository.change(goalId, async (threads, _earlier, team, shared) => {
     const now = repository.now();
     const entry = team.onCall.find(item => item.agentId === agentId);
     if (entry && hasEnded(entry, now)) {
@@ -95,7 +96,7 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
     const since = entry?.lastCheckAt ? Date.parse(entry.lastCheckAt) : now - LOOK_BACK_MS;
     const sameName = (other: string | null | undefined) => Boolean(name && other && other.toLowerCase() === name.toLowerCase());
     const ready = threads.filter(thread => {
-      if (thread.status !== 'ready' || !known.has(thread.taskId)) return false;
+      if (thread.status !== 'ready' || !statusView(thread, shared).open || !known.has(thread.taskId)) return false;
       const needs = taskNeeds(team, thread.taskId);
       const reserved = reservedFor(needs, now);
       return (needs?.needs ?? []).every(skill => skills.includes(skill)) && (!reserved || sameName(reserved));
@@ -103,8 +104,9 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
       goalId, taskId: thread.taskId, shortId: known.get(thread.taskId)?.shortId ?? null, title: thread.title, revision: thread.revision,
       needs: taskNeeds(team, thread.taskId)?.needs ?? [], nextAgent: taskNeeds(team, thread.taskId)?.nextAgent ?? null,
     }));
+    // Posts from other members of a shared goal never wake an agent here.
     const posts = (thread: ChatThread) => thread.messages
-      .filter(message => Date.parse(message.createdAt) >= since && message.author.id !== agentId && name && mentions(message.body, name))
+      .filter(message => !parseMemberAuthor(message.author.id) && Date.parse(message.createdAt) >= since && message.author.id !== agentId && name && mentions(message.body, name))
       .map(message => ({
         goalId, taskId: thread.taskId, shortId: known.get(thread.taskId)?.shortId ?? null, messageId: message.id, from: message.author.id, type: message.type,
         createdAt: message.createdAt, body: message.body.length > SNIPPET ? `${message.body.slice(0, SNIPPET)}…` : message.body,
@@ -113,7 +115,7 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
     const handoffs = addressed.filter(post => post.type === 'handoff');
     const mentioned = addressed.filter(post => post.type !== 'handoff');
     const empty = !ready.length && !addressed.length;
-    const openWork = threads.some(thread => OPEN.has(thread.status) && known.has(thread.taskId));
+    const openWork = threads.some(thread => OPEN.has(thread.status) && OPEN.has(statusView(thread, shared).status) && known.has(thread.taskId));
     if (entry && !tooSoon) {
       entry.lastCheckAt = iso(now);
       entry.emptyChecks = empty ? entry.emptyChecks + 1 : 0;

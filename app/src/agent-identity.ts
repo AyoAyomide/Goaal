@@ -14,3 +14,17 @@ export function parseAgentId(id: string): AgentIdentity | null {
   const [provider, name, session, ...rest] = id.split(':');
   return session && !rest.length && PROVIDER_PATTERN.test(provider) && AGENT_NAME_PATTERN.test(name) ? { provider, name } : null;
 }
+
+// Messages from other members of a shared goal are stored with this author ID, so they can never
+// pass as yours: member/<member ID>/<agent ID, or nothing for a person>. The chat tools refuse
+// it for messages written on this computer.
+export const MEMBER_PREFIX = 'member/';
+
+export const memberAuthorId = (memberId: string, agentId = ''): string => `${MEMBER_PREFIX}${memberId}/${agentId}`;
+
+export function parseMemberAuthor(id: string): { memberId: string; agentId: string } | null {
+  if (!id.startsWith(MEMBER_PREFIX)) return null;
+  const rest = id.slice(MEMBER_PREFIX.length);
+  const slash = rest.indexOf('/');
+  return slash < 0 ? { memberId: rest, agentId: '' } : { memberId: rest.slice(0, slash), agentId: rest.slice(slash + 1) };
+}

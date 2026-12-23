@@ -107,7 +107,7 @@ const run = async (name: string, args: Record<string, unknown> = {}) => {
   const result = await callGoalTool(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir), name, args);
   console.log(JSON.stringify(result, null, 2));
 };
-const withTab = (command: Command) => command.option('--tab <id>', 'Goal ID from list, or any task ID in it (id_12)');
+const withTab = (command: Command) => command.option('--tab <id>', 'Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)');
 const completion = (options: CompletionOptions) => {
   if (options.done && options.undone) throw new Error('Use either --done or --undone.');
   return options.done ? true : options.undone ? false : undefined;
@@ -117,14 +117,16 @@ program.command('list').description('List saved goals and their IDs').action(() 
 withTab(program.command('tree [tabId]').description('Print a goal’s task tree'))
   .action(async (tabId: string | undefined, options: TabOption) => {
     const { tree } = await callGoalTool(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir), 'get_goal_map', { tabId: tabId || options.tab });
+    // Text from a shared goal must not send control codes to the terminal.
+    const plain = (text: string) => text.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '');
     function print(node: GoalSummary, indent = '') {
-      console.log(`${indent}${node.progress === 100 ? '[x]' : '[ ]'} ${node.title} (${node.progress}%) [${node.shortId}]`);
-      for (const line of node.notes?.split('\n') ?? []) console.log(line.trim() ? `${indent}    ${line}` : '');
+      console.log(`${indent}${node.progress === 100 ? '[x]' : '[ ]'} ${plain(node.title)} (${node.progress}%) [${node.shortId}]`);
+      for (const line of node.notes?.split('\n') ?? []) console.log(line.trim() ? `${indent}    ${plain(line)}` : '');
       node.children.forEach(child => print(child, `${indent}  `));
     }
     print(tree);
   });
-program.command('search <words...>').description('Find tasks in every goal by words in their title or notes, or by ID (id_12)')
+program.command('search <words...>').description('Find tasks in every goal by words in their title or notes, or by ID (id_12 or G7K2-4NX81P9J3M)')
   .option('--limit <number>', 'Show at most this many results (default 50)')
   .action((words: string[], options: { limit?: string }) => run('search_tasks', { query: words.join(' '), ...(options.limit ? { limit: wholeNumber(options.limit, 1, 200, '--limit must be a whole number from 1 to 200.') } : {}) }));
 
@@ -136,7 +138,7 @@ withTab(goal.command('rename <title>').description('Rename a goal')).action((tit
 goal.command('close <tabId>').description('Delete a goal and all its tasks').action((tabId: string) => run('close_goal', { tabId }));
 
 const task = program.command('task').description('Manage tasks and milestones');
-withTab(task.command('add <title>').description('Add a task to a goal, or under another task')).option('--parent <id>', 'Parent task ID, such as id_12').option('--done', 'Create as completed')
+withTab(task.command('add <title>').description('Add a task to a goal, or under another task')).option('--parent <id>', 'Parent task ID, such as id_12 or G7K2-4NX81P9J3M').option('--done', 'Create as completed')
   .option('--notes <text>', 'Notes in plain text or Markdown, with "- [ ] step" for checkboxes')
   .action((title: string, options: TabOption & { parent?: string; done?: boolean; notes?: string }) => run('add_task', { title, tabId: options.tab, parentId: options.parent, completed: Boolean(options.done), notes: options.notes }));
 withTab(task.command('rename <nodeId> <title>').description('Rename a task'))

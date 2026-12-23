@@ -258,3 +258,34 @@ test('posts show replies and mentions, and a reply count opens the thread', asyn
   await expect(thread.nth(1)).toContainText('Sounds good');
   await expect(thread.nth(1)).toHaveClass(/chat-post-highlight/);
 });
+
+test('posts from other members show their name, and a member\'s request says agents wait', async ({ page }) => {
+  const at = new Date().toISOString();
+  const member = { id: 'abcdefgh12345678', name: 'You' };
+  const base = { type: 'answer', createdAt: at, replyTo: 'r1' };
+  await page.route('**/api/chats**', route => route.fulfill({ json: { revision: 1, onCall: [], threads: [{
+    id: 'c1', taskId: 't1', title: 'Plan', status: 'ready', updatedAt: at, needs: [], missingSkills: [], agents: [],
+    startedBy: member, needsUserOk: true, trimmed: true, taskDeleted: true,
+    messages: [
+      { ...base, id: 'r1', type: 'request', replyTo: null, body: 'Please plan', author: { kind: 'user', id: `member/${member.id}/` }, member },
+      { ...base, id: 'm2', body: 'On it', author: { kind: 'agent', id: `member/${member.id}/codex:ann:1234` }, member },
+      { ...base, id: 'm3', body: 'Mine', author: { kind: 'user', id: 'sam' } },
+      { ...base, id: 'm4', body: 'No name', author: { kind: 'user', id: 'member/zzzzzzzz9999/' }, member: { id: 'zzzzzzzz9999', name: null } },
+    ],
+  }] } }));
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const post = (id: string) => page.locator(`[data-chat-message="${id}"]`);
+  await expect(post('r1').locator('.chat-from')).toHaveText('member');
+  await expect(post('m2')).toContainText('ann');
+  await expect(post('m2')).toContainText('@codex');
+  await expect(post('m2').locator('.chat-from')).toHaveText('from You');
+  await expect(post('m3').locator('.chat-from')).toHaveCount(0);
+  await expect(post('m4')).toContainText('Member zzzzzzzz');
+  await post('r1').locator('.chat-replies').click();
+  const notes = page.locator('.chat-shared-note');
+  await expect(notes).toHaveCount(3);
+  await expect(notes.first()).toContainText('Your agents wait until you tell one to go ahead.');
+  await expect(notes.last()).toContainText('This task was deleted.');
+});

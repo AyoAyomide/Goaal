@@ -1,5 +1,5 @@
 import { apiFetch } from './local-api.ts';
-import type { Workspace } from './types.ts';
+import type { GoalPreview, Workspace } from './types.ts';
 
 export const SYNC_KEY = 'goal_organogram_file_sync_v1';
 const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -99,7 +99,7 @@ export type SyncState = 'saved' | 'pending' | 'error';
 
 export interface WorkspaceSyncOptions {
   getWorkspace: () => Workspace;
-  applyWorkspace: (workspace: Workspace) => void;
+  applyWorkspace: (workspace: Workspace, restored?: boolean) => void;
   onStatus: (message: string, state: SyncState) => void;
   isEditing: () => boolean;
   hasLocalData?: unknown;
@@ -108,6 +108,8 @@ export interface WorkspaceSyncOptions {
 export interface WorkspaceSync {
   changed(): void;
   start(): Promise<void>;
+  flush(): Promise<void>;
+  restoreGoal(id: string, preview: GoalPreview): Promise<void>;
 }
 
 interface WorkspaceResponse {
@@ -130,7 +132,8 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   let base: Workspace | null | undefined = cached?.base || null;
   let revision = cached?.revision || 0;
   let migrateLocal = Boolean(cached || hasLocalData);
-  let running = false;
+  let running: Promise<void> | undefined;
+  let restoring = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function persist() {
@@ -155,9 +158,12 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
     return { data, conflict: response.status === 409 };
   }
 
-  async function sync() {
-    if (running || isEditing()) return;
-    running = true;
+  function sync(): Promise<void> {
+    if (restoring || isEditing()) return Promise.resolve();
+    return running ??= syncOnce().finally(() => { running = undefined; });
+  }
+
+  async function syncOnce() {
     try {
       const { data: remote } = await request();
       // A first-time visitor adopts the server file. Existing browser goals migrate once.
@@ -200,8 +206,6 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       persist();
       onStatus(navigator.onLine ? 'File save pending — saved on this device' : 'Offline — saved on this device', 'pending');
       console.warn('Workspace sync pending:', (error as Error).message);
-    } finally {
-      running = false;
     }
   }
 
@@ -211,6 +215,34 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   }
 
   return {
+    async flush() {
+      await sync();
+      if (!equal(getWorkspace(), base)) await sync();
+      if (!equal(getWorkspace(), base)) throw new Error('Wait for your changes to save, then try again.');
+    },
+    async restoreGoal(id, preview) {
+      const stale = 'Your goals changed. Refresh the preview before restoring.';
+      if (running) await running;
+      const current = getWorkspace();
+      if (restoring || isEditing() || !base || !equal(current, base) || revision !== preview.revision) throw new Error(stale);
+      if (!current.tabs.some(tab => tab.id === id)) throw new Error(stale);
+      restoring = true;
+      try {
+        // The server swaps just this goal, under the same lock as other writers.
+        const result = await request({
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ revision, restore: { goalId: id, version: preview.version } }),
+        });
+        if (result.conflict || !result.data.workspace) throw new Error(stale);
+        base = result.data.workspace;
+        revision = result.data.revision;
+        applyWorkspace(mergeWorkspace(current, getWorkspace(), base), true);
+        persist();
+        if (!equal(getWorkspace(), base)) schedule();
+      } finally {
+        restoring = false;
+      }
+    },
     changed() {
       migrateLocal = true;
       persist();

@@ -14,7 +14,8 @@ import { workspaceStore } from '../cli/server/workspace-store.ts';
 // goaal's own copy is served from /.
 const base = process.env.GOAAL_BASE || '/';
 
-// The hosted site cannot set HTTP headers, so production builds carry their CSP in the page.
+// Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
+// works as a header: see public/_headers.
 // connect-src and img-src allow this computer's goaal app, which the hosted site talks to.
 const LOCAL_APP = 'http://127.0.0.1:* http://localhost:*';
 const CSP = [

@@ -127,7 +127,7 @@ export function cachedWorkspace(): Workspace | null {
 
 export interface SyncWiring {
     getWorkspace: () => AppWorkspace;
-    applyWorkspace: (workspace: Workspace) => void;
+    applyWorkspace: (workspace: Workspace, restored?: boolean) => void;
     isEditing: () => boolean;
     onStatus: (message: string, state: SyncState) => void;
 }

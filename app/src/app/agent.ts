@@ -2,7 +2,9 @@
 // (`goaal ...` commands), and `window.GoalOrganogramAgent` — same API and output strings as
 // the legacy src/main.ts. Also the helpers the Agent Console dialog calls (runCliCommand,
 // runMcpJson, runMcpPreset, copyConsoleOutput, presets and the schema preview text).
-import { resolveIdArgs } from '../short-ids.ts';
+import { searchTasks } from '../search.ts';
+import { relinkCopies } from '../task-links.ts';
+import { isShortId, resolveIdArgs, resolveTabId } from '../short-ids.ts';
 import { editNotes, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../task-notes.ts';
 import { validateTreeAttachments } from '../attachments.ts';
 import { STORED_CONTENT_NOTICE } from '../content-notice.ts';
@@ -24,6 +26,8 @@ const GOAL_MAP_HINT = 'Call get_goal_map to see task IDs.';
 
 // Arguments of the in-app MCP tools and CLI commands.
 export interface ToolArgs {
+    query?: string;
+    limit?: number;
     tabId?: string;
     nodeId?: string;
     parentId?: string;
@@ -71,6 +75,7 @@ interface ListGoalsResult {
     goals: {
         tabId: string;
         rootId: string;
+        shortId?: string;
         title: string;
         progress: number;
         completedLeaves: number;
@@ -129,6 +134,14 @@ export const MCP_TOOLS = [
         name: 'list_goals',
         description: 'List all goal tabs in the workspace with IDs, titles, deadlines, countdowns, and completion percentages.',
         inputSchema: { type: 'object', properties: {} }
+    },
+    {
+        name: 'search_tasks',
+        description: 'Find tasks in all goals by words or by a private or shared task ID.',
+        inputSchema: {
+            type: 'object', required: ['query'],
+            properties: { query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 200 } }
+        }
     },
     {
         name: 'get_goal_map',
@@ -341,6 +354,7 @@ function serializeTreeSummary(node: AppNode): TreeSummary {
     };
 }
 
+export function executeMCPTool(toolName: 'search_tasks', input: ToolArgs): { query: string; results: ReturnType<typeof searchTasks> };
 export function executeMCPTool(toolName: 'list_goals', input?: ToolArgs): ListGoalsResult;
 export function executeMCPTool(toolName: 'get_goal_map', input?: ToolArgs): GoalMapResult;
 export function executeMCPTool(toolName: 'create_goal', input?: ToolArgs): CreateGoalResult;
@@ -361,7 +375,16 @@ export function executeMCPTool(toolName: string | undefined, input?: ToolArgs): 
 export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {}): unknown {
     const workspace = state.workspace;
     const args: ToolArgs = resolveIdArgs(workspace, input);
+    const reference = input.nodeId || input.parentId;
+    if (!args.tabId && isShortId(reference)) args.tabId = resolveTabId(workspace, reference);
     switch (toolName) {
+        case 'search_tasks': {
+            const query = args.query?.trim();
+            if (!query) throw new Error('Enter words or a task ID.');
+            const limit = args.limit;
+            if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 200)) throw new Error('Limit must be 1 to 200.');
+            return { query, results: searchTasks(workspace, query, { limit, isDone: node => (node as AppNode)._progress === 100 }) };
+        }
         case 'list_goals': {
             return {
                 activeTabId: workspace.activeTabId,
@@ -371,6 +394,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
                     return {
                         tabId: t.id,
                         rootId: t.tree.id,
+                        shortId: t.tree.shortId,
                         title: t.tree.title,
                         progress: stats.progress,
                         completedLeaves: stats.completedLeaves,
@@ -583,11 +607,11 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             if (payload.workspace && Array.isArray(payload.workspace.tabs) && payload.workspace.tabs.length > 0) {
                 payload.workspace.tabs.forEach(tab => validateTreeAttachments(tab.tree));
                 if (args.mode === 'append_tab') {
-                    payload.workspace.tabs.forEach((t) => {
-                        const appended = createTabObject(cloneWithFreshIds(t.tree || TEMPLATES.blank), false);
-                        workspace.tabs.push(appended);
-                        workspace.activeTabId = appended.id;
-                    });
+                    const originals = payload.workspace.tabs.map(t => t.tree || TEMPLATES.blank);
+                    const copies = originals.map(tree => createTabObject(cloneWithFreshIds(tree), false));
+                    workspace.tabs.push(...copies);
+                    relinkCopies(workspace, originals, copies.map(tab => tab.tree));
+                    workspace.activeTabId = copies[copies.length - 1].id;
                 } else {
                     state.workspace = payload.workspace;
                 }
@@ -599,6 +623,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
                     workspace.tabs.push(importedTab);
                     workspace.activeTabId = importedTab.id;
                 }
+                relinkCopies(state.workspace, [payload], [importedTab.tree]);
             } else {
                 throw new Error('Unrecognized workspace or goal tree payload');
             }
@@ -706,6 +731,7 @@ export function execCLICommand(rawInput: unknown) {
         return [
             'Goaal CLI Commands:',
             '  goaal list                                                 List all goal tabs',
+            '  goaal search <words or ID>                                Search tasks in every goal',
             '  goaal tree [tabId]                                         Print ASCII task organogram',
             '  goaal goal create "<title>" [--template key] [--deadline iso]  Create & switch to goal tab',
             '  goaal goal switch <tabId>                                  Switch active goal tab',
@@ -728,8 +754,13 @@ export function execCLICommand(rawInput: unknown) {
         return res.goals.map((g) => {
             const activeMark = g.tabId === res.activeTabId ? '* ' : '  ';
             const dlPart = g.countdown ? ` | ${g.countdown.label}` : '';
-            return `${activeMark}${g.title} — ${g.progress}% (${g.completedLeaves}/${g.totalLeaves} tasks)${dlPart} [tab: ${g.tabId}]`;
+            return `${activeMark}${g.title} — ${g.progress}% (${g.completedLeaves}/${g.totalLeaves} tasks)${dlPart} [${g.shortId}] [tab: ${g.tabId}]`;
         }).join('\n');
+    }
+
+    if (sub === 'search') {
+        const { results } = executeMCPTool('search_tasks', { query: tokens.slice(1).join(' ') });
+        return results.map(hit => `[${hit.shortId}] ${hit.goal} › ${hit.title}`).join('\n') || 'No tasks match.';
     }
 
     if (sub === 'tree') {

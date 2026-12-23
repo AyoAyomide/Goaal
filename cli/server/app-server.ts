@@ -146,7 +146,7 @@ export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, po
       }
       return req.method === 'GET' ? json(res, 200, await settings.read()) : json(res, 405, { error: 'Use GET or PUT.' });
     }
-    if (path === '/api/workspace' || path === '/api/chats' || path === '/api/attachments' || path?.startsWith('/api/attachments/')) return middleware(req, res, () => {});
+    if (path === '/api/workspace' || path === '/api/goal-history' || path === '/api/chats' || path === '/api/attachments' || path?.startsWith('/api/attachments/')) return middleware(req, res, () => {});
     if (path === '/api/shares') return shareApi(req, res);
     if (path === '/api/events') {
       return events ? events.handle(req, res) : res.writeHead(503).end('Event stream unavailable.');

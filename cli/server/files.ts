@@ -13,7 +13,7 @@ export async function exists(path: string): Promise<boolean> {
 }
 
 // Readers see the old file or the new one, never a partly written one.
-export async function writeAtomic(path: string, text: string): Promise<void> {
+export async function writeAtomic(path: string, text: string | Buffer): Promise<void> {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     const handle = await open(temporary, 'wx', 0o600);

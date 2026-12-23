@@ -58,16 +58,25 @@ test('two people share one goal: edits merge both ways and the host sees who joi
   assert.deepEqual((await ada.shares.status()).shares[0].members, { joined: 1, online: 1 });
 
   // Both edit the same goal before syncing; both tasks survive.
-  await ada.call('add_task', { tabId: goal.tabId, title: 'Ada task' });
-  await ben.call('add_task', { tabId: joined.tabId, title: 'Ben task' });
-  const image = await callAttachmentTool(ben.repository, 'add_attachment', { targetId: joined.tabId, name: 'pixel.png', encoding: 'base64', content: png }) as { attachment: { id: string } };
+  const root = (await ada.repository.read()).workspace!.tabs.find(tab => tab.id === goal.tabId)!.tree;
+  assert.equal(root.shortId, (await ben.repository.read()).workspace!.tabs[0].tree.shortId);
+  const add = async (repository: WorkspaceRepository, title: string) =>
+    (await callGoalTool(repository, 'add_task', { parentId: root.shortId, title }) as { added: { id: string; shortId: string } }).added;
+  const [a, b] = await Promise.all([add(ada.repository, 'Ada task'), add(ben.repository, 'Ben task')]);
+  assert.notEqual(a.shortId, b.shortId);
+  for (const task of [a, b]) assert.equal(task.shortId.split('-')[0], root.shortId!.split('-')[0]);
+  const image = await callAttachmentTool(ben.repository, 'add_attachment', { targetId: root.shortId, name: 'pixel.png', encoding: 'base64', content: png }) as { attachment: { id: string } };
   await ada.shares.sync();
   await ben.shares.sync();
   await ada.shares.sync();
   assert.deepEqual(await titles(ada.repository, goal.tabId), ['Ada task', 'Ben task', 'Write plan']);
   assert.deepEqual(await titles(ben.repository, joined.tabId), ['Ada task', 'Ben task', 'Write plan']);
+  for (const member of [ada, ben]) {
+    const { tree } = await callGoalTool(member.repository, 'get_goal_map', { tabId: b.shortId });
+    for (const task of [a, b]) assert.equal(tree.children.find(node => node.id === task.id)?.shortId, task.shortId);
+  }
   // Images travel with the goal and are stored as files on the other computer.
-  const adaImage = (await callAttachmentTool(ada.repository, 'get_attachment', { targetId: goal.tabId, attachmentId: image.attachment.id })).attachment;
+  const adaImage = (await callAttachmentTool(ada.repository, 'get_attachment', { targetId: root.shortId, attachmentId: image.attachment.id })).attachment;
   assert.equal(adaImage.content, png);
 
   // The relay only ever stores ciphertext.
@@ -86,6 +95,7 @@ test('two people share one goal: edits merge both ways and the host sees who joi
   assert.equal(status.shares.length, 0);
   assert.match(status.notices[0].reason, /stopped sharing/);
   assert.deepEqual(await titles(ben.repository, joined.tabId), ['Ada task', 'Ben task', 'Write plan']);
+  assert.equal((await ben.repository.read()).workspace!.tabs[0].tree.shortId, root.shortId);
   await assert.rejects(ben.shares.join(shared.code), /no longer works|already shared/);
 });
 
@@ -285,4 +295,35 @@ test('the background watcher keeps a shared goal in sync (by polling on relays w
   assert.deepEqual(watchers.map(watcher => watcher.openSockets().length), [sockets, sockets], 'a socket per share only where the relay supports them');
   // Stop before the folders are deleted (after hooks run in order, and those were added first).
   await Promise.all(watchers.map(watcher => watcher.stop()));
+});
+
+test('profiles stay encrypted, private to each goal and compatible with old member names', async t => {
+  const hub = await relay(t);
+  const host = await computer(t, 'profile-owner');
+  const member = await computer(t, 'profile-guest');
+  const first = await host.call('create_goal', { title: 'First profile' });
+  const second = await host.call('create_goal', { title: 'Second profile' });
+  const one = await host.shares.share(first.tabId, hub.url);
+  const two = await host.shares.share(second.tabId, hub.url);
+  const agent = { kind: 'agent', name: 'ProfileExample', providerHandle: 'sample-provider' };
+  const a = await member.shares.join(one.code, agent);
+  const b = await member.shares.join(two.code);
+  const entries = (await host.shares.members(first.tabId)).members;
+  if (!entries) return t.skip('this relay does not list members');
+  assert.equal(entries[0].memberId, a.memberId);
+  assert.equal(entries[0].providerHandle, agent.providerHandle);
+  const [old] = (await host.shares.members(second.tabId)).members!;
+  assert.equal(old.name, null);
+  assert.equal(old.kind, undefined);
+  if (hub.directory) {
+    const folder = join(hub.directory, 'shares');
+    const data = (await Promise.all((await readdir(folder)).map(file => readFile(join(folder, file), 'utf8')))).join('');
+    assert.ok(!data.includes(agent.name) && !data.includes(agent.providerHandle));
+  }
+  const name = '🌍'.repeat(60);
+  await member.shares.updateProfile(b.tabId, { kind: 'person', name });
+  await member.shares.sync();
+  const [person] = (await host.shares.members(second.tabId)).members!;
+  assert.deepEqual([person.kind, person.memberId, person.name], ['person', old.memberId, name]);
+  assert.equal((await host.shares.members(first.tabId)).members![0].providerHandle, agent.providerHandle);
 });

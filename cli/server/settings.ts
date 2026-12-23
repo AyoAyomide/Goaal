@@ -1,7 +1,7 @@
 // Per-computer Goaal settings, in settings.json in the data folder:
 //   open        which web app `goaal start` opens: the hosted site or this computer's copy
 //   hostedUrl   the hosted site's address (the default can be changed for self-hosting)
-//   name        your name in goals others shared with you; the host sees it (encrypted on
+//   name        default name for joined goals without a custom profile (encrypted on
 //               the relay). Not set by default: then the host sees only a member ID.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

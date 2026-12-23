@@ -1,5 +1,9 @@
 // End-to-end encryption for shared goals. The key travels only inside the share code (or,
 // for older shares, the share link after `#`), so the relay stores ciphertext it cannot read.
+import { cleanName, memberProfile } from '../../app/src/member-profile.ts';
+import type { MemberProfile } from '../../app/src/member-profile.ts';
+export { cleanName, MAX_NAME_LENGTH } from '../../app/src/member-profile.ts';
+
 const { subtle } = globalThis.crypto;
 const getRandomValues = <T extends Uint8Array<ArrayBuffer>>(bytes: T): T => globalThis.crypto.getRandomValues(bytes);
 const SHARE_ID = /^[A-Za-z0-9_-]{16,64}$/;
@@ -53,38 +57,41 @@ export async function decryptGoal(key: string, shareId: string, payload: Encrypt
 // like the goal, so the relay stores only ciphertext. The share ID and member ID are bound in
 // as extra authenticated data, so the relay cannot move a name to another member. Names are
 // padded to NAME_BYTES, so the ciphertext does not show how long the name is.
-export const MAX_NAME_LENGTH = 60;
 const NAME_BYTES = 256;
 const nameData = (shareId: string, memberId: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(`goaal-member-name-v1:${shareId}:${memberId}`);
 
-// Trims a name, drops control characters, joins runs of spaces, and cuts it to 60 characters.
-// Returns '' for no name.
-export function cleanName(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  const text = value.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
-  return [...text].slice(0, MAX_NAME_LENGTH).join('').trim();
-}
-
-export async function encryptName(key: string, shareId: string, memberId: string, name: string): Promise<EncryptedPayload> {
-  const text = new TextEncoder().encode(cleanName(name));
+export async function encryptName(key: string, shareId: string, memberId: string, name: string | MemberProfile): Promise<EncryptedPayload> {
+  // Old hosts stop at the first zero byte. Store the profile in the existing
+  // padding after it, keeping the name, encrypted size and relay API compatible.
+  const profile = typeof name === 'string' ? null : memberProfile(name);
+  const text = new TextEncoder().encode(profile
+    ? profile.name + '\0' + (profile.kind === 'agent' ? '@' + profile.providerHandle : 'person')
+    : cleanName(name));
   const padded = new Uint8Array(NAME_BYTES);
-  padded.set(text.subarray(0, NAME_BYTES));
+  padded.set(text);
   const iv = getRandomValues(new Uint8Array(12));
   const data = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: nameData(shareId, memberId) }, await importKey(key), padded);
   return { iv: toBase64Url(iv), data: toBase64Url(new Uint8Array(data)) };
 }
 
-// Returns null when there is no name or it cannot be decrypted; the app then shows the member ID.
-export async function decryptName(key: string, shareId: string, memberId: string, payload: unknown): Promise<string | null> {
-  if (!isPayload(payload)) return null;
+// With older clients only the name is known. Do not guess the member type.
+export async function decryptMember(key: string, shareId: string, memberId: string, payload: unknown): Promise<MemberProfile | { name: string | null }> {
+  if (!isPayload(payload)) return { name: null };
   try {
-    const plain = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(payload.iv), additionalData: nameData(shareId, memberId) },
-      await importKey(key), fromBase64Url(payload.data)));
-    const end = plain.indexOf(0);
-    return cleanName(new TextDecoder('utf-8', { fatal: true }).decode(end < 0 ? plain : plain.subarray(0, end))) || null;
+    const plain = await subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(payload.iv), additionalData: nameData(shareId, memberId) },
+      await importKey(key), fromBase64Url(payload.data));
+    const [label, type] = new TextDecoder('utf-8', { fatal: true }).decode(plain).split('\0', 2);
+    const name = cleanName(label) || null;
+    if (type === 'person') return memberProfile({ kind: 'person', name });
+    if (type?.startsWith('@')) return memberProfile({ kind: 'agent', name, providerHandle: type });
+    return { name };
   } catch {
-    return null;
+    return { name: null };
   }
+}
+
+export async function decryptName(key: string, shareId: string, memberId: string, payload: unknown): Promise<string | null> {
+  return (await decryptMember(key, shareId, memberId, payload)).name;
 }
 
 const isPayload = (value: unknown): value is EncryptedPayload => typeof value === 'object' && value !== null

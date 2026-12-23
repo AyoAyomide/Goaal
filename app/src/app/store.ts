@@ -138,12 +138,13 @@
  * ============================================================================
  */
 import { computed, reactive, toRaw } from 'vue';
+import { relinkCopies } from '../task-links.ts';
 import { assignShortIds } from '../short-ids.ts';
 import { MAX_NOTES_LENGTH, setCheck } from '../task-notes.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../attachments.ts';
 import { sharedWorkspace } from '../workspace-sync.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
-import type { Attachment, Workspace } from '../types.ts';
+import type { Attachment, GoalPreview, Workspace } from '../types.ts';
 import {
     TEMPLATE_TREES, NODE_HEIGHT, NODE_WIDTH, TOP_OFFSET, MIN_SCALE, MAX_SCALE, ZOOM_STEP,
     cloneWithFreshIds, computeProgress, countDescendants, createTabObject, describeNode, findNodeAndParent,
@@ -159,7 +160,7 @@ import { inlineImages, readAttachment } from './attachments-view.ts';
 // Types
 // ---------------------------------------------------------------------------
 
-export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join';
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history';
 
 export interface ConfirmRequest {
     id: number;
@@ -196,6 +197,7 @@ export interface UiState {
     attachingNodeIds: string[];
     viewportSize: { width: number; height: number };
     panning: boolean;
+    wheelZoom: boolean;
     now: number;
     theme: ThemeName;
     canUndo: boolean;
@@ -222,6 +224,7 @@ export interface CreateGoalResult { tabId: string; rootId: string; title: string
 // ---------------------------------------------------------------------------
 
 const THEME_KEY = 'goal_organogram_theme';
+const WHEEL_ZOOM_KEY = 'goal_organogram_wheel_zoom';
 const TOAST_MS = 2200;
 
 function initialWorkspace(): AppWorkspace {
@@ -235,6 +238,10 @@ function initialWorkspace(): AppWorkspace {
 
 function initialTheme(): ThemeName {
     return typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+}
+
+function initialWheelZoom(): boolean {
+    try { return localStorage.getItem(WHEEL_ZOOM_KEY) === 'true'; } catch { return false; }
 }
 
 export const state: AppState = reactive<AppState>({
@@ -252,6 +259,7 @@ export const state: AppState = reactive<AppState>({
         attachingNodeIds: [],
         viewportSize: { width: window.innerWidth, height: window.innerHeight },
         panning: false,
+        wheelZoom: initialWheelZoom(),
         now: Date.now(),
         theme: initialTheme(),
         canUndo: false,
@@ -370,11 +378,30 @@ function applyHistory(result: ReturnType<typeof history.undo>): void {
 export function undo(): void { applyHistory(history.undo()); }
 export function redo(): void { applyHistory(history.redo()); }
 
-export function applySharedWorkspace(incoming: Workspace): void {
+export function applySharedWorkspace(incoming: Workspace, restored = false): void {
     state.workspace = mergeSharedWorkspace(state.workspace, incoming);
     refreshDerived();
-    history.follow(toRaw(state.workspace).tabs);
+    if (restored) {
+        history.record(toRaw(state.workspace).tabs);
+        refreshHistoryState();
+    } else history.follow(toRaw(state.workspace).tabs);
     saveViewState(state.workspace);
+}
+
+export async function flushGoalChanges(): Promise<void> {
+    if (!workspaceSync) throw new Error('Wait for your goals to load.');
+    await workspaceSync.flush();
+}
+
+export async function restoreGoal(id: string, preview: GoalPreview): Promise<void> {
+    if (!workspaceSync || activeTab.value.id !== id) throw new Error('Open history again for the current goal.');
+    await workspaceSync.restoreGoal(id, preview);
+    if (activeTab.value.id === id) {
+        closeAllNodeDetails();
+        centerTree(true);
+    }
+    closeDialog();
+    showToast('Goal restored. Use Undo to go back.');
 }
 
 export function replaceWorkspace(workspace: AppWorkspace): void {
@@ -512,6 +539,11 @@ export function setViewportSize(width: number, height: number): void {
     state.ui.viewportSize = { width, height };
 }
 
+export function toggleWheelZoom(): void {
+    state.ui.wheelZoom = !state.ui.wheelZoom;
+    try { localStorage.setItem(WHEEL_ZOOM_KEY, String(state.ui.wheelZoom)); } catch { /* Session only. */ }
+}
+
 export function centerTree(markInitialized = false): void {
     const tab = getActiveTab();
     const { minX, maxX, minY, maxY } = layoutTree(tab.tree).bounds;
@@ -539,7 +571,8 @@ export function centerTree(markInitialized = false): void {
 // that stays put while zooming (mouse wheel position, pinch midpoint).
 export function setZoom(nextScale: number, anchor?: { x: number; y: number }): void {
     const vp = getActiveTab().viewport;
-    const clamped = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number(nextScale.toFixed(2))));
+    // Keep sub-percent changes from slow trackpad pinches. Only the label rounds to a percent.
+    const clamped = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number(nextScale.toFixed(5))));
     if (anchor) {
         const worldX = (anchor.x - vp.x) / vp.scale;
         const worldY = (anchor.y - vp.y) / vp.scale;
@@ -550,7 +583,8 @@ export function setZoom(nextScale: number, anchor?: { x: number; y: number }): v
         vp.scale = clamped;
     }
     vp.initialized = true;
-    saveWorkspace();
+    // Camera changes are local. Avoid recomputing every goal for every pinch event.
+    saveViewState(state.workspace);
 }
 
 export function zoomIn(): void { setZoom(getActiveTab().viewport.scale + ZOOM_STEP); }
@@ -583,7 +617,7 @@ export function panBy(dx: number, dy: number): void {
 export function endPan(): void {
     if (!state.ui.panning) return;
     state.ui.panning = false;
-    saveWorkspace();
+    saveViewState(state.workspace);
 }
 
 export function panTo(x: number | undefined, y: number | undefined): void {
@@ -591,7 +625,7 @@ export function panTo(x: number | undefined, y: number | undefined): void {
     if (typeof x === 'number') vp.x = x;
     if (typeof y === 'number') vp.y = y;
     vp.initialized = true;
-    saveWorkspace();
+    saveViewState(state.workspace);
 }
 
 export function ensureViewInitialized(): void {
@@ -1002,6 +1036,7 @@ export function importWorkspaceFile(file: File): void {
             } else if (isGoalTree(parsed)) {
                 const importedTab = createTabObject(cloneWithFreshIds(parsed), false);
                 state.workspace.tabs.push(importedTab);
+                relinkCopies(state.workspace, [parsed], [importedTab.tree]);
                 state.workspace.activeTabId = importedTab.id;
             } else {
                 showToast('Unrecognized JSON format');
