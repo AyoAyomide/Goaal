@@ -47,7 +47,7 @@ goaal deadline clear --tab id_1                   # remove the deadline
 goaal goal close id_1                             # delete a goal
 ```
 
-IDs come from `list`, `tree` or `search`. Short IDs such as `id_12` work everywhere.
+IDs come from `list`, `tree` or `search`. Use a private ID like `id_12` or a shared ID like `G7K2-4NX81P9J3M`.
 
 ## Notes and links
 

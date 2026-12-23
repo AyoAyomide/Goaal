@@ -19,6 +19,7 @@ const TemplatesDialog = defineAsyncComponent(() => import('./components/dialogs/
 const DeadlineDialog = defineAsyncComponent(() => import('./components/dialogs/DeadlineDialog.vue'));
 const AgentDialog = defineAsyncComponent(() => import('./components/dialogs/AgentDialog.vue'));
 const ManualDialog = defineAsyncComponent(() => import('./components/dialogs/ManualDialog.vue'));
+const GoalHistoryDialog = defineAsyncComponent(() => import('./components/dialogs/GoalHistoryDialog.vue'));
 const ShareDialog = defineAsyncComponent(() => import('./components/sharing/ShareDialog.vue'));
 const JoinDialog = defineAsyncComponent(() => import('./components/sharing/JoinDialog.vue'));
 const ChatHistory = defineAsyncComponent(() => import('./components/chat/ChatHistory.vue'));
@@ -98,6 +99,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     <!-- The offline status stays in the page while the agent console is closed (tests read it). -->
     <span v-if="state.ui.dialog !== 'agent'" id="pwa-status-badge" hidden :title="pwaBadge.title">{{ pwaBadge.text }}</span>
     <ManualDialog v-if="shown('manual')" />
+    <GoalHistoryDialog v-if="state.ui.dialog === 'history'" />
     <ShareDialog v-if="shown('share')" />
     <JoinDialog v-if="shown('join')" />
     <SearchDialog v-if="opened.idle || opened.search" />

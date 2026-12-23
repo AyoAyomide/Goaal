@@ -4,7 +4,7 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { createWorkspaceRepository } from './workspace-repository.ts';
-import { appendLines, messageLine, readGoalChats, readStatus, statusJson, writeStatus } from './chat-files.ts';
+import { appendLines, messageLine, readGoalChats, readMessages, readStatus, statusJson, writeStatus } from './chat-files.ts';
 import { exists, lockGoalChats } from './files.ts';
 import { validateThreads } from './chat-schema.ts';
 import { readTeamOrEmpty, teamContent, tidyTeam, writeTeam } from './chat-team.ts';
@@ -12,6 +12,8 @@ import type { Team } from './chat-team.ts';
 import type { ChatMessage, ChatThread } from './chat-schema.ts';
 import { isSafeId, resolveNodeId } from '../../app/src/short-ids.ts';
 import { withTaskHint } from './goal-tools.ts';
+import { readShared, writeShared } from './chat-shared.ts';
+import type { SharedChats } from './chat-shared.ts';
 
 export type ChatRepository = ReturnType<typeof createChatRepository>;
 
@@ -51,12 +53,13 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
   }
 
   // Every chat, including those of deleted goals.
-  async function readAll(): Promise<(ChatThread & { deleted: boolean; team: Team })[]> {
+  async function readAll(): Promise<(ChatThread & { deleted: boolean; team: Team; shared: SharedChats })[]> {
     const goals = await Promise.all((await folders()).map(async ({ folder, deleted }) => {
       const chats = await readGoalChats(folder);
       if (!chats) return [];
       const { team } = await readTeamOrEmpty(folder, chats.goalId);
-      return chats.threads.map(thread => ({ ...thread, deleted, team }));
+      const shared = await readShared(folder, chats.goalId);
+      return chats.threads.map(thread => ({ ...thread, deleted, team, shared }));
     }));
     return goals.flat();
   }
@@ -89,20 +92,23 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
   // Runs `action` on one goal's chats and saves what it changed: new messages are added to
   // messages.jsonl, and task-status.json is replaced only when a task's state changed.
   // `earlier` holds messages of tasks that have no chat yet (a chat whose creation was cut off).
-  // `team` is the goal's team.json, saved when the action changed it.
-  async function change<Result>(goalId: string, action: (threads: ChatThread[], earlier: (taskId: string) => ChatMessage[], team: Team) => Promise<Result>): Promise<Result> {
+  // `team` is the goal's team.json and `shared` what other members sent (chat-shared.ts); each is
+  // saved when the action changed it.
+  async function change<Result>(goalId: string, action: (threads: ChatThread[], earlier: (taskId: string) => ChatMessage[], team: Team, shared: SharedChats) => Promise<Result>): Promise<Result> {
     await workspace.moveOldData();
     const folder = goalFolder(goalId);
     const release = await lockGoalChats(workspace.directory, goalId);
     try {
       if (!await exists(folder)) throw new Error('This goal was deleted. Its chats are kept in the deleted folder but can no longer be changed.');
-      const { threads, messages } = await readGoalChats(folder) ?? { threads: [], messages: new Map<string, ChatMessage[]>() };
+      const { threads, messages } = await readGoalChats(folder) ?? { threads: [], messages: await readMessages(folder) };
       const before = statusJson(goalId, threads);
       // A team file that can't be read counts as empty, so posting, pausing and cancelling still
       // work. Only an action that would change it fails, and the file is left as it is.
       const { team, error: teamError } = await readTeamOrEmpty(folder, goalId);
       const teamBefore = teamContent(team);
-      const result = await action(threads, taskId => [...messages.get(taskId) ?? []], team);
+      const shared = await readShared(folder, goalId);
+      const sharedBefore = JSON.stringify(shared);
+      const result = await action(threads, taskId => [...messages.get(taskId) ?? []], team, shared);
       validateThreads(threads);
       const after = statusJson(goalId, threads);
       tidyTeam(team, threads, now());
@@ -110,6 +116,11 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
       if (teamChanged && teamError) throw new Error(`${teamError.message} Fix or delete team.json to change skills, task needs or the on-call list. Your other chat actions still work.`);
       const added = threads.flatMap(thread => thread.messages.slice(messages.get(thread.taskId)?.length ?? 0).map(message => messageLine(thread.taskId, message)));
       await mkdir(folder, { recursive: true, mode: 0o700 });
+      // Before the messages, so a reader never sees a member's chat without its status.
+      if (JSON.stringify(shared) !== sharedBefore) {
+        shared.revision++;
+        await writeShared(folder, shared);
+      }
       // Messages first: the status refers to them.
       if (added.length) await appendLines(folder, added.join(''));
       if (after !== before) await writeStatus(folder, goalId, threads);
@@ -125,5 +136,8 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
     return (await readTeamOrEmpty(place.folder, place.goalId)).team;
   }
 
-  return { directory: workspace.directory, workspace, now, readGoal, readGoalTeam, readPlaceTeam, goalIds, readAll, find, readThread, change };
+  const readGoalShared = (goalId: string): Promise<SharedChats> => readShared(goalFolder(goalId), goalId);
+  const readPlaceShared = (place: ChatPlace): Promise<SharedChats> => readShared(place.folder, place.goalId);
+
+  return { directory: workspace.directory, workspace, now, readGoal, readGoalTeam, readPlaceTeam, readGoalShared, readPlaceShared, goalFolder, goalIds, readAll, find, readThread, change };
 }

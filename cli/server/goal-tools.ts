@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { GoalNode, Tab, Workspace } from '../../app/src/types.ts';
 import type { WorkspaceRepository } from './workspace-repository.ts';
 import { dropSampleGoal, TEMPLATES } from '../../app/src/templates.ts';
+import { relinkCopies } from '../../app/src/task-links.ts';
 import { resolveIdArgs } from '../../app/src/short-ids.ts';
 import { combinedProgress, editNotes, MAX_NOTES_LENGTH, noteChecks, NOTES_FORMAT, setAllChecks, TITLE_FORMAT } from '../../app/src/task-notes.ts';
 import type { NoteCheck } from '../../app/src/task-notes.ts';
@@ -11,14 +12,14 @@ import { SEARCH_LIMIT, searchTasks } from '../../app/src/search.ts';
 
 const id = z.string().min(1);
 const title = z.string().trim().min(1).max(10000);
-const tabId = id.optional().describe('Goal ID from list_goals: its tabId, or the short ID (id_N) of any task in it. Required when several goals exist, except when a node ID identifies the goal.');
-const nodeRef = id.describe('Task ID: the short ID shown in the app (id_12) or the internal node ID.');
+const tabId = id.optional().describe('Goal ID from list_goals: its tabId, or the short ID of any task in it. Required when several goals exist, except when a node ID identifies the goal.');
+const nodeRef = id.describe('Task ID: the short ID shown in the app (id_12 or G7K2-4NX81P9J3M) or the internal node ID.');
 const notes = z.string().max(MAX_NOTES_LENGTH).describe(NOTES_FORMAT);
 const deadline = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Use a valid ISO date/time').nullable();
 // Errors say what to call next, for agents (MCP tool) and people (CLI command).
 const LIST_GOALS_HINT = 'Call list_goals (goaal list in the CLI) to see goal IDs.';
 export const FIND_TASK_HINT = 'Call search_tasks or get_goal_map (goaal search or goaal tree in the CLI) to find task IDs.';
-// Adds FIND_TASK_HINT to the "Task not found" error a short ID (id_N) lookup throws.
+// Adds FIND_TASK_HINT to the "Task not found" error a short ID lookup throws.
 export function withTaskHint<T>(resolve: () => T): T {
   try {
     return resolve();
@@ -33,9 +34,9 @@ const definition = <Shape extends z.ZodRawShape>(description: string, shape: Sha
 
 export const GOAL_TOOLS = {
   list_goals: definition('List every goal with its ID (tabId), deadline and progress. Call this first.', {}, true),
-  get_goal_map: definition('Read one goal and its whole task tree: titles, short IDs (id_N), notes and progress.', { tabId }, true),
-  search_tasks: definition('Find tasks in every goal by words in their title or notes, or by short ID (id_12). Ignores case. Best matches first: the exact ID, then titles, then notes.', {
-    query: z.string().trim().min(1).max(500).describe('Words to find, or a short ID such as id_12.'),
+  get_goal_map: definition('Read one goal and its whole task tree: titles, short IDs, notes and progress.', { tabId }, true),
+  search_tasks: definition('Find tasks in every goal by words in their title or notes, or by short ID (id_12 or G7K2-4NX81P9J3M). Ignores case. Best matches first: the exact ID, then titles, then notes.', {
+    query: z.string().trim().min(1).max(500).describe('Words to find, or a short ID such as id_12 or G7K2-4NX81P9J3M.'),
     limit: z.number().int().min(1).max(200).default(SEARCH_LIMIT),
   }, true),
   create_goal: definition('Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.', {
@@ -140,7 +141,8 @@ function freshTree(node: unknown, depth = 0): GoalNode {
 
 function summary(node: GoalNode): GoalSummary {
   const items = noteChecks(node.notes);
-  return { ...node, ...progress(node), ...(items.length ? { items } : {}), children: (node.children || []).map(summary) };
+  const { localId, sharedIds, ...task } = node;
+  return { ...task, ...progress(node), ...(items.length ? { items } : {}), children: (node.children || []).map(summary) };
 }
 
 function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
@@ -172,8 +174,10 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     // Accepts a workspace backup, a single goal.json file from a goal folder, or a bare task tree.
     const tabs: unknown[] | null = Array.isArray(source.tabs) ? source.tabs : source.tree ? [{ tree: source.tree }] : source.title ? [{ tree: source }] : null;
     if (!tabs?.length || tabs.length > 500) throw new Error('Expected a nonempty workspace or goal tree.');
-    const imported: Tab[] = tabs.map(tab => ({ id: `tab_${randomUUID()}`, tree: freshTree(isRecord(tab) ? tab.tree : undefined) }));
+    const originals = tabs.map(tab => isRecord(tab) ? tab.tree : undefined);
+    const imported: Tab[] = originals.map(tree => ({ id: `tab_${randomUUID()}`, tree: freshTree(tree) }));
     workspace.tabs = args.mode === 'replace' ? imported : [...workspace.tabs, ...imported];
+    relinkCopies(workspace, originals, imported.map(tab => tab.tree));
     return { tabCount: workspace.tabs.length, importedTabIds: imported.map(tab => tab.id) };
   }
 

@@ -89,7 +89,8 @@ export const ZOOM_STEP = 0.15;
 // ---------------------------------------------------------------------------
 
 export function generateId(): string {
-    return 'node_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    if (typeof globalThis.crypto?.randomUUID === 'function') return 'node_' + crypto.randomUUID();
+    return 'node_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2);
 }
 
 export function cloneWithFreshIds(node: CloneSource): AppNode {

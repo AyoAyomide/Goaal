@@ -6,11 +6,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { CalendarClock, CircleHelp, Download, Ellipsis, Link, Moon, Plus, Redo2, Search, Sun, Terminal, Undo2, Upload, Users, X } from '@lucide/vue';
+import { CalendarClock, CircleHelp, Download, Ellipsis, History, Link, Moon, Plus, Redo2, Search, Sun, Terminal, Undo2, Upload, Users, X } from '@lucide/vue';
 import {
     activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportWorkspaceFile,
     importWorkspaceFile, isDark, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
-    startRenameTab, state, toggleTheme, undo,
+    startRenameTab, state, toggleTheme, toggleWheelZoom, undo,
 } from '../../app/store.ts';
 import { pwaBadge } from '../../app/pwa.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
@@ -348,6 +348,17 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
             </summary>
             <div class="workspace-menu-panel absolute right-0 top-full mt-2 w-52 p-1.5 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-lg z-10">
               <Button
+                id="btn-history"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                aria-haspopup="dialog"
+                title="Preview and restore earlier versions of this goal"
+                @click="openDialog('history')"
+              >
+                <History class="w-3.5 h-3.5" aria-hidden="true" /><span>Goal history</span>
+              </Button>
+              <Button
                 id="btn-theme"
                 text
                 severity="secondary"
@@ -360,6 +371,10 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
                 <Moon v-else class="w-4 h-4" aria-hidden="true" />
                 <span id="theme-label">{{ themeLabel }}</span>
               </Button>
+              <label class="flex items-center gap-2 rounded-lg px-3 py-2.5 cursor-pointer text-xs font-medium text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800">
+                <input type="checkbox" class="w-3.5 h-3.5 accent-indigo-600" :checked="state.ui.wheelZoom" @change="toggleWheelZoom">
+                Zoom with wheel
+              </label>
               <Button
                 id="btn-edit-deadline"
                 text

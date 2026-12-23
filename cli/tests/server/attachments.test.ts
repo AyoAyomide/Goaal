@@ -151,5 +151,11 @@ test('older inline images move to files on the next save, and unused files are c
   assert.ok(unused[image.sha256!], 'the time it became unused is recorded');
   await writeFile(record, JSON.stringify({ [image.sha256!]: old.getTime() }));
   await repository.update(() => {});
+  assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'), 'the earlier goal version still needs its image');
+  // Once the history is gone, the normal cleanup rule applies.
+  const tab = (await repository.read()).workspace!.tabs.find(tab => tab.tree.children?.some(n => n.id === task.id))!;
+  await rm(join(repository.goalsDirectory, tab.id, 'versions'), { recursive: true });
+  await writeFile(record, JSON.stringify({ [image.sha256!]: old.getTime() }));
+  await repository.update(() => {});
   await assert.rejects(readFile(file), { code: 'ENOENT' });
 });

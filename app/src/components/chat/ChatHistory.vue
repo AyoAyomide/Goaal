@@ -15,7 +15,7 @@ import Button from 'primevue/button';
 import { ArrowLeft, BellRing, TriangleAlert, X } from '@lucide/vue';
 import { chat, closeChat, openThread } from '../../app/chat.ts';
 import { activeTab } from '../../app/store.ts';
-import { addMentions, agentNames, author, newestFirst, onCallDetail, orList, replyCounts, replyThread, skillsOf } from '../../chat-posts.ts';
+import { addMentions, agentNames, author, memberName, newestFirst, onCallDetail, orList, replyCounts, replyThread, skillsOf } from '../../chat-posts.ts';
 import type { ChatHistoryMessage, ChatHistoryThread } from '../../types.ts';
 import ChatPost from './ChatPost.vue';
 import '../../styles/attachments.css';
@@ -70,6 +70,17 @@ const onCall = computed(() => (chat.onCall ?? []).map(entry => ({
   title: [`${entry.name} @${entry.provider}`, entry.skills?.length ? `Skills: ${entry.skills.join(', ')}` : '',
     `On call until ${new Date(entry.endsAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`].filter(Boolean).join('\n'),
 })));
+
+// What to say about a shared chat, under its top post.
+const notes = computed(() => {
+  const thread = openChat.value;
+  if (!thread) return [];
+  return [
+    thread.needsUserOk ? `${thread.startedBy ? `${memberName(thread.startedBy)} started this.` : 'Another member wants this done.'} Your agents wait until you tell one to go ahead.` : '',
+    thread.trimmed ? 'Older posts were too big to share. They stay on the computers that have them.' : '',
+    thread.taskDeleted ? 'This task was deleted. Its chat is kept.' : '',
+  ].filter(Boolean);
+});
 
 const replies = (message: ChatHistoryMessage, thread: ChatHistoryThread): number => info.value.get(thread.id)?.replies.get(message.id) ?? 0;
 function parent(message: ChatHistoryMessage, thread: ChatHistoryThread): ChatHistoryMessage | null {
@@ -250,7 +261,8 @@ watch(
             @open-parent="openParent(message, openChat)"
             @open-replies="index === 0 ? showPost(message.id) : open(message.id, message.id, message.id)"
           >
-            <div v-if="index === 0 && (needs.length || missing.length)" class="chat-needs mt-2 space-y-1 text-xs">
+            <div v-if="index === 0 && (needs.length || missing.length || notes.length)" class="chat-needs mt-2 space-y-1 text-xs">
+              <p v-for="note in notes" :key="note" class="chat-shared-note rounded-lg px-2 py-1.5 text-slate-700 bg-slate-100 dark:text-neutral-200 dark:bg-neutral-800">{{ note }}</p>
               <p v-if="needs.length" class="text-slate-600 dark:text-neutral-300"><span class="font-medium">Needs:</span> {{ needs.join(', ') }}</p>
               <p
                 v-if="missing.length"

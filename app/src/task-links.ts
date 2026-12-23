@@ -8,9 +8,8 @@
 // Links hold no titles: a title is found only in the reader's workspace when the link is shown,
 // so a link to a task outside a shared goal tells other members nothing but an opaque ID.
 //
-// Short IDs differ on each computer, so a shared goal sends links with internal IDs
-// (linksToInternalIds) and each member turns them back into their own short IDs (linksToShortIds).
-import { isSafeId, isShortId } from './short-ids.ts';
+// Internal IDs on the wire keep links compatible with older clients and private goals.
+import { assignShortIds, isSafeId, isSharedId, isShortId, matchesShortId } from './short-ids.ts';
 import type { GoalNode, Workspace } from './types.ts';
 
 // The shape of a task ID: a short ID or an internal node ID.
@@ -19,7 +18,7 @@ const TASK_ID = /^(?:[iI][dD]_\d{1,15}|node_[A-Za-z0-9_-]+)$/;
 // Group 1 is everything before the "#", group 2 the ID.
 const LINK_TARGET = /(\]\(\s*<?)#([A-Za-z0-9_-]{1,100})(?=>?(?:\s|\)))/g;
 
-const isTaskId = (value: string): boolean => isSafeId(value) && TASK_ID.test(value);
+const isTaskId = (value: string): boolean => isSafeId(value) && (TASK_ID.test(value) || isSharedId(value));
 
 // Where code sits in the notes, as [start, end) ranges: fenced blocks (``` or ~~~) and inline
 // code spans (`...`). A link written inside code is shown as text, so it is not a task link.
@@ -128,28 +127,34 @@ const describe = (node: GoalNode, tabId: string, goal: string): LinkedTask =>
 
 // The task a link target names in this workspace, or null if there is none (deleted, or in a goal
 // that was not shared with the reader).
-export function resolveTaskLink(workspace: Workspace | null | undefined, target: string): LinkedTask | null {
+function lookup(workspace: Workspace | null | undefined, target: string): { node: GoalNode; tabId: string; goal: string } | null {
     const byShortId = isShortId(target);
     const wanted = byShortId ? target.toLowerCase() : target;
-    let found: LinkedTask | null = null;
+    let found: { node: GoalNode; tabId: string; goal: string } | null = null;
     eachTask(workspace, (node, tabId, goal) => {
-        if (byShortId ? node.shortId?.toLowerCase() !== wanted : node.id !== wanted) return false;
-        found = describe(node, tabId, goal);
+        if (byShortId ? !matchesShortId(node, wanted) : node.id !== wanted) return false;
+        found = { node, tabId, goal };
         return true;
     });
     return found;
 }
 
-// The tasks whose notes link to this one, by its internal ID or by its current short ID.
+export function resolveTaskLink(workspace: Workspace | null | undefined, target: string): LinkedTask | null {
+    const found = lookup(workspace, target);
+    return found && describe(found.node, found.tabId, found.goal);
+}
+
+// The tasks whose notes link to this one by any of its IDs.
 // The task itself is left out. Results are in goal and map order.
 export function findBacklinks(workspace: Workspace | null | undefined, nodeId: string): LinkedTask[] {
-    const target = resolveTaskLink(workspace, nodeId);
+    const target = lookup(workspace, nodeId)?.node;
     if (!target) return [];
-    const names = new Set([nodeId]);
+    const names = new Set([target.id]);
+    if (target.localId) names.add(target.localId);
     if (target.shortId) names.add(target.shortId.toLowerCase());
     const found: LinkedTask[] = [];
     eachTask(workspace, (node, tabId, goal) => {
-        if (node.id === nodeId) return;
+        if (node.id === target.id) return;
         const links = parseTaskLinks(node.notes);
         if (links.some(link => names.has(isShortId(link) ? link.toLowerCase() : link))) found.push(describe(node, tabId, goal));
     });
@@ -180,4 +185,22 @@ export function linksToInternalIds<T extends GoalNode>(tree: T, workspace: Works
 export function linksToShortIds<T extends GoalNode>(tree: T, workspace: Workspace | null | undefined): T {
     eachNote(tree, notes => rewriteTaskLinks(notes, target => (isShortId(target) ? null : resolveTaskLink(workspace, target)?.shortId ?? null)));
     return tree;
+}
+
+// Importing a copy gives it fresh IDs. Match the original and copied trees by
+// position so links within the import follow the copy, even across goals.
+export function relinkCopies(workspace: Workspace, originals: unknown[], copies: GoalNode[]): void {
+    assignShortIds(workspace);
+    const targets = new Map<string, string>();
+    const key = (id: string) => isShortId(id) ? id.toLowerCase() : id;
+    function pair(source: unknown, copy: GoalNode): void {
+        if (!source || typeof source !== 'object') return;
+        const original = source as Partial<GoalNode>;
+        for (const id of [original.id, original.shortId, original.localId]) {
+            if (isSafeId(id)) targets.set(key(id), copy.shortId!);
+        }
+        copy.children?.forEach((child, index) => pair(original.children?.[index], child));
+    }
+    copies.forEach((tree, index) => pair(originals[index], tree));
+    for (const tree of copies) eachNote(tree, notes => rewriteTaskLinks(notes, id => targets.get(key(id)) ?? null));
 }

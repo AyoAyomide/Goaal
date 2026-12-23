@@ -70,7 +70,7 @@ const manifest = {
 writeFileSync(join(WORK, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
 mkdirSync(join(ROOT, 'release'), { recursive: true });
-const mcpb = ['-y', '@anthropic-ai/mcpb'];
+const mcpb = ['-y', '@anthropic-ai/mcpb@2.1.2'];
 execFileSync('npx', [...mcpb, 'validate', join(WORK, 'manifest.json')], { stdio: 'inherit', shell: process.platform === 'win32' });
 execFileSync('npx', [...mcpb, 'pack', WORK, OUT], { stdio: 'inherit', shell: process.platform === 'win32' });
 rmSync(WORK, { recursive: true, force: true });

@@ -102,3 +102,117 @@ test('a relay that only counts people says so', async ({ page }) => {
   await expect(page.locator('[data-share-people]')).toContainText('This relay shows how many people joined, but not who they are.');
   await expect(page.locator('[data-remove-member]')).toHaveCount(0);
 });
+
+test('duplicate names show member type, provider and separate IDs, including live profile updates', async ({ page }) => {
+  let provider = 'codex';
+  const second = 'zzzzzzzz12345678ijklmnop';
+  const base = { joinedAt: Date.now(), online: true, name: 'Sam' };
+  await hostSharedGoal(page, () => ({ status: 200, json: { members: [
+    { ...base, kind: 'person', memberId: MEMBER },
+    { ...base, kind: 'agent', providerHandle: provider, memberId: second },
+  ] } }));
+  const person = page.locator(`[data-member="${MEMBER}"]`);
+  const agent = page.locator(`[data-member="${second}"]`);
+  await expect(person).toContainText('Person');
+  await expect(person.locator('[data-member-id]')).toContainText('abcdefgh');
+  await expect(agent).toContainText('AI agent');
+  await expect(agent).toContainText('@codex');
+  await expect(agent.locator('[data-member-id]')).toContainText('zzzzzzzz');
+  await expect(agent.locator('[data-member-name]')).toContainText('Sam');
+  provider = 'claude';
+  await expect(agent).toContainText('@claude', { timeout: 8500 });
+  await agent.getByRole('button', { name: 'Remove Sam' }).click();
+  await expect(agent.getByRole('group')).toContainText('Member zzzzzzzz');
+});
+
+test('join as an agent, validate the provider, then change to a person on the same goal', async ({ page }) => {
+  let tabId = '';
+  let profile: { name: string; kind: string; providerHandle?: string } | undefined;
+  const requests: unknown[] = [];
+  await page.route('**/api/shares', async route => {
+    const request = route.request();
+    const member = { tabId, role: 'member', memberId: MEMBER, title: 'Profile test' };
+    if (request.method() === 'GET') return route.fulfill({ json: {
+      shares: profile ? [{ ...member, profile }] : [], notices: [], defaultName: 'Local Sam',
+    } });
+    const body = request.postDataJSON();
+    requests.push(body);
+    profile = body.profile;
+    return route.fulfill({ json: { ...member, profile } });
+  });
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  tabId = (await page.getByRole('tab', { selected: true }).getAttribute('data-select-tab'))!;
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-join-share').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Share code').fill('GOAAL-test');
+  await expect(dialog.getByRole('radio', { name: 'Person' })).toBeChecked();
+  await expect(dialog.getByLabel('Display name')).toHaveValue('Local Sam');
+  await dialog.getByText('AI agent', { exact: true }).click();
+  await dialog.getByLabel('Display name').fill('Max');
+  await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('provider handle');
+  expect(requests).toHaveLength(0);
+  await dialog.getByLabel('Provider handle').fill('@Codex');
+  await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(requests[0]).toEqual({ action: 'join', code: 'GOAAL-test', profile: { name: 'Max', kind: 'agent', providerHandle: 'codex' } });
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-share').click();
+  await expect(dialog).toContainText('@codex');
+  await dialog.getByText('Edit profile').click();
+  await expect(dialog.getByLabel('Provider handle')).toHaveValue('codex');
+  await dialog.getByText('Person', { exact: true }).click();
+  await expect(dialog.getByLabel('Provider handle')).toHaveCount(0);
+  await dialog.getByLabel('Display name').fill('Sam Rivera');
+  await dialog.getByText('Save profile').click();
+  await expect(dialog).toContainText('Sam Rivera');
+  await expect(dialog).toContainText('abcdefgh');
+  await expect(dialog).not.toContainText('@codex');
+  expect(requests[1]).toEqual({ action: 'profile', tabId, profile: { kind: 'person', name: 'Sam Rivera' } });
+});
+
+test('the host picks whether chats are shared, and can change it later', async ({ page }) => {
+  let share: { chats: boolean } | null = null;
+  let tabId = '';
+  let fail = false;
+  const requests: unknown[] = [];
+  await page.route('**/api/shares', async route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ json: {
+      relay: 'https://relay.example', canShareChats: true, notices: [],
+      shares: share ? [{ tabId, title: 'Chats', role: 'host', relay: 'https://relay.example', code: 'GOAAL-test', lastSyncAt: null, error: null, ...share }] : [],
+    } });
+    const body = request.postDataJSON();
+    if (body.action === 'members') return route.fulfill({ json: { tabId, joined: 0, online: 0, members: [] } });
+    requests.push(body);
+    if (fail) return route.fulfill({ status: 400, json: { error: 'Could not change that.' } });
+    share = { chats: body.action === 'create' ? body.chats : body.on };
+    return route.fulfill({ json: { tabId, ...share } });
+  });
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  tabId = (await page.getByRole('tab', { selected: true }).getAttribute('data-select-tab'))!;
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-share').click();
+  const dialog = page.getByRole('dialog');
+  const box = dialog.getByRole('checkbox', { name: 'Share chats' });
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await dialog.getByRole('button', { name: 'Create share code' }).click();
+  await expect(dialog).toContainText('Chats stay on this computer.');
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(box).toBeChecked();
+  await expect(dialog).toContainText('they keep the messages they already have');
+  await expect(dialog.locator('[data-host-no-name]')).toContainText('goaal config set name');
+  // The box goes back when the change did not work.
+  fail = true;
+  await box.click();
+  await expect(dialog.getByRole('alert')).toContainText('Could not change that.');
+  await expect(box).toBeChecked();
+  expect(requests).toEqual([
+    { action: 'create', tabId, relay: 'https://relay.example', chats: false }, { action: 'chats', tabId, on: true }, { action: 'chats', tabId, on: false },
+  ]);
+});

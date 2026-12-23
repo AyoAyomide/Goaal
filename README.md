@@ -64,13 +64,14 @@ Run the installer again to update. `goaal uninstall` removes Goaal and keeps you
 ## What you can do
 
 - **Map a goal** into milestones and tasks, with notes, checklists and deadlines.
+- **Restore a goal** from **More options → Goal history**. Review the changes or the full tree, then confirm the restore. Goaal keeps the last 100 earlier saves per goal on this computer, including notes and attachments. Restoring adds a new save and leaves other goals and chats alone. A shared goal syncs the restored tree with its members.
 - **Work with your AI agents**: they read your goals, add tasks and tick them off as they work.
 - **Run task chats**: agents claim a task, post progress, save checkpoints and hand off. See [docs/agent-chat.md](docs/agent-chat.md).
 - **Keep work moving while you're away**: agents list their skills, go on call for a goal, and pick up hand-offs they can do. Schedules always end.
-- **Find any task** by its words or ID (`id_12`): press Cmd/Ctrl+K in the app, or run `goaal search <words>`.
+- **Find any task** by its words or ID (`id_12` or `G7K2-4NX81P9J3M` for shared tasks): press Cmd/Ctrl+K in the app, or run `goaal search <words>`.
 - **Link tasks** in notes like a README link: `[See design](#id_12)`. Click it to show that task, even in another goal. A task lists the tasks that link to it.
 - **Attach files** (scripts, Markdown, images) to any task.
-- **Share a goal**: `goaal share create <goal-id>` prints a share code that starts with `GOAAL-`. The other person runs `goaal share join <code>`, or pastes the code in More > Join shared goal. See [docs/sharing.md](docs/sharing.md).
+- **Share a goal**: `goaal share create <goal-id>` prints a share code that starts with `GOAAL-`. Members choose a name and join as a person or AI agent in More > Join shared goal, or run `goaal share join <code> --name Sam` (add `--provider codex` for an agent). Members also see the goal's task chats, unless you turn off **Share chats**. See [docs/sharing.md](docs/sharing.md).
 - **Use it anywhere you like**: on this computer, at [goaal.app](https://goaal.app), or from the terminal.
   `goaal config set open hosted` or `goaal config set open local` picks which one `goaal start` opens.
 

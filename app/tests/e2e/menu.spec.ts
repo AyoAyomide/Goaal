@@ -7,6 +7,7 @@ test('the menu has no install or "Opens" item and no pan hint', async ({ page })
   await page.goto('/');
   await openMenu(page);
   const menu = page.locator('#workspace-menu');
+  await expect(menu.getByRole('button').first()).toHaveAccessibleName('Goal history');
   await expect(page.locator('#btn-manual')).toBeVisible();
   await expect(page.locator('#btn-pwa-install')).toHaveCount(0);
   await expect(page.locator('#btn-open-preference')).toHaveCount(0);
@@ -25,11 +26,13 @@ test('Manual opens from the menu, shows the notes and closes with Esc', async ({
   for (const title of ['Map', 'Tasks', 'Goals', 'Keys', 'Sharing, export and import', 'Command line']) {
     await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
   }
-  await expect(dialog).toContainText('Scroll or pinch to zoom.');
+  await expect(dialog).toContainText('swipe with two fingers');
+  await expect(dialog).toContainText('Zoom with wheel');
   await expect(dialog).toContainText('Alt+Shift+Left or Right');
   await expect(dialog).toContainText('goaal config set open local');
   // Chromium on Linux and Windows says Ctrl; on a Mac it says Cmd.
   const mod = await page.evaluate(() => /mac|iphone|ipad/i.test(navigator.userAgent) ? 'Cmd' : 'Ctrl');
+  await expect(dialog).toContainText(`Pinch or hold ${mod} and scroll to zoom at the pointer.`);
   await expect(dialog).toContainText(`${mod}+Z undoes.`);
 
   await page.keyboard.press('Escape');

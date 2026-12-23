@@ -24,7 +24,7 @@ const results = computed<SearchResult[]>(() =>
     searchTasks(state.workspace, query.value, { isDone: node => (node as AppNode)._progress === 100 }));
 const activeId = computed(() => (results.value.length ? `search-option-${active.value}` : undefined));
 const status = computed(() => {
-    if (!query.value.trim()) return 'Type words from a task, or its ID, like id_12.';
+    if (!query.value.trim()) return 'Type words from a task, or its ID, like id_12 or G7K2-4NX81P9J3M.';
     const count = results.value.length;
     return count ? `${count} task${count === 1 ? '' : 's'} found.` : 'No tasks match.';
 });

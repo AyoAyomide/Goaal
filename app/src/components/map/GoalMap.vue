@@ -1,6 +1,6 @@
 <!--
   The goal map canvas (legacy #viewport): dotted grid, a transformed #world holding the SVG
-  connectors and the cards, pan (mouse / one finger), wheel + pinch zoom, the chat button and the zoom bar.
+  connectors and the cards, mouse and touch navigation, the chat button and the zoom bar.
   Editors stay open while panning or zooming; Escape (handled in App.vue) closes them all.
 -->
 <script setup lang="ts">
@@ -8,7 +8,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import { Maximize2, MessageCircle, ZoomIn, ZoomOut } from '@lucide/vue';
 import {
-    activeLayout, activeTab, centerTree, endPan, ensureViewInitialized, movePan, panBy,
+    activeLayout, activeTab, centerTree, endPan, ensureViewInitialized, movePan, panBy, panTo,
     setViewportSize, setZoom, startPan, state, worldTransform, zoomIn, zoomLabel, zoomOut,
 } from '../../app/store.ts';
 import { chat, toggleChat } from '../../app/chat.ts';
@@ -28,9 +28,32 @@ function localPoint(clientX: number, clientY: number): { x: number; y: number } 
 
 // --- Mouse pan ---------------------------------------------------------------
 
+const spaceHeld = ref(false);
+const MIDDLE_BUTTON = 4;
+const PRIMARY_BUTTON = 1;
+
+function onKeyDown(e: KeyboardEvent): void {
+    if (e.code !== 'Space' || e.repeat || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    // Keep normal typing and keyboard activation of focused controls.
+    if (e.target !== document.body && e.target !== viewport.value) return;
+    e.preventDefault();
+    spaceHeld.value = true;
+}
+
+function onKeyUp(e: KeyboardEvent): void {
+    if (e.code === 'Space') spaceHeld.value = false;
+}
+
+function resetNavigation(): void {
+    spaceHeld.value = false;
+    gestureScale = null;
+    onTouchEnd();
+}
+
 function onMouseDown(e: MouseEvent): void {
-    if (e.button !== 0) return;
-    if (closestIn(e.target, '[data-node-card], [data-map-controls]')) return;
+    if (closestIn(e.target, '[data-map-controls], [data-node-details]')) return;
+    if (e.button !== 1 && (e.button !== 0 || closestIn(e.target, '[data-node-card]'))) return;
+    if (e.button === 1 || spaceHeld.value) e.preventDefault();
     startPan(e.clientX, e.clientY);
 }
 
@@ -38,8 +61,8 @@ function onWindowMouseMove(e: MouseEvent): void {
     if (state.ui.panning) movePan(e.clientX, e.clientY);
 }
 
-function onWindowMouseUp(): void {
-    endPan();
+function onWindowMouseUp(e: MouseEvent): void {
+    if (!(e.buttons & (PRIMARY_BUTTON | MIDDLE_BUTTON))) endPan();
 }
 
 // Browsers scroll even a clipped box to keep the cursor in view while typing in a card near the
@@ -51,14 +74,56 @@ function onScroll(): void {
     el.scrollTo(0, 0);
 }
 
-// --- Wheel zoom ----------------------------------------------------------------
+// --- Mouse wheel and trackpad --------------------------------------------------
 
 function onWheel(e: WheelEvent): void {
-    // Let long task text scroll inside its editor instead of zooming the map.
-    if (closestIn(e.target, '[data-node-details]')) return;
+    if (closestIn(e.target, '[data-node-details], [data-map-controls]')) return;
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    setZoom(activeTab.value.viewport.scale * factor, localPoint(e.clientX, e.clientY));
+    const middleHeld = Boolean(e.buttons & MIDDLE_BUTTON);
+    if (gestureScale !== null || (state.ui.panning && !middleHeld)) return;
+
+    // Firefox can send lines or pages instead of CSS pixels.
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? state.ui.viewportSize.height : 1;
+    const dx = e.deltaX * unit;
+    const dy = e.deltaY * unit;
+    if (!dx && !dy) return;
+
+    const { x, y, scale } = activeTab.value.viewport;
+    // Chromium and Firefox send trackpad pinches as Ctrl+wheel, including on Mac.
+    const modifier = e.ctrlKey || e.metaKey;
+    if (dy && (middleHeld || (!e.shiftKey && (modifier || state.ui.wheelZoom)))) {
+        // Limit big wheel ticks, and make opposite zoom steps cancel each other.
+        const step = Math.max(-0.1, Math.min(0.1, dy / 100));
+        setZoom(scale * Math.exp(-step), localPoint(e.clientX, e.clientY));
+        if (state.ui.panning) startPan(e.clientX, e.clientY);
+    } else if (e.shiftKey) {
+        // Some browsers already swap the axes for Shift+wheel.
+        const delta = dy || dx;
+        if (modifier) panTo(x, y - delta);
+        else panTo(x - delta, y);
+    } else {
+        panTo(x - dx, y - dy);
+    }
+}
+
+// Safari delivers trackpad pinches as gesture events with a cumulative scale.
+let gestureScale: number | null = null;
+
+function onGesture(e: Event): void {
+    if (e.type === 'gesturestart') {
+        if (lastTouchDist !== null || state.ui.panning || closestIn(e.target, '[data-node-details], [data-map-controls]')) return;
+        gestureScale = activeTab.value.viewport.scale;
+    }
+    if (gestureScale === null) return;
+    e.preventDefault();
+    if (e.type === 'gestureend') {
+        gestureScale = null;
+    } else if (e.type === 'gesturechange' && lastTouchDist === null) {
+        const event = e as MouseEvent & { scale: number };
+        if (!Number.isFinite(event.scale) || event.scale <= 0) return;
+        setZoom(gestureScale * event.scale, localPoint(event.clientX, event.clientY));
+    }
 }
 
 // --- Touch: one-finger pan, two-finger pinch -------------------------------------
@@ -101,6 +166,7 @@ function onTouchEnd(): void {
 // --- Size + first fit ---------------------------------------------------------------
 
 let resizeObserver: ResizeObserver | null = null;
+const listeners = new AbortController();
 
 function measure(): void {
     const el = viewport.value;
@@ -121,35 +187,38 @@ onMounted(() => {
     measure();
     resizeObserver = new ResizeObserver(measure);
     resizeObserver.observe(el);
-    el.addEventListener('wheel', onWheel, { passive: false });
-    el.addEventListener('touchstart', onTouchStart, { passive: true });
-    el.addEventListener('touchmove', onTouchMove, { passive: false });
-    el.addEventListener('touchend', onTouchEnd);
-    el.addEventListener('touchcancel', onTouchEnd);
-    window.addEventListener('mousemove', onWindowMouseMove);
-    window.addEventListener('mouseup', onWindowMouseUp);
+    const { signal } = listeners;
+    el.addEventListener('wheel', onWheel, { passive: false, signal });
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+        el.addEventListener(type, onGesture, { passive: false, signal });
+    }
+    el.addEventListener('touchstart', onTouchStart, { passive: true, signal });
+    el.addEventListener('touchmove', onTouchMove, { passive: false, signal });
+    el.addEventListener('touchend', onTouchEnd, { signal });
+    el.addEventListener('touchcancel', onTouchEnd, { signal });
+    window.addEventListener('mousemove', onWindowMouseMove, { signal });
+    window.addEventListener('mouseup', onWindowMouseUp, { signal });
+    window.addEventListener('keydown', onKeyDown, { signal });
+    window.addEventListener('keyup', onKeyUp, { signal });
+    window.addEventListener('blur', resetNavigation, { signal });
     if (state.ui.ready && state.ui.viewportSize.width > 0) ensureViewInitialized();
 });
 
 onBeforeUnmount(() => {
     resizeObserver?.disconnect();
-    const el = viewport.value;
-    if (el) {
-        el.removeEventListener('wheel', onWheel);
-        el.removeEventListener('touchstart', onTouchStart);
-        el.removeEventListener('touchmove', onTouchMove);
-        el.removeEventListener('touchend', onTouchEnd);
-        el.removeEventListener('touchcancel', onTouchEnd);
-    }
-    window.removeEventListener('mousemove', onWindowMouseMove);
-    window.removeEventListener('mouseup', onWindowMouseUp);
+    listeners.abort();
+    resetNavigation();
 });
 
 const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-neutral-100';
 </script>
 
 <template>
-  <main id="viewport" ref="viewport" class="fixed inset-0 w-full h-full overflow-hidden" @mousedown="onMouseDown" @scroll="onScroll">
+  <main
+    id="viewport" ref="viewport" class="fixed inset-0 w-full h-full overflow-hidden"
+    :class="{ 'pan-mode': spaceHeld || state.ui.panning, 'is-panning': state.ui.panning }"
+    @mousedown="onMouseDown" @scroll="onScroll"
+  >
     <div id="world" class="relative w-0 h-0" :style="{ transform: worldTransform }">
       <svg
         id="connectors-svg"

@@ -5,7 +5,7 @@ import { resolveNodeId } from '../../app/src/short-ids.ts';
 import { FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
 import { createAttachment, MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from '../../app/src/attachments.ts';
 
-const targetId = z.string().min(1).describe('Goal tab ID, full task/root node ID, or short id_N.');
+const targetId = z.string().min(1).describe('Goal tab ID, full task/root node ID, or private or shared short ID.');
 const attachmentId = z.string().min(1);
 const define = <Fields extends z.ZodRawShape>(description: string, fields: Fields, readOnly = false, destructive = false) => ({ description, schema: z.object(fields).strict(), readOnly, destructive });
 export const ATTACHMENT_TOOLS = {

@@ -53,10 +53,13 @@ const EXAMPLES: Record<string, string[][]> = {
   ],
   'goaal share': [
     ['goaal share create id_1', 'Share a goal and print its share code'],
-    ['goaal share join GOAAL-…', 'Join a goal from a share code you were sent'],
+    ['goaal share join GOAAL-… --name Sam', 'Join a goal as a person'],
+    ['goaal share join GOAAL-… --name Max --provider codex', 'Join a goal as an AI agent'],
+    ['goaal share profile <goalId> --name "Sam Rivera"', 'Edit your profile on this goal'],
+    ['goaal share chats off id_1', 'Stop sharing the task chats of a goal'],
     ['goaal share status', 'See how many people joined'],
     ['goaal share members id_1', 'See who joined, by name'],
-    ['goaal config set name "Sam"', 'Show your name to people who share a goal with you'],
+    ['goaal config set name "Sam"', 'Set a default name for goals you join'],
   ],
   'goaal config': [
     ['goaal config get', 'Show all settings'],

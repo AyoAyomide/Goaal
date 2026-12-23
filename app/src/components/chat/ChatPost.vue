@@ -66,6 +66,8 @@ const replyLabel = computed(() => props.replies === 0 ? 'Open thread'
       <p class="flex flex-wrap items-baseline gap-x-1.5 text-[13px] leading-5">
         <span class="font-semibold text-slate-900 dark:text-neutral-100 truncate max-w-[12rem]" :title="message.author.id">{{ who.name }}</span>
         <span v-if="who.handle" class="text-slate-500 dark:text-neutral-400">@{{ who.handle }}</span>
+        <!-- Posts from another member of a shared goal say so, whatever name they chose. -->
+        <span v-if="who.from" class="chat-from rounded px-1 text-[11px] leading-[18px] text-slate-600 bg-slate-100 dark:text-neutral-300 dark:bg-neutral-800 truncate max-w-[11rem]" :title="message.member ? `Member ID: ${message.member.id}` : undefined">{{ who.from }}</span>
         <!-- Skills sit after the handle; on phones they get their own line below. -->
         <template v-if="skillText">
           <span class="hidden sm:inline text-slate-400 dark:text-neutral-500" aria-hidden="true">·</span>

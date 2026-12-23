@@ -93,7 +93,12 @@ export function createRelayHandler({ directory }: { directory: string }) {
   }
 
   async function load(id: string): Promise<RelayShare | null> {
-    try { return JSON.parse(await readFile(file(id), 'utf8')) as RelayShare; }
+    try {
+      const share = JSON.parse(await readFile(file(id), 'utf8')) as RelayShare;
+      // No prototype: a member ID such as propertyIsEnumerable must not look like someone who joined.
+      share.members = Object.assign(Object.create(null) as RelayShare['members'], share.members);
+      return share;
+    }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
   }
 

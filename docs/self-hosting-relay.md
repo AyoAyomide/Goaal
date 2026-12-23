@@ -38,5 +38,7 @@ To deploy it, follow "Deploy" in [relay/worker/README.md](../relay/worker/README
 ## Safety
 
 - Always use HTTPS between Goaal and a relay on the internet.
+- `goaal relay` has no limit on requests or on how many shares people create. Use it on a network
+  you trust. For the internet, use the Cloudflare relay, which has limits.
 - The relay sees share IDs, member IDs, sizes and times, but not goal content.
 - A relay keeps a share until the host stops sharing. Back up your own goals with `goaal export`.

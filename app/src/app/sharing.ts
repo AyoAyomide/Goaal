@@ -12,12 +12,15 @@
 //   stopShare(tabId)               'Stop sharing' (the UI asks twice: first click shows
 //                                  'Click again to stop for everyone').
 //   leaveShare(tabId)              'Leave' (closes the dialog).
-//   joinShare(code)                'Join' (closes the dialog). Old share links work too.
+//   joinShare(code, draft)         'Join' (closes the dialog). Old share links work too.
+//   saveProfile(tabId, draft)      update your profile for one joined goal.
 //   listShareMembers(tabId)        host only: who joined (members is null when the relay only counts).
 //   removeShareMember(tabId, member) host only: removes one person; their copy stops syncing.
 //   copyShareCode(code) -> bool    copies; false means the UI should select the code input.
 // Helpers: ago(iso), relayHost(url), memberLabel(member), shortMemberId(id),
 //   SHARE_TEXT (static copy used by the dialog).
+import { memberProfile } from '../member-profile.ts';
+import type { MemberProfile } from '../member-profile.ts';
 import { apiFetch } from '../local-api.ts';
 import { computed, reactive } from 'vue';
 import { activeTab, closeDialog, openDialog, showToast } from './store.ts';
@@ -30,6 +33,11 @@ export interface ShareInfo {
   tabId: string;
   title?: string;
   role: 'host' | 'member';
+  profile?: MemberProfile;
+  memberId?: string;
+  // Whether task chats are shared. Older servers leave it out.
+  chats?: boolean;
+  chatsTrimmed?: boolean;
   relay?: string;
   code: string;
   lastSyncAt?: string | null;
@@ -37,13 +45,14 @@ export interface ShareInfo {
   members?: { joined: number; online: number };
 }
 
-// One person who joined a goal you host. name is the name they set (goaal config set name),
-// decrypted on this computer; the relay only sees it encrypted. null or missing: no name.
+// Older members may have only a display name or member ID.
 export interface ShareMember {
   memberId: string;
   joinedAt: number;
   online: boolean;
   name?: string | null;
+  kind?: MemberProfile['kind'];
+  providerHandle?: string;
 }
 
 // What the 'members' action answers. members is null when the relay only counts people.
@@ -60,6 +69,9 @@ interface ShareNotice {
 }
 
 export interface ShareStatus {
+  defaultName?: string;
+  // Older servers cannot share chats.
+  canShareChats?: boolean;
   relay?: string | null;
   shares?: ShareInfo[];
   notices?: ShareNotice[];
@@ -82,10 +94,18 @@ export const SHARE_TEXT = {
   relayPlaceholder: 'https://relay.example.com',
   relayChange: (host: string) => `Relay: ${host} · change`,
   create: 'Create share code',
-  joinedLabel: 'people joined',
+  joinedLabel: 'members joined',
   onlineLabel: 'working now',
   codeLabel: 'Share code',
   inviteWarning: 'Anyone with this code can read and edit this goal. Send it only to people you trust.',
+  chats: 'Share chats',
+  chatsNew: 'Everyone who joins sees this goal’s task chats, with past messages.',
+  chatsOn: 'Members see this goal’s task chats, with past messages. If you turn this off, they keep the messages they already have.',
+  chatsOff: 'Chats stay on this computer. If you turn this on, members get all of this goal’s chats, with past messages.',
+  chatsNoName: 'Members see a member ID on your posts. To show your name, run: goaal config set name "Your name"',
+  chatsMemberOn: 'Task chats are shared. Everyone in this goal sees what you and your agents post, with your name.',
+  chatsMemberOff: 'Task chats are not shared. What you post stays on this computer.',
+  chatsTrimmed: 'The chats are too big to send in full. Only the newest messages are shared.',
   copy: 'Copy code',
   stop: 'Stop sharing',
   stopArmed: 'Click again to stop for everyone',
@@ -94,7 +114,7 @@ export const SHARE_TEXT = {
   lastSynced: (iso: string | null | undefined) => `Last synced ${ago(iso)}.`,
   syncProblem: (error: string) => `Sync problem: ${error}`,
   peopleTitle: 'People who joined',
-  peopleLoading: 'Loading people…',
+  peopleLoading: 'Loading members…',
   peopleEmpty: 'No one has joined yet.',
   peopleCountOnly: 'This relay shows how many people joined, but not who they are.',
   peopleRetry: 'Try again',
@@ -183,8 +203,13 @@ export function openJoin(): void {
   openDialog('join');
 }
 
-export async function createShare(tabId: string, relay: string): Promise<void> {
-  await api({ action: 'create', tabId, relay });
+export async function createShare(tabId: string, relay: string, chats: boolean): Promise<void> {
+  await api({ action: 'create', tabId, relay, chats });
+  await refreshSharing();
+}
+
+export async function setShareChats(tabId: string, on: boolean): Promise<void> {
+  await api({ action: 'chats', tabId, on });
   await refreshSharing();
 }
 
@@ -201,9 +226,28 @@ export async function leaveShare(tabId: string): Promise<void> {
   await refreshSharing();
 }
 
-export async function joinShare(code: string): Promise<void> {
-  const result = await api<{ title?: string }>({ action: 'join', code });
-  showToast(`Joined “${result.title}”. It appears in your goals in a moment.`);
+export function profileDraft(profile?: MemberProfile) {
+  return {
+    kind: profile?.kind ?? 'person',
+    name: profile?.name ?? sharing.status?.defaultName ?? '',
+    providerHandle: profile?.kind === 'agent' ? profile.providerHandle : '',
+  };
+}
+
+export type ProfileDraft = ReturnType<typeof profileDraft>;
+
+export async function saveProfile(tabId: string, draft: ProfileDraft): Promise<void> {
+  const profile = memberProfile(draft);
+  await api({ action: 'profile', tabId, profile });
+  const share = shareFor(tabId);
+  if (share) share.profile = profile;
+  showToast('Profile saved for this goal.');
+}
+
+export async function joinShare(code: string, draft: ProfileDraft): Promise<void> {
+  if (!code.trim()) throw new Error('Enter a share code.');
+  const result = await api<ShareInfo>({ action: 'join', code, profile: memberProfile(draft) });
+  showToast(result.profile ? `Joined “${result.title}”. It appears in your goals in a moment.` : 'Joined. Update Goaal on this computer to save your profile.');
   closeDialog();
   await refreshSharing();
 }

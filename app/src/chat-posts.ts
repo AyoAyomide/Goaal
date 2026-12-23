@@ -10,8 +10,8 @@
 //   skillsOf(message, thread, onCall) -> the skills the post's agent stated, or []
 //   orList(words)              -> "a", "a or b", "a, b or c"
 //   onCallDetail(entry, now)   -> "every 15 min, checked 3 min ago", or "stale"
-import { parseAgentId } from './agent-identity.ts';
-import type { ChatHistoryMessage, ChatHistoryThread, ChatOnCall } from './types.ts';
+import { parseAgentId, parseMemberAuthor } from './agent-identity.ts';
+import type { ChatHistoryMessage, ChatMember, ChatHistoryThread, ChatOnCall } from './types.ts';
 
 export interface PostAuthor {
   kind: ChatHistoryMessage['author']['kind'];
@@ -19,6 +19,8 @@ export interface PostAuthor {
   handle: string | null;
   initials: string;
   color: string;
+  // For posts from another member of a shared goal: "member", or whose agent it is.
+  from: string | null;
 }
 
 // White text passes WCAG AA on each of these, in light and dark themes. Indigo is kept for the user.
@@ -35,20 +37,34 @@ function hash(text: string): number {
   return Math.imul(value, 2246822507) >>> 0;
 }
 
-function initialsOf(name: string): string {
+export function avatar(name: string, key: string) {
   const words = name.split(/[\s._-]+/).filter(Boolean);
-  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?')[0]).toUpperCase();
+  const initials = words.slice(0, 2).map(word => [...word][0]).join('').toUpperCase() || '?';
+  return { initials, color: AVATAR_COLORS[hash(key) % AVATAR_COLORS.length] };
 }
 
-export function author({ author: { kind, id } }: ChatHistoryMessage): PostAuthor {
-  if (kind === 'user') return { kind, name: 'You', handle: null, initials: 'Y', color: 'bg-indigo-600' };
-  if (kind === 'tool') return { kind, name: 'Tool', handle: null, initials: '', color: 'bg-slate-500 dark:bg-neutral-600' };
+export const memberName = (member: ChatMember): string => member.name || `Member ${member.id.slice(0, 8)}`;
+
+export function author({ author: { kind, id: authorId }, member }: ChatHistoryMessage): PostAuthor {
+  const theirs = parseMemberAuthor(authorId);
+  if (theirs) {
+    const name = memberName(member ?? { id: theirs.memberId, name: null });
+    if (kind === 'user') return { kind, name, handle: member?.providerHandle ?? null, from: 'member', ...avatar(name, theirs.memberId) };
+    return { ...localAuthor(kind, theirs.agentId), from: `from ${name}` };
+  }
+  return localAuthor(kind, authorId);
+}
+
+function localAuthor(kind: PostAuthor['kind'], id: string): PostAuthor {
+  const from = null;
+  if (kind === 'user') return { kind, name: 'You', handle: null, initials: 'Y', color: 'bg-indigo-600', from };
+  if (kind === 'tool') return { kind, name: 'Tool', handle: null, initials: '', color: 'bg-slate-500 dark:bg-neutral-600', from };
   // Agents from before names and providers just say Agent.
   const identity = parseAgentId(id);
   const name = identity?.name ?? 'Agent';
   // One agent keeps its color across sessions.
   const key = identity ? `${identity.provider}:${identity.name}` : id;
-  return { kind, name, handle: identity?.provider ?? null, initials: initialsOf(name), color: AVATAR_COLORS[hash(key) % AVATAR_COLORS.length] };
+  return { kind, name, handle: identity?.provider ?? null, from, ...avatar(name, key) };
 }
 
 export function relativeTime(iso: string, now: number): string {
