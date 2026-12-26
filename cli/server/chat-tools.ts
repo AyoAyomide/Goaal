@@ -207,16 +207,25 @@ export async function callGoalToolWithChats(repository: ChatRepository, name: st
 
 // A reply by a third party does not clear a mention meant for this agent.
 function pendingReplies(thread: ChatThread, viewer: string | undefined) {
-  const name = viewer && parseAgentId(viewer)?.name;
+  // Sessions change on rejoin. Only match local agent posts from the same provider and name.
+  const identity = viewer ? parseAgentId(viewer) : null;
+  const name = identity?.name.toLowerCase();
+  const mine = (author: ChatMessage['author']): boolean => {
+    if (author.kind !== 'agent') return false;
+    if (author.id === viewer) return true;
+    if (!identity) return false;
+    const sender = parseAgentId(author.id);
+    return sender?.provider === identity.provider && sender.name.toLowerCase() === name;
+  };
   const answered = new Set<string>();
   const replied = new Set<string>();
   for (const message of thread.messages) {
     if (!message.replyTo) continue;
     if (message.type === 'answer') answered.add(message.replyTo);
-    if (message.author.kind === 'agent' && message.author.id === viewer) replied.add(message.replyTo);
+    if (mine(message.author)) replied.add(message.replyTo);
   }
   return thread.messages.flatMap(({ id, type, author, body }) => {
-    if (replied.has(id) || (author.kind === 'agent' && author.id === viewer)) return [];
+    if (replied.has(id) || mine(author)) return [];
     const mentioned = Boolean(name && mentions(body, name));
     if (!mentioned && (type !== 'question' || answered.has(id))) return [];
     if (!mentioned && name && /(^|[^A-Za-z0-9._-])@[A-Za-z0-9]/.test(body)) return [];
@@ -235,11 +244,11 @@ function claimStatus(repository: ChatRepository, thread: ChatThread, task: TaskL
   return { leaseExpired, claimable };
 }
 
-function linkedTask(task: TaskLookup) {
+function linkedTask(task: TaskLookup, includeNotes = true) {
   if (!task.exists) return task;
   const { id, title, notes } = task.node;
   const state = measure(task.node, usesReview(task.root)).state;
-  return { exists: true, goalId: task.goalId, node: { id, title, notes, state, completed: state === 'complete' } };
+  return { exists: true, goalId: task.goalId, node: { id, title, ...(includeNotes ? { notes } : {}), state, completed: state === 'complete' } };
 }
 
 interface ViewOptions {
@@ -258,7 +267,7 @@ async function view(repository: ChatRepository, thread: ChatThread, team: Team, 
   const latestMessageId = messages.at(-1)!.id;
   const pending = pendingReplies(thread, agentId);
   const summary = {
-    ...(agentId ? { agentId } : {}), revision: thread.revision, task: linkedTask(task),
+    ...(agentId ? { agentId } : {}), revision: thread.revision, task: linkedTask(task, !posted),
     ...claimStatus(repository, thread, task, statusView(thread, shared).open), shared: sharedView(thread, shared),
     latestMessageId, unreadCount: messages.length - firstUnread, pendingReplyCount: pending.length,
     needs: taskNeeds(team, taskId)?.needs ?? [], nextAgent: taskNeeds(team, taskId)?.nextAgent ?? null,

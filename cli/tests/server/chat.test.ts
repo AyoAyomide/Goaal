@@ -244,6 +244,11 @@ test('Claude and Codex answer the right posts and see only outstanding replies',
   assert.deepEqual(answer.pendingReplies.map(item => item.id), [second.message.id]);
   assert.equal((await post(codex, 'answer', 'Tests passed.', first.message.id)).replayed, true);
   assert.deepEqual((await post(codex, 'decision', 'Reviewed.', second.message.id)).pendingReplies, []);
+  const returning = await call('join', { taskId, providerHandle: 'codex', agentName: 'Codex' });
+  assert.notEqual(returning.agentId, codex);
+  assert.deepEqual(returning.pendingReplies, [], 'old replies and own questions stay cleared across sessions');
+  const sameName = await call('join', { taskId, providerHandle: 'claude', agentName: 'codex' });
+  assert.deepEqual(sameName.pendingReplies.map(item => item.id), [first.message.id, second.message.id, other.message.id]);
   await post(claude, 'answer', 'None.', other.message.id);
   const read = await call('get_thread', { taskId, agentId: claude });
   assert.deepEqual(read.pendingReplies, []);
@@ -253,12 +258,15 @@ test('Claude and Codex answer the right posts and see only outstanding replies',
 test('MCP post receipts stay under 5,000 characters on a large goal and preserve unread work', async t => {
   const { create, call, taskId, repository, env } = await fixture(t);
   const { thread } = await create();
+  const notes = 'n'.repeat(15000);
+  await callGoalTool(repository.workspace, 'set_notes', { tabId: thread.goalId, nodeId: taskId, notes });
   for (let i = 0; i < 6; i++) {
     await callGoalTool(repository.workspace, 'add_task', {
       tabId: thread.goalId, parentId: taskId, title: 'Hidden child', notes: 'Private subtask details. '.repeat(400),
     });
   }
   const joined = await call('join', { taskId, providerHandle: 'codex', agentName: 'codex' });
+  assert.equal(joined.task.node.notes, notes);
   assert.equal(joined.task.node.children, undefined);
   assert.ok(!('root' in joined.task));
   const claim = await call('claim_task', { taskId, expectedRevision: joined.revision, agentId: joined.agentId, providerHandle: 'codex', agentName: 'codex' });
@@ -280,6 +288,7 @@ test('MCP post receipts stay under 5,000 characters on a large goal and preserve
     assert.equal(receipt.thread.messages, undefined);
     assert.equal(receipt.message.body, args.body);
     assert.equal(receipt.task.node.id, taskId);
+    assert.equal(receipt.task.node.notes, undefined);
     assert.equal(receipt.unreadCount, 4);
     assert.deepEqual(receipt.unreadMessages.map(item => item.id), [latest.message.id]);
     assert.equal(receipt.moreUnread, true);
