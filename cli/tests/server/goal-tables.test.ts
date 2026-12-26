@@ -114,7 +114,22 @@ test('a save that fails or comes too late changes nothing', async t => {
   assert.throws(() => tables.save(0, index, []), /changed by another Goaal process/);
   // The second goal is broken, so the first is not saved either.
   assert.throws(() => tables.save(1, { ...index, goals: [index.goals[0]] }, [goal('one', []), { id: 'three', tree: task('x') }]), /FOREIGN KEY/);
+  // A new goal without its tasks.
+  assert.throws(() => tables.save(1, { ...index, goals: [...index.goals, { id: 'new', changed: 2, created: 2 }] }, [goal('one', [])]), /Goal new is new/);
   assert.deepEqual(tables.read(), before);
+});
+
+test('a save can not reuse a revision, so an old copy never replaces a newer edit', async t => {
+  const { path, tables } = await setup(t);
+  save(tables, [goal('one', [task('a')])]);
+  const other = openGoalTables(path);
+  t.after(() => other.close());
+  const old = other.read();
+  assert.throws(() => tables.save(1, tables.read(), [goal('one', [task('edited')])]), /higher revision/);
+  assert.deepEqual(tables.read(), old);
+  save(tables, [goal('one', [task('edited')])]);
+  assert.throws(() => other.save(old.revision, { ...old, revision: 2 }, old.tabs), /another Goaal process/);
+  assert.equal(other.read().tabs[0].tree.children![0].id, 'edited');
 });
 
 test('goals saved by a newer Goaal are refused, and left alone', async t => {

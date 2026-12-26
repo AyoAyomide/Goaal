@@ -83,7 +83,8 @@ export interface GoalIndex {
 export interface GoalTables {
   read(): GoalIndex & { tabs: Tab[] };
   // Saves the index and the goals that changed, or nothing at all. Goals missing from the index
-  // are removed. Refused when the saved revision is no longer `expected`.
+  // are removed. Refused when the saved revision is no longer `expected`. Every save needs a higher
+  // revision: with the same one, another process could not tell that its copy is old.
   save(expected: number, index: GoalIndex, changed: Tab[]): void;
   close(): void;
 }
@@ -227,12 +228,16 @@ export function openGoalTables(path: string): GoalTables {
     }),
     save: (expected, index, changed) => database.transaction('write', () => {
       if (readRevision().revision !== expected) throw new Error('The goals were changed by another Goaal process. Read them again before saving.');
+      if (!(index.revision > expected)) throw new Error('A save needs a higher revision than the one before.');
       const keep = new Set(index.goals.map(goal => goal.id));
       for (const { id } of database.all('SELECT id FROM goals')) if (!keep.has(id as string)) database.run('DELETE FROM goals WHERE id = ?', id);
       index.goals.forEach(({ id, changed, created }, position) => database.run(`INSERT INTO goals (id, position, changed, created) VALUES (?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET position = excluded.position, changed = excluded.changed, created = excluded.created
         WHERE (position, changed, created) IS NOT (excluded.position, excluded.changed, excluded.created)`, id, position, changed, created));
       changed.forEach(saveGoal);
+      // One goal without tasks would make the whole workspace unreadable.
+      const [empty] = database.all('SELECT id FROM goals WHERE NOT EXISTS (SELECT 1 FROM tasks WHERE goal_id = goals.id AND parent_id IS NULL)');
+      if (empty) throw new Error(`Goal ${empty.id} is new, but its tasks were not given.`);
       const deleted = readDeleted();
       for (const id of Object.keys(deleted)) if (!Object.hasOwn(index.deleted, id)) database.run('DELETE FROM deleted_goals WHERE id = ?', id);
       for (const [id, revision] of Object.entries(index.deleted)) if (deleted[id] !== revision) database.run('INSERT OR REPLACE INTO deleted_goals (id, revision) VALUES (?, ?)', id, revision);
