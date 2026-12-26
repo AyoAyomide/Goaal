@@ -29,6 +29,7 @@ interface View {
   task: { exists: boolean };
   latestMessageId: string;
   unreadMessages: Message[];
+  nextBeforeMessageId: string | null;
   checkpointDraft: ChatCheckpoint;
   message: Message;
   shared?: { status: string; needsUserOk: boolean; startedBy: { name: string | null } | null; note: string };
@@ -49,7 +50,16 @@ async function computer(t: TestContext, name: string) {
     directory, chats, shares, chat, updates: () => updates,
     goal: (tool: string, args: Record<string, unknown>) => callGoalTool(chats.workspace, tool, args) as Promise<{ tabId: string; added: GoalNode }>,
     say: (taskId: string, body: string, replyTo: string | null = null) => chat('append_message', { taskId, authorKind: 'user', authorId: `${name}-login`, clientRequestId: randomUUID(), body, replyTo }),
-    bodies: async (taskId: string) => (await chat('get_thread', { taskId })).thread.messages.map(message => message.body),
+    bodies: async (taskId: string) => {
+      const bodies: string[] = [];
+      let beforeMessageId: string | undefined;
+      do {
+        const page = await chat('get_thread', { taskId, limit: 100, beforeMessageId });
+        bodies.unshift(...page.thread.messages.map(message => message.body));
+        beforeMessageId = page.nextBeforeMessageId ?? undefined;
+      } while (beforeMessageId);
+      return bodies;
+    },
     sync: async () => {
       await shares.sync();
       for (const share of (await shares.status()).shares) assert.equal(share.error, null);

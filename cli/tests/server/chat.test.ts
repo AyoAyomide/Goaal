@@ -23,6 +23,9 @@ interface ChatState {
   task: { exists: boolean; node: GoalNode };
   leaseExpired: boolean;
   unreadMessages: ChatMessage[];
+  unreadCount: number;
+  moreUnread: boolean;
+  nextBeforeMessageId: string | null;
   checkpointDraft: ChatCheckpoint;
   message: ChatMessage;
   replayed?: boolean;
@@ -71,7 +74,7 @@ test('CLI agent hands off complete context to a fresh MCP agent, which resumes a
   const { id: oldLease, agentId: oldAgent } = state.thread.lease!;
   assert.match(oldAgent, /^claude:max:[0-9a-f]{8}$/);
   const message = await cli('chat', 'send', taskId, '--agent', oldAgent, '--text', 'Found the implementation; preparing a change.', '--request-id', 'progress-a');
-  assert.equal(message.thread.messages.at(-1)!.author.id, oldAgent);
+  assert.equal(message.message.author.id, oldAgent);
   const checkpoint = { ...message.checkpointDraft, summary: 'Implementation located. Patch is ready for review.', completedSteps: ['Located implementation.'], nextStep: 'Review the patch and run the task check.', decisions: ['Preserve existing data.'], artifacts: [{ path: 'src/example.js', description: 'Example task artifact for this isolated test.' }] };
   const checkpointPath = join(directory, 'handoff.json');
   await writeFile(checkpointPath, JSON.stringify(checkpoint));
@@ -245,4 +248,61 @@ test('Claude and Codex answer the right posts and see only outstanding replies',
   const read = await call('get_thread', { taskId, agentId: claude });
   assert.deepEqual(read.pendingReplies, []);
   assert.deepEqual(read.thread.messages.filter(item => item.type === 'answer').map(item => item.replyTo), [first.message.id, other.message.id]);
+});
+
+test('MCP post receipts stay under 5,000 characters on a large goal and preserve unread work', async t => {
+  const { create, call, taskId, repository, env } = await fixture(t);
+  const { thread } = await create();
+  for (let i = 0; i < 6; i++) {
+    await callGoalTool(repository.workspace, 'add_task', {
+      tabId: thread.goalId, parentId: taskId, title: 'Hidden child', notes: 'Private subtask details. '.repeat(400),
+    });
+  }
+  const joined = await call('join', { taskId, providerHandle: 'codex', agentName: 'codex' });
+  assert.equal(joined.task.node.children, undefined);
+  assert.ok(!('root' in joined.task));
+  const claim = await call('claim_task', { taskId, expectedRevision: joined.revision, agentId: joined.agentId, providerHandle: 'codex', agentName: 'codex' });
+  const say = (body: string, clientRequestId: string) => call('append_message', { taskId, authorKind: 'user', authorId: 'sam', body, clientRequestId });
+  await say('Read this before finishing. '.repeat(200), 'large');
+  const latest = await say('Any news?', 'small');
+  const client = await connect(t, env, 'small-receipt');
+  const args = { taskId, authorKind: 'agent', authorId: joined.agentId, type: 'answer', body: 'Running checks.', replyTo: latest.message.id, clientRequestId: 'result' };
+  for (const replayed of [false, true]) {
+    const response = await client.callTool({ name: 'goaal_chat_append_message', arguments: args });
+    assert.notEqual(response.isError, true);
+    const size = JSON.stringify(response.content).length;
+    assert.ok(size < 5000, `MCP text took ${size} characters`);
+    const receipt = response.structuredContent as ChatState;
+    assert.equal(Boolean(receipt.replayed), replayed);
+    assert.equal(receipt.agentId, joined.agentId);
+    assert.equal(receipt.revision, claim.revision);
+    assert.deepEqual(receipt.thread.lease, claim.thread.lease);
+    assert.equal(receipt.thread.messages, undefined);
+    assert.equal(receipt.message.body, args.body);
+    assert.equal(receipt.task.node.id, taskId);
+    assert.equal(receipt.unreadCount, 4);
+    assert.deepEqual(receipt.unreadMessages.map(item => item.id), [latest.message.id]);
+    assert.equal(receipt.moreUnread, true);
+    assert.equal(receipt.checkpointDraft.throughMessageId, thread.request.messageId);
+  }
+});
+
+test('read newest pages first without skipping unread messages or shifting when posts arrive', async t => {
+  const { call, create, taskId, cli } = await fixture(t);
+  const { thread } = await create();
+  const send = (body: string) => call('append_message', { taskId, authorKind: 'user', authorId: 'sam', body, clientRequestId: body });
+  for (let i = 1; i <= 21; i++) await send(String(i));
+  const newest = await call('get_thread', { taskId });
+  assert.equal(newest.thread.messages.length, 20);
+  assert.equal(newest.unreadCount, 21);
+  assert.equal(newest.moreUnread, true);
+  assert.equal(newest.checkpointDraft.throughMessageId, thread.request.messageId);
+  await send('22');
+  const older = await cli('chat', 'show', taskId, '--before', newest.nextBeforeMessageId!, '--limit', 2);
+  assert.equal(older.nextBeforeMessageId, null);
+  assert.deepEqual(older.unreadMessages.map(item => item.body), ['1']);
+  assert.deepEqual([...older.thread.messages, ...newest.thread.messages].map(item => item.sequence), Array.from({ length: 22 }, (_, i) => i + 1));
+  assert.equal(older.checkpointDraft.throughMessageId, thread.request.messageId);
+  await assert.rejects(call('get_thread', { taskId, beforeMessageId: 'unknown' }), /beforeMessageId/);
+  for (const limit of [0, 101, 1.5]) await assert.rejects(call('get_thread', { taskId, limit }), { name: 'ZodError' });
 });
