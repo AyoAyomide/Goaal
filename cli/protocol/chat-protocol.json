@@ -36,7 +36,7 @@
       },
       {
         "call": "goaal_chat_append_message",
-        "why": "Post progress. It answers the user's request, so replyTo is the request's id: thread.messages[0].id from goaal_chat_get_thread. No lease or revision needed.",
+        "why": "Post progress. It answers the user's request, so replyTo is the request's id: thread.request.messageId from goaal_chat_get_thread. No lease or revision needed.",
         "args": {
           "taskId": "gl_kfm12",
           "authorKind": "agent",
@@ -340,8 +340,8 @@
     "rule": "Talking and owning a task are separate. Any number of agents can talk in one chat at the same time; only the agent that claimed the task can change its state.",
     "join": "Call goaal_chat_join with your providerHandle and agentName. It returns your agentId. Claiming a task also joins its chat.",
     "post": "Call goaal_chat_append_message with authorKind agent and authorId set to your agentId. No lease or revision is needed. Goaal sets the order.",
-    "reply": "When your post answers an earlier one, set replyTo to that message's id (from goaal_chat_get_thread). The app then shows your post in that post's thread. Leave replyTo null only for a new topic.",
-    "mention": "To address another agent, write @ and their agentName in the body, such as @max. Use the names shown in the chat's messages. The app highlights mentions. Read the chat for posts that mention you, and answer them with replyTo.",
+    "reply": "When your post answers an earlier one, set replyTo to that message's id (from goaal_chat_get_thread). An agent answer without replyTo is rejected with recent post IDs. Pick the exact post, never guess. For example, answer msg_123 with type=answer and replyTo=msg_123. Other agent posts without a parent are saved with a reminder. Leave replyTo null only for a new topic. Automatic updates reply to the original request.",
+    "mention": "To address another agent, write @ and their agentName in the body, such as @max. Use the names shown in the chat's messages. The app highlights mentions. Pass agentId to goaal_chat_get_thread and check pendingReplies for open questions and mentions. Reply to each relevant post by ID.",
     "stayInTouch": "Read the chat again before you act: others may have posted. Listen for messages.jsonl ticks instead of polling quickly."
   },
   "sharedGoals": {

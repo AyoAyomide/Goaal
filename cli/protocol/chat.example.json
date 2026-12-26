@@ -105,7 +105,7 @@
       },
       "type": "handoff",
       "createdAt": "2026-12-04T09:10:00Z",
-      "replyTo": null,
+      "replyTo": "msg_request",
       "body": "Requirements are recorded. No code has changed and no tests have run. Next: find the task-list rendering code and add a filter control. Claim the task before starting."
     }
   ]

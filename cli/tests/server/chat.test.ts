@@ -26,6 +26,9 @@ interface ChatState {
   checkpointDraft: ChatCheckpoint;
   message: ChatMessage;
   replayed?: boolean;
+  agentId: string;
+  reminder?: string;
+  pendingReplies: { id: string; type: string; mentioned: boolean }[];
 }
 
 const exec = promisify(execFile);
@@ -102,6 +105,9 @@ test('CLI agent hands off complete context to a fresh MCP agent, which resumes a
   assert.equal(state.thread.status, 'done');
   assert.equal(state.thread.lease, null);
   assert.equal(state.thread.messages.at(-1)!.type, 'completion');
+  for (const message of state.thread.messages.slice(1).filter(post => post.clientRequestId !== 'progress-a')) {
+    assert.equal(message.replyTo, state.thread.request.messageId, message.type);
+  }
   assert.equal((await cli('chat', 'show', taskId)).thread.checkpoint.summary, completion.summary);
   assert.equal(state.task.node.completed, false, 'Chat completion must not silently toggle task descendants');
 });
@@ -210,4 +216,33 @@ test('every agent must claim with a provider handle and a name, which sign all i
   // The same agent claiming again is a new session.
   state = await claim({ providerHandle: 'claude', agentName: 'max' });
   assert.notEqual(state.thread.lease!.agentId, agentId);
+});
+
+test('Claude and Codex answer the right posts and see only outstanding replies', async t => {
+  const { create, call, taskId, files, cli } = await fixture(t);
+  await create();
+  const join = async (name: string) => (await call('join', { taskId, providerHandle: name, agentName: name })).agentId;
+  const claude = await join('claude');
+  const codex = await join('codex');
+  const post = (authorId: string, type: string, body: string, replyTo?: string) =>
+    call('append_message', { taskId, authorKind: 'agent', authorId, clientRequestId: body, type, body, replyTo });
+  const first = await post(claude, 'question', '@Codex Can you test?');
+  assert.match(first.reminder!, /replyTo/);
+  const second = await post(claude, 'progress', '@codex Review this too.');
+  const other = await post(codex, 'question', 'Any blockers?');
+  const pending = await cli('chat', 'show', taskId, '--agent', codex);
+  assert.deepEqual(pending.pendingReplies.map(item => item.id), [first.message.id, second.message.id]);
+  const before = await readFile(files.messages, 'utf8');
+  await assert.rejects(post(codex, 'answer', 'Tests passed.'), (error: Error) =>
+    error.message.includes('replyTo') && error.message.includes(first.message.id) && error.message.includes('Can you test?'));
+  assert.equal(await readFile(files.messages, 'utf8'), before);
+  const answer = await post(codex, 'answer', 'Tests passed.', first.message.id);
+  assert.equal(answer.reminder, undefined);
+  assert.deepEqual(answer.pendingReplies.map(item => item.id), [second.message.id]);
+  assert.equal((await post(codex, 'answer', 'Tests passed.', first.message.id)).replayed, true);
+  assert.deepEqual((await post(codex, 'decision', 'Reviewed.', second.message.id)).pendingReplies, []);
+  await post(claude, 'answer', 'None.', other.message.id);
+  const read = await call('get_thread', { taskId, agentId: claude });
+  assert.deepEqual(read.pendingReplies, []);
+  assert.deepEqual(read.thread.messages.filter(item => item.type === 'answer').map(item => item.replyTo), [first.message.id, other.message.id]);
 });
