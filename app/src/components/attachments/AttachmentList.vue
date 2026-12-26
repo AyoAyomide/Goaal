@@ -1,17 +1,17 @@
 <!--
-  Attachments of one task or goal, shown in the Attachments tab of its task window. Lists files
-  (data-attachment-id), opens previews, downloads, removes, and attaches new files from the
+  Attachments of one task or goal, shown in the Attachments tab of its task window. Shows files as
+  tiles (data-attachment-id), opens the viewer, downloads, removes, and attaches new files from the
   hidden file input (clicked automatically after requestAttach) or by drag and drop.
   Error messages (e.g. "Unsupported file. …") are shown by attachFiles() as the app toast.
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import { Download, Paperclip, Trash2 } from '@lucide/vue';
+import { Download, Plus, Trash2, Upload } from '@lucide/vue';
 import { ATTACHMENT_ACCEPT, attachmentLabel, attachmentLoaded, downloadAttachment, EMPTY_ATTACHMENTS_NOTE, UNLOADED_ATTACHMENT_NOTE, validAttachments } from '../../app/attachments-view.ts';
 import { attachFiles, clearAttachRequest, findNode, removeAttachment, state } from '../../app/store.ts';
 import type { Attachment } from '../../types.ts';
 import AttachmentPreview from './AttachmentPreview.vue';
+import AttachmentThumb from './AttachmentThumb.vue';
 
 const props = defineProps<{ nodeId: string }>();
 
@@ -26,7 +26,9 @@ const rows = computed<Row[]>(() => (findNode(props.nodeId)?.node.attachments || 
   if (!attachmentLoaded(file)) return [{ file, loaded: false }];
   return validAttachments([file]) ? [{ file, loaded: true }] : [];
 }));
+const files = computed(() => rows.value.filter(row => row.loaded).map(row => row.file));
 const attaching = computed(() => state.ui.attachingNodeIds.includes(props.nodeId));
+const addLabel = computed(() => attaching.value ? 'Attaching…' : 'Attach files');
 
 function pickFiles(): void {
   input.value?.click();
@@ -89,57 +91,38 @@ function onDrop(event: DragEvent): void {
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <div class="attachment-section-header">
-      <p class="attachment-meta">{{ dragging ? 'Drop files to attach' : EMPTY_ATTACHMENTS_NOTE }}</p>
-      <Button
-        v-tooltip.top="'Attach files'"
-        size="small"
-        severity="secondary"
-        variant="text"
-        class="attachment-button"
-        :disabled="attaching"
-        :aria-label="attaching ? 'Attaching…' : 'Attach files'"
-        @click="pickFiles"
-      >
-        <Paperclip class="size-3.5" :class="{ 'animate-pulse': attaching }" aria-hidden="true" />
-      </Button>
-    </div>
     <input ref="input" type="file" multiple :accept="ATTACHMENT_ACCEPT" hidden aria-label="Attach files" @change="onChange">
-    <div v-for="row in rows" :key="row.file.id" class="attachment-row" :data-attachment-id="row.file.id">
-      <div class="attachment-heading">
-        <template v-if="row.loaded">
-          <button type="button" class="attachment-name" :aria-label="`Preview ${row.file.name}`" @click="previewFile = row.file">{{ row.file.name }}</button>
+    <div v-if="rows.length" class="attachment-grid">
+      <div v-for="row in rows" :key="row.file.id" class="attachment-tile" :data-attachment-id="row.file.id">
+        <button v-if="row.loaded" type="button" class="attachment-open" :title="row.file.name" :aria-label="`Preview ${row.file.name}`" @click="previewFile = row.file">
+          <span class="attachment-thumb"><AttachmentThumb :file="row.file" /></span>
+          <span class="attachment-name">{{ row.file.name }}</span>
           <span class="attachment-meta">{{ attachmentLabel(row.file) }}</span>
-        </template>
-        <template v-else>
+        </button>
+        <div v-else class="attachment-open">
+          <span class="attachment-thumb"><AttachmentThumb :file="row.file" /></span>
           <span class="attachment-name">{{ String(row.file.name) }}</span>
           <span class="attachment-meta">{{ UNLOADED_ATTACHMENT_NOTE }}</span>
-        </template>
+        </div>
+        <div class="attachment-actions">
+          <button v-if="row.loaded" type="button" class="attachment-action" title="Save" :aria-label="`Download ${row.file.name}`" @click="downloadAttachment(row.file)">
+            <Download class="size-3.5" aria-hidden="true" />
+          </button>
+          <button type="button" class="attachment-action attachment-remove" title="Remove" :aria-label="`Remove ${row.file.name}`" @click="removeAttachment(nodeId, row.file.id)">
+            <Trash2 class="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
       </div>
-      <Button
-        v-if="row.loaded"
-        v-tooltip.top="'Save'"
-        size="small"
-        severity="secondary"
-        variant="text"
-        class="attachment-button"
-        :aria-label="`Download ${row.file.name}`"
-        @click="downloadAttachment(row.file)"
-      >
-        <Download class="size-3.5" aria-hidden="true" />
-      </Button>
-      <Button
-        v-tooltip.top="'Remove'"
-        size="small"
-        severity="danger"
-        variant="text"
-        class="attachment-button"
-        :aria-label="`Remove ${row.file.name}`"
-        @click="removeAttachment(nodeId, row.file.id)"
-      >
-        <Trash2 class="size-3.5" aria-hidden="true" />
-      </Button>
+      <button type="button" class="attachment-add" :disabled="attaching" :aria-label="addLabel" @click="pickFiles">
+        <Plus class="size-5" :class="{ 'animate-pulse': attaching }" aria-hidden="true" />
+        <span>{{ dragging ? 'Drop to attach' : attaching ? 'Attaching…' : 'Add files' }}</span>
+      </button>
     </div>
-    <AttachmentPreview :file="previewFile" @close="previewFile = null" />
+    <button v-else type="button" class="attachment-add attachment-empty" :disabled="attaching" :aria-label="addLabel" @click="pickFiles">
+      <Upload class="size-6" :class="{ 'animate-pulse': attaching }" aria-hidden="true" />
+      <span>{{ dragging ? 'Drop to attach' : attaching ? 'Attaching…' : 'Drop files here, or click to choose' }}</span>
+      <span class="attachment-meta">{{ EMPTY_ATTACHMENTS_NOTE }}</span>
+    </button>
+    <AttachmentPreview :file="previewFile" :files="files" @show="file => previewFile = file" @close="previewFile = null" />
   </section>
 </template>

@@ -10,6 +10,7 @@ test('loads bundled styles and icons, and keeps goals after reloading offline', 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Goaal', exact: true })).toBeVisible();
   await page.getByLabel('More options', { exact: true }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('#btn-agent-bridge svg')).toBeVisible();
   await expect(page.locator('#viewport')).toHaveCSS('background-color', 'rgb(248, 250, 252)');
   await expect(page.locator('#btn-agent-bridge')).toHaveCSS('display', 'flex');
@@ -33,6 +34,7 @@ test('loads bundled styles and icons, and keeps goals after reloading offline', 
   await expect(page.locator('#nodes-layer')).toContainText('Offline test task');
   await expect(page.locator('#pwa-status-badge')).toContainText('Offline');
   await page.getByLabel('More options', { exact: true }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('#btn-agent-bridge svg')).toBeVisible();
   expect(await page.evaluate(() => document.fonts.check('400 16px Inter'))).toBe(true);
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Created offline"'));
@@ -62,6 +64,7 @@ test('reports offline readiness without an install item in the menu', async ({ p
   await page.goto('/');
   await expect(page.locator('#pwa-status-badge')).toHaveAttribute('title', /Ready to work offline|Offline setup pending/);
   await page.getByLabel('More options', { exact: true }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('#btn-agent-bridge')).toBeVisible();
   await expect(page.locator('#btn-pwa-install')).toHaveCount(0);
 });

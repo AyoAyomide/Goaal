@@ -10,7 +10,7 @@ This file is made from Goaal's own code by cli/scripts/build-llms.ts. The short 
 2. Let agents work together: they talk in task chats, claim work, hand off and pick up where another left off.
 3. Share goals with your team, end-to-end encrypted.
 
-A goal is a map of tasks. Tasks can have subtasks, notes in Markdown (ticked checkboxes count toward progress), a deadline on the goal, and attached files (scripts, Markdown, images). Every task has a short ID such as id_12. People use the web app; agents use the MCP tools or the `goaal` command. Both change the same files, and the open app picks up the changes.
+A goal is a map of tasks. Tasks can have subtasks, notes in Markdown (ticked checkboxes count toward progress), a deadline on the goal, and attached files (scripts, Markdown, images). Every task has a short ID such as gl_kfm12. People use the web app; agents use the MCP tools or the `goaal` command. Both change the same files, and the open app picks up the changes.
 
 ## Limits
 
@@ -56,19 +56,22 @@ The MCP server is `goaal mcp`. It talks over stdio.
 ### Goals and tasks
 
 - `list_goals()`: List every goal with its ID (tabId), deadline and progress. Call this first.
-- `get_goal_map(tabId?)`: Read one goal and its whole task tree: titles, short IDs, notes and progress.
-- `search_tasks(query, limit?)`: Find tasks in every goal by words in their title or notes, or by short ID (id_12 or G7K2-4NX81P9J3M). Ignores case. Best matches first: the exact ID, then titles, then notes.
+- `get_goal_map(tabId?)`: Read one goal and its whole task tree: titles, short IDs, notes, state (open, review or complete) and progress. reviewStep: true means finished work waits in Review for the user.
+- `search_tasks(query?, assignee?, state?, limit?)`: Find tasks in every goal by words in their title or notes, or by short ID (gl_kfm12). Ignores case. Best matches first: the exact ID, then titles, then notes. Pass assignee to list the tasks of one person or agent, or state to list those in Review.
 - `create_goal(title?, template?, deadline?)`: Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.
 - `rename_goal(tabId?, title)`: Rename a saved goal.
 - `close_goal(tabId)`: Delete a goal and all its tasks. The last goal cannot be deleted.
 - `set_deadline(tabId?, deadline)`: Set a goal deadline, or pass null to clear it.
-- `add_task(tabId?, parentId?, title, completed?, notes?)`: Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).
+- `add_task(tabId?, parentId?, title, completed?, notes?, assignee?)`: Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).
+- `assign_task(tabId?, nodeId, assignee)`: Say who should do a task: one person or agent, or nobody. Assign or reassign only when your user asks. Only the assigned agent can claim the task, so leave tasks assigned to someone else alone. Subtasks are not assigned with it, and it starts no work by itself.
 - `set_notes(tabId?, nodeId, notes)`: Replace a task's notes (plain text or Markdown). Ticked checkboxes count toward progress. Pass an empty string to clear.
 - `add_note(tabId?, nodeId, text, checkbox?, done?)`: Add a paragraph of text or Markdown to the end of a task's notes, or a step to tick off with checkbox: true.
-- `check_note(tabId?, nodeId, item, done?)`: Tick or untick a checkbox in a task's notes by its number (1 = first checkbox). Omitting done toggles it.
+- `check_note(tabId?, nodeId, item, done?)`: Tick or untick a checkbox in a task's notes by its number (1 = first checkbox). Omitting done toggles it. In a goal with a review step, ticking the last one moves the task to Review.
 - `rename_node(tabId?, nodeId, title)`: Rename a task by ID.
 - `set_collapsed(tabId?, nodeId, collapsed?)`: Collapse or expand a branch. Omitting collapsed toggles it.
-- `toggle_task(tabId?, nodeId, completed?)`: Complete or reopen a task and all its children. Omitting completed toggles it.
+- `toggle_task(tabId?, nodeId, completed?, by?)`: Complete or reopen a task and all its children. Omitting completed toggles it. If the goal has a review step (reviewStep in get_goal_map), send finished work to Review with set_task_state instead, and complete a task only when your user asks.
+- `set_task_state(tabId?, nodeId, state, by?, reason?)`: Move a task to open, review or complete. In a goal with a review step (reviewStep in get_goal_map), set review when you finish, and complete only when your user asks. open sends a task in Review back: its assignee, notes and checkboxes stay, and its finished chat can be claimed again. review and open are refused in goals without the step.
+- `set_review_step(tabId?, on)`: Turn the review step of a goal on or off. Only when your user asks. On: finished work waits in Review until the user approves it. Off: tasks are only open or complete, and tasks in Review become complete if all their checkboxes and subtasks are done, else open.
 - `delete_node(tabId?, nodeId)`: Delete a task and its descendants. Cannot delete a goal root.
 - `export_workspace()`: Read the saved workspace as an importable JSON backup.
 - `import_workspace(data, mode?)`: Import an exported workspace, a single goal.json file from a goal folder, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).
@@ -81,14 +84,14 @@ The MCP server is `goaal mcp`. It talks over stdio.
 - `goaal_chat_create_thread(taskId, expectedRevision?, userId, request, acceptanceCriteria, constraints?, context?, needs?)`: Create the chat for an existing task, from a request the user made. A task has at most one chat.
 - `goaal_chat_join(taskId, providerHandle, agentName, skills?)`: Join a chat to talk in it, without taking over its task. Identify yourself with providerHandle and agentName, and list your skills, then post with append_message as the returned agentId. Any number of agents can be in a chat at once.
 - `goaal_chat_append_message(taskId, expectedRevision?, authorId, authorKind, clientRequestId, body, type?, replyTo?, agentId?, leaseId?)`: Post a message as a user, or as an agent that joined or claimed this chat. Several agents can post at once; no lease or revision is needed. For a tool message, also give your agentId. When you answer an earlier post, set replyTo to its id. Write @name, with the agentName of another agent, to address them. Reuse clientRequestId only for identical retries.
-- `goaal_chat_claim_task(taskId, expectedRevision, providerHandle, agentName, agentId?, skills?)`: Start or resume an authorized ready task, or recover an expired claim. Identify yourself with providerHandle and agentName; use the returned agentId and thread.lease.id in every later call. If you joined this chat first, also pass that agentId to keep it. Returns all messages and the last handoff. Renew every 30 seconds with goaal_chat_renew_claim. Refused when the task needs a skill you did not list. Does not launch an agent process.
+- `goaal_chat_claim_task(taskId, expectedRevision, providerHandle, agentName, agentId?, skills?)`: Start or resume an authorized ready task, or recover an expired claim. Identify yourself with providerHandle and agentName; use the returned agentId and thread.lease.id in every later call. If you joined this chat first, also pass that agentId to keep it. Returns all messages and the last handoff. Renew every 30 seconds with goaal_chat_renew_claim. Refused when the task needs a skill you did not list, or is assigned to someone else. Does not launch an agent process.
 - `goaal_chat_renew_claim(taskId, expectedRevision, agentId, leaseId)`: Keep your claim: renew your lease for 120 seconds. On a revision conflict, call goaal_chat_get_thread and retry.
 - `goaal_chat_save_checkpoint(taskId, expectedRevision, agentId, leaseId, checkpoint, context?)`: Save progress with a precise next step. throughMessageId is the last message you have read; later ones stay unread.
 - `goaal_chat_release_task(taskId, expectedRevision, agentId, leaseId, checkpoint, status?, context?, needs?, nextAgent?)`: Hand the task to another agent: save a checkpoint and release your claim in one step. Use status blocked if something must be fixed first. Before you hand off, read the on-call list (goaal_chat_on_call action list). Set needs to the skills the next step needs, and nextAgent to name who should take it; the handoff message names them.
 - `goaal_chat_pause_task(taskId, expectedRevision, userId, reason)`: Pause a task because the user asked. Revokes any agent lease.
-- `goaal_chat_resume_task(taskId, expectedRevision, userId, reason)`: Unpause or unblock a task because the user asked. Also records the user's OK to work on a task that another member of a shared goal started: only call it after your own user says yes. Sets it to ready; an agent must then claim it.
+- `goaal_chat_resume_task(taskId, expectedRevision, userId, reason)`: Unpause or unblock a task because the user asked. Also records the user's OK to work on a task that another member of a shared goal started: only call it after your own user says yes. In a goal with a review step it also reopens a finished task that the user sends back: put what to change in reason. Sets it to ready; an agent must then claim it.
 - `goaal_chat_cancel_task(taskId, expectedRevision, userId, reason)`: Cancel a task because the user asked. Revokes any agent lease and keeps the history.
-- `goaal_chat_complete_task(taskId, expectedRevision, agentId, leaseId, checkpoint)`: Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. Does not tick the task in its goal: use toggle_task for that.
+- `goaal_chat_complete_task(taskId, expectedRevision, agentId, leaseId, checkpoint)`: Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. In a goal with a review step the task moves to Review, and only your user completes it. In other goals this does not tick the task: use toggle_task for that.
 - `goaal_chat_set_skills(agentId, skills, goalId?)`: Update the skills you listed when you joined, claimed or went on call. List only skills you can use in this session.
 - `goaal_chat_on_call(action, goalId?, agentId?, providerHandle?, agentName?, skills?, intervalMinutes?, hours?, wakeMethod?, taskId?)`: Go on call for a goal, so you pick up work while the user is away. action start: go on call (returns your agentId); check: check in (same as goaal_chat_inbox); leave: stop; list: see who is on call. You keep your own schedule with your host's tools. Limits: up to 24 hours, at most one check every 5 minutes.
 - `goaal_chat_inbox(agentId, goalId?)`: Cheap check for on-call agents: ready tasks you may claim (your skills match), posts that @mention you, and handoffs to you, since your last check. Returns a short "nothing new" answer when empty. Counts as an on-call check-in. A result is a signal to look, not permission to act.
@@ -127,49 +130,70 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal help [command...]`: Show help, or help for one command: goaal help task add
 - `goaal list`: List saved goals and their IDs
 - `goaal tree [tabId]`: Print a goal’s task tree
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
-- `goaal search <words...>`: Find tasks in every goal by words in their title or notes, or by ID (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
+- `goaal search [words...]`: Find tasks in every goal by words in their title or notes, by ID (gl_kfm12), by assignee (@max), or by state (is:review)
+  - `--agent <provider:name>`: Only tasks assigned to this AI agent, such as claude:max
+  - `--person <name>`: Only tasks assigned to this person
+  - `--state <state>`: Only tasks that are open, review or complete
   - `--limit <number>`: Show at most this many results (default 50)
-- `goaal goal`: Create, rename, or close goals
+- `goaal goal`: Create, rename, or close goals, and turn on their review step
 - `goaal goal create <title>`: Start a goal, empty or from a template
   - `--template <name>`: blank, webapp, skill, or fitness
   - `--deadline <iso>`: Deadline with timezone
 - `goaal goal rename <title>`: Rename a goal
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
+- `goaal goal review <tabId>`: Turn the review step on or off: finished work then waits for your OK
+  - `--on`: Turn it on
+  - `--off`: Turn it off
 - `goaal goal close <tabId>`: Delete a goal and all its tasks
 - `goaal task`: Manage tasks and milestones
 - `goaal task add <title>`: Add a task to a goal, or under another task
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
-  - `--parent <id>`: Parent task ID, such as id_12 or G7K2-4NX81P9J3M
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
+  - `--parent <id>`: Parent task ID, such as gl_kfm12
   - `--done`: Create as completed
   - `--notes <text>`: Notes in plain text or Markdown, with "- [ ] step" for checkboxes
+  - `--agent <provider:name>`: Assign it to an AI agent, such as claude:max
+  - `--person <name>`: Assign it to a person
+- `goaal task assign <nodeId>`: Say who should do a task: a person, an AI agent, or nobody
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
+  - `--agent <provider:name>`: An AI agent, such as claude:max
+  - `--person <name>`: A person
+  - `--clear`: Nobody
 - `goaal task rename <nodeId> <title>`: Rename a task
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal task toggle <nodeId>`: Mark a task complete or incomplete
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
   - `--done`: Mark complete
   - `--undone`: Mark incomplete
+  - `--agent <provider:name>`: The AI agent that finished it, such as claude:max
+  - `--person <name>`: The person who finished it
+- `goaal task review <nodeId>`: Move a finished task to Review, in a goal with the review step on
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
+  - `--back`: Send it back to Open instead
+  - `--reason <text>`: With --back: what should change; posted in the task’s chat
+  - `--agent <provider:name>`: The AI agent that did it, such as claude:max
+  - `--person <name>`: The person who did it
 - `goaal task collapse <nodeId>`: Hide or show the tasks under a task on the map
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
   - `--expand`: Expand instead
 - `goaal task note`: Edit a task’s notes: plain text or Markdown (ticked checkboxes count toward progress)
 - `goaal task note add <nodeId> <text>`: Add text or a checkbox to a task’s notes
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
   - `--check`: Add it as a checkbox
   - `--done`: Add the checkbox already ticked
 - `goaal task note check <nodeId> <item>`: Tick or untick checkbox number <item> (1 = first)
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
   - `--done`: Tick it
   - `--undone`: Untick it
 - `goaal task note set <nodeId> <notes>`: Replace all notes; use "-" to read them from stdin, "" to clear
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal task delete <nodeId>`: Delete a task and all descendants
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal deadline`: Set or clear a goal deadline
 - `goaal deadline set <iso>`: Set the deadline, such as 2027-03-01T17:00:00Z
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal deadline clear`: Remove the deadline
-  - `--tab <id>`: Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal attachment`: Attach, preview, download, or remove scripts, images, and Markdown on a goal/task
 - `goaal attachment add <targetId> <file>`: Copy a file into a task or goal
 - `goaal attachment list <targetId>`: List the files on a goal or task

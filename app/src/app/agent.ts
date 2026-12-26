@@ -6,16 +6,20 @@ import { searchTasks } from '../search.ts';
 import { relinkCopies } from '../task-links.ts';
 import { isShortId, resolveIdArgs, resolveTabId } from '../short-ids.ts';
 import { editNotes, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../task-notes.ts';
+import { PERSON_FORMAT, personLabel, readPerson, recordWorker } from '../task-people.ts';
+import { markSubtree, reviewAfterEdit, setReviewStep, setTaskState, STATE_LABELS, TASK_STATES, usesReview, workLeft } from '../task-state.ts';
+import type { TaskState } from '../task-state.ts';
+import type { TaskWorker } from '../types.ts';
 import { validateTreeAttachments } from '../attachments.ts';
 import { STORED_CONTENT_NOTICE } from '../content-notice.ts';
 import { dropSampleGoal, TEMPLATES } from '../templates.ts';
 import {
     cloneWithFreshIds, computeProgress, createTabObject, findNodeAndParent, formatCountdown, generateId,
-    isGoalTree, normalizeDeadline, setSubtreeCompletion,
+    isGoalTree, normalizeDeadline,
 } from './model.ts';
 import type { AppNode, AppViewport, AppWorkspace, ImportPayload, NoteCheck } from './model.ts';
 import {
-    activateTab, centerTree, createGoal, getActiveTab, panTo, removeTab, saveWorkspace, setZoom,
+    activateTab, centerTree, createGoal, getActiveTab, panTo, removeTab, saveWorkspace, sendBack, setZoom,
     showToast, state,
 } from './store.ts';
 import type { CreateGoalResult } from './store.ts';
@@ -35,11 +39,15 @@ export interface ToolArgs {
     template?: string;
     deadline?: string | null;
     completed?: boolean;
+    state?: TaskState;
+    on?: boolean;
     collapsed?: boolean;
     notes?: string;
     text?: string;
     checkbox?: boolean;
     done?: boolean;
+    assignee?: string | null;
+    by?: string;
     item?: number;
     action?: string;
     scale?: number;
@@ -62,6 +70,10 @@ interface TreeSummary {
     notes?: string;
     // The checkboxes in its notes.
     items?: NoteCheck[];
+    assignee?: string;
+    workers?: TaskWorker[];
+    reviewStep?: boolean;
+    state: TaskState;
     completed: boolean;
     progress: number;
     collapsed: boolean;
@@ -90,10 +102,14 @@ interface RenameGoalResult { tabId: string; title: string }
 interface CloseGoalResult { closedTabId?: string; activeTabId?: string }
 interface SetDeadlineResult { tabId: string; title: string; deadline?: string | null; countdown: string | null }
 interface AddTaskResult { added: AppNode; parentId: string; tabId: string }
+interface AssignTaskResult { nodeId: string; shortId?: string; title: string; assignee: string | null }
 interface RenameNodeResult { nodeId: string; title: string }
 interface SetCollapsedResult { nodeId: string; collapsed?: boolean }
 interface ToggleTaskResult { nodeId: string; completed: boolean; goalProgress: number }
+interface TaskStateResult { nodeId: string; shortId?: string; state?: TaskState; goalProgress?: number }
+interface ReviewStepResult { tabId: string; title: string; reviewStep: boolean }
 interface NotesResult {
+    state?: TaskState;
     nodeId: string;
     shortId?: string;
     items: ReturnType<typeof editNotes>;
@@ -139,8 +155,8 @@ export const MCP_TOOLS = [
         name: 'search_tasks',
         description: 'Find tasks in all goals by words or by a private or shared task ID.',
         inputSchema: {
-            type: 'object', required: ['query'],
-            properties: { query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 200 } }
+            type: 'object',
+            properties: { query: { type: 'string', description: 'Needed unless you pass assignee.' }, assignee: { type: 'string', description: `Only tasks assigned to this person or agent. ${PERSON_FORMAT}` }, limit: { type: 'integer', minimum: 1, maximum: 200 } }
         }
     },
     {
@@ -220,6 +236,20 @@ export const MCP_TOOLS = [
                 title: { type: 'string', description: TITLE_FORMAT },
                 parentId: { type: 'string' },
                 completed: { type: 'boolean' },
+                assignee: { type: 'string', description: `Who should do it. Set it only when your user asks. ${PERSON_FORMAT}` },
+                tabId: { type: 'string' }
+            }
+        }
+    },
+    {
+        name: 'assign_task',
+        description: 'Say who should do a task: one person or agent, or nobody. Assign or reassign only when your user asks. Leave tasks assigned to someone else alone.',
+        inputSchema: {
+            type: 'object',
+            required: ['nodeId', 'assignee'],
+            properties: {
+                nodeId: { type: 'string' },
+                assignee: { type: ['string', 'null'], description: `Who should do it, or null for nobody. ${PERSON_FORMAT}` },
                 tabId: { type: 'string' }
             }
         }
@@ -252,15 +282,39 @@ export const MCP_TOOLS = [
     },
     {
         name: 'toggle_task',
-        description: 'Mark a task or branch completed/incomplete and recalculate progress roll-ups.',
+        description: 'Mark a task or branch completed/incomplete and recalculate progress roll-ups. In a goal with a review step, send finished work to Review with set_task_state instead, and complete a task only when your user asks.',
         inputSchema: {
             type: 'object',
             required: ['nodeId'],
             properties: {
                 nodeId: { type: 'string' },
                 completed: { type: 'boolean' },
+                by: { type: 'string', description: `Who finished it. ${PERSON_FORMAT}` },
                 tabId: { type: 'string' }
             }
+        }
+    },
+    {
+        name: 'set_task_state',
+        description: 'Move a task to open, review or complete. review needs the review step of the goal; open sends a task in Review back and keeps its checkboxes. Complete a task in such a goal only when your user asks.',
+        inputSchema: {
+            type: 'object',
+            required: ['nodeId', 'state'],
+            properties: {
+                nodeId: { type: 'string' },
+                state: { type: 'string', enum: [...TASK_STATES] },
+                by: { type: 'string', description: `Who did the work. ${PERSON_FORMAT}` },
+                tabId: { type: 'string' }
+            }
+        }
+    },
+    {
+        name: 'set_review_step',
+        description: 'Turn the review step of a goal on or off, so finished work waits for approval. Only when your user asks.',
+        inputSchema: {
+            type: 'object',
+            required: ['on'],
+            properties: { on: { type: 'boolean' }, tabId: { type: 'string', description: 'Optional goal tab ID; defaults to active tab.' } }
         }
     },
     {
@@ -334,6 +388,10 @@ export const MCP_TOOLS = [
     }
 ];
 
+function requireState(value: unknown): void {
+    if (value !== undefined && !TASK_STATES.includes(value as TaskState)) throw new Error('State must be open, review or complete.');
+}
+
 function serializeTreeSummary(node: AppNode): TreeSummary {
     const countdown = formatCountdown(node.deadline);
     return {
@@ -341,6 +399,10 @@ function serializeTreeSummary(node: AppNode): TreeSummary {
         shortId: node.shortId,
         title: node.title,
         ...(node.notes ? { notes: node.notes, items: noteChecks(node.notes) } : {}),
+        ...(node.assignee ? { assignee: node.assignee } : {}),
+        ...(node.workers?.length ? { workers: node.workers } : {}),
+        ...(node.reviewStep ? { reviewStep: true } : {}),
+        state: node._state ?? 'open',
         completed: Boolean(node.completed),
         progress: node._progress ?? 0,
         collapsed: Boolean(node.collapsed),
@@ -363,9 +425,12 @@ export function executeMCPTool(toolName: 'rename_goal', input?: ToolArgs): Renam
 export function executeMCPTool(toolName: 'close_goal', input?: ToolArgs): CloseGoalResult;
 export function executeMCPTool(toolName: 'set_deadline', input?: ToolArgs): SetDeadlineResult;
 export function executeMCPTool(toolName: 'add_task', input?: ToolArgs): AddTaskResult;
+export function executeMCPTool(toolName: 'assign_task', input?: ToolArgs): AssignTaskResult;
 export function executeMCPTool(toolName: 'rename_node', input?: ToolArgs): RenameNodeResult;
 export function executeMCPTool(toolName: 'set_collapsed', input?: ToolArgs): SetCollapsedResult;
 export function executeMCPTool(toolName: 'toggle_task', input?: ToolArgs): ToggleTaskResult;
+export function executeMCPTool(toolName: 'set_task_state', input?: ToolArgs): TaskStateResult;
+export function executeMCPTool(toolName: 'set_review_step', input?: ToolArgs): ReviewStepResult;
 export function executeMCPTool(toolName: 'set_notes' | 'add_note' | 'check_note', input?: ToolArgs): NotesResult;
 export function executeMCPTool(toolName: 'delete_node', input?: ToolArgs): DeleteNodeResult;
 export function executeMCPTool(toolName: 'set_view', input?: ToolArgs): SetViewResult;
@@ -379,11 +444,13 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
     if (!args.tabId && isShortId(reference)) args.tabId = resolveTabId(workspace, reference);
     switch (toolName) {
         case 'search_tasks': {
-            const query = args.query?.trim();
-            if (!query) throw new Error('Enter words or a task ID.');
+            const query = args.query?.trim() ?? '';
+            const assignee = args.assignee ? readPerson(args.assignee) : undefined;
+            requireState(args.state);
+            if (!query && !assignee && !args.state) throw new Error('Enter words or a task ID.');
             const limit = args.limit;
             if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 200)) throw new Error('Limit must be 1 to 200.');
-            return { query, results: searchTasks(workspace, query, { limit, isDone: node => (node as AppNode)._progress === 100 }) };
+            return { query, results: searchTasks(workspace, query, { limit, assignee, state: args.state, stateOf: node => (node as AppNode)._state ?? 'open' }) };
         }
         case 'list_goals': {
             return {
@@ -486,6 +553,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const newTask: AppNode = {
                 id: generateId(),
                 title: String(args.title).trim(),
+                ...(args.assignee ? { assignee: readPerson(args.assignee) } : {}),
                 completed: Boolean(args.completed),
                 collapsed: false,
                 children: []
@@ -497,6 +565,19 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
                 parentId: found.node.id,
                 tabId: tab.id
             };
+        }
+        case 'assign_task': {
+            const tab = args.tabId
+                ? workspace.tabs.find((t) => t.id === args.tabId)
+                : workspace.tabs.find((t) => findNodeAndParent(t.tree, args.nodeId)) || getActiveTab();
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
+            const found = findNodeAndParent(tab.tree, args.nodeId);
+            if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
+            if (args.assignee === undefined) throw new Error('Pass assignee, or null for nobody.');
+            if (args.assignee) found.node.assignee = readPerson(args.assignee);
+            else delete found.node.assignee;
+            saveWorkspace();
+            return { nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, assignee: found.node.assignee ?? null };
         }
         case 'rename_node': {
             const tab = args.tabId
@@ -534,8 +615,11 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
             const nextState = typeof args.completed === 'boolean'
                 ? args.completed
-                : (found.node._progress! < 100);
-            setSubtreeCompletion(found.node, nextState);
+                : (found.node._state !== 'complete');
+            const by = args.by ? readPerson(args.by) : null;
+            if (!nextState && found.node._state === 'review') void sendBack(found.node.id);
+            else markSubtree(found.node, nextState);
+            if (nextState && by) recordWorker(found.node, by, new Date().toISOString(), true);
             saveWorkspace();
             const rootStats = computeProgress(tab.tree);
             return {
@@ -543,6 +627,31 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
                 completed: nextState,
                 goalProgress: rootStats.progress
             };
+        }
+        case 'set_task_state': {
+            const tab = args.tabId
+                ? workspace.tabs.find((t) => t.id === args.tabId)
+                : workspace.tabs.find((t) => findNodeAndParent(t.tree, args.nodeId)) || getActiveTab();
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
+            const found = findNodeAndParent(tab.tree, args.nodeId);
+            if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
+            if (!args.state) throw new Error('State must be open, review or complete.');
+            requireState(args.state);
+            const by = args.by ? readPerson(args.by) : null;
+            computeProgress(tab.tree);
+            if (args.state === 'open' && usesReview(tab.tree)) void sendBack(found.node.id);
+            else if (args.state === 'open' || args.state !== found.node._state) setTaskState(tab.tree, found.node, args.state);
+            if (args.state !== 'open' && by) recordWorker(found.node, by, new Date().toISOString(), true);
+            saveWorkspace();
+            return { nodeId: found.node.id, shortId: found.node.shortId, state: found.node._state, goalProgress: tab.tree._progress };
+        }
+        case 'set_review_step': {
+            const tab = args.tabId ? workspace.tabs.find((t) => t.id === args.tabId) : getActiveTab();
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
+            if (typeof args.on !== 'boolean') throw new Error('Pass on: true or false.');
+            setReviewStep(tab.tree, args.on);
+            saveWorkspace();
+            return { tabId: tab.id, title: tab.tree.title, reviewStep: usesReview(tab.tree) };
         }
         case 'set_notes':
         case 'add_note':
@@ -553,13 +662,17 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             const found = findNodeAndParent(tab.tree, args.nodeId);
             if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
+            computeProgress(tab.tree);
+            const before = workLeft(tab.tree, found.node);
             const items = editNotes(found.node, toolName, args);
+            reviewAfterEdit(tab.tree, found.node, before);
             saveWorkspace();
             computeProgress(tab.tree);
             return {
                 nodeId: found.node.id,
                 shortId: found.node.shortId,
                 items,
+                state: found.node._state,
                 taskProgress: found.node._progress,
                 goalProgress: tab.tree._progress
             };
@@ -572,7 +685,9 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             const found = findNodeAndParent(tab.tree, args.nodeId);
             if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
             if (!found.parent) throw new Error('Cannot delete the root goal node; close the tab instead.');
+            const before = workLeft(tab.tree, found.parent);
             found.parent.children = found.parent.children!.filter((c) => c.id !== args.nodeId);
+            reviewAfterEdit(tab.tree, found.parent, before);
             saveWorkspace();
             return { deletedNodeId: args.nodeId, parentId: found.parent.id };
         }
@@ -705,7 +820,7 @@ export function tokenizeCLI(commandLine: string) {
 
 export function formatAsciiTree(node: TreeSummary, prefix = '', isLast = true): string {
     const pct = node.progress ?? 0;
-    const mark = pct === 100 ? '[x]' : (pct > 0 ? '[~]' : '[ ]');
+    const mark = node.state === 'review' ? '[r]' : pct === 100 ? '[x]' : (pct > 0 ? '[~]' : '[ ]');
     const connector = prefix ? (isLast ? '└─ ' : '├─ ') : '';
     let out = `${prefix}${connector}${mark} ${node.title} (${pct}%) [${node.shortId || node.id}]\n`;
     const children = node.children || [];
@@ -741,6 +856,9 @@ export function execCLICommand(rawInput: unknown) {
             '  goaal deadline clear [--tab id]                            Clear goal deadline',
             '  goaal task add "<title>" [--parent id] [--done]            Add a task or milestone',
             '  goaal task rename <nodeId> "<title>"                       Rename any node',
+            '  goaal task assign <nodeId> --agent <provider:name> | --person "<name>" | --clear  Say who should do it',
+            '  goaal task review <nodeId> [--back]                     Move a finished task to Review, or send it back',
+            '  goaal goal review <tabId> --on | --off                  Let finished work wait for your OK',
             '  goaal task collapse <nodeId> [--expand]                    Collapse/expand a branch',
             '  goaal task toggle <nodeId> [--done|--undone]               Toggle task completion',
             '  goaal task delete <nodeId>                                 Delete a task node',
@@ -807,6 +925,14 @@ export function execCLICommand(rawInput: unknown) {
         return `Renamed goal (${renamed.tabId}) to "${renamed.title}"`;
     }
 
+    if (sub === 'goal' && tokens[1] === 'review') {
+        const tabId = tokens[2];
+        const on = tokens.includes('--on');
+        if (!tabId || on === tokens.includes('--off')) return 'Error: usage is goaal goal review <tabId> --on | --off';
+        const changed = executeMCPTool('set_review_step', { tabId, on });
+        return `Review step ${changed.reviewStep ? 'on' : 'off'} for "${changed.title}"`;
+    }
+
     if (sub === 'goal' && tokens[1] === 'close') {
         const tabId = tokens[2];
         if (!tabId) return 'Error: tabId required. Example: goaal goal close <tabId>';
@@ -861,6 +987,15 @@ export function execCLICommand(rawInput: unknown) {
         return `Renamed node ${renamed.nodeId} to "${renamed.title}"`;
     }
 
+    if (sub === 'task' && tokens[1] === 'assign') {
+        const nodeId = tokens[2];
+        const [option, value] = tokens.slice(3);
+        const assignee = option === '--clear' ? null : value && option === '--agent' ? `agent:${value}` : value && option === '--person' ? `person:${value}` : undefined;
+        if (!nodeId || assignee === undefined) return 'Error: usage is goaal task assign <nodeId> --agent <provider:name> | --person "<name>" | --clear';
+        const assigned = executeMCPTool('assign_task', { nodeId, assignee });
+        return `${assigned.shortId}: ${assigned.assignee ? `assigned to ${personLabel(assigned.assignee)}` : 'assigned to nobody'}`;
+    }
+
     if (sub === 'task' && tokens[1] === 'collapse') {
         const nodeId = tokens[2];
         if (!nodeId) return 'Error: nodeId required. Example: goaal task collapse <nodeId> [--expand]';
@@ -877,6 +1012,13 @@ export function execCLICommand(rawInput: unknown) {
         if (tokens.includes('--undone')) completed = false;
         const toggled = executeMCPTool('toggle_task', { nodeId, completed });
         return `Node ${toggled.nodeId} completed=${toggled.completed} (Goal progress: ${toggled.goalProgress}%)`;
+    }
+
+    if (sub === 'task' && tokens[1] === 'review') {
+        const nodeId = tokens[2];
+        if (!nodeId) return 'Error: nodeId required. Example: goaal task review <nodeId> [--back]';
+        const moved = executeMCPTool('set_task_state', { nodeId, state: tokens.includes('--back') ? 'open' : 'review' });
+        return `${moved.shortId}: ${STATE_LABELS[moved.state ?? 'open']}`;
     }
 
     if (sub === 'task' && tokens[1] === 'note') {

@@ -49,16 +49,16 @@ Run the installer again to update. `goaal uninstall` removes Goaal and keeps you
 **Planning**
 
 - "Show my Goaal goals and what is left in each."
-- "Add a task under id_4 to write the onboarding email. Note what done looks like."
+- "Add a task under gl_kfm4 to write the onboarding email. Note what done looks like."
 - "Search Goaal for the task about passports and mark it done."
 - "Look at the code and update the goal: tick off what is finished, add what is missing."
 
 **Agents working together**
 
-- "Claim Goaal task id_12, do it, and post progress in its chat."
-- "You are stopping. Hand off id_12 with a clear next step for the next agent."
-- "Pick up id_12 where the last agent left off."
-- "Join the chat on id_7 and review what the other agent wrote."
+- "Claim Goaal task gl_kfm12, do it, and post progress in its chat."
+- "You are stopping. Hand off gl_kfm12 with a clear next step for the next agent."
+- "Pick up gl_kfm12 where the last agent left off."
+- "Join the chat on gl_kfm7 and review what the other agent wrote."
 - "Go on call for this goal for 4 hours and pick up any code hand-offs."
 
 ## What you can do
@@ -68,8 +68,9 @@ Run the installer again to update. `goaal uninstall` removes Goaal and keeps you
 - **Work with your AI agents**: they read your goals, add tasks and tick them off as they work.
 - **Run task chats**: agents claim a task, post progress, save checkpoints and hand off. See [docs/agent-chat.md](docs/agent-chat.md).
 - **Keep work moving while you're away**: agents list their skills, go on call for a goal, and pick up hand-offs they can do. Schedules always end.
-- **Find any task** by its words or ID (`id_12` or `G7K2-4NX81P9J3M` for shared tasks): press Cmd/Ctrl+K in the app, or run `goaal search <words>`.
-- **Link tasks** in notes like a README link: `[See design](#id_12)`. Click it to show that task, even in another goal. A task lists the tasks that link to it.
+- **Find any task** by its words or ID (`gl_kfm12`): press Cmd/Ctrl+K in the app, or run `goaal search <words>`.
+- **Assign a task** to a person or an AI agent. Only that agent can claim it, and each task shows who worked on it.
+- **Link tasks** in notes like a README link: `[See design](#gl_kfm12)`. Click it to show that task, even in another goal. A task lists the tasks that link to it.
 - **Attach files** (scripts, Markdown, images) to any task.
 - **Share a goal**: `goaal share create <goal-id>` prints a share code that starts with `GOAAL-`. Members choose a name and join as a person or AI agent in More > Join shared goal, or run `goaal share join <code> --name Sam` (add `--provider codex` for an agent). Members also see the goal's task chats, unless you turn off **Share chats**. See [docs/sharing.md](docs/sharing.md).
 - **Use it anywhere you like**: on this computer, at [goaal.app](https://goaal.app), or from the terminal.
@@ -99,6 +100,7 @@ Goaal is an MCP server. Add it with `goaal connect`, or run `goaal mcp` over std
 - Start with `list_goals`, then `get_goal_map` to see a goal's tasks and IDs.
 - Use `search_tasks` to find a task in any goal by its words or ID.
 - Use `add_task`, `toggle_task` and `set_notes` to update work as you go.
+- If the goal has a review step, move finished work to Review with `set_task_state`. The user completes it.
 - A new goal starts empty. AI assistants keep tasks short (a clear title, then only the notes a task needs) unless you ask for another format.
 - Notes are plain text or Markdown, shown like a README. `- [ ] step` is a checkbox that counts toward progress.
 - For longer handoffs, read `goaal_chat_get_protocol` first. Claim tasks with your provider handle and name, such as `claude` and `max`.

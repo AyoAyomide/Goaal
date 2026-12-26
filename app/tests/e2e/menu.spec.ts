@@ -17,6 +17,30 @@ test('the menu has no install or "Opens" item and no pan hint', async ({ page })
   await expect(menu).not.toContainText('Drag to pan');
 });
 
+test('Settings holds dark mode, wheel zoom, the review step and MCP / CLI', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await openMenu(page);
+  const menu = page.locator('#workspace-menu');
+  for (const text of ['mode', 'Zoom with wheel', 'Allow Review', 'MCP / CLI']) await expect(menu).not.toContainText(text);
+  await menu.getByRole('button', { name: 'Settings' }).click();
+  await expect(menu).not.toHaveAttribute('open', '');
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+  const dark = dialog.getByRole('checkbox', { name: 'Dark mode' });
+  await expect(dark).not.toBeChecked();
+  await dark.click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.reload();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await openMenu(page);
+  await menu.getByRole('button', { name: 'Settings' }).click();
+  await expect(dark).toBeChecked();
+  await dialog.getByRole('button', { name: 'MCP / CLI' }).click();
+  await expect(page.locator('#cli-input')).toBeVisible();
+  await expect(dialog).toBeHidden();
+});
+
 test('Manual opens from the menu, shows the notes and closes with Esc', async ({ page }) => {
   await page.goto('/');
   await openMenu(page);

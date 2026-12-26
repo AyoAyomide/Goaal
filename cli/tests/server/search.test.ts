@@ -47,7 +47,7 @@ test('search matches titles, notes and short IDs in every goal, best first', () 
   const [books] = searchTasks(workspace, 'tape');
   assert.deepEqual(books, {
     tabId: 'tab_home', goal: 'Move home', nodeId: 'books', shortId: 'id_3', title: 'Books', path: ['Pack boxes'],
-    completed: true, match: 'notes', snippet: 'Ask for **packing** tape',
+    completed: true, state: 'complete', match: 'notes', snippet: 'Ask for **packing** tape',
   });
   assert.deepEqual(searchTasks(workspace, 'move')[0].path, []);
   assert.equal(searchTasks(workspace, 'o', { limit: 2 }).length, 2);
@@ -59,8 +59,8 @@ test('goaal search and the search_tasks MCP tool find tasks across goals', async
   const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
   const cli = async <T = unknown>(...args: string[]): Promise<T> => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout) as T;
 
-  await cli('goal', 'create', 'Move home');
-  const parent = await cli<{ added: { shortId: string } }>('task', 'add', 'Pack boxes', '--tab', 'id_1');
+  const home = await cli<{ tabId: string }>('goal', 'create', 'Move home');
+  const parent = await cli<{ added: { shortId: string } }>('task', 'add', 'Pack boxes', '--tab', home.tabId);
   const books = await cli<{ added: { shortId: string } }>('task', 'add', 'Books', '--parent', parent.added.shortId, '--notes', 'Ask for packing tape');
   await cli('task', 'toggle', books.added.shortId, '--done');
   const trip = await cli<{ tabId: string }>('goal', 'create', 'Trip');
@@ -102,7 +102,7 @@ test('goaal search and the search_tasks MCP tool find tasks across goals', async
   assert.equal(output.results[0].tabId, trip.tabId);
   assert.equal(output.results[0].completed, false);
   const ref = output.results[0].shortId;
-  assert.match(ref, /^G[A-Z0-9]{3}-[A-Z0-9]{10}$/);
+  assert.match(ref, /^gl_[a-z]{3}\d+$/);
   const bySharedId = await client.callTool({ name: 'search_tasks', arguments: { query: ref.toLowerCase() } });
   const hit = (bySharedId.structuredContent as unknown as SearchOutput).results[0];
   assert.equal(hit.match, 'id');

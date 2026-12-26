@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 const saved = (page: Page) => expect(page.locator('#save-status')).toHaveText('Saved to file');
 const cli = (page: Page, command: string) => page.evaluate(command => window.GoalOrganogramAgent.execCLI(command), command);
 const card = (page: Page, title: string) => page.locator('[data-node-card]', { hasText: title });
-const shortIdOf = (page: Page, title: string) => card(page, title).locator('button[data-copy-text^="id_"]').getAttribute('data-copy-text');
+const shortIdOf = (page: Page, title: string) => card(page, title).locator('button[data-copy-text^="gl_"]').getAttribute('data-copy-text');
 
 test('Cmd/Ctrl+K finds tasks in every goal by words or ID, and shows the one picked', async ({ page }) => {
   await page.goto('/');
@@ -19,7 +19,7 @@ test('Cmd/Ctrl+K finds tasks in every goal by words or ID, and shows the one pic
   const parentId = await shortIdOf(page, parent);
   await cli(page, `goaal task add "${child}" --parent ${parentId}`);
   const childId = await shortIdOf(page, child);
-  expect(childId).toMatch(/^id_\d+$/);
+  expect(childId).toMatch(/^gl_[a-z]{3}\d*$/);
   await cli(page, `goaal task collapse ${parentId}`);
   await expect(card(page, child)).toHaveCount(0);
   await cli(page, `goaal goal create "${other}"`);

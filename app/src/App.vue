@@ -3,6 +3,7 @@
 import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, watchEffect } from 'vue';
 import AppHeader from './components/shell/AppHeader.vue';
 import AppToast from './components/shell/AppToast.vue';
+import GoalClash from './components/shell/GoalClash.vue';
 import GoalMap from './components/map/GoalMap.vue';
 import LocalConnect from './components/shell/LocalConnect.vue';
 import { chat, closeChat } from './app/chat.ts';
@@ -19,6 +20,7 @@ const TemplatesDialog = defineAsyncComponent(() => import('./components/dialogs/
 const DeadlineDialog = defineAsyncComponent(() => import('./components/dialogs/DeadlineDialog.vue'));
 const AgentDialog = defineAsyncComponent(() => import('./components/dialogs/AgentDialog.vue'));
 const ManualDialog = defineAsyncComponent(() => import('./components/dialogs/ManualDialog.vue'));
+const SettingsDialog = defineAsyncComponent(() => import('./components/dialogs/SettingsDialog.vue'));
 const GoalHistoryDialog = defineAsyncComponent(() => import('./components/dialogs/GoalHistoryDialog.vue'));
 const ShareDialog = defineAsyncComponent(() => import('./components/sharing/ShareDialog.vue'));
 const JoinDialog = defineAsyncComponent(() => import('./components/sharing/JoinDialog.vue'));
@@ -99,11 +101,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     <!-- The offline status stays in the page while the agent console is closed (tests read it). -->
     <span v-if="state.ui.dialog !== 'agent'" id="pwa-status-badge" hidden :title="pwaBadge.title">{{ pwaBadge.text }}</span>
     <ManualDialog v-if="shown('manual')" />
+    <SettingsDialog v-if="shown('settings')" />
     <GoalHistoryDialog v-if="state.ui.dialog === 'history'" />
     <ShareDialog v-if="shown('share')" />
     <JoinDialog v-if="shown('join')" />
     <SearchDialog v-if="opened.idle || opened.search" />
     <AppConfirm v-if="opened.idle || opened.confirm" />
+    <GoalClash />
     <AppToast />
   </div>
   <LocalConnect />

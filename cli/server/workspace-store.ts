@@ -4,11 +4,13 @@ import type { Plugin } from 'vite';
 import { createWorkspaceRepository, validWorkspace } from './workspace-repository.ts';
 import type { WorkspaceChanges } from './workspace-repository.ts';
 import { createChatRepository } from './chat-repository.ts';
+import { reopenChat } from './chat-tools.ts';
 import { chatAgents, emptyTeam, missingSkills, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
 import { isSafeId } from '../../app/src/short-ids.ts';
 import { imageMime, MAX_IMAGE_BYTES, MAX_WORKSPACE_BYTES, SHA256_PATTERN } from '../../app/src/attachments.ts';
 import { memberOf, startedByMember, statusView } from './chat-shared.ts';
 import { parseMemberAuthor } from '../../app/src/agent-identity.ts';
+import { usesReview } from '../../app/src/task-state.ts';
 import type { ChatHistory, GoalNode } from '../../app/src/types.ts';
 
 const ATTACHMENT_PATH = /^\/api\/attachments(?:\/([^/]*))?$/;
@@ -79,10 +81,35 @@ export function createWorkspaceMiddleware({ directory }: WorkspaceStoreOptions =
     }
   }
 
-  // The chat history of one goal. Read-only: agents write chats through the chat tools. Lease
+  // The one chat change the app makes: the user sent a task back from Review, so the agent chat that
+  // finished it opens again. The app saves the task itself with the workspace.
+  async function handleSendBack(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (crossSite(req)) return reply(res, 403, { error: 'Origin not allowed.' });
+    if (!req.headers['content-type']?.startsWith('application/json')) return reply(res, 415, { error: 'JSON required.' });
+    let text = '';
+    for await (const chunk of req) {
+      text += chunk;
+      if (text.length > 4096) return reply(res, 413, { error: 'Request too large.' });
+    }
+    let body: { goalId?: unknown; sendBack?: unknown } | null;
+    try { body = JSON.parse(text); } catch { return reply(res, 400, { error: 'Invalid JSON.' }); }
+    const { goalId, sendBack } = body ?? {};
+    if (!isSafeId(goalId) || !isSafeId(sendBack)) return reply(res, 400, { error: 'Invalid ID.' });
+    try {
+      const goal = (await repository.read()).workspace?.tabs.find(tab => tab.id === goalId);
+      if (!goal || !usesReview(goal.tree)) return reply(res, 409, { error: 'This goal has no review step.' });
+      reply(res, 200, { reopened: await reopenChat(chats, goalId, sendBack) });
+    } catch (error) {
+      console.error('Reopening a chat failed:', error);
+      reply(res, 500, { error: 'Could not reopen the chat.' });
+    }
+  }
+
+  // The chat history of one goal. Agents write chats through the chat tools. Lease
   // IDs (which let an agent act as the chat's owner) and local folder paths are left out.
   async function handleChats(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.method !== 'GET') return reply(res, 405, { error: 'Use GET.' });
+    if (req.method === 'POST') return handleSendBack(req, res);
+    if (req.method !== 'GET') return reply(res, 405, { error: 'Use GET or POST.' });
     const goalId = new URL(req.url!, 'http://localhost').searchParams.get('goalId');
     if (!goalId) return reply(res, 400, { error: 'goalId is required.' });
     try {

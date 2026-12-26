@@ -5,7 +5,7 @@
 //                                    tab with noopener; task-list inputs become disabled
 //                                    checkboxes; fenced code highlighted).
 //   renderNotes(text, resolve?)   -> the same for a task's notes, with checkboxes to tick and,
-//                                    given resolve, task links ([text](#id_12)) as buttons.
+//                                    given resolve, task links ([text](#gl_kfm12)) as buttons.
 //   highlightCode(text, language) -> HTML for a <code class="hljs"> element: highlight.js output
 //                                    for a known language, otherwise the escaped text.
 //
@@ -24,7 +24,7 @@ const markdown = new Marked({
     html: ({ text }) => escapeHtml(text),
     // Remote images stay explicit links; attached images have their own local preview.
     image: ({ href, text }) => `<a href="${escapeHtml(href)}">Image: ${escapeHtml(text || href)}</a>`,
-    // A task link ([text](#id_12)) loses its href, so it never navigates; renderNotes turns it
+    // A task link ([text](#gl_kfm12)) loses its href, so it never navigates; renderNotes turns it
     // into a button. Any other #anchor stays a normal link.
     link(token) {
       const target = taskLinkTarget(token.href);

@@ -63,7 +63,7 @@ This file is made from Goaal's own code by cli/scripts/build-llms.ts. The short 
 2. Let agents work together: they talk in task chats, claim work, hand off and pick up where another left off.
 3. Share goals with your team, end-to-end encrypted.
 
-A goal is a map of tasks. Tasks can have subtasks, notes in Markdown (ticked checkboxes count toward progress), a deadline on the goal, and attached files (scripts, Markdown, images). Every task has a short ID such as id_12. People use the web app; agents use the MCP tools or the \`goaal\` command. Both change the same files, and the open app picks up the changes.
+A goal is a map of tasks. Tasks can have subtasks, notes in Markdown (ticked checkboxes count toward progress), a deadline on the goal, and attached files (scripts, Markdown, images). Every task has a short ID such as gl_kfm12. People use the web app; agents use the MCP tools or the \`goaal\` command. Both change the same files, and the open app picks up the changes.
 
 ## Limits
 

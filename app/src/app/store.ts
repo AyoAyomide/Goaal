@@ -35,7 +35,8 @@
  *   state.ui.openDetailIds: string[]        node IDs whose editor dropdown is open, oldest first (the
  *                                           newest sits on top: z-index 30 + index). Many can be open.
  *   state.ui.editingTabId: string | null    tab whose title is being renamed inline.
- *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join'.
+ *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' |
+ *                                           'history' | 'settings'.
  *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
  *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel } — show a confirm dialog;
  *                                           call confirmAccept() / confirmCancel().
@@ -102,12 +103,13 @@
  * Tasks (cards)
  *   toggleNodeDetails(nodeId) / openNodeDetails(nodeId) / closeNodeDetails(nodeId) / closeAllNodeDetails()
  *                                             editor dropdowns; Escape (global keydown) → closeAllNodeDetails().
- *   toggleNodeCompletion(nodeId)              mark node + subtree (incl. checkboxes) done/open.
+ *   toggleNodeCompletion(nodeId, by?)         mark node + subtree (incl. checkboxes) done/open.
+ *   assignNode(nodeId, assignee | null)       say who should do it (see task-people.ts).
  *   addChildTask(parentId) -> string | null   adds 'New Action Item', expands parent, opens its editor; returns
  *                                             the new id (focus + select its title field).
  *   deleteNode(nodeId)                        confirm 'Delete Branch' when it has sub-tasks; toast 'Task removed'.
  *   toggleCollapsed(nodeId)                   collapse / expand a branch.
- *   copyShortId(nodeId)                       copies e.g. 'id_12', toast 'id_12 copied'.
+ *   copyShortId(nodeId)                       copies e.g. 'gl_kfm12', toast 'gl_kfm12 copied'.
  *   revealNode(nodeId) -> boolean             show a task in any goal: switch tab, expand its parents, pan to it,
  *                                             highlight it briefly (search, task links). false if not found.
  *   copyNodeDetails(nodeId)                   copies describeNode() text, toast 'Task details copied'.
@@ -138,9 +140,12 @@
  * ============================================================================
  */
 import { computed, reactive, toRaw } from 'vue';
-import { relinkCopies } from '../task-links.ts';
-import { assignShortIds } from '../short-ids.ts';
+import { changeGoalCode, relinkCopies } from '../task-links.ts';
+import { assignShortIds, keepLastNumber, lastNumberOf } from '../short-ids.ts';
 import { MAX_NOTES_LENGTH, setCheck } from '../task-notes.ts';
+import { recordWorker } from '../task-people.ts';
+import { apiFetch } from '../local-api.ts';
+import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../task-state.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../attachments.ts';
 import { sharedWorkspace } from '../workspace-sync.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
@@ -148,7 +153,7 @@ import type { Attachment, GoalPreview, Workspace } from '../types.ts';
 import {
     TEMPLATE_TREES, NODE_HEIGHT, NODE_WIDTH, TOP_OFFSET, MIN_SCALE, MAX_SCALE, ZOOM_STEP,
     cloneWithFreshIds, computeProgress, countDescendants, createTabObject, describeNode, findNodeAndParent,
-    formatCountdown, generateId, isGoalTree, layoutTree, normalizeDeadline, setSubtreeCompletion, singleLine,
+    formatCountdown, generateId, isGoalTree, layoutTree, normalizeDeadline, singleLine,
     validateTreeIds,
 } from './model.ts';
 import type { AppNode, AppTab, AppWorkspace, Countdown, FoundNode, ImportPayload, ProgressStats, TreeLayout } from './model.ts';
@@ -160,7 +165,7 @@ import { inlineImages, readAttachment } from './attachments-view.ts';
 // Types
 // ---------------------------------------------------------------------------
 
-export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history';
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings';
 
 export interface ConfirmRequest {
     id: number;
@@ -310,7 +315,7 @@ export function findNode(nodeId: string | null | undefined): FoundNode | null {
     return null;
 }
 
-function findTabOf(nodeId: string): AppTab | undefined {
+export function findTabOf(nodeId: string): AppTab | undefined {
     return state.workspace.tabs.find(tab => findNodeAndParent(tab.tree, nodeId));
 }
 
@@ -362,6 +367,8 @@ export function saveWorkspace(field?: string): void {
 function applyHistory(result: ReturnType<typeof history.undo>): void {
     if (result) {
         const { workspace, changedTabIds } = result;
+        const last = new Map(state.workspace.tabs.map(tab => [tab.id, lastNumberOf(tab.tree)]));
+        for (const { id, tree } of workspace.tabs) keepLastNumber(tree, last.get(id) ?? 0);
         state.workspace = mergeSharedWorkspace(state.workspace, workspace);
         // Show the goal that changed.
         if (changedTabIds.length && !changedTabIds.includes(state.workspace.activeTabId ?? '')) {
@@ -691,6 +698,14 @@ export function commitRenameTab(tabId: string, value: string): void {
     saveWorkspace();
 }
 
+// When a shared goal has the same letters as one of yours (GoalClash.vue).
+export function giveGoalNewLetters(tabId: string): void {
+    changeGoalCode(state.workspace, tabId);
+    saveWorkspace();
+    const tree = state.workspace.tabs.find(tab => tab.id === tabId)?.tree;
+    if (tree) showToast(`${tree.title} is now ${tree.shortId}`);
+}
+
 export function cancelRenameTab(): void {
     state.ui.editingTabId = null;
 }
@@ -802,12 +817,70 @@ export function closeAllNodeDetails(): void {
     if (state.ui.openDetailIds.length) state.ui.openDetailIds = [];
 }
 
-export function toggleNodeCompletion(nodeId: string): void {
+// Who should do a task; null for nobody.
+export function assignNode(nodeId: string, assignee: string | null): void {
+    const node = findNode(nodeId)?.node;
+    if (!node) return;
+    if (assignee) node.assignee = assignee;
+    else delete node.assignee;
+    saveWorkspace();
+}
+
+// `by` is noted as the one who did it, unless the task already says who worked on it or was waiting
+// for approval: ticking off an agent's work is not doing it.
+export function toggleNodeCompletion(nodeId: string, by: string | null = null): void {
     const found = findNode(nodeId);
     if (!found) return;
-    const nextDone = (found.node._progress ?? 0) < 100;
-    setSubtreeCompletion(found.node, nextDone);
+    const nextDone = found.node._state !== 'complete';
+    const approved = found.node._state === 'review';
+    markSubtree(found.node, nextDone);
+    if (nextDone && by && !approved && !found.node.workers?.length) recordWorker(found.node, by, new Date().toISOString(), true);
     saveWorkspace();
+}
+
+// Finished, waiting for approval. Only in a goal whose review step is on.
+export function sendToReview(nodeId: string): void {
+    const node = findNode(nodeId)?.node;
+    const goal = findTabOf(nodeId);
+    if (!node || !goal || !usesReview(goal.tree)) return;
+    setTaskState(goal.tree, node, 'review');
+    saveWorkspace();
+}
+
+// Back to Open, with its assignee, notes and checkboxes. The agent chat that finished it opens again.
+export async function sendBack(nodeId: string): Promise<void> {
+    const node = findNode(nodeId)?.node;
+    const goal = findTabOf(nodeId);
+    if (!node || !goal || !usesReview(goal.tree)) return;
+    setTaskState(goal.tree, node, 'open');
+    saveWorkspace();
+    let reopened: boolean | null = null;
+    try {
+        // The server checks the saved goal, so save it first.
+        await flushGoalChanges();
+        const response = await apiFetch('/api/chats', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ goalId: goal.id, sendBack: nodeId }), signal: AbortSignal.timeout(8000),
+        });
+        if (response.ok) reopened = Boolean(((await response.json()) as { reopened?: boolean }).reopened);
+    } catch { /* Goaal is not reachable: the task is still sent back. */ }
+    showToast(reopened === null ? 'Sent back, but its agent chat could not be reopened' : reopened ? 'Sent back; its agent chat is open again' : 'Sent back');
+}
+
+// Turns the review step of the active goal on or off, asking first when tasks are waiting in it.
+export function toggleReviewStep(): void {
+    const { id, tree } = activeTab.value;
+    const change = (on: boolean): void => {
+        const goal = state.workspace.tabs.find(tab => tab.id === id);
+        if (!goal) return;
+        setReviewStep(goal.tree, on);
+        saveWorkspace();
+    };
+    if (!usesReview(tree)) return change(true);
+    const waiting = [...taskStates(tree).values()].filter(item => item === 'review').length;
+    if (!waiting) return change(false);
+    const [tasks, they] = waiting === 1 ? ['1 task is', 'It becomes'] : [`${waiting} tasks are`, 'They become'];
+    requestConfirm('Turn off Review', `${tasks} in Review. ${they} done if all checkboxes and subtasks are done, otherwise open.`, () => change(false), 'Turn off');
 }
 
 export function addChildTask(parentId: string): string | null {

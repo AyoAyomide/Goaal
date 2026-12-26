@@ -63,8 +63,9 @@ test('two people share one goal: edits merge both ways and the host sees who joi
   const add = async (repository: WorkspaceRepository, title: string) =>
     (await callGoalTool(repository, 'add_task', { parentId: root.shortId, title }) as { added: { id: string; shortId: string } }).added;
   const [a, b] = await Promise.all([add(ada.repository, 'Ada task'), add(ben.repository, 'Ben task')]);
-  assert.notEqual(a.shortId, b.shortId);
-  for (const task of [a, b]) assert.equal(task.shortId.split('-')[0], root.shortId!.split('-')[0]);
+  assert.match(root.shortId!, /^gl_[a-z]{3}$/);
+  assert.equal(a.shortId, `${root.shortId}2`);
+  assert.equal(b.shortId, a.shortId, 'offline, both get the same number');
   const image = await callAttachmentTool(ben.repository, 'add_attachment', { targetId: root.shortId, name: 'pixel.png', encoding: 'base64', content: png }) as { attachment: { id: string } };
   await ada.shares.sync();
   await ben.shares.sync();
@@ -72,9 +73,12 @@ test('two people share one goal: edits merge both ways and the host sees who joi
   assert.deepEqual(await titles(ada.repository, goal.tabId), ['Ada task', 'Ben task', 'Write plan']);
   assert.deepEqual(await titles(ben.repository, joined.tabId), ['Ada task', 'Ben task', 'Write plan']);
   for (const member of [ada, ben]) {
-    const { tree } = await callGoalTool(member.repository, 'get_goal_map', { tabId: b.shortId });
-    for (const task of [a, b]) assert.equal(tree.children.find(node => node.id === task.id)?.shortId, task.shortId);
+    const { tree } = await callGoalTool(member.repository, 'get_goal_map', { tabId: `${root.shortId}3` });
+    const ids = Object.fromEntries(tree.children.map(node => [node.title, node.shortId]));
+    assert.deepEqual(ids, { 'Write plan': `${root.shortId}1`, 'Ada task': `${root.shortId}2`, 'Ben task': `${root.shortId}3` }, 'the first to sync keeps its number');
   }
+  // Ben may have used the first ID of his task somewhere. It now fits two tasks, so Goaal asks.
+  await assert.rejects(callGoalTool(ben.repository, 'toggle_task', { nodeId: a.shortId }), /fits more than one task: .*which is now gl_/);
   // Images travel with the goal and are stored as files on the other computer.
   const adaImage = (await callAttachmentTool(ada.repository, 'get_attachment', { targetId: root.shortId, attachmentId: image.attachment.id })).attachment;
   assert.equal(adaImage.content, png);

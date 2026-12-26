@@ -2,7 +2,10 @@
 import { Command } from 'commander';
 import { readFile } from 'node:fs/promises';
 import { createWorkspaceRepository } from '../server/workspace-repository.ts';
+import { personLabel } from '../../app/src/task-people.ts';
 import { callGoalTool } from '../server/goal-tools.ts';
+import { createChatRepository } from '../server/chat-repository.ts';
+import { callGoalToolWithChats } from '../server/chat-tools.ts';
 import { startPreview, stopPreview, previewStatus, openPreview, parsePort } from '../server/preview.ts';
 import { listenEvents } from '../server/listen-events.ts';
 import { registerChatCommands } from './chat-commands.ts';
@@ -11,6 +14,7 @@ import { registerShareCommands } from './share-commands.ts';
 import { registerInstallCommands } from './install-commands.ts';
 import { registerHelp, unknownCommand } from './help.ts';
 import { VERSION } from '../server/version.ts';
+import { isShortId, movedIdNotes } from '../../app/src/short-ids.ts';
 import { createPairing } from '../server/pairing.ts';
 import { createSettings } from '../server/settings.ts';
 import type { GoalSummary } from '../server/goal-tools.ts';
@@ -103,14 +107,30 @@ program.command('events').description('Listen for JSON file writes; print one JS
   .option('--once', 'Exit after the first file-change tick')
   .action((options: { once?: boolean }) => listenEvents({ directory: program.opts<GlobalOptions>().dataDir, once: options.once }));
 
+// An ID from an old note or message can have changed. Say so on stderr, so that stdout stays JSON.
+program.hook('preAction', async (_, command) => {
+  const ids = [...command.args, ...Object.values(command.opts())].filter(isShortId);
+  if (!ids.length) return;
+  const { workspace } = await createWorkspaceRepository(program.opts<GlobalOptions>().dataDir).read().catch(() => ({ workspace: null }));
+  if (workspace) for (const note of movedIdNotes(workspace, ids)) console.error(note);
+});
+
 const run = async (name: string, args: Record<string, unknown> = {}) => {
-  const result = await callGoalTool(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir), name, args);
+  const result = await callGoalToolWithChats(createChatRepository(program.opts<GlobalOptions>().dataDir), name, args);
   console.log(JSON.stringify(result, null, 2));
 };
-const withTab = (command: Command) => command.option('--tab <id>', 'Goal ID from list, or any task ID in it (id_12 or G7K2-4NX81P9J3M)');
+const withTab = (command: Command) => command.option('--tab <id>', 'Goal ID from list, or any task ID in it (gl_kfm12)');
 const completion = (options: CompletionOptions) => {
   if (options.done && options.undone) throw new Error('Use either --done or --undone.');
   return options.done ? true : options.undone ? false : undefined;
+};
+
+interface PersonOptions { agent?: string; person?: string }
+// Also takes the full text that get_goal_map shows, such as member/<id>/agent:claude:max.
+const withKind = (kind: string, value: string) => /^(member\/|agent:|person:)/.test(value) ? value : `${kind}:${value}`;
+const personOption = ({ agent, person }: PersonOptions): string | undefined => {
+  if (agent !== undefined && person !== undefined) throw new Error('Use either --agent or --person.');
+  return agent !== undefined ? withKind('agent', agent) : person !== undefined ? withKind('person', person) : undefined;
 };
 
 program.command('list').description('List saved goals and their IDs').action(() => run('list_goals'));
@@ -120,31 +140,58 @@ withTab(program.command('tree [tabId]').description('Print a goal’s task tree'
     // Text from a shared goal must not send control codes to the terminal.
     const plain = (text: string) => text.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '');
     function print(node: GoalSummary, indent = '') {
-      console.log(`${indent}${node.progress === 100 ? '[x]' : '[ ]'} ${plain(node.title)} (${node.progress}%) [${node.shortId}]`);
+      console.log(`${indent}${{ open: '[ ]', review: '[r]', complete: '[x]' }[node.state]} ${plain(node.title)} (${node.progress}%) [${node.shortId}]${node.assignee ? ` → ${plain(personLabel(node.assignee))}` : ''}`);
       for (const line of node.notes?.split('\n') ?? []) console.log(line.trim() ? `${indent}    ${plain(line)}` : '');
       node.children.forEach(child => print(child, `${indent}  `));
     }
     print(tree);
   });
-program.command('search <words...>').description('Find tasks in every goal by words in their title or notes, or by ID (id_12 or G7K2-4NX81P9J3M)')
+program.command('search [words...]').description('Find tasks in every goal by words in their title or notes, by ID (gl_kfm12), by assignee (@max), or by state (is:review)')
+  .option('--agent <provider:name>', 'Only tasks assigned to this AI agent, such as claude:max').option('--person <name>', 'Only tasks assigned to this person')
+  .option('--state <state>', 'Only tasks that are open, review or complete')
   .option('--limit <number>', 'Show at most this many results (default 50)')
-  .action((words: string[], options: { limit?: string }) => run('search_tasks', { query: words.join(' '), ...(options.limit ? { limit: wholeNumber(options.limit, 1, 200, '--limit must be a whole number from 1 to 200.') } : {}) }));
+  .action((words: string[], options: PersonOptions & { state?: string; limit?: string }) => {
+    const assignee = personOption(options);
+    if (!words.length && !assignee && !options.state) throw new Error("missing required argument 'words'. Or pass --agent, --person or --state.");
+    return run('search_tasks', { query: words.join(' ') || undefined, assignee, state: options.state, ...(options.limit ? { limit: wholeNumber(options.limit, 1, 200, '--limit must be a whole number from 1 to 200.') } : {}) });
+  });
 
-const goal = program.command('goal').description('Create, rename, or close goals');
+const goal = program.command('goal').description('Create, rename, or close goals, and turn on their review step');
 goal.command('create <title>').description('Start a goal, empty or from a template').option('--template <name>', 'blank, webapp, skill, or fitness', 'blank')
   .option('--deadline <iso>', 'Deadline with timezone')
   .action((title: string, options: { template: string; deadline?: string }) => run('create_goal', { title, template: options.template, deadline: options.deadline }));
 withTab(goal.command('rename <title>').description('Rename a goal')).action((title: string, options: TabOption) => run('rename_goal', { title, tabId: options.tab }));
+goal.command('review <tabId>').description('Turn the review step on or off: finished work then waits for your OK').option('--on', 'Turn it on').option('--off', 'Turn it off')
+  .action((tabId: string, options: { on?: boolean; off?: boolean }) => {
+    if (Boolean(options.on) === Boolean(options.off)) throw new Error('Use either --on or --off.');
+    return run('set_review_step', { tabId, on: Boolean(options.on) });
+  });
 goal.command('close <tabId>').description('Delete a goal and all its tasks').action((tabId: string) => run('close_goal', { tabId }));
 
 const task = program.command('task').description('Manage tasks and milestones');
-withTab(task.command('add <title>').description('Add a task to a goal, or under another task')).option('--parent <id>', 'Parent task ID, such as id_12 or G7K2-4NX81P9J3M').option('--done', 'Create as completed')
+withTab(task.command('add <title>').description('Add a task to a goal, or under another task')).option('--parent <id>', 'Parent task ID, such as gl_kfm12').option('--done', 'Create as completed')
   .option('--notes <text>', 'Notes in plain text or Markdown, with "- [ ] step" for checkboxes')
-  .action((title: string, options: TabOption & { parent?: string; done?: boolean; notes?: string }) => run('add_task', { title, tabId: options.tab, parentId: options.parent, completed: Boolean(options.done), notes: options.notes }));
+  .option('--agent <provider:name>', 'Assign it to an AI agent, such as claude:max').option('--person <name>', 'Assign it to a person')
+  .action((title: string, options: TabOption & PersonOptions & { parent?: string; done?: boolean; notes?: string }) => run('add_task', { title, tabId: options.tab, parentId: options.parent, completed: Boolean(options.done), notes: options.notes, assignee: personOption(options) }));
+withTab(task.command('assign <nodeId>').description('Say who should do a task: a person, an AI agent, or nobody'))
+  .option('--agent <provider:name>', 'An AI agent, such as claude:max').option('--person <name>', 'A person').option('--clear', 'Nobody')
+  .action((nodeId: string, options: TabOption & PersonOptions & { clear?: boolean }) => {
+    const assignee = personOption(options);
+    if (Boolean(options.clear) === (assignee !== undefined)) throw new Error('Use one of --agent, --person or --clear.');
+    return run('assign_task', { nodeId, tabId: options.tab, assignee: assignee ?? null });
+  });
 withTab(task.command('rename <nodeId> <title>').description('Rename a task'))
   .action((nodeId: string, title: string, options: TabOption) => run('rename_node', { nodeId, title, tabId: options.tab }));
 withTab(task.command('toggle <nodeId>').description('Mark a task complete or incomplete')).option('--done', 'Mark complete').option('--undone', 'Mark incomplete')
-  .action((nodeId: string, options: TabOption & CompletionOptions) => run('toggle_task', { nodeId, tabId: options.tab, completed: completion(options) }));
+  .option('--agent <provider:name>', 'The AI agent that finished it, such as claude:max').option('--person <name>', 'The person who finished it')
+  .action((nodeId: string, options: TabOption & CompletionOptions & PersonOptions) => run('toggle_task', { nodeId, tabId: options.tab, completed: completion(options), by: personOption(options) }));
+withTab(task.command('review <nodeId>').description('Move a finished task to Review, in a goal with the review step on')).option('--back', 'Send it back to Open instead')
+  .option('--reason <text>', 'With --back: what should change; posted in the task’s chat')
+  .option('--agent <provider:name>', 'The AI agent that did it, such as claude:max').option('--person <name>', 'The person who did it')
+  .action((nodeId: string, options: TabOption & PersonOptions & { back?: boolean; reason?: string }) => {
+    if (options.reason !== undefined && !options.back) throw new Error('Use --reason together with --back.');
+    return run('set_task_state', { nodeId, tabId: options.tab, state: options.back ? 'open' : 'review', by: personOption(options), reason: options.reason });
+  });
 withTab(task.command('collapse <nodeId>').description('Hide or show the tasks under a task on the map')).option('--expand', 'Expand instead')
   .action((nodeId: string, options: TabOption & { expand?: boolean }) => run('set_collapsed', { nodeId, tabId: options.tab, collapsed: !options.expand }));
 const note = task.command('note').description('Edit a task’s notes: plain text or Markdown (ticked checkboxes count toward progress)');

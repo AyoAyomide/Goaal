@@ -6,6 +6,33 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Assign tasks** to a person or an AI agent, from the task's card, with the `assign_task` tool or with
+  `goaal task assign`. Only the assigned agent can claim the task. Assigning starts nothing by itself.
+- **Worked on by.** Each task shows which agents and people worked on it. Agents are added when
+  they claim or finish a task.
+- Search for `@max` to find the tasks assigned to max. `search_tasks` and `goaal search` can also filter by assignee.
+- Members of a shared goal see who tasks are for and who worked on them.
+- **Review step**, optional and off by default. Turn on **Allow Review** for a goal in Settings, and finished work
+  waits in Review until you complete it or send it back. Agents use `set_task_state`; the CLI has
+  `goaal task review` and `goaal goal review`. Search for `is:review` to see what is waiting.
+
+### Changed
+
+- **New task IDs.** `gl_kfm` is a goal and `gl_kfm12` is its task 12, in private and shared goals, the same for
+  every member. Old IDs like `id_12` and the long codes from 1.4.0 still work. If an ID fits two tasks, Goaal
+  lists both and never guesses. All members of a shared goal should update to see the same IDs.
+- If a goal you join has the same letters as one of yours, a small message offers new letters for yours.
+- The ID on a card is plain text in capitals, such as `GL_KFM12`. Capitals make no difference when you type one. Point at it to see the copy icon, and click to copy.
+- **Attachments** are shown as tiles, with a thumbnail of each image and the first lines of each text file.
+  In the viewer, arrows or the Left and Right keys show the next or previous file.
+- **Settings** in More options now holds dark mode, **Zoom with wheel**, **Allow Review** and **MCP / CLI**.
+
+### Fixed
+
+- A task with 200 or more parts no longer counts as complete while one part is still open.
+
 ## [1.4.0] - 2026-12-23
 
 ### Added

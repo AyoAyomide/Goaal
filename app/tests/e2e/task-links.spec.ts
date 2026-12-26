@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 const saved = (page: Page) => expect(page.locator('#save-status')).toHaveText('Saved to file');
 const cli = (page: Page, command: string) => page.evaluate(command => window.GoalOrganogramAgent.execCLI(command), command);
 const card = (page: Page, title: string) => page.locator('[data-node-card]', { hasText: title });
-const shortIdOf = (page: Page, title: string) => card(page, title).locator('button[data-copy-text^="id_"]').getAttribute('data-copy-text');
+const shortIdOf = (page: Page, title: string) => card(page, title).locator('button[data-copy-text^="gl_"]').getAttribute('data-copy-text');
 const tab = (page: Page, title: string) => page.locator('#tabs-container [data-select-tab]', { hasText: title });
 
 test('a task link in notes is a README-style link that shows the task, even in another goal', async ({ page, context }) => {
@@ -18,7 +18,7 @@ test('a task link in notes is a README-style link that shows the task, even in a
   await cli(page, `goaal task add "${target}"`);
   const targetId = await card(page, target).getAttribute('data-node-card');
   const targetShortId = await shortIdOf(page, target);
-  expect(targetShortId).toMatch(/^id_\d+$/);
+  expect(targetShortId).toMatch(/^gl_[a-z]{3}\d*$/);
   // The card has a button to copy its ID, and no separate link button.
   await expect(card(page, target).locator('[data-copy-link]')).toHaveCount(0);
   await expect(card(page, target).getByRole('button', { name: /Copy task link/ })).toHaveCount(0);

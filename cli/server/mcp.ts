@@ -4,11 +4,12 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Attachment } from '../../app/src/types.ts';
 import { createWorkspaceRepository } from './workspace-repository.ts';
-import { callGoalTool, GOAL_TOOLS } from './goal-tools.ts';
+import { GOAL_TOOLS } from './goal-tools.ts';
 import { startAppServer } from './app-server.ts';
 import { createChatRepository } from './chat-repository.ts';
-import { callChatTool, CHAT_TOOLS } from './chat-tools.ts';
+import { callChatTool, callGoalToolWithChats, CHAT_TOOLS } from './chat-tools.ts';
 import { callAttachmentTool, ATTACHMENT_TOOLS } from './attachment-tools.ts';
+import { isShortId, movedIdNotes } from '../../app/src/short-ids.ts';
 import { VERSION } from './version.ts';
 import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../../app/src/content-notice.ts';
 
@@ -31,9 +32,12 @@ for (const [name, tool] of Object.entries({ ...GOAL_TOOLS, ...CHAT_TOOLS, ...ATT
     annotations: { readOnlyHint: tool.readOnly, destructiveHint: tool.destructive, openWorldHint: false },
   }, async (args: Record<string, unknown>): Promise<CallToolResult> => {
     try {
+      // Say so when an ID from an old note or message has changed. Looked up first: the call may delete the task.
+      const ids = Object.values(args).filter(isShortId);
+      const moved = ids.length ? movedIdNotes((await repository.read()).workspace ?? { tabs: [] }, ids) : [];
       const result: Record<string, unknown> = Object.hasOwn(CHAT_TOOLS, name)
         ? await callChatTool(chats, name, args)
-        : Object.hasOwn(ATTACHMENT_TOOLS, name) ? await callAttachmentTool(repository, name, args) : await callGoalTool(repository, name, args);
+        : Object.hasOwn(ATTACHMENT_TOOLS, name) ? await callAttachmentTool(repository, name, args) : await callGoalToolWithChats(chats, name, args);
       if (name === 'get_attachment' && isInlineImage(result.attachment)) {
         const { content, ...metadata } = result.attachment;
         return { content: [
@@ -44,6 +48,7 @@ for (const [name, tool] of Object.entries({ ...GOAL_TOOLS, ...CHAT_TOOLS, ...ATT
       const content: CallToolResult['content'] = [{ type: 'text', text: JSON.stringify(result) }];
       // Mark stored scripts and notes as data before the agent reads them.
       if (returnsStoredContent(name, result)) content.unshift({ type: 'text', text: STORED_CONTENT_NOTICE });
+      if (moved.length) content.unshift({ type: 'text', text: moved.join(' ') });
       return { content, structuredContent: result };
     } catch (error) {
       return { isError: true, content: [{ type: 'text', text: errorMessage(error) }] };

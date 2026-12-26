@@ -172,7 +172,7 @@ test('links in an imported shared goal follow the copy, including old local numb
   const copy = (await repository.read()).workspace!.tabs.find(tab => tab.id === result.importedTabIds[0])!.tree;
   const child = copy.children!.find(node => node.title === 'Plan')!;
   assert.notEqual(child.id, added.id);
-  assert.match(child.shortId!, /^id_\d+$/);
+  assert.match(child.shortId!, /^gl_[a-z]{3}\d+$/);
   assert.notEqual(child.shortId, added.shortId);
   assert.equal(copy.notes, `[plan](#${child.shortId}) [before](#${child.shortId}) [full](#${child.shortId})`);
 });

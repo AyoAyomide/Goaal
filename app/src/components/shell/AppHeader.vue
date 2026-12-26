@@ -6,11 +6,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { CalendarClock, CircleHelp, Download, Ellipsis, History, Link, Moon, Plus, Redo2, Search, Sun, Terminal, Undo2, Upload, Users, X } from '@lucide/vue';
+import { CalendarClock, CircleHelp, Download, Ellipsis, History, Link, Plus, Redo2, Search, Settings, Undo2, Upload, Users, X } from '@lucide/vue';
 import {
     activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportWorkspaceFile,
-    importWorkspaceFile, isDark, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
-    startRenameTab, state, toggleTheme, toggleWheelZoom, undo,
+    importWorkspaceFile, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
+    startRenameTab, state, undo,
 } from '../../app/store.ts';
 import { pwaBadge } from '../../app/pwa.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
@@ -200,9 +200,6 @@ function onImportChange(event: Event): void {
     input.value = '';
     if (file) importWorkspaceFile(file);
 }
-
-const themeLabel = computed(() => isDark.value ? 'Light mode' : 'Dark mode');
-const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switch to dark mode');
 </script>
 
 <template>
@@ -359,23 +356,6 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
                 <History class="w-3.5 h-3.5" aria-hidden="true" /><span>Goal history</span>
               </Button>
               <Button
-                id="btn-theme"
-                text
-                severity="secondary"
-                class="workspace-menu-action"
-                :aria-pressed="isDark"
-                :title="themeTitle"
-                @click="toggleTheme"
-              >
-                <Sun v-if="isDark" class="w-4 h-4" aria-hidden="true" />
-                <Moon v-else class="w-4 h-4" aria-hidden="true" />
-                <span id="theme-label">{{ themeLabel }}</span>
-              </Button>
-              <label class="flex items-center gap-2 rounded-lg px-3 py-2.5 cursor-pointer text-xs font-medium text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800">
-                <input type="checkbox" class="w-3.5 h-3.5 accent-indigo-600" :checked="state.ui.wheelZoom" @change="toggleWheelZoom">
-                Zoom with wheel
-              </label>
-              <Button
                 id="btn-edit-deadline"
                 text
                 severity="secondary"
@@ -384,16 +364,6 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
                 @click="openDeadlineDialog"
               >
                 <CalendarClock class="w-3.5 h-3.5" aria-hidden="true" /><span>Goal deadline</span>
-              </Button>
-              <Button
-                id="btn-agent-bridge"
-                text
-                severity="secondary"
-                class="workspace-menu-action"
-                title="Open MCP JSON-RPC & CLI Agent Console"
-                @click="openDialog('agent')"
-              >
-                <Terminal class="w-3.5 h-3.5" aria-hidden="true" /><span>MCP / CLI</span>
               </Button>
               <Button
                 id="btn-share"
@@ -434,6 +404,17 @@ const themeTitle = computed(() => isDark.value ? 'Switch to light mode' : 'Switc
                 @click="chooseImport"
               >
                 <Upload class="w-3.5 h-3.5" aria-hidden="true" /><span>Import</span>
+              </Button>
+              <Button
+                id="btn-settings"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                aria-haspopup="dialog"
+                title="Dark mode, wheel zoom, Allow Review, and MCP / CLI"
+                @click="openDialog('settings')"
+              >
+                <Settings class="w-3.5 h-3.5" aria-hidden="true" /><span>Settings</span>
               </Button>
               <Button
                 id="btn-manual"

@@ -68,13 +68,17 @@ test('Safari pinch uses cumulative scale and ends cleanly', async ({ page }) => 
 test('Zoom with wheel is optional and saved on this device', async ({ page }) => {
   const menu = page.getByLabel('More options', { exact: true });
   const option = page.getByRole('checkbox', { name: 'Zoom with wheel' });
+  const settings = page.getByRole('button', { name: 'Settings' });
   await menu.click();
+  await settings.click();
   await expect(option).not.toBeChecked();
   await option.check();
   await page.reload();
   await menu.click();
+  await settings.click();
   await expect(option).toBeChecked();
-  await menu.click();
+  await page.keyboard.press('Escape');
+  await expect(option).toBeHidden();
   await page.mouse.move(pointer.clientX, pointer.clientY);
   await page.mouse.wheel(0, -100);
   await expect.poll(async () => (await camera(page)).scale).toBeGreaterThan(1);

@@ -1,19 +1,21 @@
 <!--
   The open dropdown of a card: the task's title, then a Notes and an Attachments tab. Notes are plain
   text or Markdown, shown rendered like a README; clicking them opens the text to edit. Anything
-  Markdown can say needs no change here. Task links ([text](#id_12), see task-links.ts) reveal the
+  Markdown can say needs no change here. Task links ([text](#gl_kfm12), see task-links.ts) reveal the
   linked task when clicked; "Linked from" lists the tasks whose notes link here. Typing saves through the store without re-rendering the
   fields (v-field-value), so the caret stays put. The bottom corners resize the card.
 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { Check, Copy, Link, Pencil } from '@lucide/vue';
-import { activeTab, copyNodeDetails, findNode, panBy, revealNode, setNodeTitle, setNoteCheck, setNotes, showToast, state } from '../../app/store.ts';
+import { Check, Copy, Eye, Link, Pencil, Undo2 } from '@lucide/vue';
+import { activeTab, copyNodeDetails, findNode, findTabOf, panBy, revealNode, sendBack, sendToReview, setNodeTitle, setNoteCheck, setNotes, showToast, state } from '../../app/store.ts';
 import { findBacklinks, resolveTaskLink } from '../../task-links.ts';
 import type { LinkedTask } from '../../task-links.ts';
 import { TOP_OFFSET } from '../../app/model.ts';
 import { cardSize, resetCardSize, saveCardSizes, setCardSize } from '../../app/card-sizes.ts';
 import { MAX_NOTES_LENGTH } from '../../task-notes.ts';
+import TaskPeople from './TaskPeople.vue';
+import { usesReview } from '../../task-state.ts';
 import AttachmentList from '../attachments/AttachmentList.vue';
 import { autosizeField, vFieldValue } from './field-value.ts';
 // Notes, attachment and Markdown styles load with this lazy chunk, not with the first page.
@@ -24,6 +26,13 @@ const props = defineProps<{ nodeId: string }>();
 const panel = ref<HTMLElement | null>(null);
 const notesField = ref<HTMLTextAreaElement | null>(null);
 const node = computed(() => findNode(props.nodeId)?.node ?? null);
+// The one Review button; none in a goal without the review step, or on a completed task.
+const reviewAction = computed(() => {
+    if (!usesReview(findTabOf(props.nodeId)?.tree) || node.value?._state === 'complete') return null;
+    return node.value?._state === 'review'
+        ? { label: 'Send back', title: 'Send back. Say what to change in the notes', icon: Undo2, run: () => void sendBack(props.nodeId) }
+        : { label: 'Send to review', title: 'Send to review', icon: Eye, run: () => sendToReview(props.nodeId) };
+});
 const notes = computed(() => node.value?.notes ?? '');
 
 const smallButton = 'h-6 px-2 rounded-md text-[11px] font-medium text-slate-500 dark:text-neutral-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors inline-flex items-center gap-1';
@@ -112,7 +121,7 @@ const showField = computed(() => editing.value || !notes.value.trim());
 const renderNotes = shallowRef<((notes: string, resolve?: (target: string) => LinkedTask | null) => string) | null>(null);
 import('../../app/rich-text.ts').then(module => { renderNotes.value = module.renderNotes; }, () => { /* plain text stays */ });
 // Titles come from this workspace only, and update when a linked task is renamed.
-const resolveLink = (target: string): LinkedTask | null => resolveTaskLink(state.workspace, target);
+const resolveLink = (target: string): LinkedTask | null => resolveTaskLink(state.workspace, target, state.workspace.tabs.find(tab => tab.id === state.workspace.activeTabId)?.tree.id);
 const html = computed(() => (showField.value ? null : renderNotes.value?.(notes.value, resolveLink) ?? null));
 const backlinks = computed(() => findBacklinks(state.workspace, props.nodeId));
 
@@ -293,6 +302,10 @@ onBeforeUnmount(() => {
         <button v-else-if="tab === 'notes' && !showField" type="button" :class="smallButton" title="Edit the notes" @click="editNotes()">
           <Pencil class="w-3 h-3" aria-hidden="true" />Edit
         </button>
+        <button v-if="reviewAction" type="button" data-node-review class="h-6 w-6 rounded-md text-slate-400 dark:text-neutral-500 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors inline-flex items-center justify-center" :title="reviewAction.title" :aria-label="reviewAction.label" @click="reviewAction.run()">
+          <component :is="reviewAction.icon" class="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+        <TaskPeople :node-id="nodeId" />
         <button type="button" :data-node-copy-details="nodeId" class="h-6 w-6 rounded-md text-slate-400 dark:text-neutral-500 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors inline-flex items-center justify-center" title="Copy all details" aria-label="Copy" @click="copyNodeDetails(nodeId)">
           <Copy class="w-3.5 h-3.5" aria-hidden="true" />
         </button>

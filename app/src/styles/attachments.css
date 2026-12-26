@@ -1,21 +1,45 @@
-.attachment-section { min-height: 72px; color: #334155; }
-.attachment-section-header, .attachment-row { display: flex; align-items: center; gap: 8px; }
-.attachment-section-header { justify-content: space-between; }
-.attachment-section-header .attachment-meta { margin-top: 0; }
-.attachment-row { padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
+.attachment-section { color: #334155; }
 .attachment-heading { flex: 1; min-width: 0; }
-.attachment-name { display: block; max-width: 100%; font-size: 12px; font-weight: 600; color: #4f46e5; text-align: left; overflow-wrap: anywhere; }
-.attachment-meta { display: block; font-size: 11px; color: #64748b; margin-top: 3px; }
-.attachment-button { font-size: 11px; white-space: nowrap; gap: 5px; }
-.attachment-button:disabled { cursor: wait; }
-.attachment-section.attachment-dropping { outline: 2px dashed #818cf8; outline-offset: 4px; border-radius: 6px; background: #eef2ff80; }
-.attachment-name:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
-.attachment-dialog { width: min(900px, 94vw); max-height: 88vh; border: 1px solid #cbd5e1; border-radius: 16px; color: #0f172a; background: #fff; box-shadow: 0 24px 80px #0004; overflow: hidden; }
-.attachment-dialog .attachment-dialog-header { display: flex; gap: 12px; align-items: center; justify-content: flex-start; padding: 16px 20px; border-bottom: 1px solid #e2e8f0; }
-.attachment-dialog-header h2 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.attachment-dialog .attachment-dialog-content { padding: 0; overflow: auto; }
+.attachment-meta { display: block; font-size: 11px; color: #64748b; }
+
+/* The Attachments tab: one tile per file, then the tile that adds more. */
+.attachment-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px 12px; }
+.attachment-tile { position: relative; min-width: 0; }
+.attachment-open { display: block; width: 100%; text-align: left; border-radius: 12px; }
+.attachment-thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; margin-bottom: 7px; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; transition: border-color .15s, box-shadow .15s; }
+button.attachment-open:hover .attachment-thumb { border-color: #a5b4fc; box-shadow: 0 6px 16px -8px #0f172a40; }
+.attachment-thumb-image { width: 100%; height: 100%; object-fit: cover; }
+.attachment-thumb-text { align-self: stretch; width: 100%; padding: 10px 11px; overflow: hidden; white-space: pre; font: 8px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; color: #64748b; -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+.attachment-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: #0f172a; }
+.attachment-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+.attachment-action { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 8px; color: #475569; background: #fffffff0; box-shadow: 0 1px 4px #0f172a30; }
+.attachment-action:hover { color: #4f46e5; }
+.attachment-remove:hover { color: #e11d48; }
+/* With a mouse, they show on the tile you point at. */
+@media (hover: hover) {
+  .attachment-actions { opacity: 0; transition: opacity .15s; }
+  .attachment-tile:hover .attachment-actions, .attachment-tile:focus-within .attachment-actions { opacity: 1; }
+}
+.attachment-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 100%; aspect-ratio: 4 / 3; font-size: 12px; font-weight: 500; color: #64748b; border: 1.5px dashed #cbd5e1; border-radius: 12px; transition: color .15s, border-color .15s, background-color .15s; }
+.attachment-empty { aspect-ratio: auto; padding: 30px 16px; }
+.attachment-empty .attachment-meta { font-weight: 400; }
+.attachment-add:hover, .attachment-dropping .attachment-add { color: #4f46e5; border-color: #818cf8; background: #eef2ff80; }
+.attachment-add:disabled { cursor: wait; }
+:is(.attachment-open, .attachment-action, .attachment-add, .attachment-arrow):focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+
+/* The viewer keeps one size, so the arrows stay put from file to file. */
+.attachment-dialog { width: min(1000px, 94vw); height: min(760px, 88dvh); max-height: 88dvh; border: 1px solid #e2e8f0; border-radius: 18px; color: #0f172a; background: #fff; box-shadow: 0 24px 80px #0004; overflow: hidden; }
+.attachment-dialog .attachment-dialog-header { display: flex; gap: 12px; align-items: center; justify-content: flex-start; padding: 12px 14px 12px 20px; border-bottom: 1px solid #e2e8f0; }
+.attachment-dialog-header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.attachment-dialog .attachment-dialog-content { position: relative; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+.attachment-stage { height: 100%; overflow: auto; }
+.attachment-stage-image { display: flex; align-items: center; justify-content: center; padding: 20px; background: #f1f5f9; }
+.attachment-image { display: block; max-width: 100%; max-height: 100%; border-radius: 6px; object-fit: contain; }
 .attachment-preview { padding: 24px; }
-.attachment-image { display: block; max-width: 100%; height: auto; margin: auto; object-fit: contain; }
+/* Room for the arrows beside text. */
+.attachment-stage-several .attachment-preview { padding-inline: 68px; }
+.attachment-arrow { position: absolute; top: 50%; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-top: -20px; border-radius: 999px; color: #334155; background: #fffffff0; border: 1px solid #e2e8f0; box-shadow: 0 4px 14px #0f172a26; transition: color .15s, border-color .15s; }
+.attachment-arrow:hover { color: #4f46e5; border-color: #a5b4fc; }
 .attachment-code, .attachment-markdown pre { overflow-x: auto; padding: 16px; background: #f1f5f9; border-radius: 8px; }
 .attachment-preview pre, .attachment-preview code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.65; tab-size: 4; }
 .attachment-preview pre { white-space: pre; }
@@ -37,19 +61,34 @@
 .attachment-preview .hljs-number, .attachment-preview .hljs-literal { color: #b45309; }
 .attachment-preview .hljs-comment { color: #64748b; font-style: italic; }
 .attachment-preview .hljs-title, .attachment-preview .hljs-built_in { color: #2563eb; }
-.dark .attachment-section, .dark .attachment-dialog { color: #e5e5e5; border-color: #404040; }
-.dark .attachment-dialog { background: #171717; }
-.dark .attachment-section, .dark .attachment-row, .dark .attachment-dialog-header { border-color: #404040; }
+.dark .attachment-section { color: #e5e5e5; }
+.dark .attachment-dialog { color: #e5e5e5; border-color: #404040; background: #171717; }
+.dark .attachment-dialog .attachment-dialog-header { border-color: #333; }
+.dark .attachment-stage-image { background: #0d0d0d; }
+.dark .attachment-name { color: #f5f5f5; }
+.dark .attachment-thumb { border-color: #333; background: #1f1f1f; }
+.dark .attachment-thumb-text { color: #a3a3a3; }
+.dark button.attachment-open:hover .attachment-thumb { border-color: #6366f1; }
+.dark .attachment-action, .dark .attachment-arrow { color: #d4d4d4; border-color: #404040; background: #262626f0; }
+.dark .attachment-action:hover, .dark .attachment-arrow:hover { color: #a5b4fc; }
+.dark .attachment-remove:hover { color: #fb7185; }
+.dark .attachment-add { color: #a3a3a3; border-color: #404040; }
+.dark .attachment-add:hover, .dark .attachment-dropping .attachment-add { color: #a5b4fc; border-color: #6366f1; background: #1e1b4b40; }
 .dark .attachment-meta, .dark .attachment-markdown blockquote, .dark .attachment-preview .hljs-comment { color: #a3a3a3; }
-.dark .attachment-section.attachment-dropping { background: #26262680; }
 .dark .attachment-code, .dark .attachment-markdown pre, .dark .attachment-markdown :not(pre) > code, .dark .attachment-markdown th { background: #262626; }
-.dark .attachment-name, .dark .attachment-markdown a { color: #a5b4fc; }
+.dark .attachment-markdown a { color: #a5b4fc; }
 .dark .attachment-markdown th, .dark .attachment-markdown td { border-color: #525252; }
 .dark .attachment-preview .hljs-keyword, .dark .attachment-preview .hljs-selector-tag { color: #c4b5fd; }
 .dark .attachment-preview .hljs-string, .dark .attachment-preview .hljs-attr { color: #6ee7b7; }
 .dark .attachment-preview .hljs-number, .dark .attachment-preview .hljs-literal { color: #fcd34d; }
 .dark .attachment-preview .hljs-title, .dark .attachment-preview .hljs-built_in { color: #93c5fd; }
-@media (max-width: 600px) { .attachment-dialog-header { flex-wrap: wrap; padding: 12px; } .attachment-dialog-header .attachment-heading { flex-basis: 100%; } .attachment-preview { padding: 16px; } }
+@media (max-width: 600px) {
+  .attachment-preview, .attachment-stage-several .attachment-preview { padding: 16px; }
+  .attachment-stage-several .attachment-preview { padding-bottom: 72px; }
+  .attachment-stage-image { padding: 12px; }
+  /* Beside nothing on a phone: below, over the end of the text. */
+  .attachment-arrow { top: auto; bottom: 12px; margin-top: 0; }
+}
 /* A task's notes: clean, calm Markdown sized for the task card popover. */
 .task-notes { padding: 0; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; cursor: text; color: #334155; }
 .dark .task-notes { color: #e5e5e5; }
@@ -91,7 +130,7 @@
 /* A finished step is gently muted and crossed out, unless it holds steps of its own. */
 .task-notes li:has(> input:checked, > p > input:checked):not(:has(ul, ol)) { color: #94a3b8; text-decoration: line-through; text-decoration-color: #cbd5e1; }
 .dark .task-notes li:has(> input:checked, > p > input:checked):not(:has(ul, ol)) { color: #737373; text-decoration-color: #525252; }
-/* A link to another task ([text](#id_12)): looks like any other link. A missing task keeps its text, struck through. */
+/* A link to another task ([text](#gl_kfm12)): looks like any other link. A missing task keeps its text, struck through. */
 .task-link { display: inline; padding: 0; border: 0; font: inherit; color: #4f46e5; background: none; text-align: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .task-link:hover { color: #4338ca; }
 .task-link:focus-visible { outline: 2px solid #6366f1; outline-offset: 1px; border-radius: 3px; }

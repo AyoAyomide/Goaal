@@ -4,12 +4,15 @@
 -->
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick } from 'vue';
-import { CalendarClock, Check, Copy, ListChecks, Paperclip, Plus, Trash2 } from '@lucide/vue';
+import { CalendarClock, Check, Copy, Eye, ListChecks, Paperclip, Plus, Trash2 } from '@lucide/vue';
 import {
     activeLayout, addChildTask, copyShortId, deleteNode, detailsLayer, isDetailsOpen, openDeadlineDialog,
     requestAttach, rootCountdown, state, toggleCollapsed, toggleNodeCompletion, toggleNodeDetails,
 } from '../../app/store.ts';
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
+import { me } from '../../app/people.ts';
+import { personLabel } from '../../task-people.ts';
+import PersonAvatar from './PersonAvatar.vue';
 import { checklistStats } from '../../task-notes.ts';
 
 // The editor (with attachments) loads in its own chunk the first time a card opens.
@@ -24,11 +27,16 @@ const depth = computed(() => placed.value?.depth ?? 0);
 const isRoot = computed(() => depth.value === 0);
 const theme = computed(() => getDepthTheme(depth.value));
 const pct = computed(() => node.value?._progress ?? 0);
+// Only in a goal whose review step is on: the check button then approves the task.
+const inReview = computed(() => node.value?._state === 'review');
 const shortId = computed(() => node.value?.shortId ?? '');
 // Names the task in button labels, so a screen reader can tell the cards apart.
 const taskLabel = computed(() => shortId.value || 'this task');
 const childCount = computed(() => node.value?.children?.length ?? 0);
 const checks = computed(() => checklistStats(node.value?.notes));
+// One face per card: who it is for, or else who worked on it last.
+const person = computed(() => node.value?.assignee ?? [...node.value?.workers ?? []].sort((a, b) => b.lastAt.localeCompare(a.lastAt))[0]?.id);
+const personTitle = computed(() => person.value ? `${node.value?.assignee ? 'Assigned to' : 'Worked on by'} ${personLabel(person.value)}` : '');
 const fileCount = computed(() => node.value?.attachments?.length ?? 0);
 const detailsOpen = computed(() => isDetailsOpen(props.nodeId));
 const countdown = computed(() => (isRoot.value ? rootCountdown.value : null));
@@ -106,12 +114,16 @@ async function addChild(): Promise<void> {
           class="p-1 rounded-md transition-colors"
           :class="pct === 100
             ? 'bg-indigo-500 text-white hover:bg-indigo-600'
-            : 'text-slate-400 dark:text-neutral-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 hover:text-indigo-600 dark:hover:text-indigo-300'"
-          :title="pct === 100 ? 'Mark incomplete' : 'Mark complete'"
-          :aria-label="pct === 100 ? `Mark ${taskLabel} incomplete` : `Mark ${taskLabel} complete`"
-          @click.stop="toggleNodeCompletion(node.id)"
+            : inReview
+              ? 'bg-amber-400 text-amber-950 hover:bg-amber-500'
+              : 'text-slate-400 dark:text-neutral-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 hover:text-indigo-600 dark:hover:text-indigo-300'"
+          :title="pct === 100 ? 'Mark incomplete' : inReview ? 'In review. Click to complete' : 'Mark complete'"
+          :data-node-state="node._state"
+          :aria-label="pct === 100 ? `Mark ${taskLabel} incomplete` : inReview ? `${taskLabel} is in review. Mark complete` : `Mark ${taskLabel} complete`"
+          @click.stop="toggleNodeCompletion(node.id, me(state.workspace.activeTabId))"
         >
-          <Check class="w-3.5 h-3.5" aria-hidden="true" />
+          <Eye v-if="inReview" class="w-3.5 h-3.5" aria-hidden="true" />
+          <Check v-else class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -171,15 +183,16 @@ async function addChild(): Promise<void> {
           type="button"
           :data-copy-text="shortId"
           :data-copy-label="`${shortId} copied`"
-          class="group min-w-0 inline-flex items-center gap-1 -ml-1 px-1.5 py-0.5 rounded-md font-mono text-[11px] font-semibold text-slate-500 dark:text-neutral-400 bg-slate-100/80 dark:bg-neutral-800/80 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 transition-colors"
+          class="group min-w-0 inline-flex items-center gap-1 py-0.5 rounded text-[11px] font-medium tabular-nums text-slate-400 dark:text-neutral-500 hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors"
           :title="`Copy ${shortId}`"
           :aria-label="`Copy task ID ${shortId}`"
           @click.stop="copyShortId(node.id)"
         >
-          <span class="truncate">{{ shortId }}</span>
-          <Copy class="w-3 h-3 shrink-0 opacity-60 group-hover:opacity-100" aria-hidden="true" />
+          <span class="truncate uppercase">{{ shortId }}</span>
+          <Copy class="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity" aria-hidden="true" />
         </button>
         <span class="shrink-0 inline-flex items-center gap-2">
+          <span v-if="person" :data-node-person="node.id" role="img" :aria-label="personTitle" :title="personTitle" class="inline-flex"><PersonAvatar :person="person" /></span>
           <span v-if="fileCount" class="text-[10px]" title="Attached files">{{ fileCount }} file{{ fileCount === 1 ? '' : 's' }}</span>
           <span
             v-if="checks.total"

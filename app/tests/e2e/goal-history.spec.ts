@@ -51,7 +51,8 @@ test('preview, cancel, restore a whole tree, undo and restore again after a relo
   await expect(dialog).toBeHidden();
   await expect(page.locator('#nodes-layer')).toContainText('Nested checklist');
   const restored = (await repository.read()).workspace!;
-  expect(restored.tabs.find(tab => tab.id === goal.id)).toEqual(goal);
+  // Everything is back, with the same IDs. Only the count of numbers given out goes on.
+  expect(restored.tabs.find(tab => tab.id === goal.id)).toEqual({ ...goal, tree: { ...goal.tree, lastNumber: 3 } });
   expect(restored.tabs.filter(tab => tab.id !== goal.id)).toEqual(others);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.locator('#nodes-layer')).toContainText('New task');

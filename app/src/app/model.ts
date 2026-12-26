@@ -3,8 +3,11 @@
 // API (agent.ts) and Vue components all build on these. Moved unchanged from the legacy
 // src/main.ts, except that the layout no longer writes `_subtreeWidth` onto nodes (it keeps
 // the widths in a local map so it can run inside a Vue `computed`).
-import { MAX_NOTES_LENGTH, combinedProgress, setAllChecks } from '../task-notes.ts';
+import { MAX_NOTES_LENGTH } from '../task-notes.ts';
 import type { NoteCheck } from '../task-notes.ts';
+import { keptWorkers, parsePerson, personLabel, validPeople } from '../task-people.ts';
+import { STATE_LABELS, measure, settleMark, usesReview, validReview } from '../task-state.ts';
+import type { TaskState } from '../task-state.ts';
 import { cloneAttachments } from '../attachments.ts';
 import { isSafeId } from '../short-ids.ts';
 import { TEMPLATES } from '../templates.ts';
@@ -20,6 +23,7 @@ export type { NoteCheck };
 export interface AppNode extends GoalNode {
     children?: AppNode[];
     _progress?: number;
+    _state?: TaskState;
     _completedLeaves?: number;
     _totalLeaves?: number;
 }
@@ -42,8 +46,12 @@ export interface AppWorkspace extends Workspace {
 export interface CloneSource {
     title: string;
     notes?: string;
+    assignee?: string;
+    workers?: GoalNode['workers'];
     attachments?: Attachment[];
     completed?: boolean;
+    review?: GoalNode['review'];
+    reviewStep?: boolean;
     collapsed?: boolean;
     deadline?: string | null;
     children?: CloneSource[];
@@ -99,7 +107,12 @@ export function cloneWithFreshIds(node: CloneSource): AppNode {
         title: node.title,
         ...(node.notes ? { notes: String(node.notes).slice(0, MAX_NOTES_LENGTH) } : {}),
         ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments) } : {}),
+        ...(parsePerson(node.assignee) ? { assignee: node.assignee } : {}),
+        ...keptWorkers(node.workers),
         completed: Boolean(node.completed),
+        // An imported goal keeps its review step, so nothing waiting for approval is lost.
+        ...(node.review && validReview(node) ? { review: node.review } : {}),
+        ...(node.reviewStep === true ? { reviewStep: true } : {}),
         collapsed: Boolean(node.collapsed),
         deadline: node.deadline || null,
         children: (node.children || []).map(cloneWithFreshIds)
@@ -123,6 +136,8 @@ export function createTabObject(tree: AppNode, setInitialized = false): AppTab {
 export function validateTreeIds(tab: AppTab): void {
     const walk = (node: AppNode, depth: number) => {
         if (!node || typeof node !== 'object' || depth > 100 || !isSafeId(node.id)) throw new Error('Backup contains an invalid task ID.');
+        if (!validPeople(node)) throw new Error('Backup contains an invalid person on a task.');
+        if (!validReview(node)) throw new Error('Backup contains an invalid review state.');
         (Array.isArray(node.children) ? node.children : []).forEach(child => walk(child, depth + 1));
     };
     if (!tab || !isSafeId(tab.id)) throw new Error('Backup contains an invalid goal ID.');
@@ -220,31 +235,19 @@ export function deadlinePreview(value: string | null | undefined, nowMs = Date.n
 // Tree queries and progress
 // ---------------------------------------------------------------------------
 
-// Fills in _progress/_completedLeaves/_totalLeaves on every node, and sets `completed` on
-// nodes whose progress comes from sub-tasks or checkboxes. Mutates the tree.
-export function computeProgress(node: AppNode): ProgressStats {
-    const children = node.children || [];
-    let completedLeaves = 0;
-    let totalLeaves = 0;
-    const childProgresses = children.map((child) => {
-        const childStats = computeProgress(child);
-        completedLeaves += childStats.completedLeaves;
-        totalLeaves += childStats.totalLeaves;
-        return childStats.progress;
+// Fills in _progress, _state, _completedLeaves and _totalLeaves on every node, and sets `completed`
+// to match its state. Takes the root of a goal, which says whether the goal uses Review.
+export function computeProgress(root: AppNode): ProgressStats {
+    return measure(root, usesReview(root), (item, { state, progress, completedLeaves, totalLeaves }, finished) => {
+        const node = item as AppNode;
+        settleMark(node, state, finished);
+        // Only real changes are written, so Vue does not redraw every card.
+        if (node._progress !== progress) node._progress = progress;
+        if (node._state !== state) node._state = state;
+        if (Boolean(node.completed) !== (state === 'complete')) node.completed = state === 'complete';
+        if (node._completedLeaves !== completedLeaves) node._completedLeaves = completedLeaves;
+        if (node._totalLeaves !== totalLeaves) node._totalLeaves = totalLeaves;
     });
-
-    // Sub-tasks and ticked checkboxes both count; a task with neither uses its own flag.
-    const combined = combinedProgress(node, childProgresses);
-    const progress = combined ?? (node.completed ? 100 : 0);
-    if (node._progress !== progress) node._progress = progress;
-    if (combined !== null && node.completed !== (progress === 100)) node.completed = progress === 100;
-    if (!children.length) {
-        completedLeaves = progress === 100 ? 1 : 0;
-        totalLeaves = 1;
-    }
-    if (node._completedLeaves !== completedLeaves) node._completedLeaves = completedLeaves;
-    if (node._totalLeaves !== totalLeaves) node._totalLeaves = totalLeaves;
-    return { progress, completedLeaves, totalLeaves };
 }
 
 export function findNodeAndParent(root: AppNode | null | undefined, targetId: string | null | undefined, parent: AppNode | null = null): FoundNode | null {
@@ -257,16 +260,6 @@ export function findNodeAndParent(root: AppNode | null | undefined, targetId: st
         if (res) return res;
     }
     return null;
-}
-
-// Marks a node and everything under it done or open, ticking/clearing all their checkboxes.
-export function setSubtreeCompletion(node: AppNode, completed: boolean): void {
-    node.completed = completed;
-    if (node.notes) node.notes = setAllChecks(node.notes, completed);
-    node._progress = completed ? 100 : 0;
-    for (const child of node.children || []) {
-        setSubtreeCompletion(child, completed);
-    }
 }
 
 export function countDescendants(node: AppNode): number {
@@ -287,10 +280,12 @@ export function describeNode(tab: AppTab, nodeId: string): string {
     const lines = [
         `Task: ${node.title}`,
         `ID: ${node.shortId}`,
-        `Status: ${pct === 100 ? 'Done' : 'Open'} (${pct}%)`,
+        `Status: ${STATE_LABELS[node._state ?? 'open']} (${pct}%)`,
         `Goal: ${tab.tree.title} (${tab.tree.shortId})`,
     ];
     if (parent) lines.push(`Parent: ${parent.title} (${parent.shortId})`);
+    if (node.assignee) lines.push(`Assigned to: ${personLabel(node.assignee)}`);
+    if (node.workers?.length) lines.push(`Worked on by: ${node.workers.map(worker => personLabel(worker.id)).join(', ')}`);
     if (node.notes) {
         lines.push('Notes:');
         for (const line of node.notes.trimEnd().split('\n')) lines.push(line.trim() ? `  ${line}` : '');
@@ -298,7 +293,7 @@ export function describeNode(tab: AppTab, nodeId: string): string {
     if (children.length) {
         lines.push(`Sub-tasks (${children.length}):`);
         for (const child of children) {
-            lines.push(`  - [${(child._progress ?? 0) === 100 ? 'x' : ' '}] ${child.title} (${child.shortId})`);
+            lines.push(`  - [${child._state === 'complete' ? 'x' : child._state === 'review' ? 'r' : ' '}] ${child.title} (${child.shortId})`);
         }
     }
     return lines.join('\n');

@@ -1,4 +1,5 @@
 import { apiFetch } from './local-api.ts';
+import { settleSavedIds } from './short-ids.ts';
 import type { GoalPreview, Workspace } from './types.ts';
 
 export const SYNC_KEY = 'goal_organogram_file_sync_v1';
@@ -134,6 +135,8 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   let migrateLocal = Boolean(cached || hasLocalData);
   let running: Promise<void> | undefined;
   let restoring = false;
+  // The last save, when the server kept something else than was sent.
+  let answered: { sent: Workspace; kept: Workspace } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function persist() {
@@ -168,12 +171,19 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       const { data: remote } = await request();
       // A first-time visitor adopts the server file. Existing browser goals migrate once.
       const current = getWorkspace();
+      // An older Goaal on this computer writes task IDs its own way. Sending the same again
+      // would never end, so leave it once it has answered.
+      if (answered && equal(current, answered.sent) && equal(remote.workspace, answered.kept)) {
+        onStatus('Saved to file', 'saved');
+        return;
+      }
       let merged = remote.workspace
         ? (!migrateLocal && !base ? remote.workspace : mergeWorkspace(base, current, remote.workspace))
         : current;
       // If concurrent deletions remove every goal, keep one valid goal.
       if (!merged.tabs.length) merged = { tabs: [remote.workspace?.tabs[0] || current.tabs[0]] };
       if (remote.workspace) merged = withSavedContent(merged, remote.workspace);
+      if (remote.workspace && base && !equal(current, base)) settleSavedIds(merged, remote.workspace, current);
       if (isEditing()) return;
       base = remote.workspace;
       revision = remote.revision;
@@ -197,7 +207,9 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         base = snapshot;
         revision = result.data.revision;
         persist();
-        if (!equal(result.data.workspace, snapshot)) schedule();
+        const kept = result.data.workspace;
+        answered = kept && !equal(kept, snapshot) ? { sent: snapshot, kept } : undefined;
+        if (answered) schedule();
       }
       if (equal(getWorkspace(), base)) onStatus('Saved to file', 'saved');
       else schedule();

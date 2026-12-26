@@ -125,7 +125,7 @@ test('a shared goal sends task links with internal IDs, and both members use the
   const secretTitle = 'Secret salary review';
   const privateGoal = await ada.call('create_goal', { title: 'Private goal' });
   const secret = (await ada.call('add_task', { tabId: privateGoal.tabId, title: secretTitle })).added;
-  assert.match(secret.shortId, /^id_\d+$/);
+  assert.match(secret.shortId, /^gl_[a-z]{3}1$/);
   const sharedGoal = await ada.call('create_goal', { title: 'Team goal' });
   const budget = (await ada.call('add_task', { tabId: sharedGoal.tabId, title: 'Set budget' })).added;
   const notes = `Needs [the budget](#${budget.shortId}), [salary](#${secret.shortId}), [gone](#id_999) and [top](#top).`;
@@ -143,7 +143,7 @@ test('a shared goal sends task links with internal IDs, and both members use the
   const adaNotes = async () => (await ada.repository.read()).workspace!.tabs.find(tab => tab.id === sharedGoal.tabId)!.tree.children!.find(node => node.id === linking.id)!.notes;
   assert.equal(await adaNotes(), notes, 'Ada keeps her notes as written');
 
-  // Ben numbers tasks differently: he already has a goal of his own.
+  // Ben already has a goal of his own, with other letters.
   const own = await ben.call('create_goal', { title: 'Ben goal' });
   for (const title of ['One', 'Two', 'Three', 'Four', 'Five']) await ben.call('add_task', { tabId: own.tabId, title });
   const joined = await ben.shares.join(code);
@@ -151,9 +151,8 @@ test('a shared goal sends task links with internal IDs, and both members use the
   const benBudget = (await benTab()).children!.find(node => node.id === budget.id)!;
   const adaWorkspace = (await ada.repository.read()).workspace!;
   const shared = resolveTaskLink(adaWorkspace, budget.shortId)!;
-  assert.match(shared.shortId!, /^G[A-Z0-9]{3}-[A-Z0-9]{10}$/);
+  assert.equal(shared.shortId, budget.shortId, 'sharing keeps the number');
   assert.equal(benBudget.shortId, shared.shortId);
-  assert.equal(benBudget.localId, undefined);
   assert.equal(resolveTaskLink(adaWorkspace, secret.shortId)?.nodeId, secret.id);
   assert.equal(resolveTaskLink(adaWorkspace, shared.shortId!.toLowerCase())?.nodeId, budget.id);
   assert.equal(findBacklinks(adaWorkspace, budget.id)[0].nodeId, linking.id);
@@ -167,7 +166,7 @@ test('a shared goal sends task links with internal IDs, and both members use the
   // A link to a task in the goal uses the shared ID; a link to Ada's private task keeps its opaque ID.
   assert.equal(benNotes, `Needs [the budget](#${benBudget.shortId}), [salary](#${secret.id}), [gone](#id_999) and [top](#top).`);
   const benWorkspace = (await ben.repository.read()).workspace!;
-  assert.equal(resolveTaskLink(benWorkspace, benBudget.shortId!)?.title, 'Set budget');
+  assert.equal(resolveTaskLink(benWorkspace, benBudget.shortId!, benWorkspace.tabs.find(tab => tab.id === joined.tabId)!.tree.id)?.title, 'Set budget');
   assert.equal(resolveTaskLink(benWorkspace, secret.id), null);
   assert.ok(!JSON.stringify(benWorkspace).includes(secretTitle));
 
@@ -181,14 +180,14 @@ test('a shared goal sends task links with internal IDs, and both members use the
 
   // Ben can address the task and its goal with the same public ID.
   const back = `Back to [the plan](#${(await benTab()).children!.find(node => node.id === linking.id)!.shortId}).`;
-  await ben.call('set_notes', { tabId: benBudget.shortId, nodeId: benBudget.shortId, notes: back });
+  await ben.call('set_notes', { tabId: joined.tabId, nodeId: benBudget.shortId, notes: back });
   await benCounted.sync();
   await adaCounted.sync();
   assert.equal(updates, 1);
   const adaBudget = (await ada.repository.read()).workspace!.tabs.find(tab => tab.id === sharedGoal.tabId)!.tree.children!.find(node => node.id === budget.id)!;
   assert.equal(adaBudget.notes, back);
-  assert.equal(adaBudget.localId, budget.shortId);
-  assert.equal(await adaNotes(), notes.replace(budget.shortId, benBudget.shortId!));
+  assert.equal(adaBudget.shortId, budget.shortId);
+  assert.equal(await adaNotes(), notes);
   const refreshed = (await ada.repository.read()).workspace!;
   assert.equal(resolveTaskLink(refreshed, budget.shortId)?.nodeId, budget.id);
   assert.equal(findBacklinks(refreshed, linking.id)[0].nodeId, budget.id);

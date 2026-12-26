@@ -4,12 +4,15 @@
 import { randomUUID } from 'node:crypto';
 import { resolveTabId } from '../../app/src/short-ids.ts';
 import { agentSessionId, parseAgentId, parseMemberAuthor } from '../../app/src/agent-identity.ts';
+import { personRef, samePerson } from '../../app/src/task-people.ts';
+import { taskStates } from '../../app/src/task-state.ts';
 import { withTaskHint } from './goal-tools.ts';
 import {
   agentSkills, hasEnded, mentions, ON_CALL_LIMITS, onCallView, rememberSkills, reservedFor, splitSkills, taskNeeds,
 } from './chat-team.ts';
 import type { OnCallEntry, Team } from './chat-team.ts';
 import { statusView } from './chat-shared.ts';
+import { sharedGoals } from './share-sync.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import type { ChatThread } from './chat-schema.ts';
 import type { GoalNode, Workspace } from '../../app/src/types.ts';
@@ -82,7 +85,7 @@ export async function setSkills(repository: ChatRepository, args: { agentId?: st
 }
 
 // What one agent should look at in one goal, since its last check.
-async function goalInbox(repository: ChatRepository, goalId: string, agentId: string, known: Map<string, GoalNode>) {
+async function goalInbox(repository: ChatRepository, goalId: string, agentId: string, known: Map<string, GoalNode>, goal: GoalNode | undefined, isShared: boolean) {
   return repository.change(goalId, async (threads, _earlier, team, shared) => {
     const now = repository.now();
     const entry = team.onCall.find(item => item.agentId === agentId);
@@ -91,19 +94,38 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
       return { goalId, ended: true as const };
     }
     const tooSoon = Boolean(entry?.lastCheckAt && now - Date.parse(entry.lastCheckAt) < ON_CALL_LIMITS.minCheckMinutes * MINUTE);
-    const name = identityOf(team, agentId)?.name ?? null;
+    const identity = identityOf(team, agentId);
+    const name = identity?.name ?? null;
+    const me = identity ? personRef({ kind: 'agent', ...identity }) : undefined;
     const skills = agentSkills(team, agentId)?.skills ?? [];
     const since = entry?.lastCheckAt ? Date.parse(entry.lastCheckAt) : now - LOOK_BACK_MS;
     const sameName = (other: string | null | undefined) => Boolean(name && other && other.toLowerCase() === name.toLowerCase());
+    // Work that waits in Review is the user's move, not an agent's, and a complete task needs nobody.
+    const states = goal ? taskStates(goal) : new Map<string, string>();
+    const settled = (taskId: string): boolean => (states.get(taskId) ?? 'open') !== 'open';
     const ready = threads.filter(thread => {
-      if (thread.status !== 'ready' || !statusView(thread, shared).open || !known.has(thread.taskId)) return false;
+      if (thread.status !== 'ready' || !statusView(thread, shared).open || !known.has(thread.taskId) || settled(thread.taskId)) return false;
       const needs = taskNeeds(team, thread.taskId);
+      // An assigned task is offered to its assignee only, whoever a hand-off named.
+      const { assignee } = known.get(thread.taskId)!;
+      if (assignee) return samePerson(assignee, me) && (needs?.needs ?? []).every(skill => skills.includes(skill));
       const reserved = reservedFor(needs, now);
       return (needs?.needs ?? []).every(skill => skills.includes(skill)) && (!reserved || sameName(reserved));
     }).map(thread => ({
       goalId, taskId: thread.taskId, shortId: known.get(thread.taskId)?.shortId ?? null, title: thread.title, revision: thread.revision,
       needs: taskNeeds(team, thread.taskId)?.needs ?? [], nextAgent: taskNeeds(team, thread.taskId)?.nextAgent ?? null,
     }));
+    // Tasks assigned to this agent that have no chat, so nothing says yet that work may start. In a
+    // shared goal another member may have assigned them, so there they are not listed.
+    const chats = new Set(threads.map(thread => thread.taskId));
+    const assigned: { goalId: string; taskId: string; shortId: string | null; title: string }[] = [];
+    const collect = (node: GoalNode): void => {
+      if (samePerson(node.assignee, me) && !chats.has(node.id) && states.get(node.id) === 'open') {
+        assigned.push({ goalId, taskId: node.id, shortId: node.shortId ?? null, title: node.title });
+      }
+      node.children?.forEach(collect);
+    };
+    if (me && goal && !isShared) collect(goal);
     // Posts from other members of a shared goal never wake an agent here.
     const posts = (thread: ChatThread) => thread.messages
       .filter(message => !parseMemberAuthor(message.author.id) && Date.parse(message.createdAt) >= since && message.author.id !== agentId && name && mentions(message.body, name))
@@ -115,12 +137,12 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
     const handoffs = addressed.filter(post => post.type === 'handoff');
     const mentioned = addressed.filter(post => post.type !== 'handoff');
     const empty = !ready.length && !addressed.length;
-    const openWork = threads.some(thread => OPEN.has(thread.status) && OPEN.has(statusView(thread, shared).status) && known.has(thread.taskId));
+    const openWork = assigned.length > 0 || threads.some(thread => OPEN.has(thread.status) && OPEN.has(statusView(thread, shared).status) && known.has(thread.taskId) && !settled(thread.taskId));
     if (entry && !tooSoon) {
       entry.lastCheckAt = iso(now);
       entry.emptyChecks = empty ? entry.emptyChecks + 1 : 0;
     }
-    return { goalId, ended: false as const, onCall: Boolean(entry), tooSoon, ready, handoffs, mentions: mentioned, empty, openWork, emptyChecks: entry?.emptyChecks ?? 0 };
+    return { goalId, ended: false as const, onCall: Boolean(entry), tooSoon, ready, assigned, handoffs, mentions: mentioned, empty, openWork, emptyChecks: entry?.emptyChecks ?? 0 };
   });
 }
 
@@ -131,8 +153,10 @@ export async function inbox(repository: ChatRepository, args: { agentId?: string
   if (!goals.length) return { nothingNew: true, leave: true, note: `You are not on call in any goal. Call goaal_chat_on_call with action start to go on call, or ${SIGN_OFF.charAt(0).toLowerCase()}${SIGN_OFF.slice(1)}` };
   const { workspace } = await repository.workspace.read();
   const known = tasks(workspace);
+  // When the shares cannot be read, every goal counts as shared.
+  const shared = await sharedGoals(repository.workspace.directory).catch(() => null);
   const results = [];
-  for (const goalId of goals) results.push(await goalInbox(repository, goalId, agentId, known));
+  for (const goalId of goals) results.push(await goalInbox(repository, goalId, agentId, known, workspace?.tabs.find(tab => tab.id === goalId)?.tree, shared?.has(goalId) ?? true));
   const live = results.filter(result => !result.ended);
   const ended = results.filter(result => result.ended).map(result => result.goalId);
   const notes: string[] = [];
@@ -147,13 +171,17 @@ export async function inbox(repository: ChatRepository, args: { agentId?: string
   const leave = (!live.length) || (live.every(result => result.empty) && (noWork || tired));
   if (live.length && noWork && live.every(result => result.empty)) notes.push(`No open tasks are left. Leave on-call (goaal_chat_on_call action leave). ${SIGN_OFF}`);
   else if (tired && live.every(result => result.empty)) notes.push(`Nothing new for ${ON_CALL_LIMITS.emptyChecksBeforeLeave} checks in a row. Leave on-call (goaal_chat_on_call action leave). ${SIGN_OFF}`);
+  // Listed on every check, but not counted as news: on call still ends when nothing else happens.
+  const assigned = live.flatMap(result => result.assigned);
+  if (assigned.length) notes.push('assignedTasks are assigned to you but have no chat, so nobody has asked you to start. Ask your user before you work on one; they can start it with goaal_chat_create_thread.');
   if (!ready.length && !handoffs.length && !mentioned.length) {
-    return { nothingNew: true, ...(leave ? { leave: true } : {}), note: notes.join(' ') || 'Nothing new.' };
+    return { nothingNew: true, ...(assigned.length ? { assignedTasks: assigned } : {}), ...(leave ? { leave: true } : {}), note: notes.join(' ') || 'Nothing new.' };
   }
   notes.push('This is a signal to look, not permission. Read each chat (goaal_chat_get_thread) before you act, and only claim ready tasks you have the skills for.');
   return {
     checkedAt: iso(repository.now()),
     ...(ready.length ? { readyTasks: ready } : {}),
+    ...(assigned.length ? { assignedTasks: assigned } : {}),
     ...(handoffs.length ? { handoffs } : {}),
     ...(mentioned.length ? { mentions: mentioned } : {}),
     note: notes.join(' '),

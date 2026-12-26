@@ -22,6 +22,15 @@ export interface Attachment extends AttachmentFormat {
   createdAt: string;
 }
 
+// Someone who worked on a task. `id` is the person or agent, so a merge finds the same one.
+export interface TaskWorker {
+  id: string;
+  firstAt: string;
+  lastAt: string;
+  // When they finished it. Gone while they work on it again.
+  doneAt?: string;
+}
+
 // One goal or task. The goal is the root of its tab's tree.
 export interface GoalNode {
   id: string;
@@ -32,9 +41,24 @@ export interface GoalNode {
   notes?: string;
   deadline?: string | null;
   attachments?: Attachment[];
-  // Public task reference, shown on cards and accepted by search, CLI and MCP.
+  // Who should do it, and who did; see task-people.ts for how a person or agent is written.
+  assignee?: string;
+  workers?: TaskWorker[];
+  // Used only while the goal's review step is on; see task-state.ts.
+  review?: 'waiting' | 'sent-back';
+  // Set on a goal root: finished tasks can wait in Review for the user's approval.
+  reviewStep?: boolean;
+  // The ID people and agents use, such as gl_kfm40. Worked out from the two below; see short-ids.ts.
   shortId?: string;
-  // Previous workspace number for links made before sharing. Never sent to peers.
+  // Goal root only: its letters.
+  code?: string;
+  // Goal root only: the highest task number given out, so that a deleted task's is not used again.
+  lastNumber?: number;
+  // Every other task: its number in the goal.
+  number?: number;
+  // IDs it had before. They still find it.
+  formerIds?: { id: string }[];
+  // Written by Goaal 1.4.0 only.
   localId?: string;
   // Set on a goal root once shared, even if the owner later stops sharing.
   sharedIds?: boolean;

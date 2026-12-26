@@ -60,7 +60,7 @@ export function registerShareCommands(program: Command) {
     });
   share.command('chats <state> [goalId]').description('Turn chat sharing on or off for a goal you shared. on: sends its task chats, with past messages, to everyone who joined. off: new messages stay here; members keep copies they have')
     .action(async (state: string, goalId: string | undefined) => {
-      if (state !== 'on' && state !== 'off') throw new Error('Use on or off, for example: goaal share chats off id_1');
+      if (state !== 'on' && state !== 'off') throw new Error('Use on or off, for example: goaal share chats off gl_kfm');
       print(await shares().setChats(await goal(goalId), state === 'on'));
     });
   share.command('relay [url]').description('Show or set the relay new shares use (existing shares keep theirs)')

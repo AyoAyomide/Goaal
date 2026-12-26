@@ -89,7 +89,7 @@ export const SHARE_TEXT = {
   unavailable: 'Sharing needs the Goaal app. Run goaal in a terminal, then open this page from it.',
   titleNone: 'Share this goal',
   titleShared: (title: string) => `Sharing “${title}”`,
-  intro: 'People you send the code to get their own copy of this goal, and changes sync both ways. It is encrypted before it leaves this computer; the relay cannot read it. Your other goals stay private.',
+  intro: 'People you send the code to get their own copy of this goal, and changes sync both ways. It is encrypted before it leaves this computer; the relay cannot read it. Your other goals stay private. Names on tasks are shared too.',
   relayLabel: 'Relay address',
   relayPlaceholder: 'https://relay.example.com',
   relayChange: (host: string) => `Relay: ${host} · change`,

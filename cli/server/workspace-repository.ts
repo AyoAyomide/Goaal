@@ -3,10 +3,13 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
-import { assignShortIds, isSafeId } from '../../app/src/short-ids.ts';
+import { adoptIds, assignShortIds, isSafeId, keepLastNumber, lastNumberOf, needsIds } from '../../app/src/short-ids.ts';
 import { MAX_NOTES_LENGTH } from '../../app/src/task-notes.ts';
 import { validAttachments, MAX_GOAL_BYTES } from '../../app/src/attachments.ts';
+import { validPeople } from '../../app/src/task-people.ts';
+import { validReview } from '../../app/src/task-state.ts';
 import { createAttachmentStore } from './attachment-store.ts';
 import { archiveGoal, readVersion, versionImages, versionList } from './goal-history.ts';
 import { linksToInternalIds, linksToShortIds } from '../../app/src/task-links.ts';
@@ -75,6 +78,9 @@ export type CompareAndSwapResult =
 interface WorkspaceState extends WorkspaceSnapshot {
   index: WorkspaceIndex | null;
   legacy?: boolean;
+  // Goals with a task whose ID is not saved yet, and the goals as they were read, as JSON.
+  withoutIds?: string[];
+  original?: string;
 }
 
 // The state before a change, as text (see snapshot()).
@@ -84,6 +90,8 @@ interface Before {
   legacy: boolean;
   ids: Set<string>;
   shared: Set<string>;
+  // Goal -> the highest task number it gave out.
+  lastNumbers: Map<string, number>;
   order: string[];
   goals: Map<string, string>;
 }
@@ -110,6 +118,7 @@ export function validWorkspace(value: unknown): value is Workspace {
     if (!node || depth > 100 || ++count > 20000 || !isSafeId(node.id) ||
       typeof node.title !== 'string' || node.title.length > 10000 || ids.has(node.id) ||
       (node.notes !== undefined && (typeof node.notes !== 'string' || node.notes.length > MAX_NOTES_LENGTH))) return false;
+    if (!validPeople(node) || !validReview(node)) return false;
     if (node.attachments !== undefined && !validAttachments(node.attachments)) return false;
     ids.add(node.id);
     return node.children === undefined || (Array.isArray(node.children) && node.children.every((child: Untrusted) => nodeValid(child, depth + 1)));
@@ -177,11 +186,13 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     }));
     const workspace = { tabs };
     if (!validWorkspace(workspace)) throw invalid();
+    const withoutIds = tabs.filter(tab => needsIds(tab.tree)).map(tab => tab.id);
+    const original = withoutIds.length ? JSON.stringify({ revision: saved.revision, workspace }, null, 2) + '\n' : undefined;
     assignShortIds(workspace);
-    return { revision: saved.revision, workspace, index: saved };
+    return { revision: saved.revision, workspace, index: saved, withoutIds, original };
   }
 
-  // One startup check for goals shared by earlier releases. Only keep tab IDs,
+  // One startup check for goals shared before 1.4.0. Only keep tab IDs,
   // never share keys. This also works before the first online sync.
   let existingShares: Promise<Set<string>> | undefined;
   async function sharedTabs(): Promise<Set<string>> {
@@ -195,19 +206,43 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     return new Set();
   }
 
-  // Goals that could not be given shared IDs, such as one with no room left. They keep their
-  // numbers, and the next start tries again.
-  const keepNumbers = new Set<string>();
-  async function needsSharedIds(state: WorkspaceState) {
+  // Goals whose IDs could not be saved, such as one with no room left. The next start tries again.
+  const skipIds = new Set<string>();
+  async function goalsToNumber(state: WorkspaceState): Promise<string[]> {
     const active = await (existingShares ??= sharedTabs());
-    return state.workspace?.tabs.filter(tab => !tab.tree.sharedIds && active.has(tab.id) && !keepNumbers.has(tab.id)) ?? [];
+    return state.workspace?.tabs.filter(tab => !skipIds.has(tab.id) &&
+      (state.withoutIds?.includes(tab.id) || (!tab.tree.sharedIds && active.has(tab.id)))).map(tab => tab.id) ?? [];
+  }
+
+  // Saves the IDs that goals were given while reading, so that later changes can't alter them.
+  // Needs the workspace lock.
+  async function saveIds(state: WorkspaceState, ids: string[]): Promise<WorkspaceState> {
+    const active = await existingShares!;
+    if (state.original) await saveBackup(state.revision, state.original);
+    const attempt = async (from: WorkspaceState, chosen: string[]): Promise<void> => {
+      const before = snapshot(from);
+      for (const tab of from.workspace!.tabs) if (chosen.includes(tab.id) && active.has(tab.id)) tab.tree.sharedIds = true;
+      await write({ revision: from.revision + 1, workspace: from.workspace! }, before, false, new Set(chosen));
+    };
+    try { await attempt(state, ids); }
+    catch {
+      // One goal that can't be saved must not lock people out of all of them.
+      for (const id of ids) {
+        try { await attempt(await readState(), [id]); }
+        catch (error) {
+          skipIds.add(id);
+          console.error(`Could not save the task IDs of a goal: ${(error as Error).message}`);
+        }
+      }
+    }
+    return readState();
   }
 
   async function read(): Promise<WorkspaceSnapshot> {
     for (let attempt = 0; ; attempt++) {
       try {
         let state = await readState();
-        if (isOldLayout(state) || (await needsSharedIds(state)).length) state = await locked(async current => current);
+        if (isOldLayout(state) || (await goalsToNumber(state)).length) state = await locked(async current => current);
         return { revision: state.revision, workspace: state.workspace };
       } catch (error) {
         // A goal deleted or moved between reading the index and its file: read both again.
@@ -311,6 +346,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     return {
       revision: state.revision, index: state.index, legacy: Boolean(state.legacy),
       shared: new Set(tabs.filter(tab => tab.tree.sharedIds).map(tab => tab.id)),
+      lastNumbers: new Map(tabs.map(tab => [tab.id, lastNumberOf(tab.tree)])),
       ids: nodeIds(state.workspace), order: tabs.map(tab => tab.id),
       goals: new Map(tabs.map(tab => [tab.id, goalJson(tab)])),
     };
@@ -323,34 +359,48 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     if (!before.ids.size) return;
     const next = nodeIds(saved.workspace);
     if (!before.legacy && [...before.ids].every(id => next.has(id))) return;
-    const folder = join(dataDirectory, 'backups');
-    await mkdir(folder, { recursive: true, mode: 0o700 });
     const tabs = before.order.map(id => {
       // Every ID in before.order has its goal text in before.goals.
       const { tree }: { tree: GoalNode } = JSON.parse(before.goals.get(id)!);
       return { id, tree };
     });
+    await saveBackup(before.revision, JSON.stringify({ revision: before.revision, workspace: { tabs } }, null, 2) + '\n');
+  }
+
+  async function saveBackup(revision: number, json: string): Promise<void> {
+    const folder = join(dataDirectory, 'backups');
+    await mkdir(folder, { recursive: true, mode: 0o700 });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    await writeAtomic(join(folder, `workspace-${stamp}-r${before.revision}.json`),
-      JSON.stringify({ revision: before.revision, workspace: { tabs } }, null, 2) + '\n');
+    await writeAtomic(join(folder, `workspace-${stamp}-r${revision}.json`), json);
     const names = (await readdir(folder)).filter(name => /^workspace-.*\.json$/.test(name)).sort();
     await Promise.all(names.slice(0, -KEPT_BACKUPS).map(name => unlink(join(folder, name)).catch(() => {})));
   }
 
-  async function write(saved: SavedWorkspace, before: Before, archive = true): Promise<void> {
+  async function write(saved: SavedWorkspace, before: Before, archive = true, force = new Set<string>()): Promise<void> {
     if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, and task trees.');
     await attachments.externalize(saved.workspace);
-    // A stale browser save or undo must not switch a shared goal back to numbers.
-    for (const tab of saved.workspace.tabs) if (before.shared.has(tab.id)) tab.tree.sharedIds = true;
+    for (const { id, tree } of saved.workspace.tabs) {
+      // A stale browser save or undo must not make a shared goal private, or lose its IDs.
+      if (before.shared.has(id)) tree.sharedIds = true;
+      const old = before.goals.get(id);
+      if (old && !tree.code) adoptIds(tree, (JSON.parse(old) as Tab).tree);
+      keepLastNumber(tree, before.lastNumbers.get(id) ?? 0);
+    }
     assignShortIds(saved.workspace);
     const goals = saved.workspace.tabs.map(tab => ({ tab, json: goalJson(tab) }));
-    for (const { tab, json } of goals) {
+    // Older pages can list the same fields in another order.
+    const isSame = (id: string, json: string): boolean => {
+      const old = before.goals.get(id);
+      return !force.has(id) && old !== undefined && (old === json || isDeepStrictEqual(JSON.parse(old), JSON.parse(json)));
+    };
+    const changed = goals.filter(({ tab, json }) => !before.index || !isSame(tab.id, json));
+    for (const { tab, json } of changed) {
       if (Buffer.byteLength(json) > MAX_BYTES) throw new Error(`Goal "${tab.tree.title.slice(0, 80)}" exceeds 5 MB. Remove an attachment or split the goal.`);
     }
     const sameOrder = before.index && JSON.stringify(goals.map(({ tab }) => tab.id)) === JSON.stringify(before.order);
-    // Nothing changed. A page from before shared IDs sends its own numbers on every check, and
+    // Nothing changed. A page from an earlier Goaal sends its own IDs on every check, and
     // must not make a new revision each time.
-    if (sameOrder && goals.every(({ tab, json }) => before.goals.get(tab.id) === json)) {
+    if (sameOrder && !changed.length) {
       saved.revision = before.revision;
       return cleanUp(saved.workspace);
     }
@@ -359,7 +409,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     const revision = saved.revision;
     const meta = new Map((before.index?.goals || []).map(goal => [goal.id, goal]));
     const order = goals.map(({ tab }) => tab.id);
-    const changed = goals.filter(({ tab, json }) => !before.index || before.goals.get(tab.id) !== json);
+    const changedIds = new Set(changed.map(({ tab }) => tab.id));
     const deleted: Record<string, number> = { ...(before.index?.deleted || {}) };
     for (const id of before.order) if (!order.includes(id)) deleted[id] = revision;
     for (const id of order) delete deleted[id];
@@ -369,9 +419,9 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
       version: LAYOUT_VERSION,
       revision,
       orderChanged: sameOrder ? before.index!.orderChanged : revision,
-      goals: goals.map(({ tab, json }) => {
+      goals: goals.map(({ tab }) => {
         const previous = meta.get(tab.id);
-        const isChanged = !previous || before.goals.get(tab.id) !== json;
+        const isChanged = !previous || changedIds.has(tab.id);
         return { id: tab.id, changed: isChanged ? revision : previous.changed, created: previous ? previous.created : revision };
       }),
       deleted: Object.fromEntries(recentDeletions),
@@ -412,18 +462,8 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
         // Broken chats must not lock people out of their goals; opening the chats reports it.
         await moveChats(state, backup).catch(error => console.error((error as Error).message));
       }
-      for (const { id } of await needsSharedIds(state)) {
-        const workspace = state.workspace!;
-        const before = snapshot(state);
-        workspace.tabs.find(tab => tab.id === id)!.tree.sharedIds = true;
-        // One goal that can't be upgraded must not lock people out of all of them.
-        try { await write({ revision: state.revision + 1, workspace }, before, false); }
-        catch (error) {
-          keepNumbers.add(id);
-          console.error(`Could not give a shared goal its shared IDs: ${(error as Error).message}`);
-        }
-        state = await readState();
-      }
+      const ids = await goalsToNumber(state);
+      if (ids.length) state = await saveIds(state, ids);
       return await action(state, snapshot(state));
     } finally { await release(); }
   }
@@ -459,10 +499,12 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     const other = workspace.tabs.filter(tab => tab.id !== id);
     const restored = { tabs: [...other, archived] };
     if (!validWorkspace(restored)) throw new Error('This version conflicts with the current workspace.');
-    // Other goals keep their short IDs. Repair internal links only if a deleted
-    // task's number was reused while it was gone.
+    // Its tasks get the IDs they have now. A task that was deleted since gets its own back,
+    // unless another has it. Links follow the tasks they were written for.
     const original = structuredClone(archived);
-    if (workspace.tabs.find(tab => tab.id === id)?.tree.sharedIds) archived.tree.sharedIds = true;
+    const current = workspace.tabs.find(tab => tab.id === id)?.tree;
+    if (current) adoptIds(archived.tree, current);
+    if (current?.sharedIds) archived.tree.sharedIds = true;
     if (assignShortIds(restored)) {
       linksToInternalIds(archived.tree, { tabs: [original] });
       linksToShortIds(archived.tree, restored);

@@ -1,4 +1,6 @@
 import { apiFetch } from '../local-api.ts';
+import { personLabel } from '../task-people.ts';
+import { STATE_LABELS, taskStates, usesReview } from '../task-state.ts';
 import type { GoalNode, GoalPreview, GoalVersion } from '../types.ts';
 import { same } from './history.ts';
 
@@ -44,6 +46,7 @@ const files = (node: GoalNode): string => node.attachments?.map(file => file.nam
 export function goalChanges(current: GoalNode, earlier: GoalNode): GoalChange[] {
     const before = new Map(treeRows(current).map(row => [row.node.id, row]));
     const after = new Map(treeRows(earlier).map(row => [row.node.id, row]));
+    const [statesNow, statesThen] = [taskStates(current), taskStates(earlier)];
     const changes: GoalChange[] = [];
     // Ignore shifts caused only by inserting/removing siblings.
     function siblingRanks(rows: Map<string, Row>, other: Map<string, Row>) {
@@ -72,7 +75,10 @@ export function goalChanges(current: GoalNode, earlier: GoalNode): GoalChange[] 
         if (moved) details.push({ label: 'Location', before: location(source), after: location(target) });
         if (a.title !== b.title) details.push({ label: 'Title', before: a.title, after: b.title });
         if ((a.notes ?? '') !== (b.notes ?? '')) details.push({ label: 'Notes', before: a.notes || 'None', after: b.notes || 'None' });
-        if (!!a.completed !== !!b.completed) details.push({ label: 'Status', before: a.completed ? 'Done' : 'Open', after: b.completed ? 'Done' : 'Open' });
+        const [now, then] = [statesNow.get(id)!, statesThen.get(id)!];
+        if (now !== then) details.push({ label: 'Status', before: STATE_LABELS[now], after: STATE_LABELS[then] });
+        if (usesReview(a) !== usesReview(b)) details.push({ label: 'Allow Review', before: usesReview(a) ? 'On' : 'Off', after: usesReview(b) ? 'On' : 'Off' });
+        if (a.assignee !== b.assignee) details.push({ label: 'Assigned to', before: a.assignee ? personLabel(a.assignee) : 'Nobody', after: b.assignee ? personLabel(b.assignee) : 'Nobody' });
         if ((a.deadline ?? null) !== (b.deadline ?? null)) details.push({ label: 'Deadline', before: a.deadline || 'None', after: b.deadline || 'None' });
         if (!same(a.attachments ?? [], b.attachments ?? [])) details.push({ label: 'Files', before: files(a), after: files(b) });
         if (!!a.collapsed !== !!b.collapsed) details.push({ label: 'Branch', before: a.collapsed ? 'Closed' : 'Open', after: b.collapsed ? 'Closed' : 'Open' });

@@ -9,9 +9,9 @@ test('copies a task ID from its card and full details from its dropdown', async 
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Copy me please"'));
   const card = page.locator('[data-node-card]', { hasText: 'Copy me please' });
   const nodeId = await card.getAttribute('data-node-card');
-  const chip = card.locator('button[data-copy-text^="id_"]');
+  const chip = card.locator('button[data-copy-text^="gl_"]');
   const shortId = await chip.getAttribute('data-copy-text');
-  expect(shortId).toMatch(/^id_\d+$/);
+  expect(shortId).toMatch(/^gl_[a-z]{3}\d*$/);
 
   await chip.click();
   await expect(page.locator('#toast')).toHaveText(`${shortId} copied`);

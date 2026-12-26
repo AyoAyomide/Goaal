@@ -11,14 +11,14 @@
         "call": "goaal_chat_get_thread",
         "why": "Read the request, acceptance criteria, messages and revision.",
         "args": {
-          "taskId": "id_12"
+          "taskId": "gl_kfm12"
         }
       },
       {
         "call": "goaal_chat_join",
         "why": "Optional: talk in the chat without owning the task.",
         "args": {
-          "taskId": "id_12",
+          "taskId": "gl_kfm12",
           "providerHandle": "claude",
           "agentName": "max"
         }
@@ -27,7 +27,7 @@
         "call": "goaal_chat_claim_task",
         "why": "Own the task. Keep the returned agentId and thread.lease.id.",
         "args": {
-          "taskId": "id_12",
+          "taskId": "gl_kfm12",
           "expectedRevision": 1,
           "providerHandle": "claude",
           "agentName": "max",
@@ -38,7 +38,7 @@
         "call": "goaal_chat_append_message",
         "why": "Post progress. It answers the user's request, so replyTo is the request's id: thread.messages[0].id from goaal_chat_get_thread. No lease or revision needed.",
         "args": {
-          "taskId": "id_12",
+          "taskId": "gl_kfm12",
           "authorKind": "agent",
           "authorId": "<agentId>",
           "clientRequestId": "max-progress-1",
@@ -51,7 +51,7 @@
         "call": "goaal_chat_save_checkpoint",
         "why": "Save progress and an exact next step. Renew the claim every 30 seconds with goaal_chat_renew_claim.",
         "args": {
-          "taskId": "id_12",
+          "taskId": "gl_kfm12",
           "expectedRevision": 2,
           "agentId": "<agentId>",
           "leaseId": "<leaseId>",
@@ -81,7 +81,7 @@
         "call": "goaal_chat_complete_task",
         "why": "Finish with no next step and a passed check for every acceptance criterion. Name each check with the exact text of its criterion.",
         "args": {
-          "taskId": "id_12",
+          "taskId": "gl_kfm12",
           "expectedRevision": 3,
           "agentId": "<agentId>",
           "leaseId": "<leaseId>",
@@ -141,7 +141,7 @@
   },
   "identityAndOrder": [
     "Generate stable UUID-based thread, message, lease, and operation IDs. Never use a title as an ID.",
-    "Use full Goaal goal tab IDs and task node IDs. Private numbers such as id_12 are local. Shared IDs such as G7K2-4NX81P9J3M are the same for all members.",
+    "Use full Goaal goal tab IDs and task node IDs. Short IDs such as gl_kfm12 (goal gl_kfm, task 12) work too and are the same for all members. One that fits two tasks is refused with the choices.",
     "Every agent identifies itself with the agentTemplate. Goaal builds a unique agent ID from it when you join or claim; never invent one.",
     "The server assigns increasing message.sequence values within each thread and UTC ISO timestamps. Sequence, not timestamp, decides message order.",
     "Keep message IDs unique within a goal. The request.messageId must reference the user request that authorized the task.",
@@ -196,12 +196,28 @@
     "trust": "Goaal is a local, trusted-user app without accounts. Author/user IDs are labels, not authenticated identities. Leases coordinate chat writes; they do not sandbox agents or prevent changes through other tools.",
     "lostResponse": "If a mutation response is lost, read the thread to recover its actual status and current lease. Message retries with the same clientRequestId and identical content are deduplicated without another write."
   },
+  "assignment": {
+    "meaning": "A task's assignee is the one person or agent who should do it: agent:<provider>:<name>, such as agent:claude:max, or person:<name>. No assignee means any agent may take it.",
+    "claiming": "Only the assigned agent can claim an assigned task. The provider and name must match; the session does not matter. A task assigned to a person cannot be claimed by any agent.",
+    "changing": "Assign or reassign (assign_task) only when your user asks. Never reassign a task to get past a refused claim.",
+    "handoff": "The assignee wins over nextAgent. To hand the task to another agent, ask your user to reassign it first.",
+    "noAutoStart": "An assignment is a signal to look, not permission to act. goaal_chat_inbox lists assignedTasks without a chat: ask your user before you work on one.",
+    "sharedGoals": "member/<member-id>/ in front means the person or agent belongs to another member. An assignment by another member never starts an agent here.",
+    "workers": "claim_task and complete_task note your provider and name on the task. For work done without a chat, pass by to toggle_task. Names are labels, not proof."
+  },
+  "review": {
+    "meaning": "Optional, set per goal, and off by default. get_goal_map returns reviewStep: true and a note when it is on. Tasks are then open, review (finished, waiting for the user) or complete.",
+    "finishing": "complete_task moves the task to Review by itself, and so does ticking its last checkbox. For work done without a chat, call set_task_state with state review and by. Complete a task only when your user asks.",
+    "sentBack": "When the user sends a task back, it is open again and its finished chat is ready. checkpoint.nextStep says what they want changed; if it points to the notes, read them. Claim the task again to continue.",
+    "changing": "Turn the review step on or off (set_review_step) only when your user asks.",
+    "inbox": "Tasks in Review are left out of goaal_chat_inbox. They wait for the user, not for an agent."
+  },
   "states": {
     "ready": "Authorized work is waiting for an agent; no owner.",
     "in_progress": "An agent holds a lease. If it expires, reconcile the old work before reclaiming.",
     "blocked": "The checkpoint names what is missing and who or what can resolve it; no owner.",
     "paused": "The user asked to pause. Only a user resume request returns it to ready.",
-    "done": "Acceptance criteria are verified, evidence is recorded, and no next step remains.",
+    "done": "Acceptance criteria are verified, evidence is recorded, and no next step remains. In a goal with a review step, the user can send it back with resume_task, which makes it ready again.",
     "cancelled": "The user cancelled the task. Preserve its history and do not resume automatically."
   },
   "checkpointRules": [
@@ -224,7 +240,7 @@
         "get_goal_map"
       ]
     },
-    "taskCompletion": "Completing a chat records verified work and releases ownership. It does not change goal.json task completion flags. To mark the Goaal task complete separately, use task toggle --done / toggle_task only after verifying all descendants and checklists; that command completes descendants too.",
+    "taskCompletion": "Completing a chat records verified work and releases ownership. In a goal with a review step it moves the task to Review, and the user completes it. In other goals it does not change goal.json task completion flags. To mark the Goaal task complete separately, use task toggle --done / toggle_task only after verifying all descendants and checklists; that command completes descendants too.",
     "missingTask": "Keep the conversation if its task is deleted. Flag the missing link instead of dropping messages or attaching it to a different task.",
     "webPreview": "The current web preview keeps its goal/task UI. The chat button on each goal opens its history, read-only. The tick stream reports chat writes."
   },

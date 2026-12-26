@@ -35,8 +35,8 @@ test('the CLI edits notes and checkbox progress rolls up to the goal', async t =
   const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
   const cli = async (...args: string[]) => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout);
 
-  await cli('goal', 'create', 'Notes goal', '--template', 'blank');
-  const task = (await cli('task', 'add', 'Leaf task', '--tab', 'id_1')).added.shortId;
+  const { tabId } = await cli('goal', 'create', 'Notes goal', '--template', 'blank');
+  const task = (await cli('task', 'add', 'Leaf task', '--tab', tabId)).added.shortId;
   await cli('task', 'note', 'add', task, 'Context sentence');
   await cli('task', 'note', 'add', task, 'First step', '--check');
   const added = await cli('task', 'note', 'add', task, 'Second step', '--check');

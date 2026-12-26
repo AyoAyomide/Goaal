@@ -2,8 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { resolveNodeId } from '../../app/src/short-ids.ts';
-import { FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
+import { callGoalTool, FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
+import type { GoalToolResult } from './goal-tools.ts';
+import { measure, setTaskState, settleReview, usesReview } from '../../app/src/task-state.ts';
+import type { TaskState } from '../../app/src/task-state.ts';
 import { AGENT_NAME_PATTERN, agentSessionId, MEMBER_PREFIX, parseAgentId, parseMemberAuthor, PROVIDER_PATTERN } from '../../app/src/agent-identity.ts';
+import { parsePerson, personLabel, personRef, recordWorker, samePerson } from '../../app/src/task-people.ts';
 import { fromRoot } from './paths.ts';
 import { identifier, isTerminal, text, statusSchema, contextSchema, checkpointInput } from './chat-schema.ts';
 import type { ChatMessage, ChatThread, CheckpointInput } from './chat-schema.ts';
@@ -50,7 +54,7 @@ export const CHAT_TOOLS = {
     clientRequestId: identifier, body: text, type: z.enum(['progress', 'decision', 'question', 'answer', 'error']).default('progress'),
     replyTo: identifier.nullable().default(null).describe('The id of the message this post answers, from goaal_chat_get_thread. Null for a new topic.'), agentId: identifier.optional(), leaseId: identifier.optional().describe('Not needed; ignored.'),
   }),
-  goaal_chat_claim_task: definition('Start or resume an authorized ready task, or recover an expired claim. Identify yourself with providerHandle and agentName; use the returned agentId and thread.lease.id in every later call. If you joined this chat first, also pass that agentId to keep it. Returns all messages and the last handoff. Renew every 30 seconds with goaal_chat_renew_claim. Refused when the task needs a skill you did not list. Does not launch an agent process.', {
+  goaal_chat_claim_task: definition('Start or resume an authorized ready task, or recover an expired claim. Identify yourself with providerHandle and agentName; use the returned agentId and thread.lease.id in every later call. If you joined this chat first, also pass that agentId to keep it. Returns all messages and the last handoff. Renew every 30 seconds with goaal_chat_renew_claim. Refused when the task needs a skill you did not list, or is assigned to someone else. Does not launch an agent process.', {
     ...reference, ...revision, ...identity, agentId: agentId.optional(), skills: skillsInput.optional(),
   }),
   goaal_chat_renew_claim: definition('Keep your claim: renew your lease for 120 seconds. On a revision conflict, call goaal_chat_get_thread and retry.', owner),
@@ -61,12 +65,12 @@ export const CHAT_TOOLS = {
     ...owner, checkpoint: checkpointInput, status: z.enum(['ready', 'blocked']).default('ready'),
     context: contextSchema.omit({ dataDirectory: true }).optional(),
     needs: needsInput.optional().describe('Skills the next step needs. Leave out to keep the current ones; pass [] to clear them.'),
-    nextAgent: nextAgent.optional().describe(`Name of the agent who should take the next step, such as max. For the first ${ON_CALL_LIMITS.nextAgentWaitMinutes} minutes only they are offered the task in their inbox; then any agent with the needed skills is.`),
+    nextAgent: nextAgent.optional().describe(`Name of the agent who should take the next step, such as max. For the first ${ON_CALL_LIMITS.nextAgentWaitMinutes} minutes only they are offered the task in their inbox; then any agent with the needed skills is. A task assigned to one agent stays theirs: ask your user to reassign it first.`),
   }),
   goaal_chat_pause_task: definition('Pause a task because the user asked. Revokes any agent lease.', user),
-  goaal_chat_resume_task: definition('Unpause or unblock a task because the user asked. Also records the user\'s OK to work on a task that another member of a shared goal started: only call it after your own user says yes. Sets it to ready; an agent must then claim it.', user),
+  goaal_chat_resume_task: definition('Unpause or unblock a task because the user asked. Also records the user\'s OK to work on a task that another member of a shared goal started: only call it after your own user says yes. In a goal with a review step it also reopens a finished task that the user sends back: put what to change in reason. Sets it to ready; an agent must then claim it.', user),
   goaal_chat_cancel_task: definition('Cancel a task because the user asked. Revokes any agent lease and keeps the history.', user, false, true),
-  goaal_chat_complete_task: definition('Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. Does not tick the task in its goal: use toggle_task for that.', {
+  goaal_chat_complete_task: definition('Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. In a goal with a review step the task moves to Review, and only your user completes it. In other goals this does not tick the task: use toggle_task for that.', {
     ...owner, checkpoint: checkpointInput,
   }),
   goaal_chat_set_skills: definition('Update the skills you listed when you joined, claimed or went on call. List only skills you can use in this session.', {
@@ -95,7 +99,7 @@ type AllKeys<U> = U extends unknown ? keyof U : never;
 type MergedArgs<U> = { [K in AllKeys<U>]?: U extends unknown ? (K extends keyof U ? U[K] : never) : never };
 // Every field any chat tool accepts; each tool's schema decides which are present.
 type ChatArgs = MergedArgs<Exclude<ChatToolInput<ChatToolName>, Record<string, never>>>;
-type TaskLookup = { exists: true; goalId: string; node: GoalNode } | { exists: false };
+type TaskLookup = { exists: true; goalId: string; root: GoalNode; node: GoalNode } | { exists: false };
 interface NewMessage {
   author: ChatMessage['author'];
   type: ChatMessage['type'];
@@ -114,7 +118,7 @@ function findTask(workspace: Workspace | null, id: string): TaskLookup {
   }
   for (const goal of workspace?.tabs || []) {
     const node = find(goal.tree);
-    if (node) return { exists: true, goalId: goal.id, node };
+    if (node) return { exists: true, goalId: goal.id, root: goal.tree, node };
   }
   return { exists: false };
 }
@@ -137,6 +141,63 @@ function sharedView(thread: ChatThread, shared: SharedChats) {
     status, statusSetBy: by ? memberOf(shared, by) : null, startedBy: starter ? memberOf(shared, starter) : null, needsUserOk,
     note: needsUserOk ? `${NEEDS_OK} ${MEMBER_NOTE}` : MEMBER_NOTE,
   };
+}
+
+// A task that is assigned can only be worked on by its assignee.
+function requireAssignee(node: GoalNode, ref: string): void {
+  if (!node.assignee || samePerson(node.assignee, ref)) return;
+  const member = parsePerson(node.assignee)?.memberId ? ', of another member of this shared goal' : '';
+  throw new Error(`This task is assigned to ${personLabel(node.assignee)}${member}. Leave it to them. If your user wants you to do it, ask them to reassign it (assign_task, or goaal task assign in the CLI).`);
+}
+
+// Notes on the task itself who works on it and, in a goal with a review step, moves it: to Review when
+// its chat is finished, to Open when the user sends it back. It runs once the chat is saved, so the
+// goal and the chat are never locked together, and a failure here does not undo what the chat says.
+async function saveTask(repository: ChatRepository, taskId: string, { worker, finished = false, reopened = false }: { worker?: string; finished?: boolean; reopened?: boolean }): Promise<{ taskState?: TaskState; taskNotSaved?: string }> {
+  try {
+    return await repository.workspace.update(workspace => {
+      const task = findTask(workspace, taskId);
+      if (!task.exists) throw new Error('The task was deleted.');
+      const { root, node } = task;
+      if (worker) recordWorker(node, worker, new Date(repository.now()).toISOString(), finished);
+      if (!usesReview(root)) return {};
+      const stateNow = (): TaskState => measure(node, true).state;
+      if (finished && stateNow() === 'open') setTaskState(root, node, 'review');
+      if (reopened && stateNow() !== 'open') setTaskState(root, node, 'open');
+      settleReview(root);
+      return finished || reopened ? { taskState: stateNow() } : {};
+    });
+  } catch (error) { return { taskNotSaved: (error as Error).message }; }
+}
+
+// Makes a finished chat ready again, with what the user wants changed as its next step.
+function reopen(thread: ChatThread, userId: string, reason: string, time: string): ChatMessage {
+  thread.status = 'ready';
+  thread.checkpoint.nextStep = `The user sent this back: ${reason}`;
+  return append(thread, { author: { kind: 'user', id: userId }, type: 'decision', body: `ready: ${reason}`, clientRequestId: statusChangeId() }, time);
+}
+
+export const SENT_BACK = 'Sent back from Review. Read the task\'s notes for what to change.';
+
+// Reopens the chat of a task the user sent back, if an agent of this computer finished it. A chat
+// that another member's agent finished stays as it is: only that member may start their agents.
+export async function reopenChat(repository: ChatRepository, goalId: string, taskId: string, reason = SENT_BACK): Promise<boolean> {
+  return repository.change(goalId, async threads => {
+    const thread = threads.find(item => item.taskId === taskId);
+    if (thread?.status !== 'done') return false;
+    reopen(thread, 'user', reason, new Date(repository.now()).toISOString());
+    thread.revision++;
+    return true;
+  });
+}
+
+// Runs a goal tool. Sending a task back from Review also reopens its chat.
+export async function callGoalToolWithChats(repository: ChatRepository, name: string, args: Record<string, unknown> = {}): Promise<GoalToolResult & { chatReopened?: boolean; chatNotReopened?: string }> {
+  const result = await callGoalTool(repository.workspace, name, args);
+  if (!('sentBack' in result) || !result.sentBack) return result;
+  try {
+    return { ...result, chatReopened: await reopenChat(repository, result.tabId, result.nodeId, typeof args.reason === 'string' && args.reason.trim() ? args.reason.trim() : undefined) };
+  } catch (error) { return { ...result, chatNotReopened: (error as Error).message }; }
 }
 
 async function view(repository: ChatRepository, thread: ChatThread, team: Team, shared: SharedChats) {
@@ -266,7 +327,7 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
 
   const place = await repository.find(args.taskId!);
   if (place.deleted) throw new Error('This goal was deleted. Its chats are kept in the deleted folder but can no longer be changed.');
-  return repository.change(place.goalId, async (threads, _earlier, team, shared) => {
+  const result = await repository.change(place.goalId, async (threads, _earlier, team, shared): Promise<Record<string, unknown>> => {
     const thread = threads.find(item => item.taskId === place.taskId);
     if (!thread) throw new Error('This chat is no longer in its goal. Read the chats again.');
     // Taken under the lock, so message times follow their order.
@@ -312,6 +373,7 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
       const other = statusView(thread, shared);
       if (!other.open) throw new Error(`Another member set this task to ${other.status}. Read the chat. If your user still wants it done here, call goaal_chat_resume_task first.`);
       if (!current.claimable) throw new Error(`Task cannot be claimed: ${thread.status}${thread.lease ? `, owned by ${thread.lease.agentId}` : ''}. Call goaal_chat_get_thread to see its messages and status.`);
+      requireAssignee(current.task.node, personRef({ kind: 'agent', provider: args.providerHandle!, name: args.agentName! }));
       const said = args.skills ? splitSkills(args.skills) : null;
       const known = args.agentId ? agentSkills(team, args.agentId) : null;
       if (args.agentId) {
@@ -332,6 +394,12 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
       thread.lease = { id: `lease_${randomUUID()}`, agentId, heartbeatAt: time, expiresAt: new Date(now + CLAIM_SECONDS * 1000).toISOString() };
       message = append(thread, { author: { kind: 'agent', id: agentId }, type: 'progress', body: current.leaseExpired ? RECOVERED : CLAIMED }, time);
     } else if (['goaal_chat_pause_task', 'goaal_chat_resume_task', 'goaal_chat_cancel_task'].includes(name)) {
+      const task = findTask((await repository.workspace.read()).workspace, thread.taskId);
+      if (name === 'goaal_chat_resume_task' && thread.status === 'done' && task.exists && usesReview(task.root)) {
+        message = reopen(thread, args.userId!, args.reason!, time);
+        thread.revision++;
+        return { ...await view(repository, thread, team, shared), message, reopened: true };
+      }
       if (isTerminal(thread.status)) throw new Error(`Cannot change a ${thread.status} task.`);
       if (name === 'goaal_chat_resume_task' && !['blocked', 'paused'].includes(thread.status) && statusView(thread, shared).open) throw new Error('Only paused or blocked tasks can be returned to ready. Use claim to start ready work.');
       thread.status = name === 'goaal_chat_pause_task' ? 'paused' : name === 'goaal_chat_cancel_task' ? 'cancelled' : 'ready';
@@ -359,6 +427,11 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
       if (name === 'goaal_chat_release_task') {
         const needs = args.needs ? [...new Set(args.needs)] : taskNeeds(team, thread.taskId)?.needs ?? [];
         const next = args.nextAgent?.replace(/^@/, '') ?? null;
+        const task = findTask((await repository.workspace.read()).workspace, thread.taskId);
+        const assignee = task.exists ? task.node.assignee : undefined;
+        if (next && assignee && parsePerson(assignee)?.name.toLowerCase() !== next.toLowerCase()) {
+          throw new Error(`This task is assigned to ${personLabel(assignee)}, so it cannot go to ${next}. Ask your user to reassign it (assign_task) first, or hand off without nextAgent.`);
+        }
         setTaskNeeds(team, thread.taskId, needs, next, time);
         note = [next ? `Next: @${next}.` : '', needs.length ? `Needs: ${needs.join(', ')}.` : ''].filter(Boolean).join(' ');
       }
@@ -372,4 +445,11 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
     thread.revision++;
     return { ...(agentId ? { agentId } : {}), ...await view(repository, thread, team, shared), message };
   });
+  if (result.reopened) return { ...result, ...await saveTask(repository, place.taskId, { reopened: true }) };
+  if (name !== 'goaal_chat_claim_task' && name !== 'goaal_chat_complete_task') return result;
+  // Agent IDs from before names and providers say nothing about who it is.
+  const worker = parseAgentId(String(result.agentId ?? args.agentId));
+  return { ...result, ...await saveTask(repository, place.taskId, {
+    ...(worker ? { worker: personRef({ kind: 'agent', ...worker }) } : {}), finished: name === 'goaal_chat_complete_task',
+  }) };
 }

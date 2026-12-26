@@ -2,10 +2,11 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
-import { CheckCircle2, Circle, History, RotateCcw } from '@lucide/vue';
+import { CheckCircle2, Circle, Eye, History, RotateCcw } from '@lucide/vue';
 import { activeTab, closeDialog, flushGoalChanges, requestConfirm, restoreGoal } from '../../app/store.ts';
 import { activeShare } from '../../app/sharing.ts';
 import { goalChanges, loadHistory, treeRows } from '../../app/goal-history.ts';
+import { taskStates } from '../../task-state.ts';
 import type { GoalPreview, GoalVersion } from '../../types.ts';
 
 const versions = shallowRef<GoalVersion[]>([]);
@@ -16,6 +17,7 @@ const saving = ref(false);
 const error = ref('');
 const showTree = ref(false);
 const rows = computed(() => preview.value ? treeRows(preview.value.tree) : []);
+const states = computed(() => preview.value ? taskStates(preview.value.tree) : new Map());
 const changes = computed(() => preview.value ? goalChanges(activeTab.value.tree, preview.value.tree) : []);
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
@@ -127,7 +129,8 @@ function confirmRestore(): void {
           </div>
           <div v-if="showTree" class="overflow-auto p-4 space-y-2">
             <div v-for="row in rows" :key="row.node.id" class="flex items-start gap-2" :style="{ marginLeft: Math.min(row.depth, 10) * 14 + 'px' }">
-              <CheckCircle2 v-if="row.node.completed" aria-label="Done" class="w-4 h-4 shrink-0 text-emerald-600" />
+              <CheckCircle2 v-if="states.get(row.node.id) === 'complete'" aria-label="Done" class="w-4 h-4 shrink-0 text-emerald-600" />
+              <Eye v-else-if="states.get(row.node.id) === 'review'" aria-label="In review" class="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <Circle v-else aria-label="Open" class="w-4 h-4 shrink-0 text-slate-400" />
               <div class="min-w-0 break-words">
                 <div :class="{ 'font-semibold': !row.depth || row.node.children?.length }">{{ row.node.title }}</div>

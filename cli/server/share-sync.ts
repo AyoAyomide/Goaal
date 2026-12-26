@@ -11,8 +11,9 @@ import type { MemberProfile } from '../../app/src/member-profile.ts';
 import { mergeWorkspace } from '../../app/src/workspace-sync.ts';
 import { validWorkspace } from './workspace-repository.ts';
 import type { createWorkspaceRepository } from './workspace-repository.ts';
-import { assignShortIds } from '../../app/src/short-ids.ts';
+import { adoptIds, assignShortIds, cleanWireIds, rememberIds } from '../../app/src/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../../app/src/task-links.ts';
+import { cleanWirePeople, peopleFromWire, peopleToWire } from '../../app/src/task-people.ts';
 import type { GoalNode, Workspace } from '../../app/src/types.ts';
 import type { EncryptedPayload } from './share-crypto.ts';
 import { createSettings } from './settings.ts';
@@ -23,6 +24,7 @@ import type { ChatMember, WireChats } from './chat-shared.ts';
 import { decryptGoal, decryptMember, deriveRoomAuth, encryptGoal, encryptName, generateKey, generateMemberId, makeCode, parseInvite, relayUrl, roomVerifier } from './share-crypto.ts';
 
 const KEPT_NOTICES = 20;
+const KEPT_MEMBERSHIPS = 200;
 // The hosted relay new shares use when no other relay is set: the Cloudflare relay in
 // relay/worker. Share codes for shares on this relay leave the relay out, so never change
 // this address: that would break those codes (not the shares).
@@ -57,6 +59,8 @@ export interface ShareEntry {
   chatsSent?: string;
   // Set when older messages did not fit.
   chatsTrimmed?: boolean;
+  // Members only: the IDs you had here before you left and joined again. Tasks may still name them.
+  pastIds?: string[];
   lastSyncAt?: string;
   error?: string;
 }
@@ -74,6 +78,8 @@ export interface ShareState {
   relay?: string | null;
   shares: ShareEntry[];
   notices: ShareNotice[];
+  // Your member IDs in shares you are no longer in.
+  past: { shareId: string; memberId: string }[];
 }
 
 // The `data` of a relay reply ({ code, data, success }); which fields are set depends on the action.
@@ -160,17 +166,19 @@ const errorCode = (error: unknown): unknown => (isObject(error) ? error.code : u
 const REMOVED_NOTICE = 'The host removed you from this goal. Your copy is kept.';
 const wasRemoved = (reply: RelayReply): boolean => reply.status === 403 && typeof reply.data.errors === 'string' && /removed/.test(reply.data.errors);
 
-// Never trust display IDs from a peer or reveal old local numbers.
+// What is worked out on each computer. cleanWireIds() checks the parts of an ID that do travel.
 function strip<T>(tree: T): T {
   return JSON.parse(JSON.stringify(tree), (key, value) => key === 'shortId' || key === 'localId' || key === 'sharedIds' || key.startsWith('_') ? undefined : value);
 }
 
 // Keep the wire format compatible with older clients.
-const outgoing = (tree: GoalNode, workspace: Workspace): GoalNode => linksToInternalIds(strip(tree), workspace);
+const outgoing = (tree: GoalNode, workspace: Workspace, me: string): GoalNode => peopleToWire(cleanWireIds(linksToInternalIds(strip(tree), workspace)), me);
 
-function localize(tree: GoalNode, workspace: Workspace): void {
+function localize(tree: GoalNode, workspace: Workspace, entry: ShareEntry, before?: GoalNode): void {
+  peopleFromWire(tree, entry.memberId, entry.pastIds);
   tree.sharedIds = true;
   assignShortIds(workspace);
+  if (before) rememberIds(tree, before);
   linksToShortIds(tree, workspace);
 }
 
@@ -181,13 +189,15 @@ function canonical(value: unknown): string {
 }
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
-function withLocalIds(tree: GoalNode, local: GoalNode): GoalNode {
-  const known = new Map<string, string>();
-  const collect = (node: GoalNode): void => { if (node.localId) known.set(node.id, node.localId); (node.children || []).forEach(collect); };
-  collect(local);
-  const apply = (node: GoalNode): void => { if (known.has(node.id)) node.localId = known.get(node.id); (node.children || []).forEach(apply); };
-  apply(tree);
-  return tree;
+// The goals that are shared now. `sharedIds` on a goal stays set after sharing ends.
+export async function sharedGoals(directory: string): Promise<Set<string>> {
+  try {
+    const { shares } = JSON.parse(await readFile(join(directory, 'shares.json'), 'utf8')) as Partial<ShareState>;
+    return new Set((shares ?? []).map(entry => entry.tabId));
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return new Set();
+    throw error;
+  }
 }
 
 export function createShares(repository: ShareRepository, { fetch: request = globalThis.fetch, name: nameSetting, defaultRelay = DEFAULT_RELAY_URL }: ShareOptions = {}) {
@@ -211,9 +221,10 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
       const field = (key: string): unknown => (state as Record<string, unknown>)[key];
       const shares = field('shares');
       const notices = field('notices');
-      return { relay: (field('relay') as string | null) || null, shares: Array.isArray(shares) ? shares : [], notices: Array.isArray(notices) ? notices : [] };
+      const past = field('past');
+      return { relay: (field('relay') as string | null) || null, shares: Array.isArray(shares) ? shares : [], notices: Array.isArray(notices) ? notices : [], past: Array.isArray(past) ? past : [] };
     } catch (error) {
-      if (errorCode(error) === 'ENOENT') return { relay: null, shares: [], notices: [] };
+      if (errorCode(error) === 'ENOENT') return { relay: null, shares: [], notices: [], past: [] };
       throw new Error(`Could not read ${file}: ${errorMessage(error)}`);
     }
   }
@@ -353,17 +364,20 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
   async function fromPayload(entry: Pick<ShareEntry, 'key' | 'shareId'>, payload: EncryptedPayload): Promise<{ tree: GoalNode; chats: WireChats | null }> {
     const value = await decryptGoal(entry.key, entry.shareId, payload);
     const shared = isObject(value) ? value : undefined;
-    const workspace: unknown = { tabs: [{ id: 'shared', tree: strip(shared?.tree) }] };
+    const tree = strip(shared?.tree);
+    cleanWirePeople(tree);
+    const workspace: unknown = { tabs: [{ id: 'shared', tree }] };
     if (shared?.format !== 'goaal-shared-goal' || !validWorkspace(workspace)) throw new Error('The shared goal from the relay is not valid.');
+    cleanWireIds(workspace.tabs[0].tree);
     await repository.attachments.externalize(workspace);
     return { tree: workspace.tabs[0].tree, chats: parseWire(shared.chats) };
   }
 
   // A goal, and the workspace it is in (task links are looked up across all goals).
-  async function findTab(tabId: string) {
+  async function findTab(tabId: string, me: string) {
     const { workspace } = await repository.read();
     const tab = workspace?.tabs.find(item => item.id === tabId);
-    return tab && workspace ? { tab, sent: () => outgoing(tab.tree, workspace) } : undefined;
+    return tab && workspace ? { tab, sent: () => outgoing(tab.tree, workspace, me) } : undefined;
   }
 
   // Writes a merged tree into the local goal, merging again with any edit made meanwhile.
@@ -373,11 +387,18 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
       await repository.update(workspace => {
         const tab = workspace.tabs.find(item => item.id === entry.tabId);
         if (!tab) throw NO_CHANGE;
-        const local = outgoing(tab.tree, workspace);
-        merged = mergeWorkspace(entry.base, local, remote) as GoalNode;
+        const local = outgoing(tab.tree, workspace, entry.memberId);
+        // A copy: a merge can return parts of `local` and `remote` themselves, which are read again below.
+        merged = structuredClone(mergeWorkspace(entry.base, local, remote) as GoalNode);
+        // IDs the others already have stay. A task added here with a number that is taken gets another.
+        adoptIds(merged, local);
+        adoptIds(merged, remote);
         if (same(merged, local)) throw NO_CHANGE;
-        tab.tree = withLocalIds(structuredClone(merged), tab.tree);
-        localize(tab.tree, workspace);
+        const before = tab.tree;
+        tab.tree = structuredClone(merged);
+        localize(tab.tree, workspace, entry, before);
+        // With the numbers that tasks just got here, so they are sent.
+        merged = outgoing(tab.tree, workspace, entry.memberId);
       });
     } catch (error) {
       if (error !== NO_CHANGE) throw error;
@@ -385,14 +406,22 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
     return merged;
   }
 
-  function end(state: ShareState, entry: ShareEntry, title: string, reason: string): void {
+  // Takes a share off the list. A member may join again with a new ID, so the old ones are kept.
+  function drop(state: ShareState, entry: ShareEntry): void {
     state.shares = state.shares.filter(item => item !== entry);
+    if (entry.role !== 'member') return;
+    const ids = [...entry.pastIds ?? [], entry.memberId].map(memberId => ({ shareId: entry.shareId, memberId }));
+    state.past = [...state.past.filter(item => item.shareId !== entry.shareId), ...ids].slice(-KEPT_MEMBERSHIPS);
+  }
+
+  function end(state: ShareState, entry: ShareEntry, title: string, reason: string): void {
+    drop(state, entry);
     state.notices = [...state.notices, { tabId: entry.tabId, title, reason, at: new Date().toISOString() }].slice(-KEPT_NOTICES);
   }
 
   // ifChanged: contact the relay only when the goal changed here since the last sync.
   async function syncEntry(state: ShareState, entry: ShareEntry, ifChanged = false): Promise<boolean> {
-    const found = await findTab(entry.tabId);
+    const found = await findTab(entry.tabId, entry.memberId);
     // A new name counts as a change, so it reaches the host soon.
     const name = entry.role === 'member' ? entry.profile?.name ?? await myName() : '';
     // Chat files that can't be read must not stop the goal from syncing.
@@ -408,7 +437,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
       // The goal was deleted here: the host's deletion stops sharing; a member leaves.
       if (entry.role === 'host') await relay(entry, 'stop', { shareId: entry.shareId }, { hostToken: entry.hostToken });
       else await relay(entry, 'leave', { shareId: entry.shareId, memberId: entry.memberId });
-      state.shares = state.shares.filter(item => item !== entry);
+      drop(state, entry);
       return true;
     }
     const { tab } = found;
@@ -479,7 +508,8 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
 
     async share(tabId: string, relayAddress?: string, { chats = true }: { chats?: boolean } = {}) {
       const shared = await withState(async state => {
-        const found = await findTab(tabId);
+        const memberId = generateMemberId();
+        const found = await findTab(tabId, memberId);
         if (!found) throw new Error(`Goal not found: ${tabId}`);
         const { tab } = found;
         const existing = state.shares.find(item => item.tabId === tabId);
@@ -490,7 +520,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
         const chosen = relayAddress || currentRelay(state);
         if (!chosen) throw new Error('No relay is set. Enter a relay address, or run goaal share relay <url>.');
         const address = relayUrl(chosen);
-        const entry: ShareEntry = { tabId, role: 'host', relay: address, shareId: generateMemberId() + generateMemberId().slice(0, 6), key: generateKey(), memberId: generateMemberId(), version: 0, base: found.sent(), chats };
+        const entry: ShareEntry = { tabId, role: 'host', relay: address, shareId: generateMemberId() + generateMemberId().slice(0, 6), key: generateKey(), memberId, version: 0, base: found.sent(), chats };
         const verifier = await roomVerifier(await proofFor(entry));
         const local = await localChats(entry);
         const created = await relay(entry, 'create', { shareId: entry.shareId, memberId: entry.memberId, verifier, payload: await toPayload(entry, entry.base!, local.wire) });
@@ -513,7 +543,8 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
         const already = state.shares.find(item => item.shareId === shareId);
         if (already) throw new Error('This goal is already shared with you. Open it from your goals.');
         // tabId is set once the goal is in the workspace.
-        const entry = { role: 'member', profile, relay: address, shareId, key, memberId: generateMemberId(), version: 0 } as ShareEntry;
+        const pastIds = state.past.filter(item => item.shareId === shareId).map(item => item.memberId);
+        const entry = { role: 'member', profile, relay: address, shareId, key, memberId: generateMemberId(), ...(pastIds.length ? { pastIds } : {}), version: 0 } as ShareEntry;
         const name = profile?.name ?? await myName();
         const got = await relay(entry, 'read', { shareId, memberId: entry.memberId, knownVersion: 0, ...await nameField(entry, name) });
         // Relays that check the proof answer a wrong key like a share that does not exist.
@@ -526,7 +557,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
           if (workspace.tabs.some(tab => tab.tree.id === tree.id)) throw new Error('You already have this goal in your workspace.');
           const tab = { id: entry.tabId, tree: structuredClone(tree) };
           workspace.tabs.push(tab);
-          localize(tab.tree, workspace);
+          localize(tab.tree, workspace, entry);
         });
         Object.assign(entry, { version: got.data.version, base: tree, sentName: name, lastSyncAt: new Date().toISOString() });
         // The goal is joined even if its chats can't be added.
@@ -563,7 +594,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
         const entry = state.shares.find(item => item.tabId === tabId);
         if (!entry) throw new Error('This goal is not shared.');
         await switchChats(state, entry, on);
-        return summary(entry, (await findTab(tabId))?.tab.tree.title ?? null);
+        return summary(entry, (await findTab(tabId, entry.memberId))?.tab.tree.title ?? null);
       });
     },
 
@@ -653,7 +684,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
         if (entry.role !== 'host') throw new Error('Only the person who shared this goal can stop sharing. Use leave instead.');
         const result = await relay(entry, 'stop', { shareId: entry.shareId }, { hostToken: entry.hostToken });
         if (result.status !== 200 && result.status !== 404) throw relayError(result.status, result.data);
-        state.shares = state.shares.filter(item => item !== entry);
+        drop(state, entry);
         return { tabId, stopped: true };
       });
     },
@@ -665,7 +696,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
         if (entry.role === 'host') throw new Error('You shared this goal. Use stop to end sharing for everyone.');
         const result = await relay(entry, 'leave', { shareId: entry.shareId, memberId: entry.memberId });
         if (result.status !== 200 && result.status !== 404) throw relayError(result.status, result.data);
-        state.shares = state.shares.filter(item => item !== entry);
+        drop(state, entry);
         return { tabId, left: true };
       });
     },

@@ -6,12 +6,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Dialog from 'primevue/dialog';
-import { Check, Search } from '@lucide/vue';
+import { Check, Eye, Search } from '@lucide/vue';
 import { revealNode, state } from '../../app/store.ts';
 import type { AppNode } from '../../app/model.ts';
 import { closeSearch, taskSearch } from '../../app/task-search.ts';
+import { personLabel } from '../../task-people.ts';
 import { searchTasks } from '../../search.ts';
 import type { SearchResult } from '../../search.ts';
+import { usesReview } from '../../task-state.ts';
 
 const query = ref('');
 const active = ref(0);
@@ -21,10 +23,10 @@ let returnFocus: HTMLElement | null = null;
 let picked = false;
 
 const results = computed<SearchResult[]>(() =>
-    searchTasks(state.workspace, query.value, { isDone: node => (node as AppNode)._progress === 100 }));
+    searchTasks(state.workspace, query.value, { stateOf: node => (node as AppNode)._state ?? 'open' }));
 const activeId = computed(() => (results.value.length ? `search-option-${active.value}` : undefined));
 const status = computed(() => {
-    if (!query.value.trim()) return 'Type words from a task, or its ID, like id_12 or G7K2-4NX81P9J3M.';
+    if (!query.value.trim()) return 'Type words from a task, its ID, like gl_kfm12, or @ and a name to see who it is assigned to.' + (state.workspace.tabs.some(tab => usesReview(tab.tree)) ? ' Type is:review for tasks waiting for you.' : '');
     const count = results.value.length;
     return count ? `${count} task${count === 1 ? '' : 's'} found.` : 'No tasks match.';
 });
@@ -154,12 +156,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
         <span class="min-w-0 flex-1">
           <span class="flex items-center gap-1.5">
             <Check v-if="result.completed" class="w-3.5 h-3.5 shrink-0 text-indigo-500" aria-label="Done" />
+            <Eye v-else-if="result.state === 'review'" class="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-label="In review" />
             <span class="truncate text-[13px] font-semibold text-slate-800 dark:text-neutral-100">{{ result.title }}</span>
           </span>
-          <span class="block truncate text-[11px] text-slate-500 dark:text-neutral-400">{{ place(result) }}</span>
+          <span class="block truncate text-[11px] text-slate-500 dark:text-neutral-400">{{ place(result) }}<template v-if="result.assignee"> · {{ personLabel(result.assignee) }}</template></span>
           <span v-if="result.snippet" class="block truncate text-[11px] text-slate-400 dark:text-neutral-500">{{ result.snippet }}</span>
         </span>
-        <span class="shrink-0 font-mono text-[11px] font-semibold text-slate-500 dark:text-neutral-400 bg-slate-100/80 dark:bg-neutral-800/80 rounded-md px-1.5 py-0.5">{{ result.shortId }}</span>
+        <span class="shrink-0 uppercase font-mono text-[11px] font-semibold text-slate-500 dark:text-neutral-400 bg-slate-100/80 dark:bg-neutral-800/80 rounded-md px-1.5 py-0.5">{{ result.shortId }}</span>
       </li>
     </ul>
   </Dialog>

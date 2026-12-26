@@ -16,7 +16,7 @@ import { callGoalTool } from '../../server/goal-tools.ts';
 import { createWorkspaceRepository } from '../../server/workspace-repository.ts';
 import { attachmentFormat, storedImage } from '../../../app/src/attachments.ts';
 import type { ChatMessage, ChatThread } from '../../server/chat-schema.ts';
-import type { GoalNode } from '../../../app/src/types.ts';
+import type { GoalNode, Tab } from '../../../app/src/types.ts';
 
 const exec = promisify(execFile);
 const cliPath = fileURLToPath(new URL('../../bin/goaal.ts', import.meta.url));
@@ -175,10 +175,16 @@ const snapshot = async (directory: string) => {
   return { workspace: await repository.workspace.read(), chats: await repository.readAll() };
 };
 
+function checkGoals(tabs: Tab[], goals: Tab[], name?: string) {
+  assert.deepEqual(tabs.map(({ tree: { shortId, code, formerIds, ...tree }, ...tab }) => ({ ...tab, tree: { ...tree, shortId: formerIds?.[0].id } })), goals, name);
+  for (const { tree } of tabs) assert.equal(tree.shortId, `gl_${tree.code}`);
+}
+
 async function checkMoved(directory: string, { goals, chats }: Awaited<ReturnType<typeof oldData>>) {
   const after = await snapshot(directory);
-  assert.equal(after.workspace.revision, 5);
-  assert.deepEqual(after.workspace.workspace!.tabs, goals);
+  // One more revision than before: the goals got their new IDs.
+  assert.equal(after.workspace.revision, 6);
+  checkGoals(after.workspace.workspace!.tabs, goals);
   assert.deepEqual(after.chats.map(chat => chat.messages), chats.threads.map(chat => chat.messages));
   assert.deepEqual(after.chats.map(chat => [chat.goalId, chat.deleted, chat.updatedAt]), [['tab_one', false, chats.threads[0].updatedAt], ['tab_gone', true, chats.threads[1].updatedAt]]);
   assert.deepEqual((await readdir(join(directory, 'goals'))).sort(), ['tab_one', 'tab_two']);
@@ -190,8 +196,9 @@ test('data from Goaal 1.0 moves into goal folders once, after a full backup that
   const { directory } = old;
   await createWorkspaceRepository(directory).read();
   await checkMoved(directory, old);
-  const backups = await readdir(join(directory, 'backups'));
-  assert.equal(backups.length, 1);
+  const all = await readdir(join(directory, 'backups'));
+  assert.equal(all.length, 2, 'one from before the move, one from before the new IDs');
+  const backups = all.filter(name => !name.startsWith('workspace-'));
 
   // The backup is the old data folder, complete.
   const backup = join(directory, 'backups', backups[0]);
@@ -201,7 +208,7 @@ test('data from Goaal 1.0 moves into goal folders once, after a full backup that
 
   // Nothing is left to do the next time.
   await checkMoved(directory, old);
-  assert.equal((await readdir(join(directory, 'backups'))).length, 1);
+  assert.equal((await readdir(join(directory, 'backups'))).length, 2);
 
   // Chats from 1.0 carry on: its agents' old IDs stay, and new agents join.
   const repository = createChatRepository(directory);
@@ -243,7 +250,7 @@ test('the move finishes when several processes start at once, or after stopping 
     // Old goal files left behind by an interrupted move go with the next save.
     await createWorkspaceRepository(directory).update(() => {});
     const after = await snapshot(directory);
-    assert.deepEqual(after.workspace.workspace!.tabs, old.goals, name);
+    checkGoals(after.workspace.workspace!.tabs, old.goals, name);
     assert.deepEqual(after.chats.map(chat => chat.messages), old.chats.threads.map(chat => chat.messages), name);
     assert.deepEqual((await readdir(join(directory, 'goals'))).sort(), ['tab_one', 'tab_two'], name);
   }

@@ -66,11 +66,15 @@ test('a goal gets only its own chats, newest first, without lease IDs or local p
   assert.deepEqual((await (await f.get(`?goalId=${empty}`)).json() as ChatHistory).threads, []);
 });
 
-test('chat history is read-only, needs a goal, and is refused to unpaired sites', async t => {
+test('chat history takes no edits, needs a goal, and is refused to unpaired sites', async t => {
   const f = await fixture(t);
   assert.equal((await f.get('')).status, 400);
   assert.deepEqual((await (await f.get('?goalId=..%2F..')).json() as ChatHistory).threads, []);
-  for (const method of ['POST', 'PUT', 'DELETE']) assert.equal((await f.get('?goalId=x', { method })).status, 405, method);
+  // The only POST sends a task back from Review (task-review.test.ts).
+  assert.equal((await f.get('', { method: 'POST' })).status, 415);
+  assert.equal((await f.get('', { method: 'POST', headers: { Origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await f.get('', { method: 'POST', headers: { Origin: SITE } })).status, 401);
+  for (const method of ['PUT', 'DELETE']) assert.equal((await f.get('?goalId=x', { method })).status, 405, method);
   assert.equal((await f.get('?goalId=x', { headers: { Origin: 'https://evil.example' } })).status, 403);
   assert.equal((await f.get('?goalId=x', { headers: { Origin: SITE } })).status, 401);
 
