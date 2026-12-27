@@ -18,7 +18,7 @@ const GROUPS: Record<string, Record<string, string | null>> = {
     connect: 'Let Claude, Cursor or Codex use your goals', disconnect: 'Undo connect',
     chat: 'Messages and handoffs between assistants working on a task',
   },
-  'Advanced:': { mcp: 'Run the MCP server', events: 'Print a line each time goals or chats change', relay: 'Run your own server for shared goals' },
+  'Advanced:': { mcp: 'Run the MCP server', events: 'Print a line each time goals or chats change' },
 };
 
 const EXAMPLES: Record<string, string[][]> = {

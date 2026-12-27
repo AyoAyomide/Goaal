@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { goaal, relay } from './program.ts';
+import { goaal, onRelay, relay } from './program.ts';
 import type { Goaal } from './program.ts';
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
 import { deriveRoomAuth, encryptName, generateKey, makeCode, makeLink, parseCode, parseLink } from '../src/local/share-crypto.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -16,6 +15,16 @@ const titles = async (who: Goaal, tabId: string) => {
   // New goals start with template milestones; compare only the tasks the tests add.
   return tab ? (tab.tree.children ?? []).map(node => node.title).filter(title => !title.startsWith('Milestone')).sort() : null;
 };
+
+// The members of a share, as the relay sends them to its host.
+async function listed(host: Goaal, code: string): Promise<string> {
+  const { shareId, key, relay: address } = parseCode(code);
+  const { hostToken } = JSON.parse(await readFile(host.shares.file, 'utf8')).shares.find((share: { shareId: string }) => share.shareId === shareId);
+  const response = await fetch(`${address}/v2/share/members`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-token': hostToken, Authorization: `Goaal ${await deriveRoomAuth(key, shareId)}` }, body: JSON.stringify({ shareId }),
+  });
+  return response.text();
+}
 
 test('two people share one goal: edits merge both ways and the host sees who joined', async t => {
   const hub = await relay(t);
@@ -64,11 +73,9 @@ test('two people share one goal: edits merge both ways and the host sees who joi
   assert.equal(adaImage?.data, png);
 
   // The relay only ever stores ciphertext.
-  if (hub.directory) {
-    const [file] = await readdir(join(hub.directory, 'shares'));
-    const stored = await readFile(join(hub.directory, 'shares', file), 'utf8');
-    for (const secret of ['Launch together', 'Ben task', 'Write plan', png.slice(0, 40)]) assert.ok(!stored.includes(secret));
-  }
+  const stored = await onRelay(ada, shared.code);
+  assert.ok(stored.payload.data.length > 100);
+  for (const secret of ['Launch together', 'Ben task', 'Write plan', png.slice(0, 40)]) assert.ok(!stored.text.includes(secret));
   if (process.platform !== 'win32') assert.equal((await stat(ada.shares.file)).mode & 0o777, 0o600, 'share keys are private');
 
   // Only the host can stop sharing; Ben keeps his copy and sees why it stopped.
@@ -139,7 +146,7 @@ test('a share code with the wrong key is refused, and nothing is saved', async t
   await assert.rejects(ben.shares.join(wrongKey), /no longer works|Could not decrypt the shared goal/);
   assert.equal((await ben.read()).workspace.tabs.length, 0, 'no goal reaches Ben');
   assert.equal((await ben.shares.status()).shares.length, 0, 'no share is saved');
-  if (!process.env.GOAAL_TEST_RELAY_URL) assert.equal((await ada.shares.status()).shares[0].members!.joined, 0, 'a wrong key does not add a member');
+  assert.equal((await ada.shares.status()).shares[0].members!.joined, 0, 'a wrong key does not add a member');
   // The right code still works afterwards.
   const joined = await ben.shares.join(code);
   assert.equal(joined.title, 'Locked');
@@ -179,22 +186,19 @@ test('the host sees members by the name they set; the relay holds only ciphertex
     return members && Object.fromEntries(members.map(member => [member.name ?? 'no name', member.memberId]));
   };
   const first = await list();
-  if (!first) return t.skip('this relay does not list members');
+  assert.ok(first, 'the relay lists members');
   assert.deepEqual(Object.keys(first).sort(), ['Ben Okafor', 'no name']);
 
-  // The relay data holds no name in plain text.
-  const relayText = async () => hub.directory ? (await Promise.all((await readdir(join(hub.directory, 'shares'))).map(file => readFile(join(hub.directory!, 'shares', file), 'utf8')))).join('') : '';
-  if (hub.directory) {
-    const stored = await relayText();
-    for (const secret of ['Ben Okafor', 'Ben', 'Okafor', 'Ada Host']) assert.ok(!stored.includes(secret), `the relay must not hold "${secret}"`);
-    assert.match(stored, /"name":\{"iv":/, 'the relay holds the name as ciphertext');
-  }
+  // The relay has no name in plain text.
+  const stored = await listed(ada, code);
+  for (const secret of ['Ben Okafor', 'Ben', 'Okafor', 'Ada Host']) assert.ok(!stored.includes(secret), `the relay must not hold "${secret}"`);
+  assert.match(stored, /"name":\{"iv":/, 'the relay holds the name as ciphertext');
 
   // A new name reaches the host on Ben's next sync; a removed name falls back to the member ID.
   await ben.cli('config', 'set', 'name', 'Benny');
   await ben.shares.sync();
   assert.deepEqual(Object.keys((await list())!).sort(), ['Benny', 'no name']);
-  if (hub.directory) assert.ok(!(await relayText()).includes('Benny'));
+  assert.ok(!(await listed(ada, code)).includes('Benny'));
   await ben.cli('config', 'set', 'name', '');
   await ben.shares.sync();
   assert.deepEqual((await ada.shares.members(goal.tabId)).members!.map(member => member.name), [null, null]);
@@ -264,17 +268,14 @@ test('profiles stay encrypted, private to each goal and compatible with old memb
   const a = await member.shares.join(one.code, agent);
   const b = await member.shares.join(two.code);
   const entries = (await host.shares.members(first.tabId)).members;
-  if (!entries) return t.skip('this relay does not list members');
+  assert.ok(entries, 'the relay lists members');
   assert.equal(entries[0].memberId, a.memberId);
   assert.equal(entries[0].providerHandle, agent.providerHandle);
   const [old] = (await host.shares.members(second.tabId)).members!;
   assert.equal(old.name, null);
   assert.equal(old.kind, undefined);
-  if (hub.directory) {
-    const folder = join(hub.directory, 'shares');
-    const data = (await Promise.all((await readdir(folder)).map(file => readFile(join(folder, file), 'utf8')))).join('');
-    assert.ok(!data.includes(agent.name) && !data.includes(agent.providerHandle));
-  }
+  const data = await listed(host, one.code);
+  assert.ok(data.includes(a.memberId!) && !data.includes(agent.name) && !data.includes(agent.providerHandle));
   const name = '🌍'.repeat(60);
   await member.shares.updateProfile(b.tabId, { kind: 'person', name });
   await member.shares.sync();

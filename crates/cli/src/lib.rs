@@ -84,6 +84,11 @@ fn start(args: &[String]) -> Result<u8, Error> {
     if args == ["self-check"] {
         return runtime()?.block_on(self_check::run()).map(|()| 0);
     }
+    if args.first().is_some_and(|name| name == "relay") {
+        return Err(
+            "goaal relay is gone since Goaal 2.0. To run your own relay, see https://github.com/AyoAyomide/Goaal/blob/main/docs/self-hosting-relay.md".into()
+        );
+    }
     let width = terminal_size::terminal_size().map(|(width, _)| usize::from(width.0));
     let call = match command_line::read(args, VERSION, width) {
         Outcome::Run(call) => call,

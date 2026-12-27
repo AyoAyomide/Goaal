@@ -2736,39 +2736,6 @@
           "description": "Exit after the first file-change tick"
         }
       ]
-    },
-    {
-      "name": "relay",
-      "description": "Run a share relay that stores encrypted shared goals (put it behind HTTPS to use it across the internet)",
-      "summary": "Run your own server for shared goals",
-      "group": "Advanced:",
-      "usage": "[options]",
-      "options": [
-        {
-          "name": "port",
-          "flags": "--port <number>",
-          "long": "--port",
-          "description": "Port (default 8787)",
-          "value": true,
-          "read": "number"
-        },
-        {
-          "name": "host",
-          "flags": "--host <address>",
-          "long": "--host",
-          "description": "Address to listen on (use 0.0.0.0 to accept other computers)",
-          "value": true,
-          "default": "127.0.0.1"
-        },
-        {
-          "name": "relayDir",
-          "flags": "--relay-dir <directory>",
-          "long": "--relay-dir",
-          "description": "Folder for the relay's encrypted data",
-          "value": true,
-          "default": "goaal-relay-data"
-        }
-      ]
     }
   ]
 }

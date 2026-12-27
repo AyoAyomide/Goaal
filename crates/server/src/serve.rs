@@ -64,28 +64,42 @@ pub(crate) async fn run(listeners: Vec<TcpListener>, app: Arc<App>) {
     loop {
         tokio::select! {
             _ = stopped.wait_for(|stopped| *stopped) => break,
-            Some(stream) = streams.recv() => drop(connections.spawn(connection(stream, Arc::clone(&app)))),
+            Some(stream) = streams.recv() => drop(connections.spawn(connection(stream, Arc::clone(&app), false))),
             Some(_) = connections.join_next() => {}
         }
     }
-    // First, so that another Goaal can take this port.
+    // `goaal stop` waits until this port no longer answers. Keep it until everything is done, so that
+    // nothing still syncs or saves when it says that Goaal has stopped.
+    let mut late = JoinSet::new();
+    let finishing = Arc::clone(&app);
+    let mut finish = pin!(async move {
+        finishing.sharing.stop().await;
+        finishing.close();
+        finishing.events.close();
+        // Let current answers finish, but do not let idle or stalled clients block the end.
+        let _ = timeout(LAST_ANSWERS, async { while connections.join_next().await.is_some() {} }).await;
+        connections.shutdown().await;
+        let _ = tokio::task::spawn_blocking(move || {
+            finishing.storage.close();
+            finishing.events.wait();
+        })
+        .await;
+    });
+    loop {
+        tokio::select! {
+            () = &mut finish => break,
+            Some(stream) = streams.recv() => drop(late.spawn(connection(stream, Arc::clone(&app), true))),
+            Some(_) = late.join_next() => {}
+        }
+    }
     accepting.shutdown().await;
-    let sharing = tokio::spawn(app.sharing.stop());
-    app.events.close();
-    // Let current answers finish, but do not let idle or stalled clients block the end.
-    let _ = timeout(LAST_ANSWERS, async { while connections.join_next().await.is_some() {} }).await;
-    connections.shutdown().await;
-    let _ = sharing.await;
-    let _ = tokio::task::spawn_blocking(move || {
-        app.storage.close();
-        app.events.wait();
-    })
-    .await;
+    late.shutdown().await;
 }
 
-async fn connection(stream: TcpStream, app: Arc<App>) {
+/// `is_late`: it came while the server was stopping. It ends with the program, not with the others.
+async fn connection(stream: TcpStream, app: Arc<App>, is_late: bool) {
     let _ = stream.set_nodelay(true);
-    let mut stopped = app.stopped();
+    let mut closed = app.closed();
     let service = service_fn(move |request| {
         let app = Arc::clone(&app);
         async move { Ok::<_, Infallible>(app.answer(request).await) }
@@ -101,7 +115,7 @@ async fn connection(stream: TcpStream, app: Arc<App>) {
     // An error here means that the client went away, or did not speak HTTP. It got its answer.
     tokio::select! {
         _ = connection.as_mut() => return,
-        _ = stopped.wait_for(|stopped| *stopped) => {}
+        _ = closed.wait_for(|closed| *closed), if !is_late => {}
     }
     connection.as_mut().graceful_shutdown();
     let _ = connection.await;

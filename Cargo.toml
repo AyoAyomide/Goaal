@@ -23,13 +23,12 @@ goaal-store = { path = "crates/store" }
 goaal-tools = { path = "crates/tools" }
 
 aes-gcm = "0.11.1"
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 flate2 = "1.1.11"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4"
 hkdf = "0.13.0"
-# The local web server uses these directly: it needs time limits and a hard stop, which `axum::serve` does not have.
+# The local web server uses these directly: it needs time limits and a hard stop.
 hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
 notify = "9.0.1"

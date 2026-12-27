@@ -285,3 +285,33 @@ async fn the_server_beside_an_agent_takes_the_port_when_it_is_free() {
     };
     assert!(timeout(Duration::from_secs(10), answer).await.expect("it takes over").contains("2.0.0-test"));
 }
+
+/// Sharing with a sync that takes a while to end.
+struct SlowSharing;
+
+impl crate::sharing::Sharing for SlowSharing {
+    fn ask(&self, _: crate::sharing::ShareAction) -> std::pin::Pin<Box<dyn Future<Output = goaal_store::Result<Json>> + Send>> {
+        Box::pin(async { Ok(Json::Null) })
+    }
+
+    fn stop(&self) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+        Box::pin(tokio::time::sleep(Duration::from_millis(600)))
+    }
+}
+
+#[tokio::test]
+async fn it_answers_until_a_running_sync_has_ended() {
+    let folder = tempfile::tempdir().unwrap();
+    let listener = listen(0).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut app = App::new(folder.path(), port, "2.0.0-test", None).unwrap();
+    app.sharing = Arc::new(SlowSharing);
+    let app = Arc::new(app);
+    let running = tokio::spawn(serve::run(vec![listener], Arc::clone(&app)));
+    app.stop();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let answer = client::ask(port, Method::GET, "/api/info", &[]).await.unwrap();
+    assert_eq!(answer.status(), 200, "the sync is not done, so it has not stopped");
+    timeout(Duration::from_secs(5), running).await.expect("it stops soon").unwrap();
+    assert!(client::ask(port, Method::GET, "/api/info", &[]).await.is_err());
+}

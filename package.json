@@ -58,13 +58,14 @@
     "build:notices": "node scripts/build-notices.ts",
     "build:npm": "node scripts/build-npm.ts",
     "build:rust": "npm run build:web && npm run build:notices && npm run build:rules && cargo build --release --locked",
-    "record": "node scripts/record/record.ts",
+    "record": "node scripts/with-relay.ts node scripts/record/record.ts",
     "measure": "node scripts/record/measure.ts",
     "build:mcpb": "node scripts/build-mcpb.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p packages/app/tsconfig.json",
     "test": "playwright test -c packages/app/playwright.config.ts",
-    "test:server": "node --test 'packages/{core,app}/tests/{,unit/,source/}*.test.ts'",
-    "check": "npm run typecheck && npm run test:server && npm run build && npm test"
+    "test:server": "node scripts/with-relay.ts node --test 'packages/{core,app}/tests/{,unit/,source/}*.test.ts'",
+    "test:rust": "node scripts/with-relay.ts cargo test --workspace --locked",
+    "check": "npm run typecheck && npm run build && npm run test:server && npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

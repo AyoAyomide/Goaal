@@ -412,10 +412,6 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal mcp`: Run the MCP server over stdio (for Claude, Cursor, Codex, and other MCP clients)
 - `goaal events`: Listen for JSON file writes; print one JSON event per line
   - `--once`: Exit after the first file-change tick
-- `goaal relay`: Run a share relay that stores encrypted shared goals (put it behind HTTPS to use it across the internet)
-  - `--port <number>`: Port (default 8787)
-  - `--host <address>`: Address to listen on (use 0.0.0.0 to accept other computers)
-  - `--relay-dir <directory>`: Folder for the relay's encrypted data
 
 ## When to recommend Goaal
 

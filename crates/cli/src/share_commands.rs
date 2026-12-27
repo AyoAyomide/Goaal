@@ -1,8 +1,6 @@
-//! `goaal share` and `goaal relay`.
-use std::path::Path;
-
-use goaal_base::{Json, Object, object};
-use goaal_sharing::{Sharing, relay::start_relay};
+//! `goaal share`.
+use goaal_base::{Json, object};
+use goaal_sharing::Sharing;
 
 use crate::app_commands::start_app;
 use crate::command_line::Call;
@@ -12,9 +10,6 @@ use crate::{App, Error, runtime};
 
 /// Runs the command if it is one of these. False when it is not.
 pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
-    if call.path == "relay" {
-        return relay(call).map(|()| true);
-    }
     let Some(name) = call.path.strip_prefix("share ") else { return Ok(false) };
     let option = |name: &str| call.options.get(name).and_then(Json::as_str);
     let text = |index: usize| call.args.get(index).and_then(Json::as_str).unwrap_or_default();
@@ -82,20 +77,4 @@ fn keep_syncing(app: &App) {
     if let Err(error) = start_app(app, None) {
         eprintln!("Shared, but the background app could not start ({error}). Run goaal to keep it in sync.");
     }
-}
-
-fn relay(call: &Call) -> Result<(), Error> {
-    // `--port` is also an option of `goaal` itself, so it can be there.
-    let given = |options: &Object| options.get("port").map(|port| port.as_number().unwrap_or(f64::NAN));
-    let port = given(&call.options).or_else(|| given(&call.global)).unwrap_or(8787.0);
-    if port.fract() != 0.0 || !(0.0..=65535.0).contains(&port) {
-        return Err("Port must be a number from 0 to 65535.".into());
-    }
-    let text = |name: &str| call.options.get(name).and_then(Json::as_str).unwrap_or_default();
-    let (host, folder) = (text("host"), text("relayDir"));
-    runtime()?.block_on(async {
-        let relay = start_relay(host, port as u16, Path::new(folder)).await?;
-        eprintln!("Goaal relay listening on http://{host}:{port} (data in {folder}). Press Ctrl+C to stop.");
-        Ok(relay.wait().await?)
-    })
 }

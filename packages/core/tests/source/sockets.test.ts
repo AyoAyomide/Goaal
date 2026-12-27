@@ -1,60 +1,16 @@
-// Goaal's sharing flow against the Cloudflare relay (packages/relay) running in `wrangler dev`.
-// Slow and needs the Worker's own packages, so it runs only when asked:
-//   (cd packages/relay && npm install) && GOAAL_WORKER_E2E=1 node --test packages/core/tests/cloudflare-relay.test.ts
+// Goaal's apps on the relay's sockets: a change arrives at once, with no polling.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { createWorkspaceRepository } from '../../src/models/workspace-repository.ts';
 import type { WorkspaceRepository } from '../../src/models/workspace-repository.ts';
 import { callGoalTool } from '../../src/tools/goal-tools.ts';
 import { createShares, startShareWatcher } from '../../src/local/share-sync.ts';
 import { createSettings } from '../../src/local/settings.ts';
-
-const WORKER = resolve(import.meta.dirname, '../../../relay');
-const WRANGLER = join(WORKER, 'node_modules/.bin/wrangler');
-const enabled = process.env.GOAAL_WORKER_E2E === '1';
-const skip = !enabled ? 'set GOAAL_WORKER_E2E=1 to run' : !existsSync(WRANGLER) ? 'run npm install in packages/relay first' : false;
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
-  const { port } = server.address() as { port: number };
-  await new Promise(done => server.close(done));
-  return port;
-}
-
-async function startWorker(t: TestContext): Promise<string> {
-  const port = await freePort();
-  const state = await mkdtemp(join(tmpdir(), 'goaal-worker-'));
-  const child = spawn(WRANGLER, ['dev', '--ip', '127.0.0.1', '--port', String(port), '--persist-to', state, '--log-level', 'warn'], {
-    cwd: WORKER, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', NO_D1_WARNING: 'true' }, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let output = '';
-  child.stdout.on('data', chunk => { output += chunk; });
-  child.stderr.on('data', chunk => { output += chunk; });
-  t.after(async () => {
-    child.kill('SIGTERM');
-    await new Promise(done => child.once('exit', done));
-    await rm(state, { recursive: true, force: true });
-  });
-  const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 60000;
-  while (Date.now() < deadline) {
-    try {
-      const body = await (await fetch(`${url}/v2/status`)).json() as { data?: { sockets?: boolean } };
-      if (body.data?.sockets) return url;
-    } catch { /* Not up yet. */ }
-    if (child.exitCode !== null) break;
-    await new Promise(done => setTimeout(done, 250));
-  }
-  throw new Error(`wrangler dev did not start:\n${output}`);
-}
+import { relay } from '../program.ts';
 
 async function computer(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `goaal-${name}-`));
@@ -80,8 +36,8 @@ async function until(check: () => Promise<boolean> | boolean, message: string, m
   return Date.now() - started;
 }
 
-test('two Goaal apps sync a shared goal through the Cloudflare relay over sockets, with no polling', { skip, timeout: 120000 }, async t => {
-  const url = await startWorker(t);
+test('two Goaal apps sync a shared goal over sockets, with no polling', { timeout: 60000 }, async t => {
+  const { url } = await relay(t);
   const ada = await computer(t, 'ada');
   const ben = await computer(t, 'ben');
   const goal = await ada.call('create_goal', { title: 'Live together' });
@@ -137,6 +93,5 @@ test('two Goaal apps sync a shared goal through the Cloudflare relay over socket
     body: JSON.stringify({ shareId: room.shareId, memberId: room.memberId, knownVersion: 0 }),
   });
   assert.equal(read.status, 404, 'the share is gone');
-  // Stop the apps before wrangler goes away.
   await Promise.all([adaWatcher.stop(), benWatcher.stop()]);
 });

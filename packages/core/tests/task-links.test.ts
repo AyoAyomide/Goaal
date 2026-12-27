@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { counting, goaal, relay } from './program.ts';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { counting, goaal, onRelay, relay } from './program.ts';
 import { findBacklinks, linksToInternalIds, linksToShortIds, parseTaskLinks, resolveTaskLink, rewriteTaskLinks, taskLinkTarget } from '../src/shared/task-links.ts';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
 import { decryptGoal, parseCode } from '../src/local/share-crypto.ts';
@@ -104,7 +102,6 @@ test('links in a shared tree switch between short IDs and internal IDs, and back
 
 test('a shared goal sends task links with internal IDs, and both members use the same short IDs', async t => {
   const hub = await relay(t);
-  if (!hub.directory) return t.skip('needs to look into the relay');
   const { url, updates } = await counting(t, hub.url);
   const [ada, ben] = ['ada', 'ben'].map(name => goaal(t, { name }));
   const sync = async () => { await ada.shares.sync(); await ben.shares.sync(); };
@@ -120,8 +117,7 @@ test('a shared goal sends task links with internal IDs, and both members use the
 
   const { code } = await ada.shares.share(sharedGoal.tabId, url);
   const { shareId, key } = parseCode(code);
-  const [file] = await readdir(join(hub.directory, 'shares'));
-  const stored = JSON.parse(await readFile(join(hub.directory, 'shares', file), 'utf8'));
+  const stored = await onRelay(ada, code);
   const payload = JSON.stringify(await decryptGoal(key, shareId, stored.payload));
   const sentNotes = `Needs [the budget](#${budget.id}), [salary](#${secret.id}), [gone](#id_999) and [top](#top).`;
   assert.ok(payload.includes(JSON.stringify(sentNotes).slice(1, -1)), 'links travel with internal IDs');

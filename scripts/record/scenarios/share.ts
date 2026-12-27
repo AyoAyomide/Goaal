@@ -4,21 +4,12 @@ import type { Computer, Json, Scenario } from '../scenario.ts';
 import { freePort } from '../scenario.ts';
 import { ODD, PIXEL } from './goals.ts';
 
-// `goaal relay`, run by the program itself. Never the real relay.
+// Goaal's relay (packages/relay) on this computer, from scripts/with-relay.ts. Never the real relay.
 async function relay(s: Scenario): Promise<string> {
-  const host = await s.computer('Relay');
-  const port = await freePort();
-  s.mask.hide(String(port), 'relay port');
-  mkdirSync(join(host.home, 'relay'), { recursive: true });
-  const child = host.spawn(['relay', '--port', String(port), '--relay-dir', join(host.home, 'relay')]);
-  s.onEnd(() => child.kill());
-  const at = Date.now();
-  const text = await new Promise<string>((resolve, reject) => {
-    child.stderr!.setEncoding('utf8').once('data', resolve);
-    child.once('exit', code => reject(new Error(`goaal relay stopped (${code}).`)));
-  });
-  s.add({ do: 'command', on: host.name, args: ['relay', '--port', port, '--relay-dir', join(host.home, 'relay')], err: text }, at);
-  return `http://127.0.0.1:${port}`;
+  const url = process.env.GOAAL_TEST_RELAY_URL;
+  if (!url) throw new Error('Start it with: npm run record');
+  s.mask.hide(new URL(url).port, 'relay port');
+  return url;
 }
 
 // Member and share IDs are random, and look like any other text.

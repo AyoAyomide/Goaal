@@ -103,7 +103,7 @@ Latest versions on 27 December 2026. Pin them in `Cargo.lock`. All of them build
 | JavaScript engine | `rquickjs` | 0.15.0 |
 | Commands | our own reader, from `commands.json` | – |
 | Async work | `tokio`, on one thread | 1.55.0 |
-| Local web server | `hyper` (`axum` only for `goaal relay`) | 1.13.1 |
+| Local web server | `hyper` | 1.13.1 |
 | Web requests | `reqwest`, with `rustls` | 0.13.5, 0.23.49 |
 | WebSockets | `tokio-tungstenite` | 0.30.0 |
 | Encryption | `aes-gcm`, `hkdf`, `sha2` | 0.11.1, 0.13.0, 0.11.3 |
@@ -292,12 +292,12 @@ This has the highest risk, because a mistake can reach other people's goals.
 **Work**
 - Port encryption and share codes first, and test them against saved Bun examples.
 - Port sync, shared chats, WebSockets and reconnecting.
-- Port the `share` commands and `goaal relay`.
+- Port the `share` commands. `goaal relay` was ported too, and then removed (27 December 2026): Sam wants one relay to maintain, the TypeScript one in `packages/relay`.
 
 **Exit checks**
 - Each version can read what the other encrypted.
 - A Rust and a Bun copy edit one goal at once, and also after one was offline. Both end with the same goal.
-- All sharing tests pass with the Cloudflare relay code and with `goaal relay`.
+- All sharing tests pass with the relay in `packages/relay`. `scripts/with-relay.ts` starts it for them.
 - A security review of encryption, pairing and the local API has no open serious finding.
 
 **Result**

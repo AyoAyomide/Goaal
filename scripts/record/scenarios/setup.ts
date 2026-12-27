@@ -26,7 +26,7 @@ export async function help(s: Scenario): Promise<void> {
   await c.cli('config', 'get');
 }
 // `goaal --help` puts these in groups of its own.
-const TOP = ['start', 'status', 'stop', 'pair', 'unpair', 'config', 'uninstall', 'list', 'tree', 'search', 'goal', 'task', 'deadline', 'attachment', 'share', 'export', 'import', 'connect', 'disconnect', 'chat', 'mcp', 'events', 'relay'];
+const TOP = ['start', 'status', 'stop', 'pair', 'unpair', 'config', 'uninstall', 'list', 'tree', 'search', 'goal', 'task', 'deadline', 'attachment', 'share', 'export', 'import', 'connect', 'disconnect', 'chat', 'mcp', 'events'];
 
 const SETTINGS = ['.claude.json', 'Library/Application Support/Claude/claude_desktop_config.json', '.config/Claude/claude_desktop_config.json', '.cursor/mcp.json', '.codex/config.toml', 'claude-calls.txt', '.zshrc'];
 

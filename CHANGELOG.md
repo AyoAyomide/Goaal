@@ -19,9 +19,16 @@ Goaal is now written in Rust. It does the same as 1.5, with the same goals, chat
   so Node.js does not stay in memory.
 - You can go back to 1.5: both versions use the same data.
 
+### Removed
+
+- **`goaal relay`.** Goaal now has one relay, the one behind `relay.goaal.app`. If you host your own, run that one instead:
+  see [Self-hosting a relay](docs/self-hosting-relay.md). It needs Node.js, and you share your goals again on it. Shares on the
+  hosted relay are not affected.
+
 ### Fixed
 
-- Stopping Goaal during a sync no longer makes the next `goaal share` command wait or fail.
+- Stopping Goaal during a sync no longer makes the next `goaal share` command wait or fail, and `goaal stop` now waits until
+  that sync has ended.
 - A pairing request that is too large gets an answer. Before, the connection was cut.
 - A damaged date in an old version of a goal no longer keeps all goals from opening.
 

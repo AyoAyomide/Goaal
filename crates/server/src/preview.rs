@@ -203,7 +203,8 @@ impl State {
         if self.control("stop", Method::POST).await?.is_none() {
             return Err(Error::new("Could not stop Goaal."));
         }
-        for _ in 0..50 {
+        // A sync that is running ends first. With a slow relay, that takes a while.
+        for _ in 0..400 {
             if self.worker().await.is_none() {
                 return Ok(());
             }
@@ -444,8 +445,10 @@ mod tests {
     #[test]
     fn writes_a_folder_as_node_does() {
         let folder = |path: &str| resolve_directory(Some(Path::new(path))).unwrap();
-        assert_eq!(folder("/a/./b/../c/"), Path::new("/a/c"));
-        assert_eq!(folder("/../a"), Path::new("/a"));
+        // On Windows, a path without a drive is on the current one.
+        let root = env::current_dir().unwrap().ancestors().last().unwrap().to_owned();
+        assert_eq!(folder("/a/./b/../c/"), root.join("a").join("c"));
+        assert_eq!(folder("/../a"), root.join("a"));
         assert_eq!(folder("x/.."), env::current_dir().unwrap());
     }
 

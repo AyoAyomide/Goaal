@@ -5,7 +5,7 @@ const ROUTES = ['GET /api/info', 'GET /api/settings', 'PUT /api/settings', 'GET 
   'POST /api/attachments', 'GET /api/attachments/', 'HEAD /api/attachments/', 'GET /api/shares', 'POST /api/shares', 'GET /api/events', 'POST /api/pair', 'OPTIONS /api/', 'GET /'];
 export const SHARE_ACTIONS = ['create', 'chats', 'join', 'profile', 'stop', 'leave', 'members', 'remove', 'dismiss'];
 // These have no answer to compare: they run until they are stopped. Other steps use them.
-const RUNS_ON = ['mcp', 'relay'];
+const RUNS_ON = ['mcp'];
 
 export function checkCoverage(recorded: Map<string, Step[]>): void {
   const steps = [...recorded.values()].flat();

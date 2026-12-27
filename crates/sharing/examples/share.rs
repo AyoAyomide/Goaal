@@ -6,7 +6,6 @@ use std::path::Path;
 
 use goaal_base::{Json, object};
 use goaal_rules::Rules;
-use goaal_sharing::relay::start_relay;
 use goaal_sharing::{ShareOptions, Sharing, WatcherOptions, code, crypto};
 use goaal_store::{Repository, Result, Swap};
 
@@ -64,12 +63,6 @@ async fn answer(store: &Repository, sharing: &Sharing, rules: &Rules, request: &
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args[1] == "relay" {
-        let relay = start_relay("127.0.0.1", args[3].parse().expect("a port"), Path::new(&args[2])).await.expect("a relay");
-        println!("http://{}", relay.address);
-        relay.wait().await.expect("the relay runs");
-        return;
-    }
     let folder = Path::new(&args[1]);
     let store = Repository::new(folder).expect("a store");
     // Never the real relay: a share without an address fails.

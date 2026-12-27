@@ -11,12 +11,15 @@ import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
+import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
+import { deriveRoomAuth, parseCode } from '../src/local/share-crypto.ts';
+import type { EncryptedPayload } from '../src/local/share-crypto.ts';
 
 type Args = Record<string, unknown>;
 type Value = string | number | bigint | null | Uint8Array;
@@ -165,21 +168,22 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
 }
 export type Goaal = ReturnType<typeof goaal>;
 
-// A relay on this computer. GOAAL_TEST_RELAY_URL runs the tests against another one, such as relay/.
-export async function relay(t: TestContext): Promise<{ url: string; directory: string | null }> {
-  if (process.env.GOAAL_TEST_RELAY_URL) return { url: process.env.GOAAL_TEST_RELAY_URL, directory: null };
-  let child: ChildProcess | undefined;
-  t.after(() => child && ended(child));
-  const directory = folder(t, 'relay');
-  const port = await freePort();
-  const [file, args] = command(['relay', '--port', String(port), '--relay-dir', directory]);
-  child = spawn(file, args, { env: { ...process.env, HOME: directory, USERPROFILE: directory }, stdio: 'ignore' });
-  const url = `http://127.0.0.1:${port}`;
-  for (let attempt = 0; ; attempt++) {
-    if (await fetch(url).then(() => true, () => false)) return { url, directory };
-    assert.ok(attempt < 200 && child.exitCode === null, 'the relay starts');
-    await new Promise(done => setTimeout(done, 50));
-  }
+// Goaal's relay (packages/relay) on this computer. scripts/with-relay.ts starts it for all tests.
+export async function relay(_t: TestContext): Promise<{ url: string }> {
+  const url = process.env.GOAAL_TEST_RELAY_URL;
+  if (!url) throw new Error('This test shares goals through a relay. Start it with: node scripts/with-relay.ts node --test <file>');
+  return { url };
+}
+
+// The goal as the relay has it: encrypted. `computer` is one that shares it.
+export async function onRelay(computer: Goaal, code: string): Promise<{ text: string; payload: EncryptedPayload }> {
+  const { shareId, key, relay: address } = parseCode(code);
+  const { memberId } = JSON.parse(readFileSync(computer.shares.file, 'utf8')).shares.find((share: { shareId: string }) => share.shareId === shareId);
+  const response = await fetch(`${address}/v2/share/read`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${await deriveRoomAuth(key, shareId)}` }, body: JSON.stringify({ shareId, memberId, knownVersion: 0 }),
+  });
+  const text = await response.text();
+  return { text, payload: JSON.parse(text).data.payload };
 }
 
 // Passes everything on to a relay, and counts how often a goal was sent to it.
@@ -193,8 +197,23 @@ export async function counting(t: TestContext, to: string): Promise<{ url: strin
     const response = await fetch(to + req.url, { method: req.method, headers: headers as Record<string, string>, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
     res.writeHead(response.status, { 'content-type': response.headers.get('content-type') ?? 'application/json' }).end(Buffer.from(await response.arrayBuffer()));
   });
+  // A socket goes to the relay as it is.
+  const sockets = new Set<Socket>();
+  server.on('upgrade', (req, socket: Socket, head: Buffer) => {
+    const { hostname, port } = new URL(to);
+    const relay = connect(Number(port), hostname, () => {
+      const lines = req.rawHeaders.flatMap((name, index, all) => index % 2 ? [] : [`${name}: ${all[index + 1]}`]);
+      relay.write(`${req.method} ${req.url} HTTP/1.1\r\n${lines.join('\r\n')}\r\n\r\n`);
+      relay.write(head);
+      relay.pipe(socket).pipe(relay);
+    });
+    for (const one of [socket, relay]) {
+      sockets.add(one);
+      one.on('error', () => {}).on('close', () => { socket.destroy(); relay.destroy(); });
+    }
+  });
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
-  t.after(() => { server.closeAllConnections(); server.close(); });
+  t.after(() => { for (const socket of sockets) socket.destroy(); server.closeAllConnections(); server.close(); });
   return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, updates: () => updates };
 }
 

@@ -2,7 +2,6 @@
 // be given those.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,7 +10,7 @@ import { createWorkspaceRepository } from '../../src/models/workspace-repository
 import type { WorkspaceRepository } from '../../src/models/workspace-repository.ts';
 import { callGoalTool } from '../../src/tools/goal-tools.ts';
 import { createShares, DEFAULT_RELAY_URL, startShareWatcher } from '../../src/local/share-sync.ts';
-import { startRelay } from '../../src/local/relay.ts';
+import { relay } from '../program.ts';
 import { makeCode, parseCode } from '../../src/local/share-crypto.ts';
 
 async function computer(t: TestContext, name: string, defaultRelay = '') {
@@ -19,15 +18,6 @@ async function computer(t: TestContext, name: string, defaultRelay = '') {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const repository = createWorkspaceRepository(directory);
   return { directory, repository, shares: createShares(repository, { defaultRelay }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
-}
-
-// GOAAL_TEST_RELAY_URL runs these tests against another relay, such as the relay/ service.
-async function relay(t: TestContext) {
-  if (process.env.GOAAL_TEST_RELAY_URL) return { url: process.env.GOAAL_TEST_RELAY_URL, directory: null };
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-relay-'));
-  const server = await startRelay({ port: 0, directory });
-  t.after(async () => { server.close(); await rm(directory, { recursive: true, force: true }); });
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, directory };
 }
 
 const titles = async (repository: WorkspaceRepository, tabId: string) => {

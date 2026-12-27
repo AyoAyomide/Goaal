@@ -4,7 +4,6 @@ import { printJson } from './print.ts';
 import { createWorkspaceRepository } from '../../core/src/models/workspace-repository.ts';
 import { createShares } from '../../core/src/local/share-sync.ts';
 import { startPreview } from '../../core/src/local/preview.ts';
-import { startRelay } from '../../core/src/local/relay.ts';
 import { memberProfile } from '../../core/src/shared/member-profile.ts';
 import { resolveTabId } from '../../core/src/shared/short-ids.ts';
 
@@ -83,16 +82,4 @@ export function registerShareCommands(program: Command) {
     .action(async (goalId: string | undefined) => printJson(await shares().stop(await goal(goalId))));
   share.command('leave [goalId]').description('Stop syncing a goal someone shared with you; your copy is kept')
     .action(async (goalId: string | undefined) => printJson(await shares().leave(await goal(goalId))));
-
-  program.command('relay').description('Run a share relay that stores encrypted shared goals (put it behind HTTPS to use it across the internet)')
-    .option('--port <number>', 'Port (default 8787)', (value: string) => Number(value))
-    .option('--host <address>', 'Address to listen on (use 0.0.0.0 to accept other computers)', '127.0.0.1')
-    .option('--relay-dir <directory>', 'Folder for the relay\'s encrypted data', 'goaal-relay-data')
-    .action(async (options: { port?: number; host: string; relayDir: string }) => {
-      // `--port` is also a top-level option, so it may be parsed there.
-      const port = options.port ?? globalOptions().port ?? 8787;
-      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Port must be a number from 0 to 65535.');
-      await startRelay({ port, host: options.host, directory: options.relayDir });
-      console.error(`Goaal relay listening on http://${options.host}:${port} (data in ${options.relayDir}). Press Ctrl+C to stop.`);
-    });
 }

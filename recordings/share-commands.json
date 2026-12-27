@@ -1,18 +1,6 @@
 [
 {
  "do": "command",
- "on": "Relay",
- "args": [
-  "relay",
-  "--port",
-  "<relay port>",
-  "--relay-dir",
-  "<Relay's home>/relay"
- ],
- "err": "Goaal relay listening on http://127.0.0.1:<relay port> (data in <Relay's home>/relay). Press Ctrl+C to stop.\n"
-},
-{
- "do": "command",
  "on": "Ada",
  "args": [
   "share",

@@ -8,7 +8,6 @@ pub mod chats;
 pub mod code;
 pub mod crypto;
 pub mod net;
-pub mod relay;
 mod shares;
 mod state;
 mod tree;

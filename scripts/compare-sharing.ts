@@ -4,23 +4,19 @@
 //
 //   cargo build --release -p goaal-sharing --example share
 //   node scripts/compare-sharing.ts [rounds=40] [seed=1]
-//
-// With the packages of packages/relay installed, GOAAL_WORKER_E2E=1 also uses the Cloudflare relay in
-// `wrangler dev`, with its sockets.
+// It needs the packages of packages/relay: npm ci --prefix packages/relay
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
-import type { Server } from 'node:http';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { startRelay } from '../packages/core/src/local/relay.ts';
 import * as crypto from '../packages/core/src/local/share-crypto.ts';
 import { createShares, startShareWatcher } from '../packages/core/src/local/share-sync.ts';
 import { createWorkspaceRepository } from '../packages/core/src/models/workspace-repository.ts';
@@ -206,25 +202,23 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-// A relay that can go away and come back at the same address, also as the other version.
+// Goaal's relay (packages/relay) on this computer. It can go away and come back at the same address.
 class Relay {
   readonly directory = folder('relay');
   url = '';
-  private server?: Server;
   private child?: ChildProcess;
-  async start(kind: 'rust' | 'typescript'): Promise<void> {
+  async start(): Promise<void> {
     const port = this.url ? Number(new URL(this.url).port) : await freePort();
     this.url = `http://127.0.0.1:${port}`;
-    if (kind === 'typescript') { this.server = await startRelay({ port, directory: this.directory }); return; }
-    this.child = spawn(RUST, ['relay', this.directory, String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
-    const [line] = await once(createInterface({ input: this.child.stdout! }), 'line') as [string];
-    assert.equal(line, this.url);
+    this.child = spawn(process.execPath, [join(root, 'packages/relay/scripts/start.mjs'), '--port', String(port), '--data', this.directory], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, CREATE_LIMIT_PER_HOUR: '1000000' } });
+    for await (const line of createInterface({ input: this.child.stdout! })) if (line.includes('relay runs at')) return;
+    throw new Error('The relay did not start. Run npm ci --prefix packages/relay first.');
   }
   async stop(): Promise<void> {
-    if (this.server) { this.server.closeAllConnections(); await new Promise(done => this.server!.close(done)); }
-    if (this.child) { const ended = once(this.child, 'exit'); this.child.kill(); await ended; }
-    this.server = undefined;
-    this.child = undefined;
+    if (!this.child || this.child.exitCode !== null) return;
+    const ended = once(this.child, 'exit');
+    this.child.kill('SIGTERM');
+    await ended;
   }
 }
 
@@ -260,10 +254,10 @@ async function messages(): Promise<void> {
 const refused = async (action: Promise<unknown>, message: RegExp): Promise<void> => { await assert.rejects(action, (error: Error) => { assert.match(error.message, message); return true; }); };
 const OFFLINE = /cannot be reached|fetch failed/;
 
-async function together(kinds: [Kind, Kind, Kind], relayKinds: ('rust' | 'typescript')[]): Promise<Json[]> {
+async function together(kinds: [Kind, Kind, Kind]): Promise<Json[]> {
   const relay = new Relay();
   ends.push(() => relay.stop());
-  await relay.start(relayKinds[0]);
+  await relay.start();
   const [ada, ben, cy] = [new Computer('Ada', kinds[0]), new Computer('Ben', kinds[1]), new Computer('Cy', kinds[2])];
   const goal = newGoal('Launch together');
   await ada.edit(workspace => workspace.tabs.push(goal, newGoal('Private')));
@@ -301,7 +295,7 @@ async function together(kinds: [Kind, Kind, Kind], relayKinds: ('rust' | 'typesc
     await computer.ask('sync');
     assert.match(computer.shares().shares[0].error, OFFLINE);
   }
-  await relay.start(relayKinds.at(-1)!);
+  await relay.start();
   await settle('after the relay came back');
   const titles = nodesOf(await cy.goal(third.tabId)).map(({ node }) => node.title);
   for (const { computer } of members) assert.ok(titles.includes(`Offline ${computer.name}`));
@@ -310,7 +304,8 @@ async function together(kinds: [Kind, Kind, Kind], relayKinds: ('rust' | 'typesc
   await cy.ask('updateProfile', { tabId: third.tabId, profile });
   const list = await ada.ask('members', { tabId: goal.id });
   assert.equal(list.joined, 2);
-  assert.deepEqual(list.members.map(({ joinedAt: _at, memberId: _id, ...member }: Json) => member), [{ online: true, kind: 'agent', name: 'Max', providerHandle: 'codex' }, { online: true, ...profile }]);
+  assert.deepEqual(list.members.map(({ joinedAt: _at, memberId: _id, ...member }: Json) => member).sort((a: Json, b: Json) => String(a.kind).localeCompare(String(b.kind))), // The relay lists them by their random IDs.
+    [{ online: true, kind: 'agent', name: 'Max', providerHandle: 'codex' }, { online: true, ...profile }]);
   assert.deepEqual((await ada.ask('status')).shares[0].members, { joined: 2, online: 2 });
   await refused(ben.ask('members', { tabId: joined.tabId }), /Only the person who shared/);
   await refused(ben.ask('stop', { tabId: joined.tabId }), /Use leave instead/);
@@ -354,27 +349,20 @@ async function together(kinds: [Kind, Kind, Kind], relayKinds: ('rust' | 'typesc
   if (process.platform !== 'win32') assert.equal(statSync(join(ada.directory, 'shares.json')).mode & 0o777, 0o600);
   for (const { computer } of [...members, { computer: ben }]) await computer.close();
   await relay.stop();
-  console.log(`ok - ${kinds.join(', ')} through ${[...new Set(relayKinds)].join(', then ')}`);
+  console.log(`ok - ${kinds.join(', ')} through the relay`);
   return layout;
 }
 
-async function cloudflare(): Promise<void> {
-  const worker = join(root, 'packages/relay');
-  const wrangler = join(worker, 'node_modules/.bin/wrangler');
-  if (process.env.GOAAL_WORKER_E2E !== '1' || !existsSync(wrangler)) return console.log('skipped - the Cloudflare relay (set GOAAL_WORKER_E2E=1, and install the packages of packages/relay)');
-  const port = await freePort();
-  const url = `http://127.0.0.1:${port}`;
-  const child = spawn(wrangler, ['dev', '--ip', '127.0.0.1', '--port', String(port), '--persist-to', folder('worker'), '--log-level', 'warn'], {
-    cwd: worker, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false', NO_D1_WARNING: 'true' }, stdio: 'ignore',
-  });
-  const ended = once(child, 'exit');
-  ends.push(async () => { child.kill('SIGTERM'); await ended; });
+async function live(): Promise<void> {
+  const relay = new Relay();
+  ends.push(() => relay.stop());
+  await relay.start();
+  const { url } = relay;
   const until = async (check: () => Promise<boolean>, about: string, ms = 10_000): Promise<number> => {
     const start = Date.now();
     while (!await check().catch(() => false)) { assert.ok(Date.now() - start < ms, about); await new Promise(done => setTimeout(done, 25)); }
     return Date.now() - start;
   };
-  await until(async () => (await (await fetch(`${url}/v2/status`)).json() as Json).data.sockets, 'wrangler dev starts', 60_000);
   for (const kinds of [['rust', 'typescript'], ['typescript', 'rust'], ['rust', 'rust']] as [Kind, Kind][]) {
     const [ada, ben] = [new Computer('Ada', kinds[0]), new Computer('Ben', kinds[1])];
     const goal = newGoal('Live together');
@@ -397,7 +385,7 @@ async function cloudflare(): Promise<void> {
     await ada.ask('stop', { tabId: goal.id });
     await until(async () => (await ada.ask('openSockets')).length === 0, 'the socket closes');
     for (const computer of [ada, ben]) { await computer.ask('unwatch'); await computer.close(); }
-    console.log(`ok - ${kinds.join(' and ')} through the Cloudflare relay, with sockets`);
+    console.log(`ok - ${kinds.join(' and ')} with sockets`);
   }
 }
 
@@ -405,7 +393,7 @@ async function cloudflare(): Promise<void> {
 async function chats(): Promise<void> {
   const relay = new Relay();
   ends.push(() => relay.stop());
-  await relay.start('rust');
+  await relay.start();
   const [ada, ben] = [new Computer('Ada', 'typescript'), new Computer('Ben', 'rust')];
   const goal = newGoal('With chats');
   await ada.edit(workspace => workspace.tabs.push(goal));
@@ -454,15 +442,15 @@ async function chats(): Promise<void> {
 
 try {
   await messages();
-  const [ours] = [await together(['rust', 'rust', 'rust'], ['rust'])];
-  const theirs = await together(['typescript', 'typescript', 'typescript'], ['typescript']);
+  const [ours] = [await together(['rust', 'rust', 'rust'])];
+  const theirs = await together(['typescript', 'typescript', 'typescript']);
   assert.deepEqual(ours, theirs, 'shares.json has the same fields in the same order');
-  await together(['rust', 'typescript', 'rust'], ['typescript']);
-  await together(['typescript', 'rust', 'typescript'], ['rust']);
-  await together(['both', 'both', 'both'], ['typescript', 'rust']);
-  await together(['rust', 'typescript', 'both'], ['rust', 'typescript']);
+  await together(['rust', 'typescript', 'rust']);
+  await together(['typescript', 'rust', 'typescript']);
+  await together(['both', 'both', 'both']);
+  await together(['rust', 'typescript', 'both']);
   await chats();
-  await cloudflare();
+  await live();
   console.log('The two versions share goals as one.');
 } finally {
   for (const end of ends.reverse()) await end();

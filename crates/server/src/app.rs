@@ -33,6 +33,7 @@ pub struct App {
     pairing: Pairing,
     control: Option<Control>,
     stop: watch::Sender<bool>,
+    close: watch::Sender<bool>,
 }
 
 /// Lets `goaal status` and `goaal stop` reach the background app.
@@ -70,6 +71,7 @@ impl App {
             pairing: Pairing::new(directory),
             control,
             stop: watch::Sender::new(false),
+            close: watch::Sender::new(false),
         })
     }
 
@@ -80,6 +82,15 @@ impl App {
 
     pub(crate) fn stopped(&self) -> watch::Receiver<bool> {
         self.stop.subscribe()
+    }
+
+    /// No new work from now on. Only `goaal status` still gets an answer, until the program ends.
+    pub(crate) fn close(&self) {
+        self.close.send_replace(true);
+    }
+
+    pub(crate) fn closed(&self) -> watch::Receiver<bool> {
+        self.close.subscribe()
     }
 
     pub(crate) async fn answer(&self, request: Request<Incoming>) -> Reply {
@@ -107,6 +118,9 @@ impl App {
         let path = target.split('?').next().unwrap_or_default();
         if let Some(control) = self.control.as_ref().filter(|_| path.starts_with("/api/goaal/")) {
             return self.control(control, method, path, headers);
+        }
+        if *self.close.borrow() {
+            return empty(StatusCode::SERVICE_UNAVAILABLE);
         }
         // Only answer loopback host names, so other sites cannot reach the workspace via DNS rebinding.
         if !header(headers, &header::HOST).is_some_and(|host| self.is_own(&host)) {

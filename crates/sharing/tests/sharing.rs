@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt as _, StreamExt as _};
 use goaal_base::{Json, list, object, random_uuid};
 use goaal_sharing::chats::{Chats, MergeOptions};
-use goaal_sharing::relay::{RunningRelay, start_relay};
 use goaal_sharing::{ShareOptions, Sharing, SyncPlan, WatcherOptions, code, crypto, may_hold_others_tasks, shared_goals};
 use goaal_store::{Error, Repository, Result, tab, tab_mut};
 use tempfile::TempDir;
@@ -103,11 +102,9 @@ impl Computer {
     }
 }
 
-async fn relay() -> (RunningRelay, String, TempDir) {
-    let folder = tempfile::tempdir().unwrap();
-    let relay = start_relay("127.0.0.1", 0, folder.path()).await.unwrap();
-    let url = format!("http://{}", relay.address);
-    (relay, url, folder)
+/// Goaal's relay (packages/relay) on this computer.
+fn relay() -> String {
+    std::env::var("GOAAL_TEST_RELAY_URL").expect("these tests need a relay: npm run test:rust")
 }
 
 fn message<T>(answer: Result<T>) -> String {
@@ -128,7 +125,7 @@ async fn until(what: &str, mut check: impl AsyncFnMut() -> bool) {
 
 #[tokio::test]
 async fn the_relay_for_new_shares_can_be_set_and_a_share_needs_one() {
-    let (_relay, url, _folder) = relay().await;
+    let url = relay();
     let ada = computer();
     let goal = ada.create("Needs a relay");
     assert!(message(ada.sharing.share(&goal, None, false).await).contains("No relay is set"));
@@ -144,7 +141,7 @@ async fn the_relay_for_new_shares_can_be_set_and_a_share_needs_one() {
 async fn new_shares_use_the_default_relay_and_its_codes_leave_the_address_out() {
     assert_eq!(goaal_sharing::DEFAULT_RELAY_URL, "https://relay.goaal.app", "share codes depend on this address: never change it");
     assert_eq!(ShareOptions::default().default_relay, "https://relay.goaal.app");
-    let (_relay, url, _folder) = relay().await;
+    let url = relay();
     let (ada, ben) = (computer_on(&url), computer_on(&url));
     assert_eq!(ada.sharing.set_relay(Some(String::new())).await.unwrap(), object! { "relay": &url, "default": &url });
     let shared = ada.sharing.share(ada.create("On the default relay"), None, false).await.unwrap();
@@ -159,7 +156,9 @@ async fn new_shares_use_the_default_relay_and_its_codes_leave_the_address_out() 
 
 #[tokio::test]
 async fn the_watcher_polls_relays_without_sockets() {
-    let (_relay, url, _folder) = relay().await;
+    // As the relay of Goaal 1.5 and older.
+    let room = room_with(relay(), false).await;
+    let url = room.url.clone();
     let (ada, ben) = (computer(), computer());
     let goal = ada.create("Polled");
     let shared = ada.sharing.share(&goal, Some(url), false).await.unwrap();
@@ -179,14 +178,21 @@ async fn the_watcher_polls_relays_without_sockets() {
 
 #[tokio::test]
 async fn others_see_no_key_and_errors_name_none() {
-    let (relay, url, folder) = relay().await;
+    let url = relay();
     let ada = computer();
     let goal = ada.create("Top secret title");
     ada.add(&goal, "Secret task");
     let shared = ada.sharing.share(&goal, Some(url.clone()), false).await.unwrap();
     let entry = ada.state()["shares"][0].clone();
     let key = text(&entry["key"]);
-    let stored: String = std::fs::read_dir(folder.path().join("shares")).unwrap().map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap()).collect();
+    let stored = {
+        let auth = crypto::derive_room_auth(&key, &text(&entry["shareId"])).unwrap();
+        let ask = object! { "shareId": &entry["shareId"], "memberId": &entry["memberId"], "knownVersion": 0 };
+        let http = goaal_sharing::net::Net::new().unwrap().http;
+        let request = http.post(format!("{url}/v2/share/read")).header("content-type", "application/json").header("authorization", format!("Goaal {auth}"));
+        request.body(ask.to_string()).send().await.unwrap().text().await.unwrap()
+    };
+    assert!(stored.contains("\"payload\""), "{stored}");
     for secret in ["secret", "Secret", &key, &text(&entry["hostToken"])] {
         assert!(!stored.contains(secret), "the relay stores only ciphertext");
     }
@@ -194,15 +200,22 @@ async fn others_see_no_key_and_errors_name_none() {
     {
         use std::os::unix::fs::PermissionsExt as _;
         assert_eq!(std::fs::metadata(ada.file()).unwrap().permissions().mode() & 0o777, 0o600, "share keys are private");
-        assert_eq!(std::fs::metadata(folder.path().join("shares")).unwrap().permissions().mode() & 0o777, 0o700);
     }
-    relay.stop().await;
+    // The relay is gone: nothing listens at its address any more.
+    let closed = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    };
+    let moved = std::fs::read_to_string(ada.file()).unwrap().replace(&url, &closed);
+    std::fs::write(ada.file(), moved).unwrap();
+    let gone =
+        code::parse_code(&text(&shared["code"]), "").map(|share| code::make_code(&code::ShareLink { relay: closed.clone(), ..share }, "").unwrap()).unwrap();
     ada.add(&goal, "Offline");
     ada.sharing.sync(None).await.unwrap();
     let offline = "The relay cannot be reached. Check your connection and try again.";
     assert_eq!(ada.state()["shares"][0]["error"], offline);
     assert_eq!(message(ada.sharing.members(&goal).await), offline);
-    assert_eq!(message(computer().sharing.join(text(&shared["code"]), None).await), offline);
+    assert_eq!(message(computer().sharing.join(gone, None).await), offline);
 
     // A damaged file: the error says where, and not what is there.
     let damaged = std::fs::read_to_string(ada.file()).unwrap().replace(&format!("\"{key}\""), &format!("\"{key}"));
@@ -217,7 +230,7 @@ async fn others_see_no_key_and_errors_name_none() {
 
 #[tokio::test]
 async fn a_sync_that_changes_nothing_writes_nothing() {
-    let (_relay, url, _folder) = relay().await;
+    let url = relay();
     let ada = computer();
     let goal = ada.create("Quiet");
     ada.sharing.share(&goal, Some(url), false).await.unwrap();
@@ -234,7 +247,7 @@ async fn a_sync_that_changes_nothing_writes_nothing() {
 
 #[tokio::test]
 async fn many_can_ask_at_once_from_other_threads() {
-    let (_relay, url, _folder) = relay().await;
+    let url = relay();
     let ada = computer();
     let goals: Vec<String> = (0..4).map(|at| ada.create(&format!("Goal {at}"))).collect();
     let asked: Vec<_> = goals
@@ -376,7 +389,7 @@ async fn send_raw(url: &str, entry: &Json, goal: &Json) {
 
 #[tokio::test]
 async fn a_hostile_member_cannot_break_the_goal_or_pass_as_you() {
-    let (_relay, url, _folder) = relay().await;
+    let url = relay();
     let ada = computer();
     let goal = ada.create("Mine");
     ada.add(&goal, "Task");
@@ -437,25 +450,6 @@ async fn a_hostile_member_cannot_break_the_goal_or_pass_as_you() {
     assert_eq!(rules.len(), 2, "one without a member is dropped");
     assert_eq!(rules[0]["unconfirmed"], Json::Bool(true), "you never wrote this one");
     assert!(rules.iter().all(|rule| rule.get("agreed").is_none()));
-}
-
-#[tokio::test]
-async fn the_relay_answers_as_the_protocol_says() {
-    let (_relay, url, _folder) = relay().await;
-    let http = goaal_sharing::net::Net::new().unwrap().http;
-    let page = http.get(format!("{url}/v2/s/abc")).send().await.unwrap();
-    assert_eq!(page.headers()["content-type"], "text/plain; charset=utf-8");
-    assert!(page.text().await.unwrap().starts_with("This is a Goaal share link."));
-    let post = async |body: Vec<u8>| http.post(format!("{url}/v2/share/create")).header("content-type", "application/json").body(body).send().await;
-    // It may close the connection before all of it is sent.
-    if let Ok(answer) = post(vec![b' '; 31 * 1024 * 1024]).await {
-        assert_eq!(answer.status(), 413);
-    }
-    assert_eq!(post(b"{".to_vec()).await.unwrap().status(), 400);
-    let traversal =
-        object! { "shareId": "../../../../tmp/abcdef", "memberId": "a_member_id_12345", "payload": object! { "iv": "A".repeat(16), "data": "AAAA" } };
-    let answer = post(traversal.to_string().into_bytes()).await.unwrap().text().await.unwrap();
-    assert_eq!(answer, r#"{"code":400,"data":{"message":"unable to perform operation","errors":"invalid share ID"},"success":false}"#);
 }
 
 /// Chats as plain text messages in a file, to see what sharing asks for. The rules are those of the
@@ -527,7 +521,7 @@ impl Chats for FakeChats {
 
 #[tokio::test]
 async fn chats_go_both_ways_and_can_be_turned_off() {
-    let (_relay, url, _folder) = relay().await;
+    let url = relay();
     let (ada, ben) = (computer_with("", || Box::new(FakeChats)), computer_with("", || Box::new(FakeChats)));
     let goal = ada.create("With chats");
     ada.create("Another");
@@ -571,7 +565,7 @@ async fn chats_go_both_ways_and_can_be_turned_off() {
 /// A goal still syncs when its chats cannot be read, and the relay keeps the chats that it has.
 #[tokio::test]
 async fn a_goal_syncs_while_its_chats_cannot() {
-    let (_relay, url, _folder) = relay().await;
+    let url = relay();
     let (ada, ben) = (computer_with("", || Box::new(FakeChats)), computer_with("", || Box::new(BrokenChats)));
     let goal = ada.create("With chats");
     ada.create("Another");
@@ -629,6 +623,10 @@ impl Room {
 }
 
 async fn room(relay: String) -> Room {
+    room_with(relay, true).await
+}
+
+async fn room_with(relay: String, has_sockets: bool) -> Room {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (opened, sockets) = tokio::sync::mpsc::unbounded_channel();
@@ -652,7 +650,7 @@ async fn room(relay: String) -> Room {
                 }
             } else if line.contains("/v2/status") {
                 let _ = stream.read(&mut start).await;
-                let _ = stream.write_all(&http("200 OK", r#"{"data":{"status":"ok","sockets":true}}"#)).await;
+                let _ = stream.write_all(&http("200 OK", &format!(r#"{{"data":{{"status":"ok","sockets":{has_sockets}}}}}"#))).await;
             } else {
                 let mut to = tokio::net::TcpStream::connect(relay.trim_start_matches("http://")).await.unwrap();
                 // One request per connection, so that the next one comes past here too.
@@ -669,7 +667,7 @@ async fn room(relay: String) -> Room {
 
 #[tokio::test]
 async fn a_socket_says_when_to_read_and_opens_again() {
-    let (_relay, url, _folder) = relay().await;
+    let url = relay();
     let mut room = room(url).await;
     let (ada, ben) = (computer(), computer());
     let goal = ada.create("Live");

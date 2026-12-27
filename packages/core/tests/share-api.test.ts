@@ -92,7 +92,6 @@ test('members of a goal that is not shared, or on a relay that is down, give a p
 
   // Share on a live relay, then point the share at a port where nothing listens.
   const { url: hub } = await relay(t);
-  if (process.env.GOAAL_TEST_RELAY_URL) return;
   await ada.shares.share(tabId, hub);
   const closedPort = await freePort();
   const file = ada.shares.file;

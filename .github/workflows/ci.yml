@@ -26,6 +26,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Goaal's relay, which the sharing tests use.
+      - run: npm ci --prefix packages/relay
+      - run: npm run typecheck --prefix packages/relay && npm test --prefix packages/relay
       - run: npx playwright install --with-deps chromium
       - run: npm run check
 
@@ -58,12 +61,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Goaal's relay, which the sharing tests use.
+      - run: npm ci --prefix packages/relay
       - run: npm run build:web
       - run: npm run build:notices
       - run: npm run build:rules && npm run build:tools && npm run build:commands
       # rust-toolchain.toml names the version.
       - run: rustup target add ${{ matrix.target }}
-      - run: cargo test --workspace --locked --target ${{ matrix.target }}
+      - run: npm run test:rust -- --target ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Check the size, then run the file that ships
         run: |

@@ -2,7 +2,7 @@
 //! relay) get one WebSocket per share: the relay says when someone saves, and only then does Goaal
 //! read the new version. Local edits are pushed when the goal changes here (`local_change`, and a
 //! cheap local check every `poll`). While a socket is down, Goaal reconnects with growing waits, and
-//! checks the share over HTTP once a minute. Relays without sockets (`goaal relay`) are polled.
+//! checks the share over HTTP once a minute. Relays without sockets (from before Goaal 2.0) are polled.
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;

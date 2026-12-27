@@ -3,20 +3,22 @@ import test from 'node:test';
 import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { goaal, relay } from './program.ts';
+import { deriveRoomAuth, generateKey, roomVerifier } from '../src/local/share-crypto.ts';
 import { readFile } from 'node:fs/promises';
 import { returnsStoredContent } from '../src/shared/content-notice.ts';
 
 test('a member ID that is also an object method is listed and can be removed', async t => {
   const { url } = await relay(t);
   const shareId = randomBytes(18).toString('base64url');
+  const auth = await deriveRoomAuth(generateKey(), shareId);
   const call = async (action: string, body: object, token = '') => {
     const response = await fetch(`${url}/v2/share/${action}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-token': token }, body: JSON.stringify({ shareId, ...body }),
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-token': token, Authorization: `Goaal ${auth}` }, body: JSON.stringify({ shareId, ...body }),
     });
     return { status: response.status, data: (await response.json()).data };
   };
   const payload = { iv: 'a'.repeat(16), data: 'abcd' };
-  const { data: { hostToken } } = await call('create', { memberId: 'h'.repeat(24), payload });
+  const { data: { hostToken } } = await call('create', { memberId: 'h'.repeat(24), payload, verifier: await roomVerifier(auth) });
   for (const memberId of ['propertyIsEnumerable', '__defineGetter__']) {
     assert.equal((await call('update', { memberId, payload, baseVersion: 1 })).status, 403, 'must join before saving');
     assert.equal((await call('read', { memberId, knownVersion: 0 })).status, 200);
