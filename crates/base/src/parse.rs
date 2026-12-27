@@ -89,10 +89,10 @@ impl Parser<'_> {
 
     fn object(&mut self, depth: usize) -> Result<Json, ParseError> {
         self.at += 1;
-        let mut object = Object::new();
+        let mut fields = Vec::new();
         self.space();
         if self.take(b'}') {
-            return Ok(Json::Object(object));
+            return Ok(Json::Object(Object::new()));
         }
         loop {
             self.space();
@@ -104,10 +104,10 @@ impl Parser<'_> {
             if !self.take(b':') {
                 return Err(self.unexpected());
             }
-            object.set(name, self.value(depth + 1)?);
+            fields.push((name, self.value(depth + 1)?));
             self.space();
             if self.take(b'}') {
-                return Ok(Json::Object(object));
+                return Ok(Json::Object(Object::from_fields(fields)));
             }
             if !self.take(b',') {
                 return Err(self.unexpected());

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::Index;
 
@@ -24,6 +25,10 @@ pub struct Object(Vec<(Text, Json)>);
 
 static NULL: Json = Json::Null;
 
+/// From this many fields on, look them up in a map. An object with a million fields, which someone
+/// else can send, must not take a million walks through the list.
+const MANY_FIELDS: usize = 32;
+
 /// The number of a field such as "12", which JavaScript sorts before all others.
 fn array_index(name: &Text) -> Option<u32> {
     let text = name.as_str()?;
@@ -34,6 +39,27 @@ fn array_index(name: &Text) -> Option<u32> {
 impl Object {
     pub const fn new() -> Self {
         Self(Vec::new())
+    }
+
+    /// The same as setting each field in turn, but quick for any number of them.
+    pub(crate) fn from_fields(fields: Vec<(Text, Json)>) -> Self {
+        if fields.len() < MANY_FIELDS {
+            return fields.into_iter().collect();
+        }
+        let mut places: HashMap<Text, usize> = HashMap::new();
+        let mut kept: Vec<(Text, Json)> = Vec::with_capacity(fields.len());
+        for (name, value) in fields {
+            match places.get(&name) {
+                Some(place) => kept[*place].1 = value,
+                None => {
+                    places.insert(name.clone(), kept.len());
+                    kept.push((name, value));
+                }
+            }
+        }
+        // Keeps the order of names that are not numbers.
+        kept.sort_by_key(|(name, _)| array_index(name).unwrap_or(u32::MAX));
+        Self(kept)
     }
 
     pub fn len(&self) -> usize {
@@ -204,15 +230,21 @@ impl Json {
         match (self, other) {
             (Self::List(a), Self::List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same(b)),
             (Self::Object(a), Self::Object(b)) => {
-                a.len() == b.len()
-                    && a.iter().zip(b.iter()).all(|((name, value), (other_name, other_value))| {
-                        // Nearly always in the same place.
+                if a.len() != b.len() {
+                    return false;
+                }
+                // Nearly always in the same place.
+                if a.len() < MANY_FIELDS || a.keys().eq(b.keys()) {
+                    return a.iter().zip(b.iter()).all(|((name, value), (other_name, other_value))| {
                         if name == other_name {
                             value.same(other_value)
                         } else {
                             b.0.iter().find(|(key, _)| key == name).is_some_and(|(_, other)| value.same(other))
                         }
-                    })
+                    });
+                }
+                let others: HashMap<&Text, &Json> = b.iter().collect();
+                a.iter().all(|(name, value)| others.get(name).is_some_and(|other| value.same(other)))
             }
             _ => self == other,
         }
@@ -388,5 +420,34 @@ impl<T: Into<Json>> From<Option<T>> for Json {
 impl<T: Into<Json>> FromIterator<T> for Json {
     fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
         Self::List(items.into_iter().map(Into::into).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_fields_come_out_as_when_each_is_set() {
+        let fields: Vec<(Text, Json)> = (0..200)
+            .map(|at| (if at % 3 == 0 { format!("{}", 500 - at) } else { format!("name{}", at % 70) }, at))
+            .map(|(name, at)| (name.into(), at.into()))
+            .collect();
+        let mut slow = Object::new();
+        for (name, value) in fields.clone() {
+            slow.set(name, value);
+        }
+        let quick = Object::from_fields(fields);
+        assert!(quick == slow);
+        let turned = Json::Object(Object(quick.0.iter().rev().cloned().collect()));
+        assert!(Json::Object(slow.clone()).same(&turned));
+        slow.set("name1", "other");
+        assert!(!Json::Object(slow).same(&turned));
+    }
+
+    #[test]
+    fn a_huge_object_does_not_stop_the_program() {
+        let text = format!("{{{}}}", (0..300_000).map(|at| format!("\"f{at}\":1")).collect::<Vec<_>>().join(","));
+        assert_eq!(text.parse::<Json>().unwrap().as_object().unwrap().len(), 300_000);
     }
 }
