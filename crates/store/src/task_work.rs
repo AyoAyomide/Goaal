@@ -111,7 +111,7 @@ fn write_task(chats: &Chats, workspace: &mut Json, task_id: &Json, change: &Task
         rules.change("recordWorker", &mut [node, &mut worker.clone(), &mut time::iso(chats.now()).into(), &mut change.finished.into()])?;
     }
     // By its place in the goal: the rule changes the tasks around it too.
-    let set_state = |root: &mut Json, state: &str| rules.change("onTask", &mut [&mut "setTaskState".into(), root, &mut id.into(), &mut state.into()]);
+    let set_state = |root: &mut Json, state: &str| rules.change("inGoal", &mut [root, &mut id.into(), &mut "setTaskState".into(), &mut state.into()]);
     let linked = |root: &Json, state: &str| -> Result<Json> {
         let node = find_node(root, id).ok_or_else(deleted)?;
         let task = TaskPlace { goal_id: goal_id.as_str().unwrap_or_default(), root, node };

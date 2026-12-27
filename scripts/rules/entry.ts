@@ -27,17 +27,14 @@ const parseDate = (text: string): number | null => { const time = Date.parse(tex
 
 // The state of every task in a goal, by ID.
 const statesById = (root: GoalNode): Record<string, string> => Object.fromEntries(taskState.taskStates(root));
-// Calls a rule that takes a goal and one of its tasks: rule(root, task, ...more). Sent apart, the task
-// would be a copy, and a change to it would be lost.
-function onTask(name: string, root: GoalNode, nodeId: string, ...more: unknown[]): unknown {
-  const find = (node: GoalNode): GoalNode | undefined => node.id === nodeId ? node : (node.children ?? []).map(find).find(Boolean);
-  const node = find(root);
-  if (!node) throw new Error(`Task not found: ${nodeId}`);
-  return (rules[name] as (...args: unknown[]) => unknown)(root, node, ...more);
-}
+// For a rule that takes a goal and one of its tasks: the task has to be the one inside the goal.
+const inGoal = (root: GoalNode, nodeId: string, name: string, ...args: unknown[]): unknown => {
+  const find = (node: GoalNode): GoalNode | undefined => node.id === nodeId ? node : node.children?.map(find).find(Boolean);
+  return (rules[name] as (...args: unknown[]) => unknown)(root, find(root), ...args);
+};
 
 const rules: Record<string, unknown> = {
-  validDetails, limits, parseDate, statesById, onTask, contentNotice: () => contentNotice.STORED_CONTENT_NOTICE,
+  validDetails, limits, parseDate, statesById, inGoal, contentNotice: () => contentNotice.STORED_CONTENT_NOTICE,
   ...agentIdentity, ...attachments, ...contentNotice, ...memberProfile, ...merge, ...search, ...shortIds,
   ...taskLinks, ...taskNotes, ...taskPeople, ...taskRules, ...taskState, ...templates,
 };
