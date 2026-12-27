@@ -3,6 +3,7 @@
 // llms-full.txt and the use-case pages), which must be served as themselves, not as the app.
 import { expect, test } from '@playwright/test';
 import { GOAL_TOOLS } from '../../../core/src/tools/goal-tools.ts';
+import { WORK_TOOLS } from '../../../core/src/tools/work-tools.ts';
 import { CHAT_TOOLS } from '../../../core/src/tools/chat-tools.ts';
 import { ATTACHMENT_TOOLS } from '../../../core/src/tools/attachment-tools.ts';
 
@@ -73,7 +74,7 @@ test('robots.txt, sitemap.xml and the llms files are served as text, not the app
   expect(llms).toContain('https://goaal.app/llms-full.txt');
   // llms-full.txt is written by scripts/build-llms.ts; rerun it when the tools change.
   const full = await text('/llms-full.txt');
-  for (const name of Object.keys({ ...GOAL_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS })) expect(full, `${name} in llms-full.txt`).toContain(`\`${name}(`);
+  for (const name of Object.keys({ ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS })) expect(full, `${name} in llms-full.txt`).toContain(`\`${name}(`);
   for (const command of ['goaal connect [agent]', 'goaal mcp', 'goaal chat join <taskId>', 'goaal share create [goalId]']) expect(full).toContain(command);
 });
 

@@ -6,7 +6,9 @@
 
 // The oldest local API this web app works with (API_VERSION in packages/core/src/local/settings.ts).
 // 2 (Goaal 1.3): share codes and member lists in /api/shares.
-export const MIN_API_VERSION = 2;
+// 3 (Goaal 2.0): gl_ task IDs. An older Goaal numbers every task again when this app saves, so an ID
+// an agent knows would name another task.
+export const MIN_API_VERSION = 3;
 export const DEFAULT_LOCAL_PORT = 4317;
 const TOKEN_KEY = 'goaal.pairing.token';
 const PORT_KEY = 'goaal.pairing.port';

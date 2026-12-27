@@ -13,7 +13,7 @@ import {
 } from './chat-team.ts';
 import type { OnCallEntry, Team } from './chat-team.ts';
 import { statusView } from './chat-shared.ts';
-import { sharedGoals } from '../local/share-sync.ts';
+import { mayHoldOthersTasks } from '../local/share-sync.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import type { ChatThread } from './chat-schema.ts';
 import type { GoalNode, Workspace } from '../shared/types.ts';
@@ -117,7 +117,7 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
       needs: taskNeeds(team, thread.taskId)?.needs ?? [], nextAgent: taskNeeds(team, thread.taskId)?.nextAgent ?? null,
     }));
     // Tasks assigned to this agent that nobody has started: the assignment is the user's request. In a
-    // shared goal another member may have assigned them, so there they are not listed.
+    // goal that is or was shared another member may have assigned them, so there they are not listed.
     const started = new Set(threads.map(thread => thread.taskId));
     const assigned: { goalId: string; taskId: string; shortId: string | null; title: string }[] = [];
     const collect = (node: GoalNode): void => {
@@ -154,10 +154,11 @@ export async function inbox(repository: ChatRepository, args: { agentId?: string
   if (!goals.length) return { nothingNew: true, leave: true, note: `You are not on call in any goal. Call goaal_chat_on_call with action start to go on call, or ${SIGN_OFF.charAt(0).toLowerCase()}${SIGN_OFF.slice(1)}` };
   const { workspace } = await repository.workspace.read();
   const known = tasks(workspace);
-  // When the shares cannot be read, every goal counts as shared.
-  const shared = await sharedGoals(repository.workspace.directory).catch(() => null);
   const results = [];
-  for (const goalId of goals) results.push(await goalInbox(repository, goalId, agentId, known, workspace?.tabs.find(tab => tab.id === goalId)?.tree, shared?.has(goalId) ?? true));
+  for (const goalId of goals) {
+    const tree = workspace?.tabs.find(tab => tab.id === goalId)?.tree;
+    results.push(await goalInbox(repository, goalId, agentId, known, tree, await mayHoldOthersTasks(repository.workspace.directory, { id: goalId, tree })));
+  }
   const live = results.filter(result => !result.ended);
   const ended = results.filter(result => result.ended).map(result => result.goalId);
   const notes: string[] = [];

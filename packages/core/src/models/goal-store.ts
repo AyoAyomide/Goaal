@@ -156,7 +156,8 @@ export function createGoalStore(dataDirectory: string, goalsDirectory: string) {
     // `backup` copies the data folder. The marker is what switches over: until it is written, the
     // JSON files are the goals, and the next start begins again.
     async moveJson({ index, tabs }: StoredGoals, backup: () => Promise<string>): Promise<void> {
-      await backup();
+      const folder = await backup();
+      let copied = false;
       const temporary = join(dataDirectory, `${DATABASE_FILE}.${randomUUID()}.tmp`);
       const leftovers = (path: string) => Promise.all(['', '-wal', '-shm'].map(end => rm(path + end, { force: true })));
       try {
@@ -173,7 +174,12 @@ export function createGoalStore(dataDirectory: string, goalsDirectory: string) {
         close();
         await leftovers(databasePath);
         await rename(temporary, databasePath);
-      } finally { await leftovers(temporary); }
+        copied = true;
+      } finally {
+        await leftovers(temporary);
+        // Nothing has changed, and the next read tries again: without this, each try would leave a full copy.
+        if (!copied) await rm(folder, { recursive: true, force: true });
+      }
       await mark();
     },
   };

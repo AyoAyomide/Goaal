@@ -34,7 +34,10 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   whole goal. Your data moves by itself the first time you use this version, after a full backup to
   the `backups/` folder. Older versions of Goaal can't open the goals after that: update every
   copy you use, and restart your AI app. Attached images stay in the same files.
+- **Agents get smaller chat replies.** `goaal_chat_get_thread` and `goaal chat show` give the newest 20 posts and a way to load older ones, not the whole chat.
+- **An agent's answer must be a reply.** `goaal_chat_append_message` refuses an `answer` without `replyTo`, and lists the posts it may belong to.
 - A long chat opens faster. It loads the newest 50 posts, with a button for older ones.
+- goaal.app needs this version on your computer, and shows how to update when it finds an older one.
 - Goaal needs Node.js 22.13 or newer. The standalone download is not affected.
 - **New task IDs.** `gl_kfm` is a goal and `gl_kfm12` is its task 12, in private and shared goals, the same for
   every member. Old IDs like `id_12` and the long codes from 1.4.0 still work. If an ID fits two tasks, Goaal

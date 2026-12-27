@@ -499,7 +499,9 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
       if (await store.isOld()) await read();
       const none = new Map<string, Error>();
       const tables = store.existing();
-      if (tables ? tables.filesMoved() : !await exists(join(dataDirectory, OLD_CHATS_FILE))) return none;
+      // Without a database: chats of Goaal 1.0, or a backup copied over workspace.json just before the update.
+      const waiting = async () => await exists(join(dataDirectory, OLD_CHATS_FILE)) || (await exists(store.file) && await exists(goalsDirectory));
+      if (tables ? tables.filesMoved() : !await waiting()) return none;
       let saved: Promise<string> | undefined;
       return locked(async state => await moveFiles(state, () => saved ??= backupDataFolder(dataDirectory, [GOALS_FOLDER, DELETED_FOLDER, OLD_CHATS_FILE])));
     },

@@ -29,7 +29,7 @@ async function visit(page: Page, baseURL: string, goaal: { running: boolean; api
   await page.route(`${LOCAL}/**`, async route => {
     if (!goaal.running) return route.abort();
     const url = route.request().url();
-    if (new URL(url).pathname === '/api/info') return route.fulfill({ json: { app: 'goaal', version: '9.9.9', apiVersion: goaal.apiVersion ?? 2, paired: true } });
+    if (new URL(url).pathname === '/api/info') return route.fulfill({ json: { app: 'goaal', version: '9.9.9', apiVersion: goaal.apiVersion ?? 3, paired: true } });
     const response = await fetch(url.replace(LOCAL, baseURL), { method: route.request().method(), headers: { 'content-type': 'application/json' }, body: route.request().postData() ?? undefined });
     await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body: Buffer.from(await response.arrayBuffer()) });
   });
@@ -163,9 +163,9 @@ test('the app opens by itself once Goaal is running and paired, and remembers it
   await expect(page.getByRole('tab', { name: 'Already installed' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('an older Goaal on this computer gets the update card', async ({ page, baseURL }) => {
+test('Goaal 1.4 and older get the update card before the page touches any goals', async ({ page, baseURL }) => {
   await pretend(page, 'Mac');
-  await visit(page, baseURL!, { running: true, apiVersion: 1 });
+  await visit(page, baseURL!, { running: true, apiVersion: 2 });
   await expect(page.getByRole('heading', { name: 'Update Goaal to continue' })).toBeVisible();
   expect(await appIsBlocked(page)).toBe(true);
 });

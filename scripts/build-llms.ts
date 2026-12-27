@@ -7,6 +7,7 @@ import type { Option } from 'commander';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { GOAL_TOOLS } from '../packages/core/src/tools/goal-tools.ts';
+import { WORK_TOOLS } from '../packages/core/src/tools/work-tools.ts';
 import { CHAT_TOOLS } from '../packages/core/src/tools/chat-tools.ts';
 import { ATTACHMENT_TOOLS } from '../packages/core/src/tools/attachment-tools.ts';
 
@@ -109,6 +110,10 @@ The MCP server is \`goaal mcp\`. It talks over stdio.
 ### Goals and tasks
 
 ${toolLines(GOAL_TOOLS as unknown as Record<string, Tool>).join('\n')}
+
+### Working on a task
+
+${toolLines(WORK_TOOLS as unknown as Record<string, Tool>).join('\n')}
 
 ### Task chats (agents working together)
 

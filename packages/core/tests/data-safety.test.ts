@@ -7,7 +7,7 @@ import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } fro
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sql, writeOldGoals } from './old-goals.ts';
+import { sql, writeOldChats, writeOldGoals } from './old-goals.ts';
 import { createChatRepository } from '../src/models/chat-repository.ts';
 import { callChatTool } from '../src/tools/chat-tools.ts';
 import { callGoalTool } from '../src/tools/goal-tools.ts';
@@ -86,4 +86,51 @@ test('goal files of Goaal 1.x are backed up before they go, also after a restore
   const folders = (await readdir(join(f.directory, 'backups'))).filter(name => name.startsWith('before-database-'));
   assert.equal(folders.length, 1);
   assert.match(await readFile(join(f.directory, 'backups', folders[0], 'goals', 'tab_a', 'goal.json'), 'utf8'), /Newest text/);
+});
+
+// Two goals of Goaal 1.4, each with a chat.
+async function oldGoals(t: TestContext) {
+  const from = await fixture(t);
+  const goals = [await from.goal('Good'), await from.goal('Bad')];
+  for (const { rootId } of goals) await from.chat(rootId);
+  const { tabs } = (await from.chats.workspace.read()).workspace!;
+  const f = await fixture(t);
+  await writeOldGoals(f.directory, tabs);
+  for (const { tabId } of goals) await writeOldChats(join(f.directory, 'goals', tabId), tabId, await from.chats.readGoal(tabId));
+  return { ...f, goals, tabs };
+}
+
+test('a damaged old chat file only stops the chat of its own goal', async t => {
+  const f = await oldGoals(t);
+  const [good, bad] = f.goals;
+  const file = join(f.directory, 'goals', bad.tabId, 'messages.jsonl');
+  await writeFile(file, '{broken\n{}\n');
+  const read = (taskId: string) => callChatTool(f.chats, 'goaal_chat_get_thread', { taskId });
+  await read(good.rootId);
+  assert.equal((await f.chats.search('work', 10)).length, 1);
+  assert.deepEqual(await f.chats.goalIds(), [good.tabId]);
+  await assert.rejects(read(bad.rootId), /messages\.jsonl/);
+  assert.match(await readFile(file, 'utf8'), /broken/);
+});
+
+test('a move that keeps failing does not fill the disk with backups', async t => {
+  const f = await oldGoals(t);
+  await mkdir(join(f.directory, 'goaal.db', 'in-the-way'), { recursive: true });
+  for (let attempt = 0; attempt < 3; attempt++) await assert.rejects(f.chats.workspace.read());
+  assert.deepEqual((await readdir(join(f.directory, 'backups'))).filter(name => name.startsWith('before-database-')), []);
+  await rm(join(f.directory, 'goaal.db'), { recursive: true });
+  assert.equal((await f.chats.workspace.read()).workspace!.tabs.length, 2);
+  assert.equal(f.messages(f.goals[0].tabId), 1);
+});
+
+test('chats show at once when a backup was restored just before the update', async t => {
+  const f = await oldGoals(t);
+  await writeFile(join(f.directory, 'workspace.json'), JSON.stringify({ revision: 3, workspace: { tabs: f.tabs } }));
+  await callChatTool(f.chats, 'goaal_chat_get_thread', { taskId: f.goals[0].rootId });
+  assert.equal((await f.chats.workspace.read()).workspace!.tabs.length, 2);
+  await callGoalTool(f.chats.workspace, 'rename_goal', { tabId: f.goals[0].tabId, title: 'Edited' });
+  const { tabs } = (await f.chats.workspace.read()).workspace!;
+  assert.deepEqual(tabs.map(tab => tab.tree.title), ['Edited', 'Bad']);
+  assert.equal(f.messages(f.goals[0].tabId), 1);
+  assert.equal(f.messages(f.goals[1].tabId), 1);
 });

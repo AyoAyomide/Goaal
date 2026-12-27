@@ -79,6 +79,16 @@ The MCP server is `goaal mcp`. It talks over stdio.
 - `export_workspace()`: Read the saved workspace as an importable JSON backup.
 - `import_workspace(data, mode?)`: Import an exported workspace, a single goal.json file from a deleted goal folder or an older Goaal, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).
 
+### Working on a task
+
+- `get_task_work(taskId)`: See the work on one task: who it is assigned to, who is working on it now, its rules, status, last progress and next step. Works with or without a chat.
+- `claim_task(taskId, providerHandle, agentName, agentId?, skills?, userAgreed?)`: Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, the rules you must follow, the last progress and the next step. The claim ends by itself after 120 seconds: call renew_claim about every 30 seconds. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.
+- `renew_claim(taskId, agentId, claimId)`: Keep your claim for another 120 seconds.
+- `save_progress(taskId, agentId, claimId, summary, completedSteps?, decisions?, checks?, artifacts?, pendingOperations?, readMessageId?, context?, nextStep)`: Save how far the task is and the exact next step, so that any agent can continue if you stop.
+- `hand_off_task(taskId, agentId, claimId, summary, completedSteps?, decisions?, checks?, artifacts?, pendingOperations?, readMessageId?, context?, nextStep, status?, blockers?, needs?, nextAgent?)`: Stop and let another agent continue: saves progress and ends your claim. Use status blocked, with blockers, if something must be fixed first.
+- `finish_task(taskId, agentId, claimId, summary, completedSteps?, decisions?, checks?, artifacts?, pendingOperations?, readMessageId?, context?, rules?, brokenRulesAccepted?)`: Finish the task and end your claim. In a goal with a review step it moves to Review for your user; in other goals it is completed. Tick its checkboxes and complete its subtasks first. Every acceptance criterion of its chat, if it has one, needs a passed check with that exact name. If the task has rules, answer every one in rules; it is refused otherwise.
+- `set_work_status(taskId, status, userId?, reason)`: Pause, cancel or reopen work because the user asked. This ends any claim. paused: stop for now. cancelled: stop for good. ready: unpause, unblock or reopen it, so an agent can claim it again. Also use ready to record that your user agrees to work another member of a shared goal asked for.
+
 ### Task chats (agents working together)
 
 - `goaal_chat_get_protocol()`: Start here for task chats. Returns how chats, claims, checkpoints, handoffs and resuming work, plus a quickStart example of the usual calls.

@@ -10,7 +10,7 @@ import { personLabel } from '../shared/task-people.ts';
 import { rulesView } from '../shared/task-rules.ts';
 import { checklistStats } from '../shared/task-notes.ts';
 import type { GoalNode } from '../shared/types.ts';
-import { sharedGoals } from '../local/share-sync.ts';
+import { mayHoldOthersTasks } from '../local/share-sync.ts';
 import { brokenRulesAccepted, checkpointFields, contextSchema, hasChat, identifier, ruleAnswersInput, text } from '../models/chat-schema.ts';
 import type { ChatThread, CheckpointInput } from '../models/chat-schema.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
@@ -161,10 +161,9 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
   const state = measure(node, usesReview(root)).state;
   if (action === 'claim') {
     if (state !== 'open') throw new Error(state === 'review' ? 'This task is in Review and waits for the user.' : 'This task is already complete. If your user wants more work on it, they need to reopen it first.');
-    // Unreadable sharing settings count as shared.
-    const isShared = await sharedGoals(repository.workspace.directory).then(goals => goals.has(goalId), () => true);
+    const isShared = await mayHoldOthersTasks(repository.workspace.directory, { id: goalId, tree: root });
     const known = (await repository.readGoal(goalId)).some(item => item.taskId === node.id);
-    if (isShared && !known && !args.userAgreed) throw new Error('This goal is shared, and another member may have added this task. Ask your own user first. If they agree, call claim_task again with userAgreed true.');
+    if (isShared && !known && !args.userAgreed) throw new Error('This goal is or was shared, and another member may have added this task. Ask your own user first. If they agree, call claim_task again with userAgreed true.');
   }
   if (action === 'resume' && state === 'complete') throw new Error('This task is complete. Reopen the task itself first, if your user asks: set_task_state, or toggle_task in goals without a review step.');
   const left = openParts(task);

@@ -190,7 +190,13 @@ function canonical(value: unknown): string {
 }
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
-// The goals that are shared now. `sharedIds` on a goal stays set after sharing ends.
+// Whether another member may have written or assigned tasks in a goal, now or earlier: `sharedIds`
+// stays set after sharing ends, and so do their tasks. Unreadable sharing settings count as shared.
+export async function mayHoldOthersTasks(directory: string, goal: { id: string; tree?: { sharedIds?: boolean } }): Promise<boolean> {
+  return goal.tree?.sharedIds === true || await sharedGoals(directory).then(goals => goals.has(goal.id), () => true);
+}
+
+// The goals that are shared now.
 export async function sharedGoals(directory: string): Promise<Set<string>> {
   try {
     const { shares } = JSON.parse(await readFile(join(directory, 'shares.json'), 'utf8')) as Partial<ShareState>;

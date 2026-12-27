@@ -12,6 +12,7 @@ import { createChatRepository } from '../src/models/chat-repository.ts';
 import { callChatTool } from '../src/tools/chat-tools.ts';
 import type { ChatCheckpoint, ChatThread } from '../src/models/chat-schema.ts';
 import { callGoalTool } from '../src/tools/goal-tools.ts';
+import { callWorkTool } from '../src/tools/work-tools.ts';
 import { startRelay } from '../src/local/relay.ts';
 import { createShares } from '../src/local/share-sync.ts';
 import { cleanWirePeople, MAX_WORKERS, parsePerson, readPerson, recordWorker, samePerson, validPeople } from '../src/shared/task-people.ts';
@@ -221,7 +222,7 @@ test('in a shared goal, two agents called max are two workers, and a member cann
   assert.equal(await version(), before);
 });
 
-test('after joining again, your agent is still yours, and a goal that is no longer shared lists its tasks', async t => {
+test('after joining again, your agent is still yours, and a task from another member still needs a yes after sharing ends', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-people-relay-'));
   const server = await startRelay({ port: 0, directory });
   t.after(async () => { server.close(); await rm(directory, { recursive: true, force: true }); });
@@ -261,7 +262,8 @@ test('after joining again, your agent is still yours, and a goal that is no long
   const box = async () => { ben.advance(10); return (await ben.chat<Inbox>('inbox', { agentId })).assignedTasks?.map(task => task.taskId); };
   assert.equal(await box(), undefined, 'another member may have assigned it');
   await ben.shares.leave(joined.tabId);
-  assert.deepEqual(await box(), [taskId]);
+  assert.equal(await box(), undefined, 'the task is still from another member');
+  await assert.rejects(callWorkTool(ben.chats, 'claim_task', { taskId, providerHandle: 'claude', agentName: 'max' }), /is or was shared/);
   await ben.ask(taskId);
   assert.equal((await ben.claim(taskId, 'max')).thread.status, 'in_progress');
 });

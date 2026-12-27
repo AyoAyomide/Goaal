@@ -20,13 +20,12 @@ export interface ChatPlace { goalId: string; taskId: string; deleted: boolean }
 export function createChatRepository(directory?: string, { now = Date.now }: { now?: () => number } = {}) {
   const workspace = createWorkspaceRepository(directory);
 
-  // Null when nothing is saved yet. Refused for a goal whose chats from Goaal 1.x can't be read,
-  // or without `goalId` when there is any such goal.
+  // Null when nothing is saved yet. Refused for a goal whose chats from Goaal 1.x can't be read.
+  // Without `goalId` those goals are left out, so they never get in the way of the others.
   async function tables(goalId?: string): Promise<ChatTables | null> {
     if (goalId !== undefined && !isSafeId(goalId)) throw new Error(`Invalid goal ID: ${goalId}`);
     const broken = await workspace.moveOldData();
-    const error = goalId === undefined ? broken.values().next().value : broken.get(goalId);
-    if (error) throw error;
+    if (goalId !== undefined && broken.has(goalId)) throw broken.get(goalId)!;
     return workspace.tables()?.chats ?? null;
   }
 
@@ -42,6 +41,9 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
 
   // All work and every chat, including those of deleted goals.
   async function readAll(): Promise<(ChatThread & { deleted: boolean; team: Team; shared: SharedChats })[]> {
+    // A list must not look complete when it is not.
+    const unread = (await workspace.moveOldData()).values().next().value;
+    if (unread) throw unread;
     const chats = await tables();
     return (chats?.goalIds() ?? []).flatMap(({ goalId, deleted }) => {
       const { threads, team, shared } = chats!.read(goalId);
@@ -57,6 +59,9 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
       const { workspace: goals } = await workspace.read();
       place = chats?.find(withTaskHint(() => resolveNodeId(goals ?? { tabs: [] }, reference)));
     }
+    // It may be in a goal whose chats can't be read: say that instead.
+    const unread = place ? undefined : (await workspace.moveOldData()).values().next().value;
+    if (unread) throw unread;
     if (!place) throw new Error(`Chat not found for ${reference}. Call goaal_chat_list_threads to see chats, or goaal_chat_create_thread to start one.`);
     return place;
   }
