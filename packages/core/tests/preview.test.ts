@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { createServer, get } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { startPreview, stopPreview, previewStatus } from '../src/local/preview.ts';
+import { isOlderVersion, startPreview, stopPreview, previewStatus } from '../src/local/preview.ts';
 
 const exec = promisify(execFile);
 const cliPath = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
@@ -113,4 +113,41 @@ test('preview reports busy ports, missing assets, and invalid CLI ports without 
   for (const value of ['0', '65536', 'bad', '4.5']) {
     await assert.rejects(options.cli('start', '--no-open', '--port', value), /Port must be/);
   }
+});
+
+test('starting Goaal after an update replaces an older running copy, at the same address', async t => {
+  const options = await fixture(t);
+  const { directory } = options;
+  // A stand-in for 1.4.0, whose worker reports no version.
+  const token = 'old-worker';
+  let state: { pid: number; port: number; directory: string; startedAt: string };
+  const old = createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(403).end(); return; }
+    if (req.url === '/api/goaal/stop') res.end('{}', () => { old.close(); old.closeAllConnections(); });
+    else res.end(JSON.stringify({ app: 'goaal', ...state }));
+  });
+  old.listen(0, '127.0.0.1');
+  await once(old, 'listening');
+  t.after(() => { old.close(); });
+  state = { pid: process.pid, port: (old.address() as AddressInfo).port, directory, startedAt: new Date().toISOString() };
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'preview.json'), JSON.stringify({ ...state, token }));
+
+  const started = await startPreview(options);
+  assert.equal(started.updated, true);
+  assert.equal(started.alreadyRunning, false);
+  assert.notEqual(started.pid, process.pid);
+  assert.equal(new URL(started.url).port, String(state.port));
+
+  const again = await startPreview(options);
+  assert.equal(again.pid, started.pid);
+  assert.equal(again.alreadyRunning, true);
+  assert.equal(again.updated, false);
+});
+
+test('only an older running Goaal is replaced', () => {
+  assert.equal(isOlderVersion(undefined, '2.0.0'), true);
+  assert.equal(isOlderVersion('1.9.10', '1.10.0'), true);
+  assert.equal(isOlderVersion('2.0.0', '2.0.0'), false);
+  assert.equal(isOlderVersion('2.1.0', '2.0.0'), false);
 });

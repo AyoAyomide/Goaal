@@ -9,6 +9,7 @@ import { createAppHandler } from './app-server.ts';
 import { createJsonEvents } from './json-events.ts';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { createShares, startShareWatcher } from './share-sync.ts';
+import { VERSION } from './version.ts';
 
 // Written by startPreview in preview.ts, always as the last argument (the binary puts a marker before it).
 const { directory, port, distDirectory, token }: { directory: string; port: number; distDirectory: string; token: string } = JSON.parse(process.argv.at(-1)!);
@@ -30,7 +31,7 @@ const server = createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json');
     if (path === '/api/goaal/status' && req.method === 'GET') {
-      res.end(JSON.stringify({ app: 'goaal', ...state }));
+      res.end(JSON.stringify({ app: 'goaal', version: VERSION, ...state }));
     } else if (path === '/api/goaal/stop' && req.method === 'POST') {
       res.end(JSON.stringify({ stopping: true }), shutdown);
     } else res.writeHead(404).end();

@@ -47,6 +47,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `goaal start` replaces an older Goaal that is still running after an update, instead of leaving it on.
+- Moving a goal's tab no longer gets lost when an agent or another device saves a change at the same time.
 - A task with 200 or more parts no longer counts as complete while one part is still open.
 
 ## [1.4.0] - 2026-12-23

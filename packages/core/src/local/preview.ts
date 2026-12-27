@@ -10,6 +10,7 @@ import lockfile from 'proper-lockfile';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { DEFAULT_APP_PORT, DIST_DIRECTORY } from './app-server.ts';
 import { BINARY_ROOT, SCRIPT_EXTENSION } from './paths.ts';
+import { VERSION } from './version.ts';
 
 // preview.json: the running worker and the token that controls it.
 export interface PreviewState {
@@ -34,7 +35,8 @@ export interface StoppedPreview {
 }
 
 export type PreviewStatus = RunningPreview | StoppedPreview;
-export type StartedPreview = RunningPreview & { alreadyRunning: boolean };
+// updated: an older Goaal was running, and this version took its place.
+export type StartedPreview = RunningPreview & { alreadyRunning: boolean; updated: boolean };
 
 // Messages between this process and preview-worker over IPC.
 export type WorkerMessage =
@@ -77,14 +79,36 @@ async function control(state: PreviewState, action: string, method = 'GET'): Pro
   });
 }
 
-async function isRunning(state: PreviewState | null): Promise<boolean> {
-  if (!state) return false;
+// The running worker's own answer, or null when it is not running.
+async function workerInfo(state: PreviewState | null): Promise<{ [key: string]: unknown } | null> {
+  if (!state) return null;
   try {
     const response = await control(state, 'status');
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     const info: { [key: string]: unknown } = await response.json();
-    return info.app === 'goaal' && info.pid === state.pid && info.directory === state.directory;
-  } catch { return false; }
+    return info.app === 'goaal' && info.pid === state.pid && info.directory === state.directory ? info : null;
+  } catch { return null; }
+}
+
+const isRunning = async (state: PreviewState | null): Promise<boolean> => await workerInfo(state) !== null;
+
+// Goaal 1.4.0 and older do not report a version. A newer worker is left alone.
+export function isOlderVersion(running: unknown, own: string = VERSION): boolean {
+  if (typeof running !== 'string') return true;
+  const parts = (version: string): number[] => version.split('-')[0]!.split('.').map(Number);
+  const [a, b] = [parts(running), parts(own)];
+  for (let index = 0; index < 3; index++) {
+    if ((a[index] || 0) !== (b[index] || 0)) return (a[index] || 0) < (b[index] || 0);
+  }
+  return false;
+}
+
+async function stopWorker(state: PreviewState): Promise<void> {
+  const response = await control(state, 'stop', 'POST');
+  if (!response.ok) throw new Error('Could not stop Goaal.');
+  await response.text();
+  for (let attempt = 0; attempt < 50 && await isRunning(state); attempt++) await delay(100);
+  if (await isRunning(state)) throw new Error('Goaal is still stopping. Try goaal status in a moment.');
 }
 
 function publicState(state: PreviewState): RunningPreview {
@@ -110,17 +134,25 @@ export async function previewStatus({ directory }: { directory?: string } = {}):
 export async function startPreview({ directory, port, distDirectory = DIST_DIRECTORY }: { directory?: string; port?: number; distDirectory?: string } = {}): Promise<StartedPreview> {
   directory = createWorkspaceRepository(directory).directory;
   // Port zero is reserved for tests that ask the OS for a free port.
-  const requestedPort = port === 0 ? 0 : parsePort(port ?? process.env.GOAAL_APP_PORT ?? DEFAULT_APP_PORT);
+  let requestedPort = port === 0 ? 0 : parsePort(port ?? process.env.GOAAL_APP_PORT ?? DEFAULT_APP_PORT);
   return locked(directory, async (): Promise<StartedPreview> => {
     const current = await readState(directory);
-    if (await isRunning(current)) {
+    const running = await workerInfo(current);
+    let updated = false;
+    if (running) {
       if (port !== undefined && port !== 0 && requestedPort !== current!.port) {
         throw new Error(`Goaal is already running at ${urlFor(current!)}. Run goaal stop before changing ports.`);
       }
-      return { ...publicState(current!), alreadyRunning: true };
+      if (!isOlderVersion(running.version)) return { ...publicState(current!), alreadyRunning: true, updated: false };
+      updated = true;
     }
     try { await access(join(distDirectory, 'index.html')); }
     catch { throw new Error('Web preview is missing. In a source checkout, run npm run build; for an installed package, reinstall Goaal.'); }
+    if (updated) {
+      // After an update the old worker still runs, and it may not be able to open the goals. Keep its address.
+      requestedPort = current!.port;
+      await stopWorker(current!);
+    }
     await unlink(statePath(directory)).catch(error => { if (error.code !== 'ENOENT') throw error; });
     const token = randomUUID();
     const log = await open(join(directory, 'preview.log'), 'a', 0o600);
@@ -159,7 +191,7 @@ export async function startPreview({ directory, port, distDirectory = DIST_DIREC
       await new Promise<void>((resolve, reject) => child!.send({ type: 'commit' }, error => error ? reject(error) : resolve()));
       child.disconnect();
       child.unref();
-      return { ...publicState(state), alreadyRunning: false };
+      return { ...publicState(state), alreadyRunning: false, updated };
     } catch (error) {
       // This is our newly spawned child, never a PID recovered from a stale file.
       child?.kill();
@@ -175,13 +207,7 @@ export async function stopPreview({ directory }: { directory?: string } = {}): P
   directory = createWorkspaceRepository(directory).directory;
   return locked(directory, async (): Promise<StoppedPreview> => {
     const state = await readState(directory);
-    if (await isRunning(state)) {
-      const response = await control(state!, 'stop', 'POST');
-      if (!response.ok) throw new Error('Could not stop Goaal.');
-      await response.text();
-      for (let attempt = 0; attempt < 50 && await isRunning(state); attempt++) await delay(100);
-      if (await isRunning(state)) throw new Error('Goaal is still stopping. Try goaal status in a moment.');
-    }
+    if (await isRunning(state)) await stopWorker(state!);
     await unlink(statePath(directory)).catch(error => { if (error.code !== 'ENOENT') throw error; });
     return { running: false, directory };
   });

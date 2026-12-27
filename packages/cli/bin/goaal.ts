@@ -40,6 +40,7 @@ async function launch(options: LaunchOptions) {
   const directory = program.opts<GlobalOptions>().dataDir;
   const state = await startPreview({ directory, port: options.port });
   console.log(`Goaal ${state.alreadyRunning ? 'is already running' : 'is running in the background'} at ${state.url}`);
+  if (state.updated) console.log('An older Goaal was still running. This version replaced it.');
   console.log('Use goaal status to check it, or goaal stop to shut it down.');
   if (options.open === false) return;
   const settings = await createSettings(createWorkspaceRepository(directory).directory).read();

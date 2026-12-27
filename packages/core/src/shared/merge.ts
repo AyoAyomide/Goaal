@@ -12,7 +12,13 @@ export function mergeWorkspace(base: unknown, local: unknown, remote: unknown): 
     const before = byId((base || []) as unknown[]);
     const ours = byId(local);
     const theirs = byId(remote);
-    return [...new Set([...theirs.keys(), ...ours.keys()])].flatMap((id): unknown[] => {
+    // The saved order counts, unless only this side moved items.
+    const moved = (items: Map<unknown, unknown>, others: Map<unknown, unknown>) => {
+      const kept = (id: unknown) => before.has(id) && items.has(id) && others.has(id);
+      return !equal([...items.keys()].filter(kept), [...before.keys()].filter(kept));
+    };
+    const [first, second] = moved(ours, theirs) && !moved(theirs, ours) ? [ours, theirs] : [theirs, ours];
+    return [...new Set([...first.keys(), ...second.keys()])].flatMap((id): unknown[] => {
       if (before.has(id) && (!ours.has(id) || !theirs.has(id))) return [];
       if (!ours.has(id)) return [theirs.get(id)];
       if (!theirs.has(id)) return [ours.get(id)];
