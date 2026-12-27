@@ -17,7 +17,7 @@ import type { GoalSummary } from '../src/tools/goal-tools.ts';
 import { startRelay } from '../src/local/relay.ts';
 import { createShares } from '../src/local/share-sync.ts';
 import { validWorkspace } from '../src/models/workspace-repository.ts';
-import { createWorkspaceMiddleware } from '../src/local/workspace-store.ts';
+import { createGoalMiddleware } from '../src/local/vite-api.ts';
 import { fromRoot } from '../src/local/paths.ts';
 import { measure, setReviewStep, setTaskState, taskStates } from '../src/shared/task-state.ts';
 import { cloneWithFreshIds, computeProgress } from '../../app/src/app/model.ts';
@@ -275,7 +275,7 @@ test('the app reopens a chat, only in a goal with the review step', async t => {
   const id = await one.add('Build it');
   await one.ask(id);
   await one.finish(id);
-  const { middleware } = createWorkspaceMiddleware({ directory: one.directory });
+  const { middleware } = createGoalMiddleware({ directory: one.directory });
   const server = createServer((req, res) => { middleware(req, res, () => { res.writeHead(404).end(); }); });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());

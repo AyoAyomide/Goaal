@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
 import { callGoalTool } from '../src/tools/goal-tools.ts';
 import { createShares } from '../src/local/share-sync.ts';
-import { createShareApi } from '../src/local/share-api.ts';
+import { createApi, createEnv } from '../src/local/api.ts';
+import createRoutes from '../src/routes/routes.ts';
 import { startRelay } from '../src/local/relay.ts';
 import { createSettings } from '../src/local/settings.ts';
 
@@ -27,8 +28,8 @@ async function relay(t: TestContext) {
 async function computer(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `goaal-${name}-`));
   const repository = createWorkspaceRepository(directory);
-  const handle = createShareApi({ directory });
-  const server = createServer((req, res) => { void handle(req, res); });
+  const handle = createApi(createRoutes(), createEnv(directory));
+  const server = createServer((req, res) => { void handle(req, res, { paired: true, trusted: false }); });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;

@@ -8,7 +8,7 @@ import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
 import ts from 'typescript';
 import tailwindConfig from './tailwind.config.ts';
-import { workspaceStore } from '../core/src/local/workspace-store.ts';
+import { goalApi } from '../core/src/local/vite-api.ts';
 
 // The hosted site is served from a sub-path (GOAAL_BASE=/sub-path/);
 // goaal's own copy is served from /.
@@ -67,7 +67,7 @@ export default defineConfig({
   plugins: [
     themeScript(),
     vue(),
-    workspaceStore(),
+    goalApi(),
     contentSecurityPolicy(),
     VitePWA({
       registerType: 'prompt',

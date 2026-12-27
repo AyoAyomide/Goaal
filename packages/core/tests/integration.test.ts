@@ -14,7 +14,7 @@ import { once } from 'node:events';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
-import { workspaceStore } from '../src/local/workspace-store.ts';
+import { goalApi } from '../src/local/vite-api.ts';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
 
 // Shapes of the CLI and MCP JSON output these tests read.
@@ -116,7 +116,7 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
 test('simultaneous CLI processes and browser API writes do not lose tasks', async t => {
   const { cli, directory, repository } = await fixture(t);
   const goal = await cli<GoalOutput>('goal', 'create', 'Concurrent goal');
-  const plugin = workspaceStore({ directory });
+  const plugin = goalApi({ directory });
   let handler: Middleware | undefined;
   (plugin.configureServer as ConfigureServer).call(plugin, { middlewares: { use: middleware => { handler = middleware; } } });
   const server = createServer((req, res) => handler!(req, res, () => { res.writeHead(404).end(); }));

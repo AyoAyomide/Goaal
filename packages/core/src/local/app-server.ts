@@ -1,21 +1,19 @@
-// Serves the built app (dist/) and /api/workspace on the port the installed PWA
-// uses, so goals changed through MCP reach the app without running Vite.
+// Serves the built app (dist/) and the /api routes (routes/) on the port the installed PWA
+// uses, so goals changed through MCP reach the app without running Vite. Checks who may ask.
 // Started by packages/cli/bin/mcp.ts. stdout belongs to MCP, so this file logs to stderr only.
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createWorkspaceMiddleware } from './workspace-store.ts';
 import { createJsonEvents } from './json-events.ts';
 import type { JsonEvents } from './json-events.ts';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';
-import { createShareApi } from './share-api.ts';
 import { fromRoot } from './paths.ts';
 import { createPairing } from './pairing.ts';
-import { markPaired } from './trusted-requests.ts';
-import { API_VERSION, createSettings } from './settings.ts';
-import { VERSION } from './version.ts';
+import { createApi, createEnv } from './api.ts';
+import createRoutes from '../routes/routes.ts';
+import type { Caller } from '../types/_interface.ts';
 
 // Not Vite's default 4173: other local Vite apps installed from that origin would share
 // Goaal's app identity, so installing or opening Goaal could launch one of them instead.
@@ -74,10 +72,10 @@ export interface AppServer {
 type ListenResult = { server: Server; error?: undefined } | { server?: undefined; error: NodeJS.ErrnoException };
 
 export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, port = DEFAULT_APP_PORT, events }: AppHandlerOptions = {}): AppHandler {
-  const { middleware, dataDirectory } = createWorkspaceMiddleware({ directory });
-  const shareApi = createShareApi({ directory });
-  const settings = createSettings(dataDirectory);
-  const pairing = createPairing(dataDirectory);
+  const env = createEnv(directory);
+  const routes = createApi(createRoutes(), env);
+  const { settings } = env;
+  const pairing = createPairing(env.repository.directory);
   const root = normalize(distDirectory.endsWith(sep) ? distDirectory : distDirectory + sep);
   const allowedHosts = new Set<string | undefined>(['localhost', '127.0.0.1', '[::1]'].map(host => `${host}:${port}`));
 
@@ -133,25 +131,9 @@ export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, po
   const bearer = (req: IncomingMessage): string | undefined => /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
 
   // The local API, for this computer's own pages and (once paired) the hosted site.
-  async function api(req: IncomingMessage, res: ServerResponse, path: string | undefined, paired: boolean): Promise<unknown> {
-    if (path === '/api/info') {
-      return json(res, 200, { app: 'goaal', version: VERSION, apiVersion: API_VERSION, paired });
-    }
-    if (path === '/api/settings') {
-      if (req.method === 'PUT') {
-        // The hosted address is not changeable from a web page, only from the CLI.
-        const { open } = await body(req);
-        if (open !== 'local' && open !== 'hosted') return json(res, 400, { error: 'open must be local or hosted.' });
-        return json(res, 200, await settings.write({ open }));
-      }
-      return req.method === 'GET' ? json(res, 200, await settings.read()) : json(res, 405, { error: 'Use GET or PUT.' });
-    }
-    if (path === '/api/workspace' || path === '/api/goal-history' || path === '/api/chats' || path === '/api/attachments' || path?.startsWith('/api/attachments/')) return middleware(req, res, () => {});
-    if (path === '/api/shares') return shareApi(req, res);
-    if (path === '/api/events') {
-      return events ? events.handle(req, res) : res.writeHead(503).end('Event stream unavailable.');
-    }
-    return json(res, 404, { error: 'Not found.' });
+  async function api(req: IncomingMessage, res: ServerResponse, path: string | undefined, caller: Caller): Promise<unknown> {
+    if (path !== '/api/events') return routes(req, res, caller);
+    return events ? events.handle(req, res) : res.writeHead(503).end('Event stream unavailable.');
   }
 
   // Requests from another site. Only the hosted Goaal site may call the API, and only
@@ -178,10 +160,9 @@ export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, po
       return token ? json(res, 200, { token }) : json(res, 403, { error: 'That pairing code is wrong or has expired. Run goaal pair for a new one.' });
     }
     const paired = await pairing.verify(bearer(req));
-    if (path === '/api/info') return api(req, res, path, paired);
+    if (path === '/api/info') return api(req, res, path, { paired, trusted: false });
     if (!paired) return json(res, 401, { error: 'not-paired' });
-    markPaired(req);
-    return api(req, res, path, true);
+    return api(req, res, path, { paired: true, trusted: true });
   }
 
   return (req, res) => {
@@ -203,7 +184,7 @@ export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, po
       return;
     }
     if (path?.startsWith('/api/')) {
-      api(req, res, path, true).catch(failed);
+      api(req, res, path, { paired: true, trusted: false }).catch(failed);
       return;
     }
     serveStatic(req, res).catch(failed);
