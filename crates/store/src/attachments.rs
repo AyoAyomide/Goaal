@@ -108,7 +108,7 @@ impl AttachmentStore {
     }
 
     /// Moves inline base64 images (older files, CLI/MCP, imports) out to files.
-    pub(crate) fn externalize(&self, workspace: &mut Json) -> Result<()> {
+    pub fn externalize(&self, workspace: &mut Json) -> Result<()> {
         for tab in workspace.get_mut("tabs").and_then(Json::as_list_mut).into_iter().flatten() {
             let Some(tree) = tab.get_mut("tree") else { continue };
             each_list(tree, &mut |list| {

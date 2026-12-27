@@ -4,6 +4,7 @@
 //   parity.js    the questions in scripts/rules/parity.ts, for the tests
 //   parity.json  Node's answers to them
 //   crypto.json  goals and names encrypted by the TypeScript version, for the tests
+//   sharing.json  share codes, links and names, with the answers of the TypeScript version
 //
 //   node scripts/build-rules.ts
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -11,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { deriveRoomAuth, encryptGoal, generateKey, roomVerifier } from '../packages/core/src/local/share-crypto.ts';
 import { parity } from './rules/parity.ts';
+import { sharing } from './rules/sharing.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = fileURLToPath(new URL('../crates/generated/', import.meta.url));
@@ -41,3 +43,4 @@ const auth = await deriveRoomAuth(key, shareId);
 writeFileSync(`${out}crypto.json`, JSON.stringify({
   key, shareId, goal: JSON.stringify(goal), payload: await encryptGoal(key, shareId, goal), auth, verifier: await roomVerifier(auth),
 }));
+writeFileSync(`${out}sharing.json`, JSON.stringify(await sharing()));

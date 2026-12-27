@@ -595,7 +595,12 @@ name = "goaal-sharing"
 version = "2.0.0-dev"
 dependencies = [
  "aes-gcm",
+ "axum",
  "base64 0.22.1",
+ "futures-util",
+ "goaal-base",
+ "goaal-rules",
+ "goaal-store",
  "hkdf",
  "reqwest",
  "rustls",
@@ -603,8 +608,11 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "subtle",
+ "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "url",
 ]
 
 [[package]]
