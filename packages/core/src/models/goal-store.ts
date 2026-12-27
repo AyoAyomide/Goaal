@@ -1,5 +1,5 @@
 // Where goals are saved: goaal.db, a SQLite file (see sqlite/tables.ts). Goals saved by
-// Goaal 1.x, as JSON files, are moved into it once. Callers that write hold the workspace lock.
+// Goaal 1.4 or older, as JSON files, are moved into it once. Callers that write hold the workspace lock.
 //
 // workspace.json stays as a small marker. It names this layout, so that older versions stop and
 // ask for an update, and its file time changes with every save, so that listeners notice.
@@ -28,7 +28,7 @@ const MARKER = JSON.stringify({ format: INDEX_FORMAT, version: LAYOUT_VERSION, d
 type Untrusted = { [key: string]: unknown } | null | undefined;
 
 export interface StoredGoals {
-  // none: nothing saved yet. json: Goaal 1.x files. single: one workspace.json with everything,
+  // none: nothing saved yet. json: Goaal 1.4 or older files. single: one workspace.json with everything,
   // such as a backup copied back; it replaces what is in the database on the next save.
   from: 'none' | 'database' | 'json' | 'single';
   revision: number;
@@ -76,7 +76,7 @@ export function createGoalStore(dataDirectory: string, goalsDirectory: string) {
       : { from: 'none', revision: 0, stored: 0, tabs: [], index: null };
   }
 
-  // Goals saved by Goaal 1.x.
+  // Goals saved by Goaal 1.4 or older.
   async function readJson(saved: { [key: string]: unknown }): Promise<StoredGoals> {
     if (!validIndex(saved)) throw invalid();
     const pathOf = (id: string): string => saved.version === 2 ? join(goalsDirectory, id, GOAL_FILE) : join(goalsDirectory, `${id}.json`);
@@ -139,7 +139,7 @@ export function createGoalStore(dataDirectory: string, goalsDirectory: string) {
     tables,
     // Null until something is saved: opening a missing database would make an empty one.
     existing: (): Tables | null => identity() === null ? null : tables(),
-    // Whether the goals are still in the JSON files of Goaal 1.x.
+    // Whether the goals are still in the JSON files of Goaal 1.4 or older.
     async isOld(): Promise<boolean> {
       const saved = await readFile(file, 'utf8').then(text => JSON.parse(text) as Untrusted, () => null);
       return saved?.format === INDEX_FORMAT && typeof saved.version === 'number' && saved.version < LAYOUT_VERSION;
@@ -152,7 +152,7 @@ export function createGoalStore(dataDirectory: string, goalsDirectory: string) {
       opened.save(stored, index, changed, also && (() => also(opened)));
       await mark();
     },
-    // Moves the goals of Goaal 1.x into the database. `goals` was read under the same lock, and
+    // Moves the goals of Goaal 1.4 or older into the database. `goals` was read under the same lock, and
     // `backup` copies the data folder. The marker is what switches over: until it is written, the
     // JSON files are the goals, and the next start begins again.
     async moveJson({ index, tabs }: StoredGoals, backup: () => Promise<string>): Promise<void> {

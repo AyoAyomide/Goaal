@@ -1,5 +1,5 @@
 // Nothing the user made may disappear without a copy: restored backups, an unreadable folder, and
-// the move from Goaal 1.x.
+// the move from Goaal 1.4 or older.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,7 +75,7 @@ test('a folder that cannot be read is not taken for an empty one', { skip: proce
   assert.equal(f.messages(tabId), 1);
 });
 
-test('goal files of Goaal 1.x are backed up before they go, also after a restored backup', async t => {
+test('goal files of Goaal 1.4 or older are backed up before they go, also after a restored backup', async t => {
   const f = await fixture(t);
   const tab = (title: string) => ({ id: 'tab_a', tree: { id: 'id_a', title, children: [] } });
   await writeOldGoals(f.directory, [tab('Newest text')]);

@@ -153,7 +153,7 @@
     },
     "writes": "Goaal locks one goal's chats and saves each change as one transaction, so all of it is saved or nothing. Goals never wait for each other for long.",
     "conflicts": "State changes reject a stale expectedRevision: reread and review before retrying. Posting a message never conflicts.",
-    "recovery": "Unreadable data is reported and never reset. Chats from Goaal 1.x move from files into the database once, after a full backup to backups/before-database-<date>/. A file that can't be read stays where it is and is reported until it is repaired or removed."
+    "recovery": "Unreadable data is reported and never reset. Chats from Goaal 1.4 or older move from files into the database once, after a full backup to backups/before-database-<date>/. A file that can't be read stays where it is and is reported until it is repaired or removed."
   },
   "identityAndOrder": [
     "Generate stable UUID-based thread, message, lease, and operation IDs. Never use a title as an ID.",

@@ -14,7 +14,7 @@ export const SCHEMA_VERSION = 1;
 export interface Tables extends GoalTables {
   chats: ChatTables;
   versions: VersionTables;
-  // Whether everything Goaal 1.x kept in files is here too (see layout-move.ts).
+  // Whether everything Goaal 1.4 or older kept in files is here too (see layout-move.ts).
   filesMoved(): boolean;
   setFilesMoved(): void;
   // Goals that have chats or versions here but are not saved.

@@ -63,7 +63,7 @@ interface WorkspaceState extends WorkspaceSnapshot {
   // The revision in the database, which the next save replaces.
   stored: number;
   legacy?: boolean;
-  // Goals still in the JSON files of Goaal 1.x.
+  // Goals still in the JSON files of Goaal 1.4 or older.
   old?: StoredGoals;
   // Goals with a task whose ID is not saved yet, and the goals as they were read, as JSON.
   withoutIds?: string[];
@@ -206,7 +206,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     }
   }
 
-  // Moves chats and versions of Goaal 1.x into the database. Needs the workspace lock. Returns the
+  // Moves chats and versions of Goaal 1.4 or older into the database. Needs the workspace lock. Returns the
   // goals whose chats could not be read.
   async function moveFiles(state: WorkspaceState, backup: () => Promise<string>): Promise<Map<string, Error>> {
     const tables = store.tables();
@@ -371,7 +371,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
       await mkdir(join(deletedDirectory, id), { recursive: true, mode: 0o700 });
       await writeAtomic(join(deletedDirectory, id, GOAL_FILE), json);
     }
-    // The first save on a computer that never had Goaal 1.x: there is nothing to look for.
+    // The first save on a computer that never had Goaal 1.4 or older: there is nothing to look for.
     const isNew = !before.stored && !before.legacy && !await exists(goalsDirectory) && !await exists(join(dataDirectory, OLD_CHATS_FILE));
     await store.save(before.stored, index, changed.map(({ tab }) => tab), tables => {
       if (isNew) tables.setFilesMoved();
@@ -381,7 +381,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
   }
 
   // Runs with every save, also one that changes nothing: what deleted goals left, then old images.
-  // While chats and versions of Goaal 1.x can't all be read, images they may show are kept.
+  // While chats and versions of Goaal 1.4 or older can't all be read, images they may show are kept.
   async function cleanUp(workspace: Workspace): Promise<void> {
     const tables = store.tables();
     await tidyDeleted(workspace, tables).catch(error => console.error('Could not tidy deleted goals:', (error as Error).message));
@@ -493,7 +493,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
         return saved;
       });
     },
-    // Called before every chat operation. Does nothing once everything of Goaal 1.x has moved.
+    // Called before every chat operation. Does nothing once everything of Goaal 1.4 or older has moved.
     // Returns the goals whose chats could not be read.
     async moveOldData(): Promise<Map<string, Error>> {
       if (await store.isOld()) await read();

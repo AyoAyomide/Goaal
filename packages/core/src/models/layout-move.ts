@@ -1,4 +1,4 @@
-// Moves what Goaal 1.x kept in files next to its goals into the database: chats, skills and on-call
+// Moves what Goaal 1.4 or older kept in files next to its goals into the database: chats, skills and on-call
 // lists, and earlier versions of goals. Goals go first (see goal-store.ts). Runs with the workspace
 // lock held, after a backup. Each goal is saved in one step before its files go, and what is in the
 // database already is left alone, so a move that stopped half-way goes on at the next start.

@@ -73,7 +73,7 @@ export const CHAT_SCHEMA = `
 export const MAX_MESSAGES_BYTES = 64 * 1024 * 1024;
 
 // The work and chats of one goal. `earlier` holds messages of tasks that have no chat here (one whose
-// creation was cut off in Goaal 1.x).
+// creation was cut off in Goaal 1.4 or older).
 export interface GoalChats {
   goalId: string;
   threads: ChatThread[];

@@ -1,4 +1,4 @@
-// The chat files of Goaal 1.x, in each goal's folder. Only read, to move them into the database
+// The chat files of Goaal 1.4 or older, in each goal's folder. Only read, to move them into the database
 // (see layout-move.ts):
 //   task-status.json    who is working on each task, its progress and next step
 //   messages.jsonl      everything that was said, one JSON message per line

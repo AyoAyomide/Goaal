@@ -51,11 +51,11 @@ export const taskStatusSchema = z.object({
   // Agents that may post: everyone who joined or claimed this chat.
   agents: z.array(z.object({ id: identifier, joinedAt: timestamp }).strict()),
 }).strict();
-// goals/<goal-id>/task-status.json of Goaal 1.x.
+// goals/<goal-id>/task-status.json of Goaal 1.4 or older.
 export const statusFileSchema = z.object({
   format: z.literal('goaal-task-status'), version: z.literal(1), goalId: identifier, tasks: z.array(taskStatusSchema),
 }).strict();
-// One line of goals/<goal-id>/messages.jsonl of Goaal 1.x.
+// One line of goals/<goal-id>/messages.jsonl of Goaal 1.4 or older.
 export const messageLineSchema = messageSchema.extend({ taskId: identifier }).strict();
 
 // chats.json, which held every goal's chats up to Goaal 1.0. Only read to move it over.
@@ -80,7 +80,7 @@ export const hasChat = (thread: Pick<ChatThread, 'request'>): boolean => thread.
 
 export const isTerminal = (status: ChatStatus): boolean => status === 'done' || status === 'cancelled';
 
-// What must fit together. Checked before every save, and for the files of Goaal 1.x.
+// What must fit together. Checked before every save, and for the files of Goaal 1.4 or older.
 export function validateThreads(threads: (ChatThread | OldThread)[]): void {
   const ids = new Set<string>();
   const tasks = new Set<string>();

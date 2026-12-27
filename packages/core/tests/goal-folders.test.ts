@@ -1,5 +1,5 @@
 // Chats in the database: several agents chatting at once, deleted goals, and the one-time move of
-// data saved by Goaal 1.x.
+// data saved by Goaal 1.4 or older.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';

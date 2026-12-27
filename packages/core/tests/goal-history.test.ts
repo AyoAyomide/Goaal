@@ -90,7 +90,7 @@ test('the preview distinguishes moves, edits, deleted branches and inserted sibl
   assert.deepEqual(changes[0].details.map(c => c.label), ['Notes', 'Deadline']);
 });
 
-test('versions from Goaal 1.x move over, also with a damaged list or a damaged version', async t => {
+test('versions from Goaal 1.4 or older move over, also with a damaged list or a damaged version', async t => {
   for (const damage of ['none', 'list', 'version']) {
     const directory = await mkdtemp(join(tmpdir(), 'goaal-versions-'));
     t.after(() => rm(directory, { recursive: true, force: true }));

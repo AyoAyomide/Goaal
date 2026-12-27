@@ -147,7 +147,7 @@ test('skills given on claim also update the on-call entry', async t => {
   assert.deepEqual(listed.onCall.find(entry => entry.agentId === bob.agentId)?.skills, ['code', 'vision']);
 });
 
-test('a broken team.json from Goaal 1.x does not block the chats, and stays in the backup', async t => {
+test('a broken team.json from Goaal 1.4 or older does not block the chats, and stays in the backup', async t => {
   const f = await fixture(t);
   const taskId = await f.create('write the notes');
   const threads = await f.repository.readGoal(f.tabId);

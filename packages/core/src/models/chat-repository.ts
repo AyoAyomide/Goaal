@@ -20,7 +20,7 @@ export interface ChatPlace { goalId: string; taskId: string; deleted: boolean }
 export function createChatRepository(directory?: string, { now = Date.now }: { now?: () => number } = {}) {
   const workspace = createWorkspaceRepository(directory);
 
-  // Null when nothing is saved yet. Refused for a goal whose chats from Goaal 1.x can't be read.
+  // Null when nothing is saved yet. Refused for a goal whose chats from Goaal 1.4 or older can't be read.
   // Without `goalId` those goals are left out, so they never get in the way of the others.
   async function tables(goalId?: string): Promise<ChatTables | null> {
     if (goalId !== undefined && !isSafeId(goalId)) throw new Error(`Invalid goal ID: ${goalId}`);

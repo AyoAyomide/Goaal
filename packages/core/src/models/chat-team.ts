@@ -1,5 +1,5 @@
 // Who can do what, and who is on call, for one goal's chats. Saved with the chats of the goal (see
-// sqlite/chat-tables.ts), in the format of the team.json file of Goaal 1.x.
+// sqlite/chat-tables.ts), in the format of the team.json file of Goaal 1.4 or older.
 //   agents   skills of agents that joined or claimed a chat (labels the agent gave itself)
 //   tasks    which skills a task's next step needs, and which agent should take it
 //   onCall   agents that check this goal on a schedule while the user is away

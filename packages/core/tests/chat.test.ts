@@ -184,7 +184,7 @@ test('invalid checkpoints, missing tasks, and corrupt old chat files cannot eras
   state = await call('release_task', { ...owner(state), checkpoint: { ...state.checkpointDraft, summary: 'Task was removed.', blockers: ['Task no longer exists.'], nextStep: 'Ask the user how to proceed.' }, status: 'blocked' });
   state = await call('resume_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Attempting recovery.' });
   await assert.rejects(call('claim_task', { taskId, expectedRevision: state.revision, providerHandle: 'claude', agentName: 'agent-b' }), /task was deleted/);
-  // Files of Goaal 1.x that can't be read stay as they are, and are reported until they can.
+  // Files of Goaal 1.4 or older that can't be read stay as they are, and are reported until they can.
   sql(directory, 'UPDATE workspace SET files_moved = 0');
   const folder = join(directory, 'goals', goalId);
   await mkdir(folder, { recursive: true });

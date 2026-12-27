@@ -11,7 +11,7 @@ import { openTables } from '../models/sqlite/tables.ts';
 import type { Tables } from '../models/sqlite/tables.ts';
 
 // workspace.json is touched with every goal edit (see goal-store.ts). The other two were files in
-// Goaal 1.x. They are now the work and the messages of one goal in the database, and their ticks name
+// Goaal 1.4 or older. They are now the work and the messages of one goal in the database, and their ticks name
 // the goal. The names stay, because agents listen for them.
 export const WATCHED_JSON_FILES = ['workspace.json', STATUS_FILE, MESSAGES_FILE];
 const HISTORY_LIMIT = 128;

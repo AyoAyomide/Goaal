@@ -1,4 +1,4 @@
-// Data the way Goaal 1.x saved it, and a look into the database of this version.
+// Data the way Goaal 1.4 or older saved it, and a look into the database of this version.
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChatMessage, ChatThread } from '../src/models/chat-schema.ts';

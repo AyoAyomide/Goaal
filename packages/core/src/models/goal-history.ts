@@ -37,7 +37,7 @@ export async function newVersion(goalId: string, savedAt: string, previous: stri
   return { goalId, ...describe(randomUUID(), savedAt, (JSON.parse(previous) as Tab).tree), goal: await compress(previous, { level: 1 }) };
 }
 
-// The versions in a goal folder of Goaal 1.x, oldest first: versions/<id>.json.gz, with a list in
+// The versions in a goal folder of Goaal 1.4 or older, oldest first: versions/<id>.json.gz, with a list in
 // index.json. A damaged version is left out. Without a usable list, the file times stand in for the
 // save times.
 export async function readOldVersions(folder: string, goalId: string): Promise<{ versions: NewVersion[]; damaged: string[] }> {
