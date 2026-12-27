@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds release/goaal.mcpb, a one-click Claude Desktop extension with the goaal programs for macOS
-// and Windows from release/. It runs on macOS, which can join the two Mac programs into one file.
+// and Windows from release/. `lipo` joins the two Mac programs into one file. On Linux that is llvm-lipo, from the package llvm.
 // It uses the same data folder as the installed app (~/.goaal) unless the user picks another.
 //
 //   node scripts/build-mcpb.ts [--here]     --here: only this Mac's program, for a test
@@ -23,7 +23,7 @@ mkdirSync(join(WORK, 'server'), { recursive: true });
 const mac = join(WORK, 'server', 'goaal');
 const macPrograms = isHere ? [`goaal-darwin-${process.arch}`] : ['goaal-darwin-arm64', 'goaal-darwin-x64'];
 // Each half keeps its own signature.
-execFileSync('lipo', ['-create', ...macPrograms.map(name => join(RELEASE, name)), '-output', mac]);
+execFileSync(process.platform === 'darwin' ? 'lipo' : 'llvm-lipo', ['-create', ...macPrograms.map(name => join(RELEASE, name)), '-output', mac]);
 chmodSync(mac, 0o755);
 if (!isHere) copyFileSync(join(RELEASE, 'goaal-windows-x64.exe'), join(WORK, 'server', 'goaal.exe'));
 copyFileSync(join(ROOT, 'packages', 'app', 'public', 'icons', 'icon-512.png'), join(WORK, 'icon.png'));

@@ -10,9 +10,14 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      programs_from:
+        description: 'ID of an earlier run to take the built programs from, instead of building them (same code only)'
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -52,6 +57,7 @@ jobs:
   build:
     name: Build for ${{ matrix.name }}
     needs: prepare
+    if: ${{ !inputs.programs_from }}
     runs-on: ${{ matrix.os }}
     # Linux programs are built on AlmaLinux 8, so that they also run on systems from 2018 on (glibc 2.28).
     container: ${{ matrix.container }}
@@ -140,9 +146,10 @@ jobs:
 
   package:
     name: Make the npm packages and the Claude Desktop bundle
-    needs: build
-    # Only macOS can join the two Mac programs into one.
-    runs-on: macos-latest
+    needs: [prepare, build]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || inputs.programs_from) }}
+    # Not on a Mac: GitHub often has none free.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       HAS_WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' }}
@@ -161,13 +168,15 @@ jobs:
           pattern: release-*
           path: release
           merge-multiple: true
+          run-id: ${{ inputs.programs_from || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Sign the Windows program
         if: env.HAS_WINDOWS_CERTIFICATE == 'true'
         env:
           WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
-          brew install osslsigncode
+          sudo apt-get update && sudo apt-get install -y osslsigncode
           echo "$WINDOWS_CERTIFICATE_PFX" | base64 --decode > "$RUNNER_TEMP/certificate.pfx"
           osslsigncode sign -pkcs12 "$RUNNER_TEMP/certificate.pfx" -pass "$WINDOWS_CERTIFICATE_PASSWORD" \
             -n Goaal -i https://github.com/AyoAyomide/Goaal -t http://timestamp.digicert.com \
@@ -176,6 +185,7 @@ jobs:
           rm "$RUNNER_TEMP/certificate.pfx"
       - run: chmod +x release/goaal-*
       - run: for file in release/goaal-*; do node scripts/check-size.ts "$file"; done
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends llvm
       - run: node scripts/build-mcpb.ts
       - run: node scripts/build-npm.ts
       - name: Pack the npm packages
@@ -194,6 +204,7 @@ jobs:
   test:
     name: Test on ${{ matrix.os }}
     needs: package
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -263,7 +274,7 @@ jobs:
   publish:
     name: Publish the release
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && needs.test.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

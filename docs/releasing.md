@@ -9,6 +9,7 @@ A version with a dash, such as `2.1.0-beta.1`, is a beta. The installers skip be
 2. Move the notes in `CHANGELOG.md` from **Unreleased** to the new version.
 3. Run `npm run check`.
 4. Run the **Release** workflow by hand on GitHub. It builds and tests every program, and publishes nothing.
+   GitHub sometimes has no free Mac for the last steps. Then run it again with `programs_from`, the ID of a run that built the same code.
 
 ## Release
 
