@@ -59,8 +59,13 @@ impl Tools {
     /// Says so when an ID from an old note or message has changed: "id_12 is now gl_kfm3.". Ask before the
     /// call, because it may delete the task.
     pub fn moved_ids(&self, args: &Json) -> Result<Vec<String>, ToolError> {
-        let ids: Vec<&Json> =
-            args.as_object().into_iter().flat_map(|args| args.iter()).map(|(_, value)| value).filter(|value| short_ids::is_short_id(value)).collect();
+        let mut ids = Vec::new();
+        for value in args.as_object().into_iter().flat_map(|args| args.iter()).map(|(_, value)| value).filter(|value| short_ids::is_short_id(value)) {
+            // Nearly always an ID that a task has now. Then nothing has moved, and the goals are not read twice.
+            if !self.repository.has_short_id(&value.as_text().map(short_ids::wanted).unwrap_or_default())? {
+                ids.push(value);
+            }
+        }
         if ids.is_empty() {
             return Ok(Vec::new());
         }

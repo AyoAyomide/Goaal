@@ -232,6 +232,11 @@ impl Repository {
         self.store.existing()
     }
 
+    /// Whether a saved task has this short ID (in lower case) now. A quick look: false can also mean "not sure".
+    pub fn has_short_id(&self, short_id: &str) -> Result<bool> {
+        self.store.has_short_id(short_id)
+    }
+
     /// Closes the database. The next call opens it again.
     pub fn close(&self) {
         self.store.close();

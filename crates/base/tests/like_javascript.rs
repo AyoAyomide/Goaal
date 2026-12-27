@@ -82,6 +82,9 @@ fn times_match_javascript() {
             "{text}"
         );
     }
+    for millis in [253_402_300_800_000_i64, 8_640_000_000_000_000, -62_167_219_200_001, -8_640_000_000_000_000] {
+        assert_eq!(time::iso(millis), javascript("globalThis.t = x => new Date(Number(x)).toISOString()", "t", &millis.to_string()));
+    }
     for text in ["", "today", "2026-13-01", "2026-02-30", "2026-1-2", "2026-01-02T", "2026-01-02T25:00Z", "2026-01-02T03:04:05.Z"] {
         assert_eq!(time::parse(text), None, "{text}");
     }

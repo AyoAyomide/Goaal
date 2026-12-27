@@ -19,7 +19,7 @@ pub(crate) fn find_task_hint() -> &'static str {
 }
 
 /// The ID as it is saved: without spaces around it, and in lower case.
-fn wanted(value: &Text) -> String {
+pub(crate) fn wanted(value: &Text) -> String {
     value.trim().to_lossy().to_lowercase()
 }
 

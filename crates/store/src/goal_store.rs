@@ -186,9 +186,21 @@ impl GoalStore {
         Ok(StoredGoals { from: From::Single, revision, stored, tabs, index: None })
     }
 
+    fn is_marked(&self) -> bool {
+        fs::read(&self.file).is_ok_and(|bytes| bytes == MARKER.as_bytes())
+    }
+
+    /// Whether a task has this short ID now, without reading the goals. Also false when that is not
+    /// certain, such as for goals that are not in the database.
+    pub fn has_short_id(&self, short_id: &str) -> Result<bool> {
+        if !self.is_marked() || !self.database_path.exists() {
+            return Ok(false);
+        }
+        Ok(self.tables()?.database().first("SELECT 1 FROM tasks WHERE short_id = ? LIMIT 1", [short_id], |_| Ok(()))?.is_some())
+    }
+
     fn mark(&self) -> Result<()> {
-        let is_marked = fs::read(&self.file).is_ok_and(|bytes| bytes == MARKER.as_bytes());
-        if is_marked {
+        if self.is_marked() {
             touch(&self.file)?;
         } else {
             write_atomic(&self.file, MARKER)?;

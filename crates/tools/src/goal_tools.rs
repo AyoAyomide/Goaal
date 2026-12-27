@@ -8,7 +8,7 @@ use goaal_base::{Json, Object, Text, list, object, random_uuid, time};
 use goaal_rules::Rules;
 use goaal_store::{Repository, children, each_node, find_node, find_node_mut, tab_mut, tabs};
 
-use crate::short_ids::{find_task_hint, is_short_id, resolve_id_args, task_not_found};
+use crate::short_ids::{self, find_task_hint, is_short_id, resolve_id_args, task_not_found};
 use crate::{ToolError, catalog, check, read_date};
 
 type Result<T> = std::result::Result<T, ToolError>;
@@ -187,7 +187,7 @@ impl Goals {
         }
         let query = is_given("query").cloned().unwrap_or_else(|| "".into());
         let options = object! { "limit": &args["limit"], "assignee"?: is_given("assignee"), "state"?: is_given("state") };
-        let wanted = query.as_text().filter(|_| is_short_id(&query)).map(|id| id.trim().to_lossy().to_lowercase());
+        let wanted = query.as_text().filter(|_| is_short_id(&query)).map(short_ids::wanted);
         // As searchTasks ranks them. A task that has the ID now goes before one that had it earlier.
         let rank = |found: &Json| match found["match"].as_str() {
             Some("id") => u8::from(wanted.as_deref().is_none_or(|id| found["shortId"] != *id)),
