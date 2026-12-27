@@ -66,6 +66,29 @@ test('a goal comes back exactly as it was saved', async t => {
   if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600);
 });
 
+test('text keeps a byte order mark at its start, also when Goaal 1.5.0 saved the file without it', async t => {
+  const { path, tables } = await setup(t);
+  const attachment = (id: string, content: string, more: object = {}) => ({ id, name: 'a.md', kind: 'markdown', mime: 'text/markdown', language: 'markdown', encoding: 'utf8', content, size: Buffer.byteLength(content), createdAt: '2026-01-01', ...more });
+  const attachments = [attachment('one', '\uFEFFhello é'), attachment('two', '\uFEFF\uFEFFhello'), attachment('only', '\uFEFF'), attachment('swapped', '\uFFFEab'), attachment('none', 'hello')];
+  const tabs = [goal('goal', [task('a', { title: '\uFEFFTitle', notes: '\uFEFFNotes', assignee: '\uFEFFmax', attachments })])];
+  save(tables, tabs);
+  assert.deepEqual(tables.read().tabs, tabs);
+
+  // The Bun program of 1.5.0 dropped the first mark, but saved the right size.
+  const database = openDatabase(path);
+  t.after(() => database.close());
+  database.exec("UPDATE attachments SET content = substr(content, 2) WHERE unicode(content) = 65279");
+  assert.equal(database.all('SELECT content FROM attachments ORDER BY position')[0].content, 'hello é');
+  assert.deepEqual(tables.read().tabs, tabs);
+  // Saving the goal again repairs the rows.
+  save(tables, tabs);
+  assert.deepEqual(database.all('SELECT content FROM attachments ORDER BY position').map(row => row.content), attachments.map(file => file.content));
+
+  // Any other wrong size is still damage, and is not hidden.
+  database.exec("UPDATE attachments SET content = 'hell' WHERE position = 4");
+  assert.equal(tables.read().tabs[0].tree.children![0].attachments![4].content, 'hell');
+});
+
 test('an edit writes only the rows that changed', async t => {
   const { path, tables } = await setup(t);
   const tabs = [goal('one', Array.from({ length: 50 }, (_, i) => task(`t${i}`, { children: [task(`t${i}-child`)] })))];

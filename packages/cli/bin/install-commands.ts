@@ -10,6 +10,7 @@ import type { ConnectResult } from '../../core/src/local/agent-connect.ts';
 import { BINARY_ROOT } from '../../core/src/local/paths.ts';
 import { stopPreview } from '../../core/src/local/preview.ts';
 import { createWorkspaceRepository } from '../../core/src/models/workspace-repository.ts';
+import { print } from './print.ts';
 
 // Must match MARKER in public/install.sh: the installer adds this line, then a PATH line.
 const PATH_MARKER = '# Added by the Goaal installer';
@@ -18,7 +19,7 @@ const PROFILES = ['.zshrc', '.bashrc', '.bash_profile', '.profile', join('.confi
 function report(results: ConnectResult[]) {
   for (const result of results) {
     const label = { connected: 'connected', removed: 'removed', 'not-found': 'not installed, skipped', skipped: 'nothing to remove' }[result.status];
-    console.log(`${result.agent}: ${label}${result.where ? ` (${result.where})` : ''}${result.note ? `. ${result.note}` : ''}`);
+    print(`${result.agent}: ${label}${result.where ? ` (${result.where})` : ''}${result.note ? `. ${result.note}` : ''}`);
   }
 }
 
@@ -83,12 +84,12 @@ export function registerInstallCommands(program: Command) {
     .option('--print', 'Print the MCP settings to paste into any other agent instead')
     .action(async (agent: string | undefined, options: { print?: boolean }) => {
       const command = goaalCommand(dataDir());
-      if (options.print) { console.log(configSnippet(command)); return; }
+      if (options.print) { print(configSnippet(command)); return; }
       const results = await connectAgents(resolveAgents(agent), command);
       report(results);
       if (!results.some(result => result.status === 'connected')) {
-        console.log('\nNo supported agent was found. Add Goaal to your agent with these settings:\n');
-        console.log(configSnippet(command));
+        print('\nNo supported agent was found. Add Goaal to your agent with these settings:\n');
+        print(configSnippet(command));
         process.exitCode = 1;
       }
     });
@@ -107,20 +108,20 @@ export function registerInstallCommands(program: Command) {
       const data = createWorkspaceRepository(dataDir()).directory;
       if (!options.yes) {
         const what = options.deleteData ? `Goaal and ALL your goals in ${data}` : `Goaal (your goals in ${data} are kept)`;
-        if (!await confirm(`Remove ${what}?`)) { console.log('Nothing was removed. Pass --yes to skip this question.'); return; }
+        if (!await confirm(`Remove ${what}?`)) { print('Nothing was removed. Pass --yes to skip this question.'); return; }
       }
       await stopPreview({ directory: dataDir() }).catch(() => {});
       // Only remove agent entries that start this binary, not another Goaal install's.
       report(await disconnectAgents(AGENTS, {}, goaalCommand(dataDir())));
-      for (const file of await removePathLines(homedir())) console.log(`Removed Goaal from PATH in ${file}`);
-      if (process.platform === 'win32' && removeWindowsPath(dirname(binary))) console.log('Removed Goaal from your user PATH');
+      for (const file of await removePathLines(homedir())) print(`Removed Goaal from PATH in ${file}`);
+      if (process.platform === 'win32' && removeWindowsPath(dirname(binary))) print('Removed Goaal from your user PATH');
       const cache = await removeUnpackedApp();
-      if (cache) console.log(`Removed the unpacked app from ${cache}`);
+      if (cache) print(`Removed the unpacked app from ${cache}`);
       if (options.deleteData) {
         await rm(data, { recursive: true, force: true });
-        console.log(`Deleted your Goaal data in ${data}`);
-      } else if (existsSync(data)) console.log(`Kept your goals in ${data}`);
+        print(`Deleted your Goaal data in ${data}`);
+      } else if (existsSync(data)) print(`Kept your goals in ${data}`);
       await removeBinary(binary);
-      console.log(`Removed ${binary}. Goaal is uninstalled.`);
+      print(`Removed ${binary}. Goaal is uninstalled.`);
     });
 }
