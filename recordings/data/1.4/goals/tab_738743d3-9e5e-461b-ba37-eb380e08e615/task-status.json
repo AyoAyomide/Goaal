@@ -1,0 +1,92 @@
+{
+  "format": "goaal-task-status",
+  "version": 1,
+  "goalId": "tab_738743d3-9e5e-461b-ba37-eb380e08e615",
+  "tasks": [
+    {
+      "id": "chat_18ed4206-5c63-4bc0-a31c-61043638b839",
+      "taskId": "node_de1f5605-6aeb-49a3-9087-41d46bfbf7a5",
+      "title": "Find a place",
+      "status": "ready",
+      "createdAt": "2026-12-27T12:14:56.693Z",
+      "request": {
+        "messageId": "msg_bff119e7-0c55-48ff-b52f-7eceadaf70f7",
+        "objective": "Find a place near work",
+        "acceptanceCriteria": [
+          "Two visits booked"
+        ],
+        "constraints": [
+          "Under 1000"
+        ]
+      },
+      "context": {
+        "projectRoot": null,
+        "dataDirectory": "/home/tester/.goaal",
+        "branch": null,
+        "baseCommit": null,
+        "workingTreeSummary": null,
+        "relatedFiles": []
+      },
+      "lease": null,
+      "checkpoint": {
+        "throughMessageId": "msg_f7b6a693-94f6-42b8-975c-443a0ec868ba",
+        "summary": "Found four places",
+        "completedSteps": [
+          "Listed areas"
+        ],
+        "nextStep": "Book two visits",
+        "blockers": [],
+        "decisions": [],
+        "checks": [],
+        "artifacts": [],
+        "pendingOperations": [],
+        "updatedAt": "2026-12-27T12:14:57.728Z"
+      },
+      "revision": 3,
+      "agents": [
+        {
+          "id": "claude:max:a5e204e7",
+          "joinedAt": "2026-12-27T12:14:57.035Z"
+        }
+      ]
+    },
+    {
+      "id": "chat_597dc103-e7f4-4935-98eb-24acd59c0ea7",
+      "taskId": "node_0a350384-24a7-4e26-a405-f74099b196c7",
+      "title": "Call three agents",
+      "status": "paused",
+      "createdAt": "2026-12-27T12:14:57.906Z",
+      "request": {
+        "messageId": "msg_949534fd-f97c-4fc6-9ff0-1e2f2469727a",
+        "objective": "Call them",
+        "acceptanceCriteria": [
+          "Called"
+        ],
+        "constraints": []
+      },
+      "context": {
+        "projectRoot": null,
+        "dataDirectory": "/home/tester/.goaal",
+        "branch": null,
+        "baseCommit": null,
+        "workingTreeSummary": null,
+        "relatedFiles": []
+      },
+      "lease": null,
+      "checkpoint": {
+        "throughMessageId": "msg_949534fd-f97c-4fc6-9ff0-1e2f2469727a",
+        "summary": "Request recorded; work has not started.",
+        "completedSteps": [],
+        "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+        "blockers": [],
+        "decisions": [],
+        "checks": [],
+        "artifacts": [],
+        "pendingOperations": [],
+        "updatedAt": "2026-12-27T12:14:57.906Z"
+      },
+      "revision": 2,
+      "agents": []
+    }
+  ]
+}

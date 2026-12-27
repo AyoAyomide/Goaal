@@ -18,7 +18,7 @@ export interface SqlDatabase {
   close(): void;
 }
 
-interface Statement { run(...values: SqlInput[]): unknown; all(...values: SqlValue[]): unknown[]; finalize?(): void }
+interface Statement { run(...values: SqlInput[]): unknown; all(...values: SqlInput[]): unknown[]; finalize?(): void }
 interface Driver { exec(sql: string): unknown; prepare(sql: string): Statement; close(): void }
 type DriverClass = new (path: string) => Driver;
 
@@ -53,6 +53,19 @@ function retryWhileBusy(action: () => void): void {
   }
 }
 
+// Bun reads a byte order mark at the start of a text value as an instruction: it drops U+FEFF, and
+// swaps the bytes of all that follows U+FFFE. As bytes, the text is saved exactly as it is.
+// No statement here has a question mark that is not a value.
+const isMarked = (value: SqlInput): value is string => typeof value === 'string' && /^[\uFEFF\uFFFE]/.test(value);
+function keepMarks(sql: string, values: SqlInput[]): [string, SqlInput[]] {
+  if (!values.some(isMarked)) return [sql, values];
+  let index = 0;
+  return [
+    sql.replace(/\?/g, () => isMarked(values[index++]) ? 'CAST(? AS TEXT)' : '?'),
+    values.map(value => isMarked(value) ? new TextEncoder().encode(value) : value),
+  ];
+}
+
 export function openDatabase(path: string): SqlDatabase {
   driver ??= loadDriver();
   // Only this user may read it. SQLite gives its two helper files the same rights.
@@ -76,8 +89,14 @@ export function openDatabase(path: string): SqlDatabase {
   }
   return {
     exec: sql => { database.exec(sql); },
-    run: (sql, ...values) => { prepare(sql).run(...values); },
-    all: <T>(sql: string, ...values: SqlValue[]) => prepare(sql).all(...values) as T[],
+    run(sql, ...values) {
+      const [text, inputs] = keepMarks(sql, values);
+      prepare(text).run(...inputs);
+    },
+    all<T>(sql: string, ...values: SqlValue[]) {
+      const [text, inputs] = keepMarks(sql, values);
+      return prepare(text).all(...inputs) as T[];
+    },
     transaction(kind, action) {
       database.exec(kind === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN');
       try {

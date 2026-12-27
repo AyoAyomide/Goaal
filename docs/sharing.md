@@ -130,8 +130,7 @@ hosts can still display names, and older relays may show only a count.
 
 - Your computer encrypts the goal (AES-GCM) before it leaves. The key is in the share code and
   never reaches the relay. The relay stores only ciphertext.
-- Every call to the relay carries a proof made from the key, so the share ID alone is not enough
-  (on relays that support it: `goaal relay` and the new Cloudflare relay).
+- Every call to the relay carries a proof made from the key, so the share ID alone is not enough.
 - Changes merge task by task, by task ID. Two people editing different tasks don't clash.
 - A shared goal can be up to 30 MB, images included.
 - A member's profile travels in `read` as `name: { iv, data }` (AES-GCM, the share ID and member ID
@@ -143,6 +142,5 @@ hosts can still display names, and older relays may show only a count.
 - **Anyone with the code can join.** Treat it like a password.
 - **Removing someone** refuses their member ID. They still hold the key, so they could join again
   with a new ID. To shut someone out for good, stop sharing and share again (a new code, a new key).
-- Removing members works on both relays: `goaal relay` and the Cloudflare relay.
 - `shares.json` in your data folder holds share keys. It is readable only by you and never
   included in exports.

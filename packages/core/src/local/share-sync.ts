@@ -96,7 +96,7 @@ export interface RelayData {
 }
 
 // One person who joined a goal you host, as the relay lists them (the Cloudflare relay and
-// `goaal relay`). `name` is their display name, encrypted with the share key.
+// before Goaal 2.0). `name` is their display name, encrypted with the share key.
 export interface RelayMember {
   memberId: string;
   joinedAt: number;
@@ -763,7 +763,7 @@ const ENDED_CODES = new Set([4003, 4004, 4005]);
 // Goaal read the new version. Local edits are pushed when the goal changes here (call
 // localChange(), and a cheap local check runs every pollMs). If a socket is down, Goaal
 // reconnects with backoff and checks the share over HTTP once a minute meanwhile. Relays
-// without sockets (`goaal relay`) are polled every pollMs, as before.
+// without sockets (from before Goaal 2.0) are polled every pollMs, as before.
 export function startShareWatcher(shares: Shares, options: ShareWatcherOptions = {}) {
   const {
     pollMs = 3000, fallbackMs = 60_000, maxBackoffMs = 60_000, pingMs = 30_000, supportCacheMs = 10 * 60_000,

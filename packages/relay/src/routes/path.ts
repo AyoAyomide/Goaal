@@ -1,4 +1,4 @@
-// The /v2 protocol, the same as `goaal relay` (packages/core/src/local/relay.ts):
+// The /v2 protocol:
 //
 //   GET  status                 { status: "ok", sockets: true }
 //   GET  s/:shareId             a plain page for people who open an old share link

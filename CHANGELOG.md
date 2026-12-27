@@ -6,6 +6,39 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-27
+
+Goaal is now written in Rust. It does the same as 1.5, with the same goals, chats and share codes.
+
+### Changed
+
+- **Much smaller.** The program is about 8 MB. It was 65 MB.
+- **Much less memory.** On a Mac, each connected agent uses about 7 MB (it was 69 MB), and the background app about 5 MB (it was 30 MB).
+- **Faster.** Most commands take about 15 ms.
+- The npm package and the Claude Desktop extension now contain the same program. `goaal connect` points your agents straight at it,
+  so Node.js does not stay in memory. After an npm update your agents keep working; run `goaal connect` again to get this too.
+- You can go back to 1.5: both versions use the same data.
+
+### Removed
+
+- **`goaal relay`.** Goaal now has one relay, the one behind `relay.goaal.app`. If you host your own, run that one instead:
+  see [Self-hosting a relay](docs/self-hosting-relay.md). It needs Node.js, and you share your goals again on it. Shares on the
+  hosted relay are not affected.
+
+### Fixed
+
+- Stopping Goaal during a sync no longer makes the next `goaal share` command wait or fail, and `goaal stop` now waits until
+  that sync has ended.
+- A pairing request that is too large gets an answer. Before, the connection was cut.
+- A damaged date in an old version of a goal no longer keeps all goals from opening.
+
+- **Goals open again after attaching a text file that starts with a byte order mark**, as some Windows programs write.
+  The downloaded program saved such a file without the mark, and then refused to open any goal. Goals that this locked
+  open again, with the whole file.
+- **Long output is no longer cut off.** The downloaded program could lose all but the first 64 KB of `goaal export` and other
+  commands when another program read it slowly through a pipe. If you made a backup that way, make it again.
+- `goaal share remove` works with a member ID that starts with a dash.
+
 ## [1.5.0] - 2026-12-27
 
 ### Added
@@ -208,7 +241,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - Shared goals, end-to-end encrypted, through a relay.
 - Live change events with `goaal events`.
 
-[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/AyoAyomide/Goaal/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/AyoAyomide/Goaal/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AyoAyomide/Goaal/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/AyoAyomide/Goaal/compare/v1.3.1...v1.3.2

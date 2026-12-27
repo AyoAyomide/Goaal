@@ -1,0 +1,95 @@
+{
+  "format": "goaal-goal",
+  "id": "tab_49de2075-fac8-4906-8077-1cbe76e86460",
+  "tree": {
+    "id": "node_1fac3d7c-af2a-458d-9e8a-3b726e7eb352",
+    "title": "Move to a new home in May",
+    "completed": false,
+    "collapsed": false,
+    "deadline": "2027-03-01T17:00:00.000Z",
+    "children": [
+      {
+        "id": "node_2dfe41ba-d6cb-4b77-b2b2-332a7f97b5a3",
+        "title": "Milestone 1: Plan & Scope",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+          {
+            "id": "node_7cb5a83a-9220-44d9-ad2d-08b33145bd2b",
+            "title": "Define success criteria",
+            "completed": false,
+            "collapsed": false,
+            "deadline": null,
+            "children": [],
+            "shortId": "id_3"
+          }
+        ],
+        "shortId": "id_2"
+      },
+      {
+        "id": "node_839e7ddb-6341-4420-8982-5a3b497f94f4",
+        "title": "Milestone 2: Execute & Review",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [],
+        "shortId": "id_4"
+      },
+      {
+        "id": "node_6406c125-1a40-4767-bbdd-14d048bd404d",
+        "title": "Find a place",
+        "completed": false,
+        "collapsed": true,
+        "deadline": null,
+        "children": [
+          {
+            "id": "node_ee08d2a5-5fc1-4073-a447-2c03c3693ce5",
+            "title": "Call three agents",
+            "completed": true,
+            "collapsed": false,
+            "deadline": null,
+            "children": [],
+            "shortId": "id_6"
+          }
+        ],
+        "shortId": "id_5",
+        "notes": "- Near work.\n- [x] List areas\n- [ ] Visit two\n- Pack — “boxes” & <b>tape</b> 🏠👩‍👩‍👧 ‮right to left‬ é é 日本語 \\ \"quoted\""
+      },
+      {
+        "id": "node_39109f2c-95f0-41ff-9a52-765d892d71f8",
+        "title": "Pack — “boxes” & <b>tape</b> 🏠👩‍👩‍👧 ‮right to left‬ é é 日本語 \\ \"quoted\"",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [],
+        "shortId": "id_7",
+        "attachments": [
+          {
+            "id": "attachment_f17937c6-1e05-409e-aa53-f4b4270e242f",
+            "name": "pixel.png",
+            "kind": "image",
+            "mime": "image/png",
+            "language": null,
+            "encoding": "base64",
+            "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
+            "size": 70,
+            "createdAt": "2026-12-27T12:14:45.506Z"
+          },
+          {
+            "id": "attachment_0d1478a3-911a-4dce-b019-c1b9ef4b4f70",
+            "name": "plan.md",
+            "kind": "markdown",
+            "mime": "text/markdown",
+            "language": "markdown",
+            "encoding": "utf8",
+            "content": "# Plan\r\n\nPack — “boxes” & <b>tape</b> 🏠👩‍👩‍👧 ‮right to left‬ é é 日本語 \\ \"quoted\"\n",
+            "size": 115,
+            "createdAt": "2026-12-27T12:14:45.670Z"
+          }
+        ]
+      }
+    ],
+    "shortId": "id_1"
+  }
+}

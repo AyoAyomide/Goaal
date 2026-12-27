@@ -1,0 +1,21 @@
+[package]
+name = "goaal-rules"
+description = "Runs Goaal's shared TypeScript rules in QuickJS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+goaal-base.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+rquickjs.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

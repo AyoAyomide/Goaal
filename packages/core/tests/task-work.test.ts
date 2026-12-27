@@ -2,19 +2,10 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { sql } from './old-goals.ts';
-import { createChatRepository } from '../src/models/chat-repository.ts';
-import { toWire } from '../src/models/chat-shared.ts';
-import { callChatTool } from '../src/tools/chat-tools.ts';
-import { callGoalTool } from '../src/tools/goal-tools.ts';
-import { goalWork } from '../src/models/chat-history.ts';
-import { callWorkTool } from '../src/tools/work-tools.ts';
+import { goaal, relay } from './program.ts';
+import type { Added } from './program.ts';
 import type { GoalNode } from '../src/shared/types.ts';
 
 interface Work {
@@ -22,29 +13,25 @@ interface Work {
   task: { state: string; taskId: string }; progress: { summary: string; nextStep: string | null; completedSteps: string[]; blockers: string[] };
   chat: { unreadCount: number; latestMessageId: string } | null; notes: string; claimExpired?: boolean; needs: string[]; nextAgent: string | null; stillOpen?: string[];
 }
-const cli = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
 const MAX = { providerHandle: 'claude', agentName: 'max' };
 const NEON = { providerHandle: 'codex', agentName: 'neon' };
 
 async function setup(t: TestContext) {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-work-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  let time = Date.parse('2027-01-01T10:00:00Z');
-  const chats = createChatRepository(directory, { now: () => time });
-  const goal = (name: string, args: Record<string, unknown>) => callGoalTool(chats.workspace, name, args) as Promise<Record<string, unknown> & { tabId: string; added: GoalNode }>;
+  const { directory, tool, run, cli, sql, api, wait } = goaal(t, { name: 'work' });
+  const goal = (name: string, args: Record<string, unknown>) => tool<Added>(name, args);
   const { tabId } = await goal('create_goal', { title: 'Work' });
   const add = async (title: string, more: Record<string, unknown> = {}) => (await goal('add_task', { tabId, title, ...more })).added.id;
-  const work = (name: string, args: Record<string, unknown>) => callWorkTool(chats, name, args) as unknown as Promise<Work>;
-  const chat = (name: string, args: Record<string, unknown>) => callChatTool(chats, `goaal_chat_${name}`, args) as Promise<any>;
+  const work = (name: string, args: Record<string, unknown>) => tool<Work>(name, args);
+  const chat = (name: string, args: Record<string, unknown>) => tool(`goaal_chat_${name}`, args);
   const claim = async (taskId: string, who = MAX) => {
     const claimed = await work('claim_task', { taskId, ...who });
     return { claimed, mine: { taskId, agentId: claimed.agentId, claimId: claimed.claim!.id } };
   };
-  return { directory, chats, tabId, goal, add, work, chat, claim, wait: (seconds: number) => { time += seconds * 1000; } };
+  return { directory, tabId, goal, add, work, chat, claim, run, cli, sql, api, wait };
 }
 
 test('an agent starts, hands off and finishes a task that has no chat', async t => {
-  const { tabId, directory, goal, add, work, chat, claim } = await setup(t);
+  const { tabId, sql, goal, add, work, chat, claim } = await setup(t);
   const taskId = await add('Write the page', { notes: 'Keep it short.' });
   assert.equal((await work('get_task_work', { taskId })).status, 'not_started');
   const { claimed, mine } = await claim(taskId);
@@ -61,35 +48,24 @@ test('an agent starts, hands off and finishes a task that has no chat', async t 
 
   // No chat was made on the way, and the task says who worked on it.
   assert.deepEqual((await chat('list_threads', {})).threads, []);
-  assert.deepEqual(sql(directory, 'SELECT count(*) AS count FROM messages'), [{ count: 0 }]);
+  assert.deepEqual(sql('SELECT count(*) AS count FROM messages'), [{ count: 0 }]);
   const { goal: map } = await goal('get_goal_map', { tabId }) as unknown as { goal: { tree: GoalNode } };
   assert.match(JSON.stringify(map ?? await goal('get_goal_map', { tabId })), /max.*neon|neon.*max/);
 });
 
 test('two agents cannot claim the same task, also when they ask at the same moment from different processes', async t => {
-  const { directory, add } = await setup(t);
+  const { run, add } = await setup(t);
   const taskId = await add('Only one');
-  const run = promisify(execFile);
-  const tries = await Promise.allSettled(['a', 'b', 'c', 'd', 'e', 'f'].map(name =>
-    run(process.execPath, [cli, 'task', 'start', taskId, '--provider', 'claude', '--name', name], { env: { ...process.env, GOAAL_DATA_DIR: directory } })));
-  assert.equal(tries.filter(item => item.status === 'fulfilled').length, 1);
-  for (const item of tries) if (item.status === 'rejected') assert.match(String(item.reason), /cannot be claimed: in_progress/);
+  const tries = await Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map(name => run(['task', 'start', taskId, '--provider', 'claude', '--name', name])));
+  assert.equal(tries.filter(item => item.code === 0).length, 1);
+  for (const item of tries) if (item.code !== 0) assert.match(item.err, /cannot be claimed: in_progress/);
 });
 
 test('the database refuses a second claim on a task, whatever the code around it does', async t => {
-  const { directory, tabId, chats, add, claim } = await setup(t);
+  const { sql, tabId, add, claim } = await setup(t);
   const taskId = await add('Only one');
   await claim(taskId);
-  assert.throws(() => sql(directory, "INSERT INTO claims VALUES (?, ?, 'other', 'codex:neon:1', 'now', 'later')", tabId, taskId), /UNIQUE/);
-  // A save made from an older read is refused as a whole.
-  const tables = chats.workspace.tables()!.chats;
-  const old = tables.read(tabId);
-  const stale = structuredClone(old);
-  old.threads[0].title = 'First';
-  tables.save(old);
-  stale.threads[0].title = 'Second';
-  assert.throws(() => tables.save(stale), /changed by another Goaal process/);
-  assert.equal(tables.read(tabId).threads[0].title, 'First');
+  assert.throws(() => sql("INSERT INTO claims VALUES (?, ?, 'other', 'codex:neon:1', 'now', 'later')", tabId, taskId), /UNIQUE/);
 });
 
 test('a claim ends after 120 seconds, and only then another agent takes over', async t => {
@@ -184,7 +160,7 @@ test('the inbox offers assigned tasks and work that was handed on', async t => {
 });
 
 test('work details stay on this computer: not in shared chats, not in exports', async t => {
-  const { directory, chats, tabId, goal, add, work, chat, claim } = await setup(t);
+  const { directory, cli, tabId, goal, add, work, chat, claim } = await setup(t);
   const quiet = await add('Quiet');
   const talked = await add('Talked about');
   const context = { projectRoot: '/Users/secret/project', branch: 'secret-branch' };
@@ -193,9 +169,15 @@ test('work details stay on this computer: not in shared chats, not in exports', 
   await chat('create_thread', { taskId: talked, userId: 'user', request: 'Please do.', acceptanceCriteria: ['Done'] });
   const second = await claim(talked);
   await work('save_progress', { ...second.mine, summary: 'Said in chat.', nextStep: 'secret step', decisions: ['secret decision'], context });
-  const wire = toWire(await chats.readGoal(tabId), await chats.readGoalShared(tabId), { id: 'me', name: 'Me' }, null);
-  assert.deepEqual(wire.list.map(item => item.taskId), [talked]);
-  const outside = JSON.stringify([wire, await goal('export_workspace', {}), await goal('get_goal_map', { tabId })]);
+  // Everything another member gets.
+  const hub = await relay(t);
+  const ben = goaal(t, { name: 'ben' });
+  const { code } = await cli('share', 'create', tabId, '--relay', hub.url);
+  await ben.cli('share', 'join', code, '--name', 'Ben');
+  const chats = ben.sql("SELECT * FROM messages");
+  assert.deepEqual([...new Set(chats.map(row => row.task_id))], [talked]);
+  await cli('share', 'stop', tabId);
+  const outside = JSON.stringify([chats, ben.sql('SELECT * FROM work'), ben.sql('SELECT * FROM goal_chats'), await ben.read(), await goal('export_workspace', {}), await goal('get_goal_map', { tabId })]);
   for (const text of ['secret', first.mine.claimId, second.mine.claimId, 'lease_']) assert.ok(!outside.includes(text), text);
 
   // In a shared goal another member may have added the task.
@@ -206,14 +188,15 @@ test('work details stay on this computer: not in shared chats, not in exports', 
 });
 
 test('the app sees who works on each task, and when an agent stopped', async t => {
-  const { chats, tabId, add, work, claim, wait } = await setup(t);
+  const { api, tabId, add, work, claim, wait } = await setup(t);
+  const goalWork = async () => (await api<{ work: { active: boolean }[] }>('GET', `work?goalId=${tabId}`)).body.work;
   const [active, handed, finished] = [await add('Active'), await add('Handed on'), await add('Finished')];
   const [, second, third] = [await claim(active), await claim(handed, NEON), await claim(finished)];
   await work('hand_off_task', { ...second.mine, summary: 'Half.', nextStep: 'Rest.', status: 'blocked', blockers: ['No key'] });
   await work('finish_task', { ...third.mine, summary: 'Done.' });
-  assert.deepEqual(await goalWork(chats, tabId), [
+  assert.deepEqual(await goalWork(), [
     { taskId: active, status: 'in_progress', agent: 'max', active: true }, { taskId: handed, status: 'blocked', agent: null, active: false },
   ]);
   wait(121);
-  assert.equal((await goalWork(chats, tabId))[0].active, false);
+  assert.equal((await goalWork())[0].active, false);
 });

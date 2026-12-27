@@ -1,7 +1,8 @@
 ## About
 
-Goaal share relay on Cloudflare Workers. It speaks the same `/v2` protocol as `goaal relay`
-(`packages/core/src/local/relay.ts`), plus:
+Goaal's share relay. It is the only one: `https://relay.goaal.app` runs it on Cloudflare Workers, and
+people who host their own run it with `npm start`
+(see [self-hosting-relay.md](../../docs/self-hosting-relay.md)).
 
 - **Live updates.** Each share is one private room: a Durable Object
   (`ROOMS.idFromName(shareId)`). Members keep a WebSocket open to their room and hear at once
@@ -44,7 +45,7 @@ The host sends `verifier` once, at create. Every later HTTP call sends
 `Authorization: Goaal <proof>`. The socket sends it in `Sec-WebSocket-Protocol`, never in the
 URL (URLs end up in logs): `goaal-v1, goaal-auth.<proof>, goaal-member.<memberId>`. The relay
 answers with `goaal-v1`. It compares SHA-256(proof) with the verifier in constant time. Host
-calls also need `x-host-token`, as on the other relays.
+calls also need `x-host-token`.
 
 **Socket messages** (server to client, JSON, only to sockets of that room):
 
@@ -115,12 +116,14 @@ record request details. `test/relay.test.ts` ("logs") checks this.
 
 ```bash
 cd packages/relay
-npm install
-npm run dev            # wrangler dev on http://localhost:8787 (local R2, Durable Objects and rate limits)
+npm ci
+npm start              # http://127.0.0.1:8787, data in ./data. Options: --host, --port, --data
+npm run dev            # the same with wrangler's own output and the limit on requests, for work on the relay
 goaal share relay http://localhost:8787
 ```
 
-`wrangler dev` runs fully on this computer; it needs no Cloudflare login.
+Both run fully on this computer, with no Cloudflare login. `scripts/start.mjs` makes its settings from
+`wrangler.jsonc`, without the limit on requests per address.
 
 ## Tests
 
@@ -128,17 +131,14 @@ goaal share relay http://localhost:8787
 cd packages/relay
 npm run typecheck
 npm test               # Vitest in the Workers runtime (@cloudflare/vitest-plugin)
-npm run test:goaal     # Goaal's sharing flow against wrangler dev: two apps, live over sockets
+npm run test:goaal     # Goaal's own tests, which share goals through this relay
 ```
 
 `npm test` covers every route, the proof (a wrong key and an unknown share look the same),
 room isolation, version broadcast, presence, hibernation, removal, stop and cleanup, the R2
 version swap, the limits and the logs. It uses smaller limits (see `vitest.config.ts`).
 
-`npm run test:goaal` starts `wrangler dev` and runs
-`packages/core/tests/cloudflare-relay.test.ts` from the Goaal root (it is skipped in
-`npm run test:server` unless `GOAAL_WORKER_E2E=1`). Polling is set to 10 minutes there, so
-Ben's app can only get Ada's change from a socket message.
+`scripts/with-relay.ts` in the Goaal root starts this relay once for all of Goaal's tests.
 
 ## Deploy
 
@@ -160,8 +160,7 @@ Workers, SQLite-backed Durable Objects and R2):
 
 ## Change rules
 
-- Keep the protocol the same as Goaal's client (`packages/core/src/local/share-sync.ts`) and
-  `goaal relay` (`packages/core/src/local/relay.ts`).
+- Keep the protocol the same as Goaal's client (`packages/core/src/local/share-sync.ts`).
 - Checks go in middleware and put clean values in `c.locals`. A service only performs the
   action with `c.locals`.
 - A new route needs a path in `path.ts`, a chain in `middleware/index.ts`, a service file

@@ -1,0 +1,20 @@
+[package]
+name = "goaal-tools"
+description = "The tools that agents, commands and the web app use on goals"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+goaal-base.workspace = true
+goaal-rules.workspace = true
+goaal-store.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

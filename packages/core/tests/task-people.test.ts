@@ -1,44 +1,28 @@
 // Who a task is for, and who worked on it: tools, claims, the inbox, merges and shared goals.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { createChatRepository } from '../src/models/chat-repository.ts';
-import { callChatTool } from '../src/tools/chat-tools.ts';
+import { goaal, relay, syncAll } from './program.ts';
 import type { ChatCheckpoint, ChatThread } from '../src/models/chat-schema.ts';
-import { callGoalTool } from '../src/tools/goal-tools.ts';
-import { callWorkTool } from '../src/tools/work-tools.ts';
-import { startRelay } from '../src/local/relay.ts';
-import { createShares } from '../src/local/share-sync.ts';
 import { cleanWirePeople, MAX_WORKERS, parsePerson, readPerson, recordWorker, samePerson, validPeople } from '../src/shared/task-people.ts';
 import { mergeWorkspace } from '../src/shared/merge.ts';
 import { cloneWithFreshIds } from '../../app/src/app/model.ts';
-import { fromRoot } from '../src/local/paths.ts';
 import type { GoalNode } from '../src/shared/types.ts';
 
 interface State { revision: number; agentId: string; thread: ChatThread; checkpointDraft: ChatCheckpoint; latestMessageId: string; taskNotSaved?: string }
 interface Inbox { nothingNew?: boolean; readyTasks?: { taskId: string }[]; assignedTasks?: { taskId: string }[]; leave?: boolean }
 
 async function computer(t: TestContext, name = 'one') {
-  const directory = await mkdtemp(join(tmpdir(), `goaal-people-${name}-`));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  let time = Date.parse('2026-12-21T09:00:00.000Z');
-  const chats = createChatRepository(directory, { now: () => time });
-  const goal = async <T>(tool: string, args: Record<string, unknown> = {}) => await callGoalTool(chats.workspace, tool, args) as T;
-  const chat = async <T = State>(tool: string, args: Record<string, unknown> = {}) => await callChatTool(chats, `goaal_chat_${tool}`, args) as T;
+  const one = goaal(t, { name });
+  const goal = <T>(tool: string, args: Record<string, unknown> = {}) => one.tool<T>(tool, args);
+  const chat = <T = State>(tool: string, args: Record<string, unknown> = {}) => one.tool<T>(`goaal_chat_${tool}`, args);
   const { tabId } = await goal<{ tabId: string }>('create_goal', { title: `Goal of ${name}` });
   return {
-    directory, tabId, goal, chat, chats,
-    shares: createShares(chats.workspace, { defaultRelay: '', name: async () => name }),
-    advance: (minutes: number) => { time += minutes * 60_000; },
+    ...one, tabId, goal, chat,
+    advance: (minutes: number) => one.wait(minutes * 60),
     add: async (title: string, args: Record<string, unknown> = {}) => (await goal<{ added: GoalNode }>('add_task', { tabId, title, ...args })).added.id,
     task: async (id: string): Promise<GoalNode> => {
-      const { workspace } = await chats.workspace.read();
+      const { workspace } = await one.read();
       const find = (node: GoalNode): GoalNode | undefined => node.id === id ? node : (node.children ?? []).map(find).find(Boolean);
       return workspace!.tabs.map(tab => find(tab.tree)).find(Boolean)!;
     },
@@ -134,7 +118,9 @@ test('only the assignee can claim, and claiming and finishing record the agent',
 
   let state = await one.claim(taskId, 'Max');
   assert.equal(state.taskNotSaved, undefined);
-  assert.deepEqual((await one.task(taskId)).workers, [{ id: 'agent:claude:Max', firstAt: '2026-12-21T09:00:00.000Z', lastAt: '2026-12-21T09:00:00.000Z' }]);
+  const [started] = (await one.task(taskId)).workers!;
+  assert.deepEqual(started, { id: 'agent:claude:Max', firstAt: started.firstAt, lastAt: started.firstAt });
+  assert.ok(Math.abs(Date.now() - Date.parse(started.firstAt)) < 10_000);
 
   one.advance(1);
   const owner = () => ({ taskId, expectedRevision: state.revision, agentId: state.agentId, leaseId: state.thread.lease!.id });
@@ -142,7 +128,8 @@ test('only the assignee can claim, and claiming and finishing record the agent',
   await assert.rejects(one.chat('release_task', { ...owner(), checkpoint, nextAgent: 'nova' }), /assigned to max.*nova/s);
   const finished = await one.chat('complete_task', { ...owner(), checkpoint: { ...checkpoint, nextStep: null, checks: [{ name: 'Works', command: null, result: 'passed', evidence: 'Ran it.' }] } });
   assert.equal(finished.thread.status, 'done');
-  assert.equal((await one.task(taskId)).workers![0].doneAt, '2026-12-21T09:01:00.000Z');
+  const [ended] = (await one.task(taskId)).workers!;
+  assert.ok(Date.parse(ended.doneAt!) - Date.parse(ended.firstAt) >= 60_000);
 
   const forPerson = await one.add('Sign it', { assignee: 'person:max' });
   await one.ask(forPerson);
@@ -176,20 +163,13 @@ test('the inbox offers an assigned task to its assignee only', async t => {
 });
 
 test('in a shared goal, two agents called max are two workers, and a member cannot start your agent', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-people-relay-'));
-  const server = await startRelay({ port: 0, directory });
-  t.after(async () => { server.close(); await rm(directory, { recursive: true, force: true }); });
+  const hub = await relay(t);
   const [ada, ben] = [await computer(t, 'ada'), await computer(t, 'ben')];
   const taskId = await ada.add('Shared work', { assignee: 'agent:claude:max' });
-  const { code } = await ada.shares.share(ada.tabId, `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  const { code } = await ada.shares.share(ada.tabId, hub.url);
   const joined = await ben.shares.join(code);
   const benId = joined.memberId!;
-  const sync = async () => {
-    for (const who of [ben, ada, ben]) {
-      await who.shares.sync();
-      for (const share of (await who.shares.status()).shares) assert.equal(share.error, null);
-    }
-  };
+  const sync = () => syncAll(ben, ada, ben);
 
   // Ada's max is somebody else's agent for Ben.
   const seen = (await ben.task(taskId)).assignee!;
@@ -223,17 +203,10 @@ test('in a shared goal, two agents called max are two workers, and a member cann
 });
 
 test('after joining again, your agent is still yours, and a task from another member still needs a yes after sharing ends', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-people-relay-'));
-  const server = await startRelay({ port: 0, directory });
-  t.after(async () => { server.close(); await rm(directory, { recursive: true, force: true }); });
+  const hub = await relay(t);
   const [ada, ben] = [await computer(t, 'ada'), await computer(t, 'ben')];
-  const { code } = await ada.shares.share(ada.tabId, `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
-  const sync = async () => {
-    for (const who of [ben, ada, ben, ada]) {
-      await who.shares.sync();
-      for (const share of (await who.shares.status()).shares) assert.equal(share.error, null);
-    }
-  };
+  const { code } = await ada.shares.share(ada.tabId, hub.url);
+  const sync = () => syncAll(ben, ada, ben, ada);
   const taskId = await ada.add('For Ben');
   let joined = await ben.shares.join(code);
   await ada.goal('assign_task', { nodeId: taskId, assignee: `member/${joined.memberId}/agent:claude:max` });
@@ -263,7 +236,7 @@ test('after joining again, your agent is still yours, and a task from another me
   assert.equal(await box(), undefined, 'another member may have assigned it');
   await ben.shares.leave(joined.tabId);
   assert.equal(await box(), undefined, 'the task is still from another member');
-  await assert.rejects(callWorkTool(ben.chats, 'claim_task', { taskId, providerHandle: 'claude', agentName: 'max' }), /is or was shared/);
+  await assert.rejects(ben.tool('claim_task', { taskId, providerHandle: 'claude', agentName: 'max' }), /is or was shared/);
   await ben.ask(taskId);
   assert.equal((await ben.claim(taskId, 'max')).thread.status, 'in_progress');
 });
@@ -283,14 +256,14 @@ test('people another member may not send are taken out', () => {
 test('the CLI assigns, lists and clears', async t => {
   const one = await computer(t);
   const taskId = await one.add('Pack');
-  const cli = async (...args: string[]) => (await promisify(execFile)(process.execPath, [fromRoot('packages', 'cli', 'bin', 'goaal.ts'), '--data-dir', one.directory, ...args])).stdout;
+  const { cli } = one;
   await cli('task', 'assign', taskId, '--agent', 'claude:max');
   const [tree, found, usage] = await Promise.all([
     cli('tree', one.tabId), cli('search', '--agent', 'claude:max'),
     cli('task', 'assign', taskId).then(() => '', (error: Error) => error.message),
   ]);
   assert.match(tree, /Pack.*→ max \(claude\)/);
-  assert.equal(JSON.parse(found).results[0].nodeId, taskId);
+  assert.equal(found.results[0].nodeId, taskId);
   assert.match(usage, /--agent, --person or --clear/);
   await cli('task', 'assign', taskId, '--clear');
   assert.equal((await one.task(taskId)).assignee, undefined);

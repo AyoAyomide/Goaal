@@ -1,21 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
+import { goaal } from './program.ts';
 import { searchTasks } from '../src/shared/search.ts';
 import { STORED_CONTENT_NOTICE } from '../src/shared/content-notice.ts';
 import type { Workspace } from '../src/shared/types.ts';
-
-const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
-const mcpPath = fileURLToPath(new URL('../../cli/bin/mcp.ts', import.meta.url));
 
 interface Found { goal: string; tabId: string; shortId: string; nodeId: string; title: string; path: string[]; completed: boolean; match: string; snippet?: string }
 interface SearchOutput { query: string; results: Found[] }
@@ -54,10 +42,7 @@ test('search matches titles, notes and short IDs in every goal, best first', () 
 });
 
 test('goaal search and the search_tasks MCP tool find tasks across goals', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-search-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
-  const cli = async <T = unknown>(...args: string[]): Promise<T> => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout) as T;
+  const { cli, mcp, update } = goaal(t);
 
   const home = await cli<{ tabId: string }>('goal', 'create', 'Move home');
   const parent = await cli<{ added: { shortId: string } }>('task', 'add', 'Pack boxes', '--tab', home.tabId);
@@ -83,18 +68,17 @@ test('goaal search and the search_tasks MCP tool find tasks across goals', async
   assert.equal(byId.results[0].match, 'id');
   assert.equal((await cli<SearchOutput>('search', 'a', '--limit', '1')).results.length, 1);
   for (const limit of ['abc', '0', '201']) {
-    await assert.rejects(exec(process.execPath, [cliPath, 'search', 'a', '--limit', limit], { env }), /--limit must be a whole number from 1 to 200\./);
+    await assert.rejects(cli('search', 'a', '--limit', limit), /--limit must be a whole number from 1 to 200\./);
   }
   assert.deepEqual((await cli<SearchOutput>('search', 'nothing')).results, []);
-  await assert.rejects(exec(process.execPath, [cliPath, 'search'], { env }), /missing required argument 'words'/);
+  await assert.rejects(cli('search'), /missing required argument 'words'/);
 
-  await createWorkspaceRepository(directory).enableSharedIds(trip.tabId);
-  const client = new Client({ name: 'goaal-search-test', version: '1.0.0' });
-  t.after(() => client.close());
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [mcpPath], env, stderr: 'pipe', cwd: tmpdir() }));
-  const tool = (await client.listTools()).tools.find(item => item.name === 'search_tasks');
+  await update(({ tabs }) => { tabs.find(tab => tab.id === trip.tabId)!.tree.sharedIds = true; });
+  const client = await mcp();
+  const listed = await client.request<{ result: { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] } }>('tools/list');
+  const tool = listed.result.tools.find(item => item.name === 'search_tasks');
   assert.equal(tool?.annotations?.readOnlyHint, true);
-  const called = await client.callTool({ name: 'search_tasks', arguments: { query: 'passport' } });
+  const called = (await client.call('search_tasks', { query: 'passport' })).result!;
   assert.equal(called.isError, undefined);
   const output = called.structuredContent as unknown as SearchOutput;
   assert.equal(output.results.length, 1);
@@ -103,15 +87,15 @@ test('goaal search and the search_tasks MCP tool find tasks across goals', async
   assert.equal(output.results[0].completed, false);
   const ref = output.results[0].shortId;
   assert.match(ref, /^gl_[a-z]{3}\d+$/);
-  const bySharedId = await client.callTool({ name: 'search_tasks', arguments: { query: ref.toLowerCase() } });
+  const bySharedId = (await client.call('search_tasks', { query: ref.toLowerCase() })).result!;
   const hit = (bySharedId.structuredContent as unknown as SearchOutput).results[0];
   assert.equal(hit.match, 'id');
   assert.equal(hit.nodeId, output.results[0].nodeId);
-  const toggled = await client.callTool({ name: 'toggle_task', arguments: { nodeId: ref, completed: true } });
+  const toggled = (await client.call('toggle_task', { nodeId: ref, completed: true })).result!;
   const updated = toggled.structuredContent as Pick<Found, 'shortId' | 'completed'>;
   assert.equal(updated.shortId, ref);
   assert.equal(updated.completed, true);
   // Titles and notes are stored content, so agents are told to treat them as data.
   assert.equal((called.content as { text: string }[])[0].text, STORED_CONTENT_NOTICE);
-  assert.equal((await client.callTool({ name: 'search_tasks', arguments: { query: '' } })).isError, true);
+  assert.equal(((await client.call('search_tasks', { query: '' })).result!).isError, true);
 });

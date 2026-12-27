@@ -5,6 +5,8 @@ dev-dist/
 
 # Private workspaces, exports, and backups
 data/
+# Made-up goals saved by real older versions, for the tests
+!/recordings/data/
 .test-data/
 /workspace*.json
 /backup*.json
@@ -48,3 +50,7 @@ build/
 .binary/
 .mcpb/
 release/
+
+# Rust builds, and what scripts/build-rules.ts makes for them
+/target/
+crates/generated/

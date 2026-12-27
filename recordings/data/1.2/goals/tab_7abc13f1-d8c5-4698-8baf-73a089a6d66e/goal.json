@@ -1,0 +1,67 @@
+{
+  "format": "goaal-goal",
+  "id": "tab_7abc13f1-d8c5-4698-8baf-73a089a6d66e",
+  "tree": {
+    "id": "node_1319b46e-04fc-4f8e-8e11-93fc9ce54936",
+    "title": "Move to a new home in May",
+    "completed": false,
+    "collapsed": false,
+    "deadline": "2027-03-01T17:00:00.000Z",
+    "children": [
+      {
+        "id": "node_8b89c778-89d4-41c5-8b92-8d7f2ba7948d",
+        "title": "Find a place",
+        "completed": false,
+        "collapsed": true,
+        "deadline": null,
+        "children": [
+          {
+            "id": "node_5e507e2c-1670-49bf-a756-3bac46111c1a",
+            "title": "Call three agents",
+            "completed": true,
+            "collapsed": false,
+            "deadline": null,
+            "children": [],
+            "shortId": "id_3"
+          }
+        ],
+        "shortId": "id_2",
+        "notes": "Near work.\n- [x] List areas\n- [ ] Visit two\n\nPack — “boxes” & <b>tape</b> 🏠👩‍👩‍👧 ‮right to left‬ é é 日本語 \\ \"quoted\""
+      },
+      {
+        "id": "node_5b5ff549-8f8f-4109-9b25-4be763018084",
+        "title": "Pack — “boxes” & <b>tape</b> 🏠👩‍👩‍👧 ‮right to left‬ é é 日本語 \\ \"quoted\"",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [],
+        "shortId": "id_4",
+        "attachments": [
+          {
+            "id": "attachment_3cf4bcdb-36b1-4155-a6ad-6712e22564b2",
+            "name": "pixel.png",
+            "kind": "image",
+            "mime": "image/png",
+            "language": null,
+            "encoding": "base64",
+            "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
+            "size": 70,
+            "createdAt": "2026-12-27T12:14:50.866Z"
+          },
+          {
+            "id": "attachment_d409c70d-f2af-4534-a12f-9d579e5ef221",
+            "name": "plan.md",
+            "kind": "markdown",
+            "mime": "text/markdown",
+            "language": "markdown",
+            "encoding": "utf8",
+            "content": "# Plan\r\n\nPack — “boxes” & <b>tape</b> 🏠👩‍👩‍👧 ‮right to left‬ é é 日本語 \\ \"quoted\"\n",
+            "size": 115,
+            "createdAt": "2026-12-27T12:14:51.032Z"
+          }
+        ]
+      }
+    ],
+    "shortId": "id_1"
+  }
+}

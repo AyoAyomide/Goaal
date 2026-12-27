@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { createWorkspaceRepository } from '../../../core/src/models/workspace-repository.ts';
-import { TEST_DATA } from './test-data.ts';
+import { useGoals } from './program.ts';
+
+const goals = useGoals();
 
 test('shared task cards, clipboard, search, notes and console agree after sharing and reload', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -15,10 +16,9 @@ test('shared task cards, clipboard, search, notes and console agree after sharin
   const target = page.locator('[data-node-card]', { hasText: 'Shared target' });
   const node = await target.getAttribute('data-node-card');
   const old = await target.locator('button[data-copy-text^="gl_"]').getAttribute('data-copy-text');
-  const repository = createWorkspaceRepository(TEST_DATA);
-  await repository.enableSharedIds(tab!);
+  await goals().update(ws => { ws.tabs.find(item => item.id === tab)!.tree.sharedIds = true; });
   const button = target.locator('button[data-copy-text^="gl_"]');
-  await expect.poll(async () => (await repository.read()).workspace!.tabs.find(item => item.id === tab)!.tree.sharedIds).toBe(true);
+  await expect.poll(async () => (await goals().saved()).workspace.tabs.find(item => item.id === tab)!.tree.sharedIds).toBe(true);
   const id = (await button.getAttribute('data-copy-text'))!;
   expect(id, 'sharing keeps the number').toBe(old);
   await button.click();
@@ -61,11 +61,10 @@ test('when a shared goal has the letters of yours, a message offers new ones and
   }) as { tabId: string };
   await page.evaluate(args => window.GoalOrganogramAgent.callTool('add_task', args), { tabId: made.tabId, title: 'Clash task' });
   await saved();
-  const repository = createWorkspaceRepository(TEST_DATA);
-  const goal = async (title: string) => (await repository.read()).workspace!.tabs.find(tab => tab.tree.title === title)?.tree;
+  const goal = async (title: string) => (await goals().saved()).workspace.tabs.find(tab => tab.tree.title === title)?.tree;
   await expect.poll(async () => (await goal('Clash mine'))?.children?.length).toBe(1);
   const { code } = (await goal('Clash mine'))!;
-  await repository.update(ws => {
+  await goals().update(ws => {
     ws.tabs.push({ id: 'tab_clash', tree: { id: 'node_clash', title: 'Clash team', code, sharedIds: true, children: [{ id: 'node_clash_task', title: 'Team task', number: 1 }] } });
   });
   const message = page.locator('#goal-clash');

@@ -1,6 +1,7 @@
 {
   "name": "goaal-cli",
-  "version": "1.5.0",
+  "version": "2.0.0",
+  "private": true,
   "description": "Goaal is a goal board where you and your AI agents plan, chat and get things done.",
   "mcpName": "io.github.ayoayomide/goaal",
   "keywords": [
@@ -38,22 +39,8 @@
     "packages/core",
     "packages/cli"
   ],
-  "bin": {
-    "goaal": "build/cli/bin/goaal.js",
-    "goaal-cli": "build/cli/bin/goaal.js",
-    "goaal-mcp": "build/cli/bin/mcp.js"
-  },
-  "files": [
-    "build/",
-    "dist/",
-    "packages/core/protocol/",
-    "LICENSE"
-  ],
   "engines": {
     "node": ">=22.13.0"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "scripts": {
     "start": "node packages/cli/bin/goaal.ts",
@@ -65,13 +52,20 @@
     "build:web": "node scripts/build-llms.ts && vite build --config packages/app/vite.config.ts",
     "build:node": "rm -rf build && tsc -p tsconfig.build.json",
     "build:binary": "npm run build:web && node scripts/build-binary.ts",
+    "build:rules": "node scripts/build-rules.ts",
+    "build:commands": "node scripts/build-commands.ts",
+    "build:tools": "node scripts/build-tools.ts",
+    "build:notices": "node scripts/build-notices.ts",
+    "build:npm": "node scripts/build-npm.ts",
+    "build:rust": "npm run build:web && npm run build:notices && npm run build:rules && cargo build --release --locked",
+    "record": "node scripts/with-relay.ts node scripts/record/record.ts",
+    "measure": "node scripts/record/measure.ts",
     "build:mcpb": "node scripts/build-mcpb.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p packages/app/tsconfig.json",
     "test": "playwright test -c packages/app/playwright.config.ts",
-    "test:server": "node --test 'packages/{core,app}/tests/{,unit/}*.test.ts'",
-    "check": "npm run typecheck && npm run test:server && npm run build && npm test",
-    "prepack": "npm run build",
-    "prepublishOnly": "npm run typecheck && npm run test:server"
+    "test:server": "node scripts/with-relay.ts node --test 'packages/{core,app}/tests/{,unit/,source/}*.test.ts'",
+    "test:rust": "node scripts/with-relay.ts cargo test --workspace --locked",
+    "check": "npm run typecheck && npm run build && npm run test:server && npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

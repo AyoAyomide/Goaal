@@ -1,21 +1,36 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { goaal, sql } from './program.ts';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { sql, writeOldGoals } from './old-goals.ts';
-import { createWorkspaceRepository, MAX_BYTES } from '../src/models/workspace-repository.ts';
-import { KEPT_VERSIONS } from '../src/models/goal-history.ts';
+import { writeOldGoals } from './old-goals.ts';
 import { goalChanges } from '../../app/src/app/goal-history.ts';
 import { resolveNodeId } from '../src/shared/short-ids.ts';
-import type { GoalNode } from '../src/shared/types.ts';
+import type { GoalNode, Workspace } from '../src/shared/types.ts';
+
+const KEPT_VERSIONS = 100;
+const MAX_BYTES = 5 * 1024 * 1024;
+interface History { versions?: { id: string; title: string; savedAt: string; tasks: number }[]; tree?: GoalNode }
+
+function computer(t: TestContext) {
+  const one = goaal(t, { name: 'versions' });
+  return {
+    ...one,
+    async goalHistory(goalId: string, version?: string): Promise<History | null> {
+      const { status, body } = await one.api<History>('GET', `goal-history?${new URLSearchParams({ goalId, ...(version ? { version } : {}) })}`);
+      return status === 200 ? body : null;
+    },
+    async restoreGoal(goalId: string, version: string, revision: number): Promise<{ workspace: Workspace } | null> {
+      const { status, body } = await one.api<{ workspace: Workspace }>('PUT', 'workspace', { revision, restore: { goalId, version } });
+      return status === 200 ? body : null;
+    },
+  };
+}
 
 async function setup(t: TestContext) {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-versions-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const repository = createWorkspaceRepository(directory);
+  const repository = computer(t);
   await repository.update(ws => ws.tabs.push(
     { id: 'tab_one', tree: { id: 'node_a', title: 'First', shortId: 'id_1', notes: '[Details](#id_3)', children: [
       { id: 'node_x', title: 'Details', shortId: 'id_3', notes: 'Original notes', completed: true },
@@ -33,7 +48,8 @@ test('versions survive restart, ignore no-op saves and protect reused short IDs 
     ws.tabs[1].tree.children = [{ id: 'node_y', title: 'Reused ID' }];
   });
   await repository.update(() => {});
-  const restarted = createWorkspaceRepository(repository.directory);
+  await repository.stop();
+  const restarted = repository;
   const history = await restarted.goalHistory('tab_one');
   assert.equal(history?.versions?.length, 1);
   const item = history!.versions![0];
@@ -43,18 +59,18 @@ test('versions survive restart, ignore no-op saves and protect reused short IDs 
   assert.equal(await restarted.goalHistory('tab_two', item.id), null);
   const preview = await restarted.goalHistory('tab_one', item.id);
   assert.equal(preview?.tree?.children?.[0].notes, 'Original notes');
-  const [first, second] = (await restarted.read()).workspace!.tabs.map(tab => tab.tree.shortId);
+  const [first, second] = (await restarted.saved()).workspace.tabs.map(tab => tab.tree.shortId);
   assert.equal(preview?.tree?.shortId, first);
   assert.equal(preview?.tree?.children?.[0].shortId, `${first}1`);
-  assert.equal((await restarted.read()).workspace!.tabs[1].tree.children![0].shortId, `${second}1`);
-  assert.equal((await restarted.read()).workspace!.tabs[0].tree.notes, '');
-  const { revision } = await restarted.read();
+  assert.equal((await restarted.saved()).workspace.tabs[1].tree.children![0].shortId, `${second}1`);
+  assert.equal((await restarted.saved()).workspace.tabs[0].tree.notes, '');
+  const { revision } = await restarted.saved();
   const restores = await Promise.all([
     restarted.restoreGoal('tab_one', item.id, revision),
     repository.restoreGoal('tab_one', item.id, revision),
   ]);
   assert.equal(restores.filter(Boolean).length, 1, 'only the first restore can use the preview');
-  const saved = (await restarted.read()).workspace!;
+  const saved = (await restarted.saved()).workspace;
   assert.deepEqual(saved.tabs[0].tree, preview?.tree);
   assert.equal(saved.tabs[1].tree.children![0].shortId, `${second}1`);
   assert.equal(resolveNodeId(saved, 'id_3'), 'node_x', 'the ID from before still finds the task');
@@ -92,8 +108,8 @@ test('the preview distinguishes moves, edits, deleted branches and inserted sibl
 
 test('versions from Goaal 1.4 or older move over, also with a damaged list or a damaged version', async t => {
   for (const damage of ['none', 'list', 'version']) {
-    const directory = await mkdtemp(join(tmpdir(), 'goaal-versions-'));
-    t.after(() => rm(directory, { recursive: true, force: true }));
+    const repository = computer(t);
+    const { directory } = repository;
     const goal = (title: string) => ({ id: 'tab_one', tree: { id: 'node_a', title, children: [{ id: 'node_x', title: 'Task' }] } });
     await writeOldGoals(directory, [goal('Now')]);
     const folder = join(directory, 'goals', 'tab_one', 'versions');
@@ -107,12 +123,10 @@ test('versions from Goaal 1.4 or older move over, also with a damaged list or a 
     const list = titles.map((title, index) => ({ id: `version_${index}`, title, savedAt: '2026-01-01T00:00:00.000Z', tasks: 1, images: [] })).reverse();
     await writeFile(join(folder, 'index.json'), damage === 'list' ? '[{"id":"cut' : JSON.stringify(list));
     if (damage === 'version') await writeFile(join(folder, 'version_1.json.gz'), 'broken');
-    const errors = t.mock.method(console, 'error', () => {});
-    const repository = createWorkspaceRepository(directory);
+    const { err } = await repository.run(['list']);
     const { versions } = (await repository.goalHistory('tab_one'))!;
     assert.deepEqual(versions!.map(version => version.title), damage === 'version' ? ['Third', 'First'] : ['Third', 'Second', 'First'], damage);
-    assert.equal(errors.mock.callCount(), damage === 'version' ? 1 : 0);
-    errors.mock.restore();
+    assert.equal(err.trim() ? err.trim().split('\n').length : 0, damage === 'version' ? 1 : 0, err);
     assert.equal((await repository.goalHistory('tab_one', 'version_0'))!.tree!.title, 'First');
     const [backup] = (await readdir(join(directory, 'backups'))).filter(name => name.startsWith('before-'));
     assert.equal((await readdir(join(directory, 'backups', backup, 'goals', 'tab_one', 'versions'))).length, 4, 'all files are in the backup');
@@ -123,7 +137,7 @@ test('versions from Goaal 1.4 or older move over, also with a damaged list or a 
 test('folding a branch is saved but adds no version', async t => {
   const repository = await setup(t);
   await repository.update(ws => { ws.tabs[0].tree.collapsed = true; });
-  assert.equal((await repository.read()).workspace!.tabs[0].tree.collapsed, true);
+  assert.equal((await repository.saved()).workspace.tabs[0].tree.collapsed, true);
   assert.deepEqual((await repository.goalHistory('tab_one'))!.versions, []);
   await repository.update(ws => { ws.tabs[0].tree.collapsed = false; ws.tabs[0].tree.title = 'Edited'; });
   assert.equal((await repository.goalHistory('tab_one'))!.versions!.length, 1);
@@ -131,35 +145,36 @@ test('folding a branch is saved but adds no version', async t => {
 
 test('a page that still sends IDs from before does not make new revisions', async t => {
   const repository = await setup(t);
-  await repository.enableSharedIds('tab_one');
-  const { revision, workspace } = await repository.read();
-  const old = structuredClone(workspace!);
+  await repository.update(ws => { ws.tabs[0].tree.sharedIds = true; });
+  const { revision, workspace } = await repository.saved();
+  const old = structuredClone(workspace);
   const { code, formerIds, ...root } = old.tabs[0].tree;
   const { number, formerIds: before, ...child } = root.children![0];
   old.tabs[0].tree = { ...root, shortId: 'id_1', children: [{ ...child, shortId: 'id_3' }] };
-  const result = await repository.compareAndSwap(revision, old, { goals: ['tab_one'], order: false });
-  assert.equal(result.conflict, false);
-  assert.equal(result.saved.revision, revision);
-  assert.deepEqual(result.saved.workspace, workspace);
-  assert.equal((await repository.read()).revision, revision);
+  const result = await repository.api('PUT', 'workspace', { revision, workspace: old, changes: { goals: ['tab_one'], order: false } });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.revision, revision);
+  assert.deepEqual(result.body.workspace, workspace);
+  assert.equal((await repository.saved()).revision, revision);
 });
 
 test('a goal with no room for its IDs does not lock the other goals', async t => {
-  const { directory } = await setup(t);
+  const repository = await setup(t);
+  const { directory } = repository;
+  await repository.stop();
   const tree: GoalNode = { id: 'node_a', title: 'First', shortId: 'id_1', children: Array.from({ length: 300 }, (_, i) => ({ id: `node_f${i}`, title: 'Task', shortId: `id_${i + 10}`, notes: '' })) };
   const text = () => JSON.stringify({ format: 'goaal-goal', id: 'tab_one', tree }, null, 2) + '\n';
   let room = MAX_BYTES - text().length - 100;
   for (const node of tree.children!) { const size = Math.min(room, 20000); node.notes = 'x'.repeat(size); room -= size; }
   await writeOldGoals(directory, [{ id: 'tab_one', tree }, { id: 'tab_two', tree: { id: 'node_b', title: 'Second' } }]);
   await writeFile(join(directory, 'shares.json'), JSON.stringify({ shares: [{ tabId: 'tab_one' }, { tabId: 'tab_two' }] }));
-  const errors = t.mock.method(console, 'error', () => {});
-  const repository = createWorkspaceRepository(directory);
-  const { workspace } = await repository.read();
-  assert.match(workspace!.tabs[0].tree.shortId!, /^gl_[a-z]{3}$/);
-  assert.equal(workspace!.tabs[1].tree.sharedIds, true, 'the other shared goal is upgraded');
+  const { err } = await repository.run(['list']);
+  const { workspace } = await repository.saved();
+  assert.match(workspace.tabs[0].tree.shortId!, /^gl_[a-z]{3}$/);
+  assert.equal(workspace.tabs[1].tree.sharedIds, true, 'the other shared goal is upgraded');
   await repository.update(ws => { ws.tabs[1].tree.title = 'Still works'; });
   await repository.update(ws => { ws.tabs[0].tree.children!.splice(0, 5); });
-  assert.equal((await repository.read()).workspace!.tabs[1].tree.title, 'Still works');
-  assert.equal((await repository.read()).workspace!.tabs[0].tree.children!.length, 295, 'with room again, it can be saved');
-  assert.equal(errors.mock.callCount(), 1, 'tried once');
+  assert.equal((await repository.saved()).workspace.tabs[1].tree.title, 'Still works');
+  assert.equal((await repository.saved()).workspace.tabs[0].tree.children!.length, 295, 'with room again, it can be saved');
+  assert.equal(err.trim().split('\n').length, 1, err);
 });

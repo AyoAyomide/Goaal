@@ -1,27 +1,25 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
-import { TEST_DATA } from './tests/e2e/test-data.ts';
-
-const port = Number(process.env.PLAYWRIGHT_PORT || 4175);
-const baseURL = `http://localhost:${port}`;
+import { BASE_URL, SITE_PORT, SITE_URL, TEST_DATA } from './tests/e2e/test-data.ts';
 
 export default defineConfig({
   testDir: './tests/e2e',
   testMatch: '**/*.spec.ts',
   workers: 1,
+  // Starts and stops the goaal program that serves the app.
   globalSetup: './tests/e2e/global-setup.ts',
   forbidOnly: Boolean(process.env.CI),
   use: {
-    baseURL,
+    baseURL: BASE_URL,
     browserName: 'chromium',
     ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
   },
   webServer: {
-    // The scripts and the test data folder belong to the repo root.
+    // The scripts belong to the repo root.
     cwd: fileURLToPath(new URL('../..', import.meta.url)),
-    command: `npm run preview -- --port ${port} --strictPort`,
-    url: baseURL,
+    command: `npm run preview -- --port ${SITE_PORT} --strictPort`,
+    url: SITE_URL,
     reuseExistingServer: false,
-    env: { GOAAL_DATA_DIR: TEST_DATA },
+    env: { GOAAL_DATA_DIR: `${TEST_DATA}-site` },
   },
 });
