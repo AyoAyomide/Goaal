@@ -219,6 +219,7 @@ const KNOWN: [RegExp, string][] = [
   [/^TRACE \/api\//, 'the source fails with 500, because its Request class does not know TRACE'],
   [/^(FOO|get) /, 'Node knows a fixed list of methods; here an unknown one gets the answer for a wrong method'],
   [/^(GET|HEAD) (\/\/\/index\.html|file:)/, 'refused as an address, where the source gives the app page'],
+  [/ Origin: 127\.0\.0\.1:\{port\}( \[|$)/, 'an Origin without http:// is not an address of this computer; the source takes it for one'],
   [/^(chunked body with a bad size|both lengths|HTTP\/2\.0|no version|CONNECT)$/, 'not a proper request: another error, or the answer to its proper part'],
 ];
 

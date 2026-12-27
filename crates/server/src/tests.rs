@@ -146,6 +146,26 @@ async fn another_site_needs_a_token_and_only_the_hosted_one_may_have_it() {
 }
 
 #[tokio::test]
+async fn only_a_whole_address_of_this_computer_is_its_own_page() {
+    let server = Server::start().await;
+    let port = server.port;
+    let ask = async |origin: String| server.get("/api/workspace", &[(ORIGIN, origin.as_str())]).await.0;
+    for host in ["127.0.0.1", "localhost", "[::1]"] {
+        assert_eq!(ask(format!("http://{host}:{port}")).await, 200, "{host}");
+        for refused in [
+            format!("{host}:{port}"),
+            format!("https://{host}:{port}"),
+            format!("http://http://{host}:{port}"),
+            format!("http://{host}:1"),
+            format!("http://{host}"),
+        ] {
+            assert_eq!(ask(refused.clone()).await, 403, "{refused}");
+        }
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn an_unexpected_error_is_not_sent_to_the_page() {
     let server = Server::start().await;
     std::fs::write(server.folder.path().join("goaal.db"), "not a database, and long enough to be read as one".repeat(100)).unwrap();

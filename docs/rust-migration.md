@@ -281,7 +281,7 @@ Today, 33 of the 35 core test files import the TypeScript code. The browser test
 
 **Result**
 - All 92 browser tests and 244 server tests pass on the Rust program.
-- Of 1,125 raw requests, 1,077 get the same answer. The other 48 are named in `scripts/compare-server.ts`.
+- Of 1,125 raw requests, 1,064 get the same answer. The other 61 are named in `scripts/compare-server.ts`.
 - 5.4 MB with a small workspace, 22 MB with 20,000 tasks.
 - **Still open:** the 8-hour run.
 

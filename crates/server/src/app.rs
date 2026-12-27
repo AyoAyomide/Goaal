@@ -114,7 +114,7 @@ impl App {
         }
         // Browsers send Origin on cross-site requests (and same-site writes); this computer's own pages pass.
         if let Some(origin) = header(headers, &header::ORIGIN).filter(|origin| !origin.is_empty())
-            && !self.is_own(origin.strip_prefix("http://").unwrap_or(&origin))
+            && !origin.strip_prefix("http://").is_some_and(|host| self.is_own(host))
         {
             return self.other_site(method, target, path, headers, body, &origin).await;
         }

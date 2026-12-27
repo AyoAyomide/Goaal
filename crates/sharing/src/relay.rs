@@ -8,12 +8,12 @@
 //! Shares made with a verifier (Goaal 1.3 and later) also need the room proof on every call, so the
 //! share ID alone is not enough. A wrong proof gets the same answer as a missing share.
 use std::collections::HashMap;
+use std::fs;
 use std::io::{self, ErrorKind};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use std::{fs, io::Write as _};
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -23,8 +23,8 @@ use axum::response::Response;
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use futures_util::StreamExt as _;
-use goaal_base::{Json, object, random_bytes, random_uuid, time};
-use goaal_store::{make_folder, private_file};
+use goaal_base::{Json, object, random_bytes, time};
+use goaal_store::{make_folder, write_atomic};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 use tokio::net::TcpListener;
@@ -133,16 +133,7 @@ impl Relay {
 
     fn store(&self, share_id: &str, share: &Json) -> io::Result<()> {
         make_folder(&self.folder)?;
-        let file = self.file(share_id);
-        let temporary = self.folder.join(format!("{share_id}.json.{}.tmp", random_uuid()));
-        let written = (|| {
-            private_file().write(true).create_new(true).open(&temporary)?.write_all(share.to_string().as_bytes())?;
-            fs::rename(&temporary, file)
-        })();
-        if written.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        written
+        write_atomic(&self.file(share_id), share.to_string())
     }
 
     fn last_seen(&self, share_id: &str, member_id: &str, member: &Json) -> i64 {
