@@ -100,7 +100,13 @@ impl Rules {
 
 fn message(error: CaughtError<'_>) -> RuleError {
     RuleError(match error {
-        CaughtError::Exception(exception) => exception.message().unwrap_or_else(|| "A shared rule failed.".into()),
+        // `message()` gives nothing for text with half an emoji.
+        CaughtError::Exception(exception) => {
+            match exception.get::<_, rquickjs::String<'_>>("message").and_then(|text| text.to_cstring().map(|text| lossy(text.as_bytes()))) {
+                Ok(text) => text,
+                Err(_) => "A shared rule failed.".into(),
+            }
+        }
         other => other.to_string(),
     })
 }
@@ -109,7 +115,11 @@ fn message(error: CaughtError<'_>) -> RuleError {
 /// start with ED A0 to ED BF, which no other character uses.
 fn utf8_encode<'js>(ctx: Ctx<'js>, text: rquickjs::String<'js>) -> rquickjs::Result<TypedArray<'js, u8>> {
     let text = text.to_cstring()?;
-    let mut bytes = text.as_bytes().to_vec();
+    TypedArray::new(ctx, lossy(text.as_bytes()).into_bytes())
+}
+
+fn lossy(text: &[u8]) -> String {
+    let mut bytes = text.to_vec();
     let mut at = 0;
     while at + 2 < bytes.len() {
         if bytes[at] == 0xed && bytes[at + 1] >= 0xa0 {
@@ -119,7 +129,7 @@ fn utf8_encode<'js>(ctx: Ctx<'js>, text: rquickjs::String<'js>) -> rquickjs::Res
             at += 1;
         }
     }
-    TypedArray::new(ctx, bytes)
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn utf8_decode<'js>(ctx: Ctx<'js>, bytes: TypedArray<'js, u8>, fatal: bool, keep_bom: bool) -> rquickjs::Result<String> {

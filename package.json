@@ -66,6 +66,7 @@
     "build:node": "rm -rf build && tsc -p tsconfig.build.json",
     "build:binary": "npm run build:web && node scripts/build-binary.ts",
     "build:rules": "node scripts/build-rules.ts",
+    "build:tools": "node scripts/build-tools.ts",
     "build:rust": "npm run build:web && npm run build:rules && cargo build --release --locked",
     "record": "node scripts/record/record.ts",
     "measure": "node scripts/record/measure.ts",

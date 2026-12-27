@@ -34,7 +34,7 @@ impl Text {
         !self.0.contains(&0) && self.as_str().is_some()
     }
 
-    /// `text.length`: UTF-16 units. All limits count these.
+    /// `text.length`: UTF-16 units. The limits on what is saved count these.
     pub fn length(&self) -> usize {
         self.0
             .iter()
@@ -44,6 +44,11 @@ impl Text {
                 _ => 1,
             })
             .sum()
+    }
+
+    /// `[...text].length`: whole characters. The limits on input count these.
+    pub fn characters(&self) -> usize {
+        self.0.iter().filter(|byte| !matches!(byte, 0x80..=0xbf)).count()
     }
 
     /// How many bytes it takes in a file.
@@ -88,6 +93,21 @@ impl Text {
     /// `text.slice(start, end)` for positions from the start. It may cut an emoji in half, as JavaScript does.
     pub fn slice(&self, start: usize, end: usize) -> Self {
         Self::from_utf16(self.utf16().take(end).skip(start))
+    }
+
+    /// `text.trim()`. JavaScript also removes a byte order mark, and keeps U+0085.
+    pub fn trim(&self) -> Self {
+        let is_space = |character: char| character == '\u{feff}' || (character.is_whitespace() && character != '\u{85}');
+        match self.as_str() {
+            Some(text) => text.trim_matches(is_space).into(),
+            None => {
+                let is_space = |unit: &u16| char::from_u32(u32::from(*unit)).is_some_and(is_space);
+                let units: Vec<u16> = self.utf16().collect();
+                let start = units.iter().position(|unit| !is_space(unit)).unwrap_or(units.len());
+                let end = units.iter().rposition(|unit| !is_space(unit)).map_or(start, |last| last + 1);
+                Self::from_utf16(units[start..end].iter().copied())
+            }
+        }
     }
 
     pub fn push(&mut self, character: char) {

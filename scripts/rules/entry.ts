@@ -21,8 +21,11 @@ const validDetails = (tasks: Details[]): boolean => tasks.every(task =>
 // Limits that the Rust program checks itself. A test there compares them.
 const limits = () => ({ notes: taskNotes.MAX_NOTES_LENGTH, goalBytes: attachments.MAX_GOAL_BYTES, imageBytes: attachments.MAX_IMAGE_BYTES });
 
+// Dates that people type, such as "5 May 2026" or a time without a zone. crates/base reads plain ISO dates itself.
+const parseDate = (text: string): number | null => { const time = Date.parse(text); return Number.isFinite(time) ? time : null; };
+
 const rules: Record<string, unknown> = {
-  validDetails, limits,
+  validDetails, limits, parseDate,
   ...agentIdentity, ...attachments, ...contentNotice, ...memberProfile, ...merge, ...search, ...shortIds,
   ...taskLinks, ...taskNotes, ...taskPeople, ...taskRules, ...taskState, ...templates,
 };
