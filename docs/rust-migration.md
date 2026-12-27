@@ -166,7 +166,7 @@ If the file is too big, fix that here. Remove unused library features first, the
 
 - **Size:** 7.0 MB for Apple silicon, 7.7 MB for Intel. Every library and the web app are in it, but most of Goaal's own code is still to come.
 - **Memory:** 4.3 MB at most in `goaal self-check`, which uses every part once. This is with test data only.
-- **Rules:** QuickJS gave the same answer as Node to all 2,923 questions, including upper and lower case for all of Unicode.
+- **Rules:** QuickJS gave the same answer as Node to all 2,944 questions, including upper and lower case for all of Unicode.
 - **MCP versions:** `rmcp` answers like today's server for 2024-11-05 to 2025-11-25, and for versions it does not know. It has no 2024-10-07, which today's server accepts. A client that asks for it is offered 2025-11-25.
 - **TLS:** `rustls` marks its smaller `ring` option as deprecated, so we use `aws-lc-rs`. It adds 0.5 MB.
 - **Linux and Windows:** not run yet. They run in CI after the first push.

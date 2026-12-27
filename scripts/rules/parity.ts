@@ -187,6 +187,15 @@ export function parity(): Answer[] {
     ask('createAttachment bad image', () => createAttachment({ ...image, content }));
     ask('attachmentBytes base64', () => [...attachmentBytes({ encoding: 'base64', content })]);
   }
+  // Straight to the browser features that crates/rules supplies, past the checks in the rules.
+  for (const text of ['a=b', 'QQ=A', 'Q===', '====', '=', 'Q', 'QQ', 'QQ=', 'QQ==', 'QR==', 'QUI=', 'QUI', ' Q Q\n=\t= ', 'QQ==QQ==', 'QQ-_', '/+8=', 'é', '\u00a0QQ==', '']) {
+    ask('atob', () => { try { return [...atob(text)].map(character => character.charCodeAt(0)); } catch { return 'refused'; } });
+  }
+  ask('TextDecoder on part of the bytes', () => {
+    const bytes = new TextEncoder().encode('xx\ufeffé👍yy');
+    return [new TextDecoder().decode(bytes.subarray(2, -2)), new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes.subarray(2, -2))];
+  });
+  ask('TextDecoder on broken bytes', () => [[0xff, 65], [0xe2, 0x82], [0xf0, 0x9f, 0x91, 65], [0xed, 0xa0, 0x80], [0xc0, 0x80]].map(bytes => new TextDecoder().decode(new Uint8Array(bytes))));
   ask('imageMime', () => imageMime(attachmentBytes({ encoding: 'base64', content: png })));
   for (const name of ['a.TS', 'a.jpeg', 'folder/a.txt', 'a', '.md', 'İ.PNG', 'a.İNİ', 'x'.repeat(256), 'a.constructor']) ask('attachmentFormat', () => attachmentFormat(name));
   ask('validAttachments', () => { const one = createAttachment(image); return [validAttachments([one]), validAttachments([one, one]), validAttachments([{ ...one, size: 1 }]), validAttachments({})]; });

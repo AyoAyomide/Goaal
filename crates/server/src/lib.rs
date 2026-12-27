@@ -49,7 +49,7 @@ async fn answer(State(port): State<u16>, request: Request) -> Response {
     if !header(header::HOST).is_some_and(own) {
         return text(StatusCode::MISDIRECTED_REQUEST, "Host not allowed.");
     }
-    if request.headers().contains_key(header::ORIGIN) && !header(header::ORIGIN).is_some_and(|origin| own(origin.strip_prefix("http://").unwrap_or(origin))) {
+    if request.headers().contains_key(header::ORIGIN) && !header(header::ORIGIN).is_some_and(|origin| origin.strip_prefix("http://").is_some_and(own)) {
         return json(StatusCode::FORBIDDEN, r#"{"error":"This site may not use Goaal on this computer."}"#);
     }
     let path = request.uri().path();
