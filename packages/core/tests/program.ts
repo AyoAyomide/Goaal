@@ -8,7 +8,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
@@ -26,7 +26,7 @@ interface Reply { result?: { isError?: boolean; content: { type: string; text: s
 
 export interface Profile { name: string; kind?: string; providerHandle?: string }
 export interface Member { memberId: string; name: string | null; kind?: string; providerHandle?: string; online?: boolean }
-export interface Share { tabId: string; title: string; role: string; code: string; relay: string; memberId?: string; chats: boolean; lastSyncAt: string | null; error: string | null; members?: { joined: number; online: number } }
+export interface Share { tabId: string; title: string; role: string; code: string; relay: string; memberId?: string; chats: boolean; chatsTrimmed?: boolean; profile?: Profile; lastSyncAt: string | null; error: string | null; members?: { joined: number; online: number } }
 export interface ShareStatus { relay: string | null; shares: Share[]; notices: { tabId: string; reason: string }[]; defaultName?: string }
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -49,8 +49,9 @@ export function folder(t: TestContext, name = 'test'): string {
   return path;
 }
 
-// One computer with its own home and goals. The real home folder and the real relay are never used.
-export function goaal(t: TestContext, { name = 'one', directory, env: more = {} }: { name?: string; directory?: string; env?: Record<string, string> } = {}) {
+// One computer with its own home and goals. `app` is the address of its background app when that
+// runs already; it is left running. The real home folder and the real relay are never used.
+export function goaal(t: TestContext, { name = 'one', directory, env: more = {}, app }: { name?: string; directory?: string; env?: Record<string, string>; app?: string } = {}) {
   // Hooks run in the order they were added: stop everything before its folder goes.
   t.after(() => stop());
   const home = folder(t, name);
@@ -61,10 +62,12 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {} 
     GOAAL_DATA_DIR: data, GOAAL_CACHE_DIR: join(home, 'cache'), GOAAL_APP_SERVER: '0', GOAAL_RELAY_URL: 'http://127.0.0.1:9', ...more,
   };
   let client: Promise<Mcp> | undefined;
-  let address: Promise<string> | undefined;
+  let address: Promise<string> | undefined = app ? Promise.resolve(app) : undefined;
 
+  // A command that keeps running. The test ends it.
+  const start = (args: string[]) => { const [file, all] = command(args); return spawn(file, all, { env, cwd: home }); };
   async function run(args: string[], { stdin = '', env: extra = {} }: { stdin?: string; env?: Record<string, string> } = {}): Promise<CliResult> {
-    env.GOAAL_APP_PORT ??= String(await freePort());
+    if (!('GOAAL_APP_PORT' in env)) env.GOAAL_APP_PORT = String(await freePort());
     return new Promise((done, failed) => {
       const [file, all] = command(args);
       const child = spawn(file, all, { env: { ...env, ...extra }, cwd: home });
@@ -98,7 +101,11 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {} 
   async function stop(): Promise<void> {
     await client?.then(started => started.close(), () => {});
     client = undefined;
-    if (address) { await address.catch(() => {}); await run(['stop']); address = undefined; }
+    if (app) return;
+    await address?.catch(() => {});
+    address = undefined;
+    // Whatever started it: a test, a command that shares, or a test that failed half-way.
+    if (existsSync(join(data, 'preview.json'))) await run(['stop']);
   }
   // Starts the background app when it is first needed.
   const url = (): Promise<string> => address ??= (async () => {
@@ -134,12 +141,15 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {} 
 
   const query = (text: string, ...values: Value[]): Row[] => sql(data, text, ...values);
   return {
-    home, directory: data, env, run, cli, mcp, tool, api, url, stop, shares, sql: query,
+    home, directory: data, env, run, spawn: start, cli, mcp, tool, api, url, stop, shares, sql: query,
     // All goals, as `goaal export` gives them.
     async read(): Promise<{ revision: number; workspace: Workspace }> {
       const { workspace } = await tool<{ workspace: Workspace }>('export_workspace');
-      return { revision: Number(query('SELECT revision FROM workspace')[0]?.revision ?? 0), workspace };
+      const saved = existsSync(join(data, 'goaal.db')) ? query('SELECT revision FROM workspace') : [];
+      return { revision: Number(saved[0]?.revision ?? 0), workspace };
     },
+    // All goals as the web app gets them: images by their SHA-256.
+    saved: async () => (await api<{ revision: number; workspace: Workspace }>('GET', 'workspace')).body,
     // Saves changed goals as the web app does.
     async update<T>(change: (workspace: Workspace) => T): Promise<T> {
       const { body: saved } = await api<{ revision: number; workspace: Workspace | null }>('GET', 'workspace');
@@ -188,9 +198,16 @@ export async function counting(t: TestContext, to: string): Promise<{ url: strin
   return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, updates: () => updates };
 }
 
+// Opening a database that is not there would make an empty one.
+function open(directory: string): DatabaseSync {
+  const path = join(directory, 'goaal.db');
+  assert.ok(existsSync(path), `there is a database in ${directory}`);
+  return new DatabaseSync(path);
+}
+
 // Looks into the saved database, or changes it.
 export function sql(directory: string, text: string, ...values: Value[]): Row[] {
-  const database = new DatabaseSync(join(directory, 'goaal.db'));
+  const database = open(directory);
   try {
     database.exec('PRAGMA busy_timeout = 10000; PRAGMA foreign_keys = ON');
     return database.prepare(text).all(...values).map(row => ({ ...row }) as Row);
@@ -199,7 +216,7 @@ export function sql(directory: string, text: string, ...values: Value[]): Row[] 
 
 const TIME = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
 function age(directory: string, ms: number): void {
-  const database = new DatabaseSync(join(directory, 'goaal.db'));
+  const database = open(directory);
   try {
     database.exec('PRAGMA busy_timeout = 10000; BEGIN IMMEDIATE');
     const tables = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all() as { name: string }[];
@@ -230,6 +247,7 @@ class Mcp {
   private readonly waiting = new Map<number, { done(reply: Reply): void; failed(error: Error): void }>();
   private next = 1;
   private rest = '';
+  instructions = '';
 
   private constructor(child: ChildProcess) {
     this.child = child;
@@ -249,7 +267,8 @@ class Mcp {
 
   static async start([file, args]: [string, string[]], env: Record<string, string>, cwd: string): Promise<Mcp> {
     const mcp = new Mcp(spawn(file, args, { env, cwd }));
-    await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'tests', version: '1' } });
+    const started = await mcp.request<{ result?: { instructions?: string } }>('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'tests', version: '1' } });
+    mcp.instructions = started.result!.instructions!;
     mcp.child.stdin!.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
     return mcp;
   }
@@ -268,7 +287,8 @@ class Mcp {
 export async function syncAll(...computers: Pick<Goaal, 'shares'>[]): Promise<void> {
   for (const { shares } of computers) {
     await shares.sync();
-    for (const share of (await shares.status()).shares) assert.equal(share.error, null);
+    // As `goaal share status` shows it, without starting another process.
+    for (const share of JSON.parse(readFileSync(shares.file, 'utf8')).shares as { error?: string }[]) assert.equal(share.error ?? null, null);
   }
 }
 

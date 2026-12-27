@@ -49,7 +49,8 @@ export class Mask {
       return minutes > 0 ? `<time +${minutes} min>` : '<time>';
     };
     for (const [value, name] of this.hidden) {
-      text = /^\d+$/.test(value) ? text.replace(new RegExp(`(?<!\\d)${value}(?!\\d)`, 'g'), name) : text.replaceAll(value, name);
+      // A port. The same digits can also be part of a random ID.
+      text = /^\d+$/.test(value) ? text.replace(new RegExp(`(?<![0-9a-f])${value}(?![0-9a-f])`, 'g'), name) : text.replaceAll(value, name);
     }
     return text
       .replace(TIME, (found, day: string, h: string, _a, m: string, s: string, _b, ms: string) => time(Date.parse(`${day}T${h}:${m}:${s}.${ms}Z`), found))

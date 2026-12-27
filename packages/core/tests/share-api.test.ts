@@ -2,53 +2,22 @@
 // a member is refused; a relay that cannot be reached gives a plain message.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { createServer } from 'node:http';
-import { once } from 'node:events';
-import type { AddressInfo } from 'node:net';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
-import { callGoalTool } from '../src/tools/goal-tools.ts';
-import { createShares } from '../src/local/share-sync.ts';
-import { createApi, createEnv } from '../src/local/api.ts';
-import createRoutes from '../src/routes/routes.ts';
-import { startRelay } from '../src/local/relay.ts';
-import { createSettings } from '../src/local/settings.ts';
+import type { GoalNode } from '../src/shared/types.ts';
+import { freePort, goaal, relay } from './program.ts';
+import { readFile, writeFile } from 'node:fs/promises';
 
-async function relay(t: TestContext) {
-  if (process.env.GOAAL_TEST_RELAY_URL) return process.env.GOAAL_TEST_RELAY_URL;
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-relay-'));
-  const server = await startRelay({ port: 0, directory });
-  t.after(async () => { server.close(); await rm(directory, { recursive: true, force: true }); });
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-}
-
-// One computer: its workspace, its shares, and its /api/shares served over HTTP.
-async function computer(t: TestContext, name: string) {
-  const directory = await mkdtemp(join(tmpdir(), `goaal-${name}-`));
-  const repository = createWorkspaceRepository(directory);
-  const handle = createApi(createRoutes(), createEnv(directory));
-  const server = createServer((req, res) => { void handle(req, res, { paired: true, trusted: false }); });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const { port } = server.address() as AddressInfo;
-  t.after(async () => { server.closeAllConnections(); server.close(); await rm(directory, { recursive: true, force: true }); });
-  const post = async (body: Record<string, unknown>) => {
-    const response = await fetch(`http://127.0.0.1:${port}/api/shares`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    return { status: response.status, data: await response.json() };
-  };
-  const createGoal = async (title: string) => (await callGoalTool(repository, 'create_goal', { title }) as { tabId: string }).tabId;
-  return { directory, shares: createShares(repository, { defaultRelay: '' }), post, createGoal };
+// One computer, with its /api/shares.
+function computer(t: TestContext, name: string) {
+  const one = goaal(t, { name });
+  const post = async (body: Record<string, unknown>) => { const { status, body: data } = await one.api('POST', 'shares', body); return { status, data }; };
+  const createGoal = async (title: string) => (await one.tool<{ tabId: string }>('create_goal', { title })).tabId;
+  return { ...one, post, createGoal };
 }
 
 test('the host lists who joined and removes one person; that copy stops syncing', async t => {
-  const hub = await relay(t);
-  const ada = await computer(t, 'ada');
-  const ben = await computer(t, 'ben');
+  const { url: hub } = await relay(t);
+  const ada = computer(t, 'ada');
+  const ben = computer(t, 'ben');
   const tabId = await ada.createGoal('Team goal');
   const { code } = await ada.shares.share(tabId, hub);
   const joined = await ben.shares.join(code);
@@ -88,16 +57,14 @@ test('the host lists who joined and removes one person; that copy stops syncing'
 });
 
 test('goaal share remove takes a member ID that starts with a dash', async t => {
-  const hub = await relay(t);
-  const ada = await computer(t, 'ada');
-  const ben = await computer(t, 'ben');
+  const { url: hub } = await relay(t);
+  const ada = computer(t, 'ada');
+  const ben = computer(t, 'ben');
   const tabId = await ada.createGoal('Team goal');
   const { code } = await ada.shares.share(tabId, hub);
   await ben.shares.join(code);
   const joined = JSON.parse(await readFile(ben.shares.file, 'utf8'));
   await ada.shares.remove(tabId, joined.shares[0].memberId);
-  const cli = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
-  const goaal = (...args: string[]) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, GOAAL_DATA_DIR: ada.directory } });
   const rest = 'bcdefghijklmnopqrstuv';
   // -V and -h are also options, and --port takes a value.
   for (const [memberId, ...args] of [[`-xy${rest}`], [`-V_${rest}`, tabId], [`-hy${rest}`, '--data-dir', ada.directory], [`--p${rest}`, tabId], [`-y-${rest}`, '--separator'], [`ab-${rest}`]]) {
@@ -108,30 +75,26 @@ test('goaal share remove takes a member ID that starts with a dash', async t => 
     const { members } = await ada.shares.members(tabId);
     if (!members) return t.skip('this relay does not list members');
     assert.deepEqual(members.map(member => member.memberId), [memberId]);
-    const { stdout } = await goaal('share', 'remove', ...(args[0] === '--separator' ? ['--', memberId] : [memberId, ...args]));
+    const { out: stdout } = await ada.run(['share', 'remove', ...(args[0] === '--separator' ? ['--', memberId] : [memberId, ...args])]);
     assert.deepEqual(JSON.parse(stdout), { tabId, memberId, removed: true });
     assert.deepEqual((await ada.shares.members(tabId)).members, []);
   }
-  await assert.rejects(goaal('share', 'remove', '--nope'), /unknown option '--nope'/);
-  assert.match((await goaal('share', 'remove', '--help')).stdout, /<memberId> \[goalId\]/);
+  await assert.rejects(ada.cli('share', 'remove', '--nope'), /unknown option '--nope'/);
+  assert.match((await ada.run(['share', 'remove', '--help'])).out, /<memberId> \[goalId\]/);
 });
 
 test('members of a goal that is not shared, or on a relay that is down, give a plain error', async t => {
-  const ada = await computer(t, 'ada');
+  const ada = computer(t, 'ada');
   const tabId = await ada.createGoal('Alone');
   const notShared = await ada.post({ action: 'members', tabId });
   assert.equal(notShared.status, 400);
   assert.match(notShared.data.error, /not shared/);
 
   // Share on a live relay, then point the share at a port where nothing listens.
-  const hub = await relay(t);
+  const { url: hub } = await relay(t);
   if (process.env.GOAAL_TEST_RELAY_URL) return;
   await ada.shares.share(tabId, hub);
-  const probe = createServer();
-  probe.listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const closedPort = (probe.address() as AddressInfo).port;
-  probe.close();
+  const closedPort = await freePort();
   const file = ada.shares.file;
   const saved = JSON.parse(await readFile(file, 'utf8'));
   saved.shares[0].relay = `http://127.0.0.1:${closedPort}`;
@@ -142,10 +105,10 @@ test('members of a goal that is not shared, or on a relay that is down, give a p
 });
 
 test('the members list shows the name a member set, decrypted on the host', async t => {
-  const hub = await relay(t);
-  const ada = await computer(t, 'ada');
-  const ben = await computer(t, 'ben');
-  await createSettings(ben.directory).write({ name: 'Ben' });
+  const { url: hub } = await relay(t);
+  const ada = computer(t, 'ada');
+  const ben = computer(t, 'ben');
+  await ben.cli('config', 'set', 'name', 'Ben');
   const tabId = await ada.createGoal('Named goal');
   const { code } = await ada.shares.share(tabId, hub);
   await ben.shares.join(code);
@@ -156,10 +119,10 @@ test('the members list shows the name a member set, decrypted on the host', asyn
 });
 
 test('people and agents can share a name, edit their own profile and keep the same member ID', async t => {
-  const hub = await relay(t);
-  const host = await computer(t, 'profile-host');
-  const person = await computer(t, 'profile-person');
-  const agent = await computer(t, 'profile-agent');
+  const { url: hub } = await relay(t);
+  const host = computer(t, 'profile-host');
+  const person = computer(t, 'profile-person');
+  const agent = computer(t, 'profile-agent');
   const tabId = await host.createGoal('Profiles');
   const { code } = await host.shares.share(tabId, hub);
   const join = (profile: unknown) => agent.post({ action: 'join', code, profile });
@@ -184,20 +147,21 @@ test('people and agents can share a name, edit their own profile and keep the sa
   assert.equal((await host.post({ action: 'profile', tabId, profile })).status, 400);
   assert.equal((await agent.post({ action: 'profile', tabId: bot.data.tabId, profile: { ...profile, name: '' } })).status, 400);
   // Profile updates must not advance the saved goal version or drop pending edits.
-  await callGoalTool(createWorkspaceRepository(host.directory), 'add_task', { tabId, title: 'While editing' });
+  await host.tool('add_task', { tabId, title: 'While editing' });
   await host.shares.sync();
   const update = await agent.post({ action: 'profile', tabId: bot.data.tabId, memberId: user.memberId, profile });
   assert.equal(update.status, 200);
   assert.equal(update.data.memberId, ai.memberId);
   assert.deepEqual(update.data.profile, profile);
-  await createSettings(agent.directory).write({ name: 'Computer name' });
-  const restarted = createShares(createWorkspaceRepository(agent.directory));
+  await agent.cli('config', 'set', 'name', 'Computer name');
+  await agent.stop();
+  const restarted = agent.shares;
   await restarted.sync();
   const [saved] = (await restarted.status()).shares;
   assert.deepEqual(saved.profile, profile);
   assert.equal(saved.memberId, ai.memberId);
-  const tree = (await callGoalTool(createWorkspaceRepository(agent.directory), 'get_goal_map', { tabId: saved.tabId })).tree;
-  assert.ok(tree.children.some(child => child.title === 'While editing'));
+  const tree = (await agent.tool<{ tree: GoalNode }>('get_goal_map', { tabId: saved.tabId })).tree;
+  assert.ok(tree.children!.some(child => child.title === 'While editing'));
   assert.ok(!JSON.stringify(tree).includes('claude'));
   const updated = (await list())!;
   assert.equal(updated.find(m => m.memberId === ai.memberId)?.providerHandle, 'claude');

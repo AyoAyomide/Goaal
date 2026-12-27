@@ -8,13 +8,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { openDatabase } from '../src/models/sqlite/database.ts';
-import { openTables } from '../src/models/sqlite/tables.ts';
-import type { GoalIndex, GoalTables } from '../src/models/sqlite/goal-tables.ts';
-import type { GoalNode, Tab } from '../src/shared/types.ts';
+import { openDatabase } from '../../src/models/sqlite/database.ts';
+import { openTables } from '../../src/models/sqlite/tables.ts';
+import type { GoalIndex, GoalTables } from '../../src/models/sqlite/goal-tables.ts';
+import type { GoalNode, Tab } from '../../src/shared/types.ts';
 
 const exec = promisify(execFile);
-const modulePath = fileURLToPath(new URL('../src/models/sqlite/tables.ts', import.meta.url));
+const modulePath = fileURLToPath(new URL('../../src/models/sqlite/tables.ts', import.meta.url));
 
 async function setup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-sqlite-'));

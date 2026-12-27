@@ -198,7 +198,7 @@ If the file is too big, fix that here. Remove unused library features first, the
 
 - **Recorded:** 52 tools, 84 commands and 18 API addresses, in 1,168 steps. Several runs in a row gave the same results.
 - **Bun and Node agree,** apart from the `content-length` header (not recorded), the text of two errors that come from Bun or Node (a file that is not UTF-8, and `chat list` with a broken `workspace.json`), and `install`, because the source starts through Node. The Rust version may word those two errors in its own way.
-- **Three bugs in 1.5.0 that the Rust version must not copy.** They are not in the recordings:
+- **Three bugs in 1.5.0 that the Rust version must not copy.** They are fixed in `dev` (`638f0ff`), and are not in the recordings:
   1. *Goals can't be opened after a text file with a byte order mark is attached.* Only the Bun program. Bun's SQLite drops the mark, so the saved size is wrong and the whole workspace counts as invalid.
   2. *Long output to a pipe is cut off, without an error.* Only the Bun program. `goaal export | gzip` can make a broken backup. `goaal export > file` is complete.
   3. *`goaal share remove <memberId>` fails for a member ID that starts with a dash,* about 1 in 64. `goaal share remove -- <memberId>` works.
@@ -217,6 +217,20 @@ Today, 33 of the 35 core test files import the TypeScript code. The browser test
 **Exit checks**
 - All tests pass on the Bun program on macOS, Linux and Windows.
 - No test was removed without a replacement.
+
+**How to use it**
+- `npm run test:server` and `npm test` run the source. `GOAAL_TEST_PROGRAM=release/goaal-darwin-arm64` in front runs them on that file instead.
+- `packages/core/tests/program.ts` starts `goaal` with its own home folder and data. It uses the CLI, the MCP server and the local API, and looks into the saved database. To let time pass, it makes the saved times older.
+- `packages/app/tests/e2e/program.ts` does the same for the browser tests. The pages that only goaal.app has (`seo.spec.ts`) still run on Vite, because the program does not serve them.
+
+**What still runs only on the source**
+- `packages/core/tests/source/`: parts that can't be reached from outside. These are the table code, API route list, share code parts, chat trimming, pairing code expiry, connect details, preview failures, the default relay, and a save made from an older read. The phase that ports each part must add a Rust unit test for it.
+- Tests of the shared rules (`merge`, `task-notes`, `follow-up-rule`). The rules stay in TypeScript, and `scripts/rules/parity.ts` compares both engines.
+
+**Found in phase 3** (Apple silicon Mac, 27 December 2026)
+- *The Bun program gave a raw error when the relay is down,* where the source says "The relay cannot be reached". Fixed. The Rust version must give the plain message too.
+- *The recorder could report a difference that was not there,* when a random ID held the digits of a port. Fixed.
+- **Not run:** Linux and Windows, so the first exit check is still open.
 
 ### Phase 4: Port storage and the MCP server (`gl_bqv207`)
 

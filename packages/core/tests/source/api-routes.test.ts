@@ -9,10 +9,10 @@ import type { AddressInfo } from 'node:net';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApi, createEnv } from '../src/local/api.ts';
-import createRoutes, { goalRoutes } from '../src/routes/routes.ts';
-import { Router } from '../src/routes/router.ts';
-import Echo from '../src/helpers/@response.ts';
+import { createApi, createEnv } from '../../src/local/api.ts';
+import createRoutes, { goalRoutes } from '../../src/routes/routes.ts';
+import { Router } from '../../src/routes/router.ts';
+import Echo from '../../src/helpers/@response.ts';
 
 async function setup(t: TestContext, trusted = false) {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-routes-'));

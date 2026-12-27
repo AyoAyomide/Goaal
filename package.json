@@ -72,7 +72,7 @@
     "build:mcpb": "node scripts/build-mcpb.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p packages/app/tsconfig.json",
     "test": "playwright test -c packages/app/playwright.config.ts",
-    "test:server": "node --test 'packages/{core,app}/tests/{,unit/}*.test.ts'",
+    "test:server": "node --test 'packages/{core,app}/tests/{,unit/,source/}*.test.ts'",
     "check": "npm run typecheck && npm run test:server && npm run build && npm test",
     "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck && npm run test:server"

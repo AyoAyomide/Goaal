@@ -1,19 +1,13 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { join } from 'node:path';
-import { openTables } from '../../../core/src/models/sqlite/tables.ts';
 import { mergeWorkspace } from '../../../core/src/shared/merge.ts';
 import type { Workspace } from '../../../core/src/shared/types.ts';
-import { TEST_DATA } from './test-data.ts';
+import { useGoals } from './program.ts';
 
-// Reads the database itself, not through the app.
-function readDisk() {
-  const tables = openTables(join(TEST_DATA, 'goaal.db'));
-  try {
-    const { revision, tabs } = tables.read();
-    return { revision, workspace: { tabs } };
-  } finally { tables.close(); }
-}
+const goals = useGoals();
+
+// What the program has saved, not what the page shows.
+const readDisk = () => goals().saved();
 
 const saved = (page: Page) => expect(page.locator('#save-status')).toHaveText('Saved to file');
 const cli = (page: Page, command: string) => page.evaluate(command => window.GoalOrganogramAgent.execCLI(command), command);
@@ -24,7 +18,7 @@ test('saves to the database and syncs goals, edits, and deletions between separa
   const title = `Shared goal ${Date.now()}`;
   await cli(page, `goaal goal create "${title}"`);
   await saved(page);
-  const disk = readDisk();
+  const disk = (await readDisk());
   expect(disk.workspace.tabs.some(tab => tab.tree.title === title)).toBe(true);
 
   const other = await browser.newContext();

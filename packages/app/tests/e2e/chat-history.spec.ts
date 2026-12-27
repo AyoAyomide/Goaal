@@ -1,39 +1,37 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { createChatRepository } from '../../../core/src/models/chat-repository.ts';
-import { callChatTool } from '../../../core/src/tools/chat-tools.ts';
-import { TEST_DATA } from './test-data.ts';
+import { useGoals } from './program.ts';
 
-const chats = createChatRepository(TEST_DATA);
+const goals = useGoals();
 const run = Date.now();
 const [SILENT, CHATTY, BUSY, FEED] = [`Silent goal ${run}`, `Chatty goal ${run}`, `Busy goal ${run}`, `Feed goal ${run}`];
 
 // Goals are made in the app and reach the file a moment later.
 async function createGoal(page: Page, title: string): Promise<void> {
   await page.evaluate(name => window.GoalOrganogramAgent.execCLI(`goaal goal create "${name}"`), title);
-  await expect.poll(async () => (await chats.workspace.read()).workspace?.tabs.some(tab => tab.tree.title === title)).toBe(true);
+  await expect.poll(async () => (await goals().saved()).workspace?.tabs.some(tab => tab.tree.title === title)).toBe(true);
 }
 
 async function goal(title: string) {
-  const found = (await chats.workspace.read()).workspace!.tabs.find(tab => tab.tree.title === title);
+  const found = (await goals().saved()).workspace.tabs.find(tab => tab.tree.title === title);
   return found!;
 }
 
 async function startChat(taskId: string, request: string): Promise<void> {
-  await callChatTool(chats, 'goaal_chat_create_thread', { taskId, userId: 'sam', request, acceptanceCriteria: ['Done'] });
+  await goals().tool('goaal_chat_create_thread', { taskId, userId: 'sam', request, acceptanceCriteria: ['Done'] });
 }
 
 async function addMessage(taskId: string, body: string): Promise<void> {
-  await callChatTool(chats, 'goaal_chat_append_message', { taskId, authorKind: 'user', authorId: 'sam', type: 'answer', body, clientRequestId: randomUUID() });
+  await goals().tool('goaal_chat_append_message', { taskId, authorKind: 'user', authorId: 'sam', type: 'answer', body, clientRequestId: randomUUID() });
 }
 
 async function join(taskId: string, providerHandle: string, agentName: string): Promise<string> {
-  return (await callChatTool(chats, 'goaal_chat_join', { taskId, providerHandle, agentName }) as { agentId: string }).agentId;
+  return (await goals().tool('goaal_chat_join', { taskId, providerHandle, agentName }) as { agentId: string }).agentId;
 }
 
 async function post(taskId: string, authorId: string, type: string, body: string, replyTo: string | null = null): Promise<string> {
-  const { message } = await callChatTool(chats, 'goaal_chat_append_message', { taskId, authorKind: 'agent', authorId, type, body, replyTo, clientRequestId: randomUUID() }) as { message: { id: string } };
+  const { message } = await goals().tool('goaal_chat_append_message', { taskId, authorKind: 'agent', authorId, type, body, replyTo, clientRequestId: randomUUID() }) as { message: { id: string } };
   return message.id;
 }
 
@@ -82,7 +80,7 @@ test('the chat icon opens the chat of the goal on screen', async ({ page }) => {
   await expect(messages.first()).toContainText('One more thing');
 
   // An agent's posts carry its name and provider.
-  await callChatTool(chats, 'goaal_chat_claim_task', { taskId: tree.id, expectedRevision: 1, providerHandle: 'claude', agentName: 'max' });
+  await goals().tool('goaal_chat_claim_task', { taskId: tree.id, expectedRevision: 1, providerHandle: 'claude', agentName: 'max' });
   await expect(messages).toHaveCount(3);
   await expect(messages.first()).toContainText('max');
   await expect(messages.first()).toContainText('@claude');

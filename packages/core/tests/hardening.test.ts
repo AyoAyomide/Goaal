@@ -1,28 +1,16 @@
 // Small protections against text and requests from people a goal is shared with.
 import test from 'node:test';
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { createRelayHandler } from '../src/local/relay.ts';
-import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
+import { goaal, relay } from './program.ts';
+import { readFile } from 'node:fs/promises';
 import { returnsStoredContent } from '../src/shared/content-notice.ts';
 
-const cliPath = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
-
 test('a member ID that is also an object method is listed and can be removed', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-hardening-'));
-  const server = createServer(createRelayHandler({ directory }));
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(async () => { server.closeAllConnections(); server.close(); await rm(directory, { recursive: true, force: true }); });
-  const shareId = 's'.repeat(24);
+  const { url } = await relay(t);
+  const shareId = randomBytes(18).toString('base64url');
   const call = async (action: string, body: object, token = '') => {
-    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/v2/share/${action}`, {
+    const response = await fetch(`${url}/v2/share/${action}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-token': token }, body: JSON.stringify({ shareId, ...body }),
     });
     return { status: response.status, data: (await response.json()).data };
@@ -39,12 +27,11 @@ test('a member ID that is also an object method is listed and can be removed', a
 });
 
 test('goaal tree prints no terminal control codes from titles or notes', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-hardening-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  await createWorkspaceRepository(directory).compareAndSwap(0, { tabs: [{ id: 'tab_a', tree: {
+  const { update, cli } = goaal(t);
+  await update(workspace => { workspace.tabs = [{ id: 'tab_a', tree: {
     id: 'root', title: 'Plan\u001b]0;bad\u0007\r\n[x] fake', notes: 'first\u001b[2J\nsecond\tcafé 🎯',
-  } }] });
-  const { stdout } = await promisify(execFile)(process.execPath, [cliPath, '--data-dir', directory, 'tree', 'tab_a']);
+  } }]; });
+  const stdout = await cli('tree', 'tab_a');
   assert.doesNotMatch(stdout, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
   assert.equal(stdout.trimEnd().split('\n').length, 3);
   assert.match(stdout, /second\tcafé 🎯/);
