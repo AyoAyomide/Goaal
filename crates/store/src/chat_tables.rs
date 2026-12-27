@@ -469,11 +469,13 @@ impl ChatTables<'_> {
             }
         }
         let values = params![team.to_string(), shared.to_string(), i64::from(work_changed), i64::from(messages_changed), goal_id];
-        Ok(if self.goal_row(goal_id)?.is_some() {
-            self.0.run("UPDATE goal_chats SET saves = saves + 1, team = ?, shared = ?, work_changes = work_changes + ?, message_changes = message_changes + ? WHERE goal_id = ?", values)?
+        let sql = if self.goal_row(goal_id)?.is_some() {
+            "UPDATE goal_chats SET saves = saves + 1, team = ?, shared = ?, work_changes = work_changes + ?, message_changes = message_changes + ? WHERE goal_id = ?"
         } else {
-            self.0.run("INSERT INTO goal_chats (saves, team, shared, work_changes, message_changes, goal_id) VALUES (1, ?, ?, ?, ?, ?)", values)?
-        })
+            "INSERT INTO goal_chats (saves, team, shared, work_changes, message_changes, goal_id) VALUES (1, ?, ?, ?, ?, ?)"
+        };
+        self.0.run(sql, values)?;
+        Ok(())
     }
 
     fn write_work(&self, goal_id: &str, task_id: &str, work: &Work) -> Result<()> {

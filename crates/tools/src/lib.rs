@@ -5,8 +5,13 @@ use std::cell::OnceCell;
 use goaal_base::Json;
 use goaal_rules::Rules;
 
+pub mod chat_tools;
+mod error;
+pub mod goal_tools;
 mod input;
+pub mod work_tools;
 
+pub use error::ToolError;
 pub use input::{InputError, check, is_timestamp, read_date};
 
 /// Every tool with its description and what it takes.

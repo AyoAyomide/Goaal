@@ -177,10 +177,11 @@ pub(crate) fn has_all(skills: &Json, needs: &Json) -> bool {
     needs.items().iter().all(|skill| skills.items().contains(skill))
 }
 
-/// Needed skills that no agent in the chat, and no live on-call agent of the goal, has.
-pub fn missing_skills(team: &Json, thread: &Json, now: i64) -> Json {
+/// Needed skills that no agent in the chat, and no live on-call agent of the goal, has. `status` is the one
+/// that is shown: the list of chats shows what other members set.
+pub fn missing_skills(team: &Json, thread: &Json, status: &Json, now: i64) -> Json {
     let needs = task_needs(team, &thread["taskId"]).map(|needs| needs["needs"].items()).unwrap_or_default();
-    if needs.is_empty() || is_terminal(&thread["status"]) {
+    if needs.is_empty() || is_terminal(status) {
         return list![];
     }
     let mut have: Vec<Json> = Vec::new();

@@ -723,6 +723,7 @@ version = "2.0.0-dev"
 dependencies = [
  "goaal-base",
  "goaal-rules",
+ "goaal-store",
 ]
 
 [[package]]

@@ -76,7 +76,7 @@ pub fn read_chat_history(chats: &Chats, goal_id: Option<&str>, page: &HistoryPag
             "id": &thread["id"], "taskId": &thread["taskId"], "title": &thread["title"], "status": view.status, "updatedAt": &thread["updatedAt"],
             "messages": thread["messages"].items().iter().map(message).collect::<Json>(),
             "needs": needs_and_next(team, &thread["taskId"]).0,
-            "missingSkills": missing_skills(team, thread, now),
+            "missingSkills": missing_skills(team, thread, &thread["status"], now),
             "agents": chat_agents(team, thread),
             "startedBy"?: started_by_member(thread).map(|member| member_of(shared, &member)),
             "needsUserOk"?: view.needs_user_ok.then_some(true),

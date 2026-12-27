@@ -14,7 +14,7 @@ pub struct AgentIdentity {
 }
 
 /// `\s` in JavaScript.
-pub(crate) fn is_space(character: char) -> bool {
+pub fn is_space(character: char) -> bool {
     character == '\u{feff}' || (character.is_whitespace() && character != '\u{85}')
 }
 

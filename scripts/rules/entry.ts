@@ -37,7 +37,7 @@ function onTask(name: string, root: GoalNode, nodeId: string, ...more: unknown[]
 }
 
 const rules: Record<string, unknown> = {
-  validDetails, limits, parseDate, statesById, onTask,
+  validDetails, limits, parseDate, statesById, onTask, contentNotice: () => contentNotice.STORED_CONTENT_NOTICE,
   ...agentIdentity, ...attachments, ...contentNotice, ...memberProfile, ...merge, ...search, ...shortIds,
   ...taskLinks, ...taskNotes, ...taskPeople, ...taskRules, ...taskState, ...templates,
 };
