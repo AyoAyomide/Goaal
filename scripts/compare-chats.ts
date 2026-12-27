@@ -58,7 +58,7 @@ async function typescript(chats: ReturnType<typeof createChatRepository>, reques
     case 'merge': {
       const wire = parseWire(request.wire);
       if (!wire) return 'no chats';
-      return chats.change(goalId, (threads, earlier, _team, shared) => {
+      return chats.change(goalId, async (threads, earlier, _team, shared) => {
         mergeWire(threads, shared, wire, { goalId, dataDirectory: chats.directory, me: request.me, now: clock, otherTasks: new Set(request.otherTasks), earlier });
         return structuredClone({ wire, threads, shared });
       });

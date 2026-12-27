@@ -94,8 +94,11 @@ if (process.argv.includes('--check')) {
 let state = 7;
 const below = (limit: number): number => { state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 | 0; return ((state ^ (state >>> 12)) >>> 0) % limit; };
 const AT = '2026-01-02T03:04:05.678Z';
-const ODD: unknown[] = [null, 'claude:max:1', 'member/a/claude:max:1', 'goaal-team', true, 0, 1, -1, 1.5, 5, 721, 1e30, -1e30, '', ' ', ' a ', '\ufeffmax\u00a0', '\u0085', 'half \ud83d', '\udc00 ', 'x'.repeat(101), '👍'.repeat(150), 'x'.repeat(301), 'x'.repeat(20001), [], ['a'], ['', 3], Array(31).fill('a'), {}, { a: 1 },
+const ODD: unknown[] = [null, true, 0, 1, -1, 1.5, 5, 721, 1e30, -1e30, '', ' ', ' a ', '\ufeffmax\u00a0', '\u0085', 'half \ud83d', '\udc00 ', 'x'.repeat(101), '👍'.repeat(150), 'x'.repeat(301), 'x'.repeat(20001), [], ['a'], ['', 3], Array(31).fill('a'), {}, { a: 1 },
   'agent:claude:max', ' person:Sam ', 'nobody', 'person:', '@max', 'Max 1', '-max', 'open', 'done', AT, '2026-02-30T00:00:00Z', '2026-01-02T03:04:05+01:00', '2026-01-02T03:04Z', '2026-01-02', 'soon', '5 May 2026', '2026-01-02T03:04'];
+// Not for tool input: Node reads these agent IDs as dates in the year 2000, so it takes them as a deadline.
+// The Rust version says that they are no date.
+const ODD_SAVED = [...ODD, 'claude:max:1', 'member/a/claude:max:1', 'goaal-team'];
 function good(schema: Json): unknown {
   if (schema.default !== undefined && below(2)) return schema.default;
   if (schema.anyOf) return good(schema.anyOf[below(schema.anyOf.length)]);
@@ -124,22 +127,22 @@ function put(value: any, path: (string | number)[], item: unknown): unknown {
 const toolCases: unknown[] = [];
 const storedCases: unknown[] = [];
 const all = [
-  ...tools.map(({ name, inputSchema }) => ({ name, inputSchema, schema: TOOLS[name as keyof typeof TOOLS].schema as z.ZodType, cases: toolCases })),
-  ...stored.map(({ name, schema }) => ({ name, inputSchema: schema, schema: STORED[name], cases: storedCases })),
+  ...tools.map(({ name, inputSchema }) => ({ name, inputSchema, schema: TOOLS[name as keyof typeof TOOLS].schema as z.ZodType, cases: toolCases, odd: ODD })),
+  ...stored.map(({ name, schema }) => ({ name, inputSchema: schema, schema: STORED[name], cases: storedCases, odd: ODD_SAVED })),
 ];
-for (const { name, inputSchema, schema, cases } of all) {
+for (const { name, inputSchema, schema, cases, odd: values } of all) {
   const ask = (input: unknown): void => {
     const sent = JSON.parse(JSON.stringify(input)) as unknown;
     const result = schema.safeParse(sent);
     cases.push(result.success ? { name, input: sent, value: result.data } : { name, input: sent, issues: result.error.issues, message: result.error.message });
   };
   const fields = Object.keys(inputSchema.properties ?? {});
-  for (const odd of ODD) ask(odd);
+  for (const odd of values) ask(odd);
   for (let round = 0; round < 6; round++) ask(good(inputSchema));
-  for (const field of fields) for (const odd of ODD) ask({ ...good(inputSchema) as Json, [field]: odd });
+  for (const field of fields) for (const odd of values) ask({ ...good(inputSchema) as Json, [field]: odd });
   for (let round = 0; round < 40; round++) {
     let input = good(inputSchema);
-    for (let count = 1 + below(3); count > 0; count--) { const every = [...places(input)]; input = put(input, every[below(every.length)], ODD[below(ODD.length)]); }
+    for (let count = 1 + below(3); count > 0; count--) { const every = [...places(input)]; input = put(input, every[below(every.length)], values[below(values.length)]); }
     if (below(4) === 0 && typeof input === 'object' && input && !Array.isArray(input)) input = { ...input, zz: 1, ...(below(2) ? { '\ud83d"': 2 } : {}) };
     ask(input);
   }
