@@ -232,6 +232,11 @@ impl Repository {
         self.store.existing()
     }
 
+    /// Whether a saved task has this short ID (in lower case) now. A quick look: false can also mean "not sure".
+    pub fn has_short_id(&self, short_id: &str) -> Result<bool> {
+        self.store.has_short_id(short_id)
+    }
+
     /// Closes the database. The next call opens it again.
     pub fn close(&self) {
         self.store.close();
@@ -724,10 +729,23 @@ impl Repository {
 
     /// Runs `change` on the saved workspace (an empty one if none) and saves the result. An error saves nothing.
     pub fn update<T, E: std::convert::From<Error>>(&self, change: impl FnOnce(&mut Json) -> std::result::Result<T, E>) -> std::result::Result<T, E> {
+        self.update_then(change, |value, _| value)
+    }
+
+    /// The same, and `then` sees the workspace as it was saved: with the IDs that new tasks were given.
+    pub fn update_then<T, R, E: std::convert::From<Error>>(
+        &self,
+        change: impl FnOnce(&mut Json) -> std::result::Result<T, E>,
+        then: impl FnOnce(T, &Json) -> R,
+    ) -> std::result::Result<R, E> {
         let done = self.locked(|current, before, lock| {
             let mut workspace = current.workspace.unwrap_or_else(|| object! { "tabs": Json::List(Vec::new()) });
             match change(&mut workspace) {
-                Ok(value) => self.write(&mut Saved { revision: current.revision + 1, workspace }, &before, true, &HashSet::new(), lock).map(|()| Ok(value)),
+                Ok(value) => {
+                    let mut saved = Saved { revision: current.revision + 1, workspace };
+                    self.write(&mut saved, &before, true, &HashSet::new(), lock)?;
+                    Ok(Ok(then(value, &saved.workspace)))
+                }
                 Err(error) => Ok(Err(error)),
             }
         });

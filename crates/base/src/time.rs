@@ -18,7 +18,7 @@ pub fn now_iso() -> String {
     iso(now())
 }
 
-/// `new Date(millis).toISOString()`, for the years 0 to 9999.
+/// `new Date(millis).toISOString()`.
 pub fn iso(millis: i64) -> String {
     let (days, rest) = (millis.div_euclid(86_400_000), millis.rem_euclid(86_400_000));
     // Days from civil, by Howard Hinnant: years start in March, so that a leap day comes last.
@@ -31,7 +31,9 @@ pub fn iso(millis: i64) -> String {
     let day = day_of_year - (153 * month + 2) / 5 + 1;
     let month = if month < 10 { month + 3 } else { month - 9 };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z", rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000)
+    // JavaScript writes other years with a sign and six digits.
+    let year = if (0..=9999).contains(&year) { format!("{year:04}") } else { format!("{year:+07}") };
+    format!("{year}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z", rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000)
 }
 
 /// `Date.parse` for the ISO forms that Goaal writes and accepts: a date, or a date with a time and

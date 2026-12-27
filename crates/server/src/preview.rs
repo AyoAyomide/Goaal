@@ -425,6 +425,12 @@ mod tests {
         assert!(!is_older_version(Some("2.0.0-dev"), "2.0.0-dev"));
         assert!(!is_older_version(Some("2.1.0"), "2.0.0"));
         assert!(!is_older_version(Some("2.0.0"), "1.5.0"));
+        let in_order = ["2.0.0-beta.2", "2.0.0-beta.10", "2.0.0-dev", "2.0.0", "2.0.1-beta.1"];
+        for (index, own) in in_order.iter().enumerate() {
+            for (other, running) in in_order.iter().enumerate() {
+                assert_eq!(is_older_version(Some(running), own), other < index, "{running} and {own}");
+            }
+        }
     }
 
     #[test]

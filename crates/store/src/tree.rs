@@ -1,7 +1,7 @@
 //! Walking through a workspace, `{"tabs": [{"id", "tree"}]}`, and checking one.
 use std::collections::HashSet;
 
-use goaal_base::{Json, Text};
+use goaal_base::{Json, Text, object};
 use goaal_rules::Rules;
 
 use crate::Result;
@@ -102,8 +102,13 @@ pub fn valid_workspace(workspace: &Json, rules: &Rules) -> Result<bool> {
         if !is_new || !check_node(&tab["tree"], 0, &mut check) {
             return Ok(false);
         }
+        // One goal at a time: they hold the text of files, and the rules engine keeps the memory it once took.
+        let details = std::mem::take(&mut check.details);
+        if !details.is_empty() && rules.ask("validDetails", &[&Json::List(details)])? != Json::Bool(true) {
+            return Ok(false);
+        }
     }
-    Ok(check.details.is_empty() || rules.ask("validDetails", &[&Json::List(check.details)])? == Json::Bool(true))
+    Ok(true)
 }
 
 fn is_code(value: &Json) -> bool {
@@ -127,29 +132,51 @@ pub(crate) fn needs_ids(tree: &Json) -> bool {
     !is_code(&tree["code"]) || below(tree)
 }
 
-/// Runs `assignShortIds`, unless every goal has what it would give. Asking the shared rules means
-/// writing all goals as text and reading them again, and nearly always there is nothing to do.
+/// Whether `assignShortIds` of the shared rules would leave this goal as it is.
+fn is_settled(tree: &Json) -> bool {
+    fn below(node: &Json, code: &str, used: &mut HashSet<i64>) -> bool {
+        children(node).iter().all(|child| {
+            task_number(&child["number"]).is_some_and(|number| used.insert(number) && child["shortId"] == *format!("gl_{code}{number}"))
+                && below(child, code, used)
+        })
+    }
+    let Some(code) = tree["code"].as_str().filter(|_| is_code(&tree["code"])) else { return false };
+    let mut used = HashSet::new();
+    tree["shortId"] == *format!("gl_{code}") && below(tree, code, &mut used) && used.iter().max().is_none_or(|most| last_number(tree) >= *most)
+}
+
+/// A goal without tasks that has or had all letters of these goals, so that no other goal gets them.
+fn taken_letters(goals: &[Json]) -> Option<Json> {
+    let codes = goals.iter().map(|tab| &tab["tree"]["code"]).filter(|code| is_code(code)).filter_map(Json::as_str).map(str::to_owned);
+    let former =
+        goals.iter().flat_map(|tab| tab["tree"]["formerIds"].items()).filter_map(|former| former["id"].as_str()?.strip_prefix("gl_").map(str::to_owned));
+    let all: Vec<String> = codes.chain(former.filter(|code| is_code(&code.into()))).collect();
+    let ids: Json = all.iter().map(|code| object! { "id": format!("gl_{code}") }).collect();
+    Some(object! { "id": "taken", "tree": object! { "id": "taken", "title": "", "code": all.first()?, "formerIds": ids } })
+}
+
+/// Runs `assignShortIds`, but only on the goals that need it, and one at a time: all goals at once take
+/// many times their size in the rules engine, which keeps that memory. The answers are the same.
 pub(crate) fn assign_short_ids(workspace: &mut Json, rules: &Rules) -> Result<bool> {
-    fn is_settled(tree: &Json) -> bool {
-        fn below(node: &Json, code: &str, used: &mut HashSet<i64>) -> bool {
-            children(node).iter().all(|child| {
-                task_number(&child["number"]).is_some_and(|number| used.insert(number) && child["shortId"] == *format!("gl_{code}{number}"))
-                    && below(child, code, used)
-            })
-        }
-        let Some(code) = tree["code"].as_str().filter(|_| is_code(&tree["code"])) else { return false };
-        let mut used = HashSet::new();
-        tree["shortId"] == *format!("gl_{code}") && below(tree, code, &mut used) && used.iter().max().is_none_or(|most| last_number(tree) >= *most)
+    let Some(goals) = workspace.get_mut("tabs").and_then(Json::as_list_mut) else { return Ok(false) };
+    let mut open: Vec<usize> = (0..goals.len()).filter(|place| !is_settled(&goals[*place]["tree"])).collect();
+    // New letters go to shared goals first: they can't choose.
+    open.sort_by_key(|place| is_code(&goals[*place]["tree"]["code"]) || !goals[*place]["tree"]["sharedIds"].is_truthy());
+    let mut changed = false;
+    for place in open {
+        let taken = if is_code(&goals[place]["tree"]["code"]) { None } else { taken_letters(goals) };
+        let mut only = object! { "tabs": taken.into_iter().chain([std::mem::take(&mut goals[place])]).collect::<Vec<_>>() };
+        let answer = rules.change("assignShortIds", &mut [&mut only]);
+        // Also put back when the rule failed.
+        goals[place] = only.get_mut("tabs").and_then(Json::as_list_mut).and_then(Vec::pop).unwrap_or_default();
+        changed |= answer? == Json::Bool(true);
     }
-    if tabs(workspace).iter().all(|tab| is_settled(&tab["tree"])) {
-        return Ok(false);
-    }
-    Ok(rules.change("assignShortIds", &mut [workspace])? == Json::Bool(true))
+    Ok(changed)
 }
 
 #[cfg(test)]
 mod tests {
-    use goaal_base::{list, object};
+    use goaal_base::list;
 
     use super::*;
 
@@ -194,5 +221,41 @@ mod tests {
             }
         }
         assert!(settled > 0);
+    }
+
+    /// Goals with and without letters, shared or not, that had the letters of each other.
+    #[test]
+    fn gives_ids_goal_by_goal_as_the_shared_rules_do_all_at_once() {
+        let rules = Rules::new().unwrap();
+        let state = std::cell::Cell::new(7_u32);
+        let below = |limit: usize| {
+            state.set(state.get().wrapping_mul(1_103_515_245).wrapping_add(12_345));
+            (state.get() >> 16) as usize % limit
+        };
+        // The letters that the shared rules choose for these goals, so that they are often taken.
+        let letters: Vec<String> = (0..6)
+            .map(|goal| {
+                let mut only = object! { "tabs": list![object! { "id": "tab", "tree": object! { "id": format!("root{goal}"), "title": "" } }] };
+                rules.change("assignShortIds", &mut [&mut only]).unwrap();
+                only["tabs"][0]["tree"]["code"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        for _ in 0..400 {
+            let goals = (0..6).map(|goal| {
+                let code = [Json::Null, "nope".into(), letters[below(6)].as_str().into()][below(3)].clone();
+                let former = object! { "id": format!("gl_{}{}", letters[below(6)], ["", "", "5"][below(3)]) };
+                let child = |number: usize| object! { "id": format!("n{goal}_{number}"), "title": "", "number": [Json::Null, 1.into(), 2.into()][below(3)].clone(), "shortId": "id_7" };
+                let tree = object! {
+                    "id": format!("root{goal}"), "title": "", "code": code, "sharedIds"?: (below(3) == 0).then_some(true), "shortId"?: (below(2) == 0).then_some("id_3"),
+                    "formerIds"?: (below(2) == 0).then(|| list![former]), "children": (0..below(4)).map(child).collect::<Json>(),
+                };
+                object! { "id": format!("tab{goal}"), "tree": tree }
+            });
+            let mut ours = object! { "tabs": goals.collect::<Json>() };
+            let mut theirs = ours.clone();
+            let changed = rules.change("assignShortIds", &mut [&mut theirs]).unwrap();
+            assert_eq!(Json::Bool(assign_short_ids(&mut ours, &rules).unwrap()), changed);
+            assert_eq!(ours, theirs);
+        }
     }
 }

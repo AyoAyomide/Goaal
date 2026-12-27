@@ -10,16 +10,6 @@ fn missing<T>(what: &str) -> Result<T, Error> {
     Err(format!("Not ported to Rust yet: {what}.").into())
 }
 
-/// `callGoalToolWithChats`
-pub fn goal_tool(_directory: &Path, name: &str, _input: &Json) -> Result<Json, Error> {
-    missing(name)
-}
-
-/// `callChatTool` and `callWorkTool`
-pub fn chat_tool(_directory: &Path, name: &str, _input: &Json) -> Result<Json, Error> {
-    missing(name)
-}
-
 pub enum Share<'a> {
     Create {
         goal: &'a str,

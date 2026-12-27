@@ -162,7 +162,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
     let arg = |index: usize| call.args.get(index).cloned().unwrap_or_default();
     // undefined in JavaScript: left out of the input.
     let tab = given.get("tab");
-    let mut input = match call.path.as_str() {
+    let input = match call.path.as_str() {
         "list" | "export" => object! {},
         "tree" => return tree(app, call).map(|()| true),
         "search" => {
@@ -260,13 +260,13 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "deadline set" | "deadline clear" => "set_deadline",
         _ => "import_workspace",
     };
-    print_json(&app.goal_tool(tool, std::mem::take(&mut input))?)?;
+    print_json(&app.tool(tool, &input)?)?;
     Ok(true)
 }
 
 fn tree(app: &App, call: &Call) -> Result<(), Error> {
     let id = call.args[0].as_str().filter(|id| !id.is_empty()).map(Json::from).or_else(|| call.options.get("tab").cloned());
-    let map = app.goal_tool("get_goal_map", object! { "tabId"?: id })?;
+    let map = app.tool("get_goal_map", &object! { "tabId"?: id })?;
     let rules = app.repository()?.rules()?;
     let lines = RefCell::new(String::new());
     let line = |text: String| {
@@ -378,7 +378,7 @@ fn work(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         }
         _ => return Ok(false),
     };
-    print_json(&app.chat_tool(tool, input)?)?;
+    print_json(&app.tool(tool, &input)?)?;
     Ok(true)
 }
 
@@ -485,7 +485,7 @@ fn chat(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         "on-call list" => ("on_call", object! { "action": "list", "goalId"?: get("goal") }),
         _ => return Ok(false),
     };
-    print_json(&app.chat_tool(&format!("goaal_chat_{tool}"), input)?)?;
+    print_json(&app.tool(&format!("goaal_chat_{tool}"), &input)?)?;
     Ok(true)
 }
 
@@ -512,13 +512,13 @@ fn attachment(app: &App, call: &Call, name: &str) -> Result<(), Error> {
                 String::from_utf8(bytes).map_err(|_| "The encoded data was not valid for encoding utf-8")?
             };
             Ok(print_json(
-                &app.goal_tool("add_attachment", object! { "targetId": arg(0), "name": file_name, "content": content, "encoding": &format["encoding"] })?,
+                &app.tool("add_attachment", &object! { "targetId": arg(0), "name": file_name, "content": content, "encoding": &format["encoding"] })?,
             )?)
         }
-        "list" => Ok(print_json(&app.goal_tool("list_attachments", object! { "targetId": arg(0) })?)?),
-        "remove" => Ok(print_json(&app.goal_tool("remove_attachment", object! { "targetId": arg(0), "attachmentId": arg(1) })?)?),
+        "list" => Ok(print_json(&app.tool("list_attachments", &object! { "targetId": arg(0) })?)?),
+        "remove" => Ok(print_json(&app.tool("remove_attachment", &object! { "targetId": arg(0), "attachmentId": arg(1) })?)?),
         _ => {
-            let result = app.goal_tool("get_attachment", object! { "targetId": arg(0), "attachmentId": arg(1) })?;
+            let result = app.tool("get_attachment", &object! { "targetId": arg(0), "attachmentId": arg(1) })?;
             let attachment = &result["attachment"];
             let content = attachment["content"].as_text().map(Text::to_lossy).unwrap_or_default();
             if name == "save" {
