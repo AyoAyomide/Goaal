@@ -16,3 +16,6 @@ goaal-base.workspace = true
 goaal-rules.workspace = true
 goaal-store.workspace = true
 goaal-tools.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

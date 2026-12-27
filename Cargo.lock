@@ -612,6 +612,7 @@ dependencies = [
  "goaal-rules",
  "goaal-store",
  "goaal-tools",
+ "tempfile",
 ]
 
 [[package]]

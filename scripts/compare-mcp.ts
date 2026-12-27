@@ -11,6 +11,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 type Json = any;
@@ -104,8 +105,11 @@ async function both(method: string, params: (side: Side) => Json): Promise<Recor
   const [node, rust] = await Promise.all(sides.map(side => servers[side].ask({ jsonrpc: '2.0', id, method, params: params(side) })));
   const known = hasChats ? node : node.replaceAll(/,\\?"chatReopened\\?":false/g, '');
   same(servers.rust.mask(rust), servers.node.mask(known), `call ${id}, ${method} ${JSON.stringify(params('node'))}`);
+  if (node.includes('"type":"image"')) seen.images++;
+  if (node.includes(' is now gl_')) seen.moved++;
   return { node: JSON.parse(node), rust: JSON.parse(rust) };
 }
+const seen = { images: 0, moved: 0 };
 const tool = (name: string, args: (side: Side) => Json) => both('tools/call', side => ({ name, arguments: args(side) }));
 
 // The goals of both sides, to name the same task on each.
@@ -136,9 +140,12 @@ function someTask(name: string): { tab: Name; node: Name; rule: Name; file: Name
 }
 const by = (): Json => maybe(0.6, () => ({ by: pick(PEOPLE) }));
 
-const ACTIONS: Record<string, () => [string, (side: Side) => Json]> = Object.fromEntries((Object.entries({
+type Task = ReturnType<typeof someTask>;
+const byGoal = (task: Task): boolean => !task.either.withTab;
+const onGoal = (task: Task): boolean => task.either.withTab;
+const MAKERS: Record<string, (task: Task) => ((side: Side) => Json) | Record<string, unknown>> = {
   list_goals: () => ({}),
-  get_goal_map: task => side => random3(task) ? { tabId: task.tab(side) } : { tabId: task.node(side) },
+  get_goal_map: task => side => byGoal(task) ? { tabId: task.tab(side) } : { tabId: task.node(side) },
   search_tasks: () => ({ ...maybe(0.8, () => ({ query: pick(['blue', 'Milk', 'gl_bcd12', '@max', 'is:review', 'is:done blue', 'σας', 'i̇stanbul', 'one', '"zoë"', 'half', ' ']) })), ...maybe(0.2, () => ({ assignee: pick(PEOPLE) })), ...maybe(0.2, () => ({ state: pick(['open', 'review', 'complete']) })), ...maybe(0.3, () => ({ limit: pick([1, 3, 200, 0]) })) }),
   create_goal: () => ({ ...maybe(0.8, () => ({ title: pick(TITLES) })), ...maybe(0.4, () => ({ template: pick(['blank', 'webapp', 'skill', 'fitness', 'x']) })), ...maybe(0.3, () => ({ deadline: pick(DATES) })), ...maybe(0.3, () => ({ rules: pick(RULES) })), ...by() }),
   rename_goal: task => { const title = pick(TITLES); return side => ({ tabId: task.tab(side), title }); },
@@ -159,13 +166,15 @@ const ACTIONS: Record<string, () => [string, (side: Side) => Json]> = Object.fro
   set_review_step: task => { const on = random() < 0.75; return side => ({ tabId: task.tab(side), on }); },
   delete_node: task => side => ({ nodeId: task.node(side) }),
   import_workspace: () => { const goal = tree(3); return { data: pick<Json>([{ workspace: { tabs: [{ tree: goal }, { tree: tree(1) }] } }, { tree: goal }, goal, { tabs: [] }, {}, { workspace: [] }]), ...maybe(0.1, () => ({ mode: 'replace' })) }; },
-  add_attachment: task => { const more = file(); return side => ({ targetId: random4(task) ? task.tab(side) : task.node(side), ...more }); },
+  add_attachment: task => { const more = file(); return side => ({ targetId: onGoal(task) ? task.tab(side) : task.node(side), ...more }); },
   list_attachments: task => side => ({ targetId: task.node(side) }),
   get_attachment: task => side => ({ targetId: task.node(side), attachmentId: task.file(side) }),
   remove_attachment: task => side => ({ targetId: task.node(side), attachmentId: task.file(side) }),
-}) as [string, (task: ReturnType<typeof someTask>) => Json][]).map(([name, make]) => [name, () => { const args = make(someTask(name)); return [name, typeof args === 'function' ? args : () => args]; }]));
-function random3(task: ReturnType<typeof someTask>): boolean { return !task.either.withTab; }
-function random4(task: ReturnType<typeof someTask>): boolean { return task.either.withTab; }
+};
+const ACTIONS: Record<string, () => [string, (side: Side) => Json]> = Object.fromEntries(Object.entries(MAKERS).map(([name, make]) => [name, () => {
+  const args = make(someTask(name));
+  return [name, typeof args === 'function' ? args as (side: Side) => Json : () => args];
+}]));
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05', '2024-10-07', '2030-01-01'];
 const hello = (protocolVersion: string): Json => ({ protocolVersion, capabilities: {}, clientInfo: { name: 'compare', version: '1' } });
@@ -207,6 +216,37 @@ async function odd(): Promise<void> {
   console.log(`ok - ${ODD.length} odd messages, ${node.length - 1} answers`);
 }
 
+// Tasks that had other IDs before. No tool makes those, so they are written into both databases.
+async function movedIds(): Promise<void> {
+  const make = { data: { tree: { title: 'Moved', children: [{ title: 'M1', notes: 'x' }, { title: 'M2' }, { title: 'M3' }] } } };
+  for (const side of sides) {
+    const first = servers[side] = new Server(side);
+    await first.ask({ ...list('import_workspace', { arguments: make }), id: 1 });
+    first.child.stdin!.end();
+    await new Promise(done => first.child.once('close', done));
+    const database = new DatabaseSync(join(folder, side, 'data', 'goaal.db'));
+    // Two tasks had id_9001, so that one names both.
+    for (const [title, ids] of [['M1', ['id_9000', 'id_9001']], ['M2', ['id_9001']], ['M3', ['gl_zzzz7']]] as const) {
+      const row = database.prepare('SELECT id, fields, extra FROM tasks WHERE title = ?').get(title) as { id: string; fields: string; extra: string | null };
+      database.prepare('UPDATE tasks SET fields = ?, extra = ? WHERE id = ?').run(JSON.stringify([...new Set([...JSON.parse(row.fields), 'formerIds'])]), JSON.stringify({ ...JSON.parse(row.extra ?? '{}'), formerIds: ids.map(id => ({ id })) }), row.id);
+    }
+    database.close();
+    servers[side] = new Server(side);
+  }
+  await look();
+  const count = seen.moved;
+  for (const nodeId of ['id_9000', ' ID_9000 ', 'gl_zzzz7', 'id_9001', 'id_9002']) {
+    await tool('set_notes', () => ({ nodeId, notes: 'y' }));
+    await tool('get_goal_map', () => ({ tabId: nodeId }));
+    await tool('add_task', () => ({ parentId: nodeId, tabId: nodeId, title: 'z' }));
+    await tool('list_attachments', () => ({ targetId: nodeId }));
+  }
+  await tool('delete_node', () => ({ nodeId: 'id_9000' }));
+  await look();
+  if (seen.moved - count < 10) throw new Error(`Only ${seen.moved - count} answers had a note about a moved ID.`);
+  console.log(`ok - ${seen.moved - count} notes about a moved ID`);
+}
+
 try {
   await odd();
   for (const version of VERSIONS) await both('initialize', () => hello(version));
@@ -227,6 +267,7 @@ try {
     await look();
   }
   console.log(`ok - ${calls} calls gave the same answers and the same goals (worked/refused): ${[...failed].map(([name, [ok, bad]]) => `${name} ${ok}/${bad}`).join(', ')}`);
+  console.log(`     among them ${seen.images} images`);
   // Each version reads the folder of the other.
   for (const { child } of Object.values(servers)) { child.stdin!.end(); await new Promise(done => child.once('close', done)); }
   const data = (side: Side): string => join(folder, side, 'data');
@@ -243,6 +284,8 @@ try {
     server.child.stdin!.end();
   }
   console.log('ok - each version reads what the other saved');
+
+  await movedIds();
 } catch (error) {
   console.error((error as Error).message);
   process.exitCode = 1;

@@ -89,3 +89,48 @@ impl Answer {
         writeln!(out, "}},\"jsonrpc\":\"2.0\",\"id\":{id}}}")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(tools: &Tools, name: &str, input: &Json) -> Json {
+        let mut out = Vec::new();
+        call(tools, name, input).write(&mut out, &1.into()).unwrap();
+        assert!(out.ends_with(b"}\n") && !out[..out.len() - 1].contains(&b'\n'), "an answer is one line");
+        String::from_utf8(out).unwrap().parse().unwrap()
+    }
+
+    #[test]
+    fn gives_text_data_images_and_errors() {
+        let folder = tempfile::tempdir().unwrap();
+        let tools = Tools::new(folder.path()).unwrap();
+        let made = answer(&tools, "create_goal", &object! { "title": "Zoë \"👩‍👧\"\n" });
+        let result = &made["result"];
+        assert_eq!(result["content"][0]["text"], *result["structuredContent"].to_string());
+        let goal = &result["structuredContent"]["tabId"];
+
+        let file = object! { "targetId": goal, "name": "dot.png", "encoding": "base64", "content": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" };
+        let added = answer(&tools, "add_attachment", &file);
+        let id = &added["result"]["structuredContent"]["attachment"]["id"];
+        let image = answer(&tools, "get_attachment", &object! { "targetId": goal, "attachmentId": id });
+        assert_eq!(image["result"]["content"][1]["type"], "image");
+        assert_eq!(image["result"]["content"][1]["data"], file["content"]);
+        assert!(!image["result"]["content"][0]["text"].to_string().contains("iVBOR"), "the image is not in the text too");
+
+        for (name, input) in [("nope", object! {}), ("rename_goal", object! { "tabId": goal }), ("rename_goal", object! { "tabId": "tab_none", "title": "x" })]
+        {
+            assert_eq!(answer(&tools, name, &input)["result"]["isError"], Json::Bool(true), "{name} {input}");
+        }
+    }
+
+    #[test]
+    fn quotes_long_text_in_pieces_as_at_once() {
+        for text in [String::new(), "é\"\\\n".repeat(20_000), "👩".repeat(9_000)] {
+            let mut out = Vec::new();
+            write_quoted(&mut out, &text).unwrap();
+            let quoted = Json::from(text.as_str()).to_string();
+            assert_eq!(String::from_utf8(out).unwrap(), quoted);
+        }
+    }
+}

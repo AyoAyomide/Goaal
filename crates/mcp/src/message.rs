@@ -90,3 +90,50 @@ pub(crate) fn check(method: &str, params: &Json, rules: &Rules) -> Result<(), St
 pub(crate) fn asks_for_task(params: &Json) -> bool {
     params["task"].as_object().is_some() && params["task"].get("ttl").is_none_or(|ttl| ttl.as_number().is_some())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_only_real_requests() {
+        for line in [r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#, r#"{"jsonrpc":"2.0","id":"","method":"ping","params":{"_meta":{"progressToken":"a"}}}"#] {
+            assert!(matches!(read(line.as_bytes()), Some(Message::Request { .. })), "{line}");
+        }
+        for line in [
+            "",
+            "{",
+            "5",
+            r#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#,
+            r#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":1.5,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":null,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","more":1}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":[]}"#,
+            r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        ] {
+            assert!(read(line.as_bytes()).is_none(), "{line}");
+        }
+    }
+
+    #[test]
+    fn cancels_by_id() {
+        let cancel = |id: &str| read(format!(r#"{{"jsonrpc":"2.0","method":"notifications/cancelled","params":{{"requestId":{id}}}}}"#).as_bytes());
+        assert!(matches!(cancel("7"), Some(Message::Cancel { id }) if id == Json::from(7)));
+        assert!(matches!(cancel("\"7\""), Some(Message::Cancel { id }) if id == "7"));
+        // As in the TypeScript version.
+        assert!(cancel("0").is_none() && cancel("\"\"").is_none());
+    }
+
+    #[test]
+    fn checks_what_a_request_holds() {
+        let rules = Rules::new().unwrap();
+        assert!(check("ping", &Json::Null, &rules).is_ok());
+        assert!(check("tools/list", &Json::Null, &rules).is_ok());
+        assert!(check("tools/call", &object! { "name": "x", "more": 1 }, &rules).is_ok());
+        assert!(check("tools/call", &object! { "arguments": object! {} }, &rules).unwrap_err().contains("name"));
+        assert!(check("initialize", &Json::Null, &rules).is_err());
+        assert!(asks_for_task(&object! { "task": object! { "ttl": 5 } }) && !asks_for_task(&object! { "task": 5 }));
+    }
+}
