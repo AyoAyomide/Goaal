@@ -537,6 +537,7 @@ dependencies = [
  "base64 0.22.1",
  "goaal-base",
  "goaal-rules",
+ "goaal-sharing",
  "goaal-store",
  "hyper",
  "hyper-util",

@@ -1,14 +1,9 @@
-//! What the local API needs from parts of Goaal that are ported on their own. Everything here
-//! answers "not ported yet" until it is connected. The rest of this crate knows only this file.
-//!
-//! To connect:
-//! - chats and work: fill in [`chat_history`], [`goal_work`] and [`reopen_chat`]. They run on the
-//!   storage thread, with its repository, and may wait.
-//! - sharing: return something real from [`open_sharing`]. It runs on a thread of its own.
+//! What the local API needs from chats and sharing. The rest of this crate knows only this file.
+//! Chats run on the storage thread, with its repository, and may wait. Sharing has a thread of its own.
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use goaal_base::Json;
 use goaal_store::{Error, Repository};
@@ -107,14 +102,69 @@ pub trait Sharing: Send + Sync {
     fn stop(&self) {}
 }
 
-pub fn open_sharing(_data_directory: &Path) -> Arc<dyn Sharing> {
-    Arc::new(NoSharing)
+pub fn open_sharing(data_directory: &Path) -> Arc<dyn Sharing> {
+    Arc::new(OnDemand { directory: data_directory.to_owned(), sharing: OnceLock::new() })
 }
 
-struct NoSharing;
+/// Starts the thread of sharing at the first question, so a server that nobody asks stays small.
+struct OnDemand {
+    directory: PathBuf,
+    sharing: OnceLock<goaal_sharing::Sharing>,
+}
 
-impl Sharing for NoSharing {
-    fn ask(&self, _action: ShareAction) -> Pin<Box<dyn Future<Output = PartResult<Json>> + Send>> {
-        Box::pin(async { Err(PartError::NotPorted) })
+impl OnDemand {
+    fn sharing(&self) -> Result<goaal_sharing::Sharing, Error> {
+        if let Some(sharing) = self.sharing.get() {
+            return Ok(sharing.clone());
+        }
+        let sharing = goaal_sharing::Sharing::open(&self.directory)?;
+        Ok(self.sharing.get_or_init(|| sharing).clone())
+    }
+}
+
+impl Sharing for OnDemand {
+    fn ask(&self, action: ShareAction) -> Pin<Box<dyn Future<Output = PartResult<Json>> + Send>> {
+        let sharing = self.sharing();
+        Box::pin(async move {
+            let sharing = sharing?;
+            Ok(match action {
+                ShareAction::Status => sharing.status().await,
+                ShareAction::Create { tab_id, relay, chats } => sharing.share(tab_id, relay, chats).await,
+                ShareAction::Chats { tab_id, on } => sharing.set_chats(tab_id, on).await,
+                ShareAction::Join { code, profile } => sharing.join(code, profile).await,
+                ShareAction::Profile { tab_id, profile } => sharing.update_profile(tab_id, profile.unwrap_or_default()).await,
+                ShareAction::Stop { tab_id } => sharing.stop(tab_id).await,
+                ShareAction::Leave { tab_id } => sharing.leave(tab_id).await,
+                ShareAction::Members { tab_id } => sharing.members(tab_id).await,
+                ShareAction::Remove { tab_id, member_id } => sharing.remove(tab_id, member_id).await,
+                ShareAction::Dismiss => sharing.dismiss_notices().await,
+            }?)
+        })
+    }
+
+    fn watch(&self) {
+        let sharing = self.sharing();
+        tokio::spawn(async move {
+            let log = |error: &str| eprintln!("Shared goal sync failed: {error}");
+            let watching = match sharing {
+                Ok(sharing) => sharing.watch(goaal_sharing::WatcherOptions::default(), log).await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = watching {
+                log(&error.message);
+            }
+        });
+    }
+
+    fn local_change(&self) {
+        if let Some(sharing) = self.sharing.get() {
+            sharing.local_change();
+        }
+    }
+
+    fn stop(&self) {
+        if let Some(sharing) = self.sharing.get().cloned() {
+            tokio::spawn(async move { sharing.unwatch().await });
+        }
     }
 }

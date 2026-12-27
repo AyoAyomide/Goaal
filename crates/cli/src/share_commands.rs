@@ -2,13 +2,13 @@
 use std::path::Path;
 
 use goaal_base::{Json, Object, object};
+use goaal_sharing::{Sharing, relay::start_relay};
 
 use crate::app_commands::start_app;
 use crate::command_line::Call;
 use crate::goal_commands::goal_id;
 use crate::output::print_json;
-use crate::parts::{self, Share};
-use crate::{App, Error};
+use crate::{App, Error, runtime};
 
 /// Runs the command if it is one of these. False when it is not.
 pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
@@ -20,52 +20,54 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
     let text = |index: usize| call.args.get(index).and_then(Json::as_str).unwrap_or_default();
     let store = app.repository()?;
     let goal = |index: usize| goal_id(store, call.args.get(index).unwrap_or(&Json::Null));
-    let share = |action: Share<'_>| parts::share(store, action);
     let profile = || -> Result<Json, Error> {
         let kind = if option("provider").is_some() { "agent" } else { "person" };
         let profile = object! { "name"?: option("name"), "kind": kind, "providerHandle"?: option("provider") };
         Ok(store.rules()?.ask("memberProfile", &[&profile])?)
     };
+    let sharing = Sharing::open(app.directory())?;
+    let runtime = runtime()?;
     let result = match name {
         "create" => {
             let chats = call.options.get("chats").is_none_or(Json::is_truthy);
-            let mut result = share(Share::Create { goal: &goal(0)?, relay: option("relay"), chats })?;
-            keep_syncing(app);
-            result.set("note", "Send the code only to people you trust: anyone with it can read and edit this goal. They join with: goaal share join <code>");
-            result
+            runtime.block_on(sharing.share(goal(0)?, option("relay").map(str::to_owned), chats)).map(|mut result| {
+                keep_syncing(app);
+                result
+                    .set("note", "Send the code only to people you trust: anyone with it can read and edit this goal. They join with: goaal share join <code>");
+                result
+            })
         }
         "join" => {
             let profile = if option("name").or(option("provider")).is_some() { Some(profile()?) } else { None };
-            let result = share(Share::Join { code: text(0), profile })?;
-            keep_syncing(app);
-            result
+            runtime.block_on(sharing.join(text(0), profile)).inspect(|_| keep_syncing(app))
         }
-        "profile" => share(Share::Profile { goal: &goal(0)?, profile: profile()? })?,
+        "profile" => runtime.block_on(sharing.update_profile(goal(0)?, profile()?)),
         "chats" => {
             let on = match text(0) {
                 "on" => true,
                 "off" => false,
                 _ => return Err("Use on or off, for example: goaal share chats off gl_kfm".into()),
             };
-            share(Share::Chats { goal: &goal(1)?, on })?
+            runtime.block_on(sharing.set_chats(goal(1)?, on))
         }
         "relay" => {
             let is_reset = call.options.get("reset").is_some_and(Json::is_truthy);
             if is_reset || !text(0).is_empty() {
-                share(Share::Relay(if is_reset { "" } else { text(0) }))?
+                runtime.block_on(sharing.set_relay((!is_reset).then(|| text(0).to_owned())))
             } else {
-                object! { "relay": &share(Share::Status)?["relay"] }
+                runtime.block_on(sharing.status()).map(|status| object! { "relay": &status["relay"] })
             }
         }
-        "status" => share(Share::Status)?,
-        "sync" => share(Share::Sync)?,
-        "members" => share(Share::Members(&goal(0)?))?,
-        "remove" => share(Share::Remove { goal: &goal(1)?, member: text(0) })?,
-        "stop" => share(Share::Stop(&goal(0)?))?,
-        "leave" => share(Share::Leave(&goal(0)?))?,
+        "status" => runtime.block_on(sharing.status()),
+        "sync" => runtime.block_on(sharing.sync(None)),
+        "members" => runtime.block_on(sharing.members(goal(0)?)),
+        "remove" => runtime.block_on(sharing.remove(goal(1)?, text(0))),
+        "stop" => runtime.block_on(sharing.stop(goal(0)?)),
+        "leave" => runtime.block_on(sharing.leave(goal(0)?)),
         _ => return Ok(false),
     };
-    print_json(&result)?;
+    runtime.block_on(sharing.close());
+    print_json(&result?)?;
     Ok(true)
 }
 
@@ -85,7 +87,9 @@ fn relay(call: &Call) -> Result<(), Error> {
     }
     let text = |name: &str| call.options.get(name).and_then(Json::as_str).unwrap_or_default();
     let (host, folder) = (text("host"), text("relayDir"));
-    parts::run_relay(port as u16, host, Path::new(folder), || {
-        eprintln!("Goaal relay listening on http://{host}:{port} (data in {folder}). Press Ctrl+C to stop.")
+    runtime()?.block_on(async {
+        let relay = start_relay(host, port as u16, Path::new(folder)).await?;
+        eprintln!("Goaal relay listening on http://{host}:{port} (data in {folder}). Press Ctrl+C to stop.");
+        Ok(relay.wait().await?)
     })
 }

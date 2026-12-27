@@ -509,7 +509,7 @@ fn attachment(app: &App, call: &Call, name: &str) -> Result<(), Error> {
             let content = if format["encoding"] == *"base64" {
                 BASE64_STANDARD.encode(bytes)
             } else {
-                String::from_utf8(bytes).map_err(|_| "The encoded data was not valid for encoding utf-8")?
+                String::from_utf8(bytes).map_err(|_| format!("{path} is not UTF-8 text. Save it as UTF-8 first."))?
             };
             Ok(print_json(
                 &app.tool("add_attachment", &object! { "targetId": arg(0), "name": file_name, "content": content, "encoding": &format["encoding"] })?,

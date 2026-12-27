@@ -15,6 +15,7 @@ workspace = true
 base64.workspace = true
 goaal-base.workspace = true
 goaal-rules.workspace = true
+goaal-sharing.workspace = true
 goaal-store.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true

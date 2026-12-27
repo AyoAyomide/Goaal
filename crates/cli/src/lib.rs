@@ -5,7 +5,6 @@ mod connect;
 mod goal_commands;
 mod install_commands;
 mod output;
-mod parts;
 mod self_check;
 mod share_commands;
 

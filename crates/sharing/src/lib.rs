@@ -51,6 +51,11 @@ pub struct Sharing {
 }
 
 impl Sharing {
+    /// With the usual relay and the chats of this data folder.
+    pub fn open(directory: &Path) -> Result<Self> {
+        Self::start(directory, ShareOptions::default(), || Box::new(NotPorted))
+    }
+
     /// `chats` is made on the thread of sharing, and stays there.
     pub fn start(directory: &Path, options: ShareOptions, chats: impl FnOnce() -> Box<dyn Chats> + Send + 'static) -> Result<Self> {
         let directory = std::path::absolute(directory)?;
