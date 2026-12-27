@@ -4,6 +4,7 @@ import { ensureViewInitialized, initTheme, startSync } from './store.ts';
 import { installAgentStub, preloadAgentApi } from './agent-api.ts';
 import { removeDevelopmentWorkers, setupPWA } from './pwa.ts';
 import { startSharing } from './sharing.ts';
+import { startTaskWork } from './task-work.ts';
 import { connectLocal } from './local-connect.ts';
 
 export { installAgentStub, removeDevelopmentWorkers };
@@ -18,6 +19,7 @@ export async function startApp(): Promise<void> {
     await connectLocal();
     await startSync();
     startSharing();
+    startTaskWork();
     ensureViewInitialized();
     preloadAgentApi();
 }

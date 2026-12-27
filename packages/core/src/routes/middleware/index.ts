@@ -24,6 +24,7 @@ const routeMD = {
   workspaceSaveMD: [sameOriginMD, requireJsonMD, parseJsonBodyMD(MAX_WORKSPACE_BYTES, 'Workspace exceeds 32 MB.'), validateWorkspaceBodyMD],
   goalHistoryMD: [sameOriginMD, readHistoryQueryMD],
   chatHistoryMD: [readChatsQueryMD],
+  taskWorkMD: [readChatsQueryMD],
   taskSendBackMD: [sameOriginMD, requireJsonMD, parseJsonBodyMD(MAX_SMALL_BODY), validateSendBackBodyMD],
   attachmentReadMD: none,
   attachmentSaveMD: [sameOriginMD, requireBytesMD, readImageMD],

@@ -9,7 +9,11 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Assign tasks** to a person or an AI agent, from the task's card, with the `assign_task` tool or with
-  `goaal task assign`. Only the assigned agent can claim the task. Assigning starts nothing by itself.
+  `goaal task assign`. Only the assigned agent can claim the task. An agent that is on call may start the tasks assigned to it.
+- **Agents work on the task itself.** An agent can start, hand off and finish a task that has no chat, with
+  `claim_task`, `save_progress`, `hand_off_task` and `finish_task`, or `goaal task start`, `progress`, `handoff`
+  and `finish`. The older chat tools still work and share the same claim.
+- **See who is working.** A task's card says when an agent is working on it, stopped, or is blocked.
 - **Worked on by.** Each task shows which agents and people worked on it. Agents are added when
   they claim or finish a task.
 - Search for `@max` to find the tasks assigned to max. `search_tasks` and `goaal search` can also filter by assignee.

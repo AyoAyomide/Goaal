@@ -9,6 +9,7 @@ import { callGoalToolWithChats } from '../../core/src/tools/chat-tools.ts';
 import { startPreview, stopPreview, previewStatus, openPreview, parsePort } from '../../core/src/local/preview.ts';
 import { listenEvents } from '../../core/src/local/listen-events.ts';
 import { registerChatCommands } from './chat-commands.ts';
+import { registerWorkCommands } from './work-commands.ts';
 import { registerAttachmentCommands } from './attachment-commands.ts';
 import { registerShareCommands } from './share-commands.ts';
 import { registerInstallCommands } from './install-commands.ts';
@@ -227,6 +228,7 @@ program.command('import <file>').description('Append goals from a JSON backup or
     await run('import_workspace', { data, mode: options.replace ? 'replace' : 'append_tab' });
   });
 
+registerWorkCommands(program, task);
 registerChatCommands(program);
 registerAttachmentCommands(program);
 registerShareCommands(program);

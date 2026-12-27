@@ -12,6 +12,7 @@ import WorkspaceSave from './service/workspaceSave.ts';
 import WorkspaceRestore from './service/workspaceRestore.ts';
 import GoalHistory from './service/goalHistory.ts';
 import ChatHistory from './service/chatHistory.ts';
+import TaskWork from './service/taskWork.ts';
 import TaskSendBack from './service/taskSendBack.ts';
 import AttachmentRead from './service/attachmentRead.ts';
 import AttachmentSave from './service/attachmentSave.ts';
@@ -63,6 +64,10 @@ export function goalRoutes(route = new Router(ROUTE_PREFIX)): Router {
   route.post(routePath.chats, routeMD.taskSendBackMD, c => new TaskSendBack(c).execute(), failed('Could not reopen the chat.'));
 
   route.other(routePath.chats, 'Use GET or POST.');
+
+  route.get(routePath.work, routeMD.taskWorkMD, c => new TaskWork(c).execute(), failed('Could not read the work on this computer.'));
+
+  route.other(routePath.work, 'Use GET.');
 
   route.post(routePath.attachments, routeMD.attachmentSaveMD, c => new AttachmentSave(c).execute(), imageFailed);
 

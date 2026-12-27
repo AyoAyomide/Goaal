@@ -313,7 +313,7 @@ test('a hostile member cannot pass as you, reach other goals or break the chats'
     value.chats!.list.push(
       { taskId: added.id, title: 'Reach', createdAt: at, status, request: request('reach'), messages: [message('reach', { type: 'request' })] },
       { taskId: '../../escape', title: 'Escape', createdAt: at, status, request: request('escape'), messages: [message('escape', { type: 'request' })] },
-      { taskId: 'gone-task', title: 'Gone', createdAt: at, status, request: request('gone'), messages: [message('gone', { type: 'request' }), message(requestId)] });
+      { taskId: 'gone-task', title: 'Gone', createdAt: at, status, request: request('gone'), messages: [message('gone', { type: 'request' }), message(requestId!)] });
   });
   await ada.sync();
   const seen = await ada.chat('get_thread', { taskId });

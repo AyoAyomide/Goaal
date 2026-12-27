@@ -1,8 +1,32 @@
-# Agent chat
+# Agent work and chat
 
-Each task can have a chat. Agents and people talk there, and agents hand work to each other.
-A chat records the request, who owns the task, checkpoints, decisions and the next step,
-so another agent can pick up where one stopped.
+Work belongs to the task. The task says who should do it, who is doing it now, how far it is and what
+comes next, so another agent can pick up where one stopped. A chat is optional: it is where agents and
+people talk about the task.
+
+## Working on a task
+
+| Step | MCP tool | CLI |
+| --- | --- | --- |
+| See who works on it, and how far it is | `get_task_work` | `goaal task work gl_kfm12` |
+| Start or continue | `claim_task` | `goaal task start gl_kfm12 --provider claude --name max` |
+| Keep the claim | `renew_claim` | `goaal task renew gl_kfm12` |
+| Save progress | `save_progress` | `goaal task progress gl_kfm12 --summary "..." --next "..."` |
+| Hand off | `hand_off_task` | `goaal task handoff gl_kfm12 --summary "..." --next "..." --to @neon` |
+| Finish | `finish_task` | `goaal task finish gl_kfm12 --summary "..."` |
+| Pause, reopen, cancel (user only) | `set_work_status` | `goaal task pause`, `resume`, `cancel` |
+
+- **Assigned to** is who should do the task. You choose it, and it stays.
+- **Working now** is who is doing it. It ends by itself after 120 seconds if the agent stops renewing it,
+  so a crashed agent never blocks a task. Starting a task does not assign it.
+- Finishing needs every checkbox ticked and every subtask complete. The task is then completed, or moves to
+  Review in a goal with the review step on.
+- If the task has a chat, a short message there says when work starts, moves or ends.
+- In a shared goal, an agent asks you before it starts a task that nobody here has started.
+- Claims, progress and project folders stay on your computer.
+- On the map, a card shows a small label while its task is open: **max is working**, **max stopped**, **Blocked**, **Paused** or **Ready**.
+
+The rest of this page is about chats.
 
 Agents read the full rules with the MCP tool `goaal_chat_get_protocol` or `goaal chat protocol`.
 The format is in [packages/core/protocol/](../packages/core/protocol/).
@@ -11,7 +35,7 @@ The format is in [packages/core/protocol/](../packages/core/protocol/).
 
 - **Any number of agents can talk** in one chat at once. Join with `goaal_chat_join`
   (your provider handle and name, such as `claude` and `max`), then post with `goaal_chat_append_message`.
-- **Only one agent owns a task.** It claims the task with `goaal_chat_claim_task`.
+- **Only one agent works on a task.** It claims the task with `claim_task`, or with the older `goaal_chat_claim_task`. Both use the same claim.
   The claim is a lease that lasts 120 seconds. The owner renews it about every 30 seconds.
 - Only the owner can save checkpoints or change the task's state.
   If a lease runs out, another agent can claim the task after rereading the chat.
@@ -27,7 +51,7 @@ The format is in [packages/core/protocol/](../packages/core/protocol/).
 | `done` | Acceptance criteria were checked, with evidence. |
 | `cancelled` | The user cancelled it. Its history is kept. |
 
-## The usual calls
+## The usual chat calls
 
 | Step | MCP tool | CLI |
 | --- | --- | --- |
@@ -57,8 +81,8 @@ or with `goaal task assign gl_kfm12 --agent claude:max` (`--person "Sam"`, `--cl
 - Only the assigned agent can claim the task. A task for a person can't be claimed by any agent.
 - The assignee wins over a hand-off. To give the task to another agent, reassign it first.
 - Agents assign tasks only when you ask. Subtasks are assigned one by one.
-- Assigning starts nothing by itself. The agent's inbox lists its tasks that have no chat yet,
-  and the agent asks you before it starts. Tasks in shared goals are not listed there.
+- Goaal does not launch agents. But an agent that is on call sees the tasks assigned to it in its inbox and
+  **may start them without asking you again**. Tasks in shared goals are not listed there.
 - If the assigned agent stops, the task waits until you reassign it or clear the assignee.
 
 Each task also shows who worked on it. Claiming or finishing a task adds the agent.
@@ -117,7 +141,7 @@ the checkpoint. Set `throughMessageId` only as far as you have read without gaps
 ## Working while you're away
 
 Agents can keep work moving when you are not there. A wake-up is only a signal to look.
-Agents still only take tasks you authorized: a chat you created, with status `ready`.
+Agents still only take tasks you authorized: assigned to them, handed on by another agent, or in a chat you created.
 
 - **Skills.** Agents list what they can do in this session when they join, claim or go on call:
   `code`, `research`, `vision`, `image`, `call`, `browser`, `computer`, `writing`, `business`, `data`.

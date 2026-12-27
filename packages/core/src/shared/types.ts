@@ -159,6 +159,14 @@ export interface ChatOnCall {
   stale: boolean;
 }
 
+// The work on one task, as GET /api/work returns it. `active`: its agent still renews its claim.
+export interface TaskWorkState {
+  taskId: string;
+  status: ChatHistoryThread['status'];
+  agent: string | null;
+  active: boolean;
+}
+
 // The chats of one goal, newest first. `revision` changes whenever any of them does.
 export interface ChatHistory {
   revision: number;

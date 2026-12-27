@@ -26,18 +26,21 @@ export const messageSchema = z.object({
 }).strict();
 const threadFields = {
   id: identifier, taskId: identifier, title: text, status: statusSchema, createdAt: timestamp,
-  request: z.object({ messageId: identifier, objective: text, acceptanceCriteria: strings.min(1), constraints: strings }).strict(),
+  // No messageId: work on this task was started without a chat.
+  request: z.object({ messageId: identifier.nullable(), objective: text, acceptanceCriteria: strings, constraints: strings }).strict(),
   context: contextSchema,
   lease: z.object({ id: identifier, agentId: identifier, heartbeatAt: timestamp, expiresAt: timestamp }).strict().nullable(),
-  checkpoint: z.object({ ...checkpointFields, updatedAt: timestamp }).strict(),
+  checkpoint: z.object({ ...checkpointFields, throughMessageId: identifier.nullable(), updatedAt: timestamp }).strict(),
 };
 
-// goals/<goal-id>/task-status.json: the state of each task that has a chat. Its messages are in
-// messages.jsonl next to it. `revision` counts changes to one task's state, not its messages.
+// goals/<goal-id>/task-status.json: the work on each task: who does it, and how far it is. If the
+// task also has a chat, its messages are in messages.jsonl next to it. `revision` counts changes to one task's state, not its messages.
 export const TASK_STATUS_FORMAT = 'goaal-task-status';
 const taskStatusSchema = z.object({
   ...threadFields,
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  // When the status last changed on this computer. Missing in records from before Goaal 1.5.
+  statusAt: timestamp.optional(),
   // Agents that may post: everyone who joined or claimed this chat.
   agents: z.array(z.object({ id: identifier, joinedAt: timestamp }).strict()),
 }).strict();
@@ -64,6 +67,8 @@ export type ChatContext = z.infer<typeof contextSchema>;
 export type ChatCheckpoint = ChatThread['checkpoint'];
 export type CheckpointInput = z.infer<typeof checkpointInput>;
 type OldThread = z.infer<typeof oldDatabaseSchema>['threads'][number];
+
+export const hasChat = (thread: Pick<ChatThread, 'request'>): boolean => thread.request.messageId !== null;
 
 export const isTerminal = (status: ChatStatus): boolean => status === 'done' || status === 'cancelled';
 
@@ -95,9 +100,13 @@ export function validateThreads(threads: (ChatThread | OldThread)[]): void {
       requests.add(key);
       messages.set(message.id, message);
     }
-    const request = messages.get(thread.request.messageId);
-    if (request?.author.kind !== 'user' || request.type !== 'request') throw new Error('Chat needs an original user request.');
-    if (!messages.has(thread.checkpoint.throughMessageId)) throw new Error('Chat checkpoint references a missing message.');
+    if (thread.request.messageId === null) {
+      if (thread.messages.length) throw new Error('Work without a chat cannot have messages.');
+    } else {
+      const request = messages.get(thread.request.messageId);
+      if (request?.author.kind !== 'user' || request.type !== 'request') throw new Error('Chat needs an original user request.');
+    }
+    if (thread.checkpoint.throughMessageId !== null && !messages.has(thread.checkpoint.throughMessageId)) throw new Error('Chat checkpoint references a missing message.');
   }
 }
 

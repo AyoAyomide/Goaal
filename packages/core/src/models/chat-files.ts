@@ -58,8 +58,9 @@ export async function readGoalChats(folder: string): Promise<GoalChats | null> {
   if (!status) return null;
   const messages = await readMessages(folder);
   const threads = status.tasks.map((task): ChatThread => {
-    const list = messages.get(task.taskId) ?? [];
-    return { ...task, goalId: status.goalId, updatedAt: list.at(-1)?.createdAt ?? task.createdAt, messages: [...list] };
+    // Messages without a chat are from one whose creation was cut off.
+    const list = task.request.messageId === null ? [] : messages.get(task.taskId) ?? [];
+    return { ...task, goalId: status.goalId, updatedAt: list.at(-1)?.createdAt ?? task.checkpoint.updatedAt, messages: [...list] };
   });
   try { validateThreads(threads); }
   catch (error) { throw new Error(`Invalid chat files in ${folder}: ${errorMessage(error)} The files were not changed.`); }

@@ -165,13 +165,13 @@ test('the inbox offers an assigned task to its assignee only', async t => {
   assert.equal(other.readyTasks, undefined);
   assert.equal(other.assignedTasks, undefined);
 
-  // A task that only waits for the user must not keep an agent on call.
+  // The assignment asks for the work, so it is offered until someone starts it. On call still ends in time.
   await one.chat('cancel_task', { taskId, expectedRevision: 1, userId: 'user', reason: 'Not needed.' });
   let last: Inbox = {};
   for (let check = 0; check < 6; check++) { one.advance(10); last = await one.chat<Inbox>('inbox', { agentId: max.agentId }); }
-  assert.equal(last.nothingNew, true);
+  assert.equal(last.nothingNew, undefined);
   assert.deepEqual(last.assignedTasks!.map(task => task.taskId), [waiting]);
-  assert.equal(last.leave, true);
+  assert.equal(last.leave, undefined);
 });
 
 test('in a shared goal, two agents called max are two workers, and a member cannot start your agent', async t => {

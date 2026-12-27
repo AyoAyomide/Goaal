@@ -189,6 +189,54 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal task delete <nodeId>`: Delete a task and all descendants
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
+- `goaal task work <taskId>`: See who works on a task, its last progress and its next step
+- `goaal task start <taskId>`: Start or continue a task as an agent, so no other agent works on it; returns your agent and claim IDs
+  - `--provider <handle>`: AI provider the agent runs on, such as claude
+  - `--name <name>`: Agent name, such as max
+  - `--agent <id>`: Your agent ID, if you already have one
+  - `--skills <skills>`: Skills you can use in this session, comma-separated, such as code,vision
+  - `--user-agreed`: Shared goals: your own user said yes to this task
+- `goaal task renew <taskId>`: Keep your claim for 120 more seconds; call about every 30 seconds
+  - `--agent <id>`: Your agent ID from goaal task start
+  - `--claim <id>`: Your claim ID from goaal task start
+- `goaal task progress <taskId>`: Save how far a task is and its next step
+  - `--agent <id>`: Your agent ID from goaal task start
+  - `--claim <id>`: Your claim ID from goaal task start
+  - `--summary <text>`: What is done so far
+  - `--done <step>`: A finished step; repeat for more
+  - `--check <name=evidence>`: A check that passed, with its evidence; repeat for more
+  - `--read <messageId>`: The last message you have read in the task’s chat
+  - `--file <path>`: JSON file with more fields, such as decisions, checks, artifacts or context
+  - `--next <text>`: The exact next step
+- `goaal task handoff <taskId>`: Stop, and let another agent continue the task
+  - `--agent <id>`: Your agent ID from goaal task start
+  - `--claim <id>`: Your claim ID from goaal task start
+  - `--summary <text>`: What is done so far
+  - `--done <step>`: A finished step; repeat for more
+  - `--check <name=evidence>`: A check that passed, with its evidence; repeat for more
+  - `--read <messageId>`: The last message you have read in the task’s chat
+  - `--file <path>`: JSON file with more fields, such as decisions, checks, artifacts or context
+  - `--next <text>`: The exact next step
+  - `--blocked <reason>`: What must be fixed first; repeat for more
+  - `--needs <skills>`: Skills the next step needs, comma-separated
+  - `--to <name>`: Agent who should continue, such as @max
+- `goaal task finish <taskId>`: Finish a task: it moves to Review, or is completed in a goal without a review step
+  - `--agent <id>`: Your agent ID from goaal task start
+  - `--claim <id>`: Your claim ID from goaal task start
+  - `--summary <text>`: What is done so far
+  - `--done <step>`: A finished step; repeat for more
+  - `--check <name=evidence>`: A check that passed, with its evidence; repeat for more
+  - `--read <messageId>`: The last message you have read in the task’s chat
+  - `--file <path>`: JSON file with more fields, such as decisions, checks, artifacts or context
+- `goaal task pause <taskId>`: Pause work on a task, because the user asked
+  - `--reason <text>`: Why, in the user’s words
+  - `--user <id>`: User who asked
+- `goaal task resume <taskId>`: Unpause, unblock or reopen work on a task, because the user asked
+  - `--reason <text>`: Why, in the user’s words
+  - `--user <id>`: User who asked
+- `goaal task cancel <taskId>`: Cancel work on a task, because the user asked
+  - `--reason <text>`: Why, in the user’s words
+  - `--user <id>`: User who asked
 - `goaal deadline`: Set or clear a goal deadline
 - `goaal deadline set <iso>`: Set the deadline, such as 2027-03-01T17:00:00Z
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)

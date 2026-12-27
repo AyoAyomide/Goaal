@@ -11,6 +11,7 @@ import {
 } from '../../app/store.ts';
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
 import { me } from '../../app/people.ts';
+import { workLabel } from '../../app/task-work.ts';
 import { personLabel } from '../../../../core/src/shared/task-people.ts';
 import PersonAvatar from './PersonAvatar.vue';
 import { checklistStats } from '../../../../core/src/shared/task-notes.ts';
@@ -29,6 +30,8 @@ const theme = computed(() => getDepthTheme(depth.value));
 const pct = computed(() => node.value?._progress ?? 0);
 // Only in a goal whose review step is on: the check button then approves the task.
 const inReview = computed(() => node.value?._state === 'review');
+// What agents are doing with it, only while it is open.
+const work = computed(() => node.value?._state === 'open' ? workLabel(props.nodeId) : null);
 const shortId = computed(() => node.value?.shortId ?? '');
 // Names the task in button labels, so a screen reader can tell the cards apart.
 const taskLabel = computed(() => shortId.value || 'this task');
@@ -167,6 +170,15 @@ async function addChild(): Promise<void> {
       class="text-[12.5px] font-semibold tracking-[-0.01em] text-slate-800 dark:text-neutral-100 leading-[1.4] line-clamp-2 cursor-pointer break-words"
       title="Click to open and edit"
     >{{ node.title }}</div>
+
+    <div v-if="work" :data-node-work="node.id" :title="work.title" class="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500 dark:text-neutral-400">
+      <span
+        class="w-1.5 h-1.5 rounded-full shrink-0"
+        :class="work.kind === 'working' ? 'bg-emerald-500 motion-safe:animate-pulse' : work.kind === 'stuck' ? 'bg-amber-500' : 'bg-slate-300 dark:bg-neutral-600'"
+        aria-hidden="true"
+      />
+      <span class="truncate">{{ work.text }}</span>
+    </div>
 
     <TaskEditor v-if="detailsOpen" :node-id="node.id" />
 

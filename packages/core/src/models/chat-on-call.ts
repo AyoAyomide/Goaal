@@ -1,6 +1,7 @@
 // Agents that keep work moving while the user is away: they go on call for a goal, check their
 // inbox on their own schedule, and leave when nothing is left. A check is a signal to look, not
-// permission to act: agents still only claim ready tasks from chats the user created.
+// permission to act: agents only claim tasks that are assigned to them, that were handed on, or that
+// the user asked for in a chat.
 import { randomUUID } from 'node:crypto';
 import { resolveTabId } from '../shared/short-ids.ts';
 import { agentSessionId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
@@ -115,12 +116,12 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
       goalId, taskId: thread.taskId, shortId: known.get(thread.taskId)?.shortId ?? null, title: thread.title, revision: thread.revision,
       needs: taskNeeds(team, thread.taskId)?.needs ?? [], nextAgent: taskNeeds(team, thread.taskId)?.nextAgent ?? null,
     }));
-    // Tasks assigned to this agent that have no chat, so nothing says yet that work may start. In a
+    // Tasks assigned to this agent that nobody has started: the assignment is the user's request. In a
     // shared goal another member may have assigned them, so there they are not listed.
-    const chats = new Set(threads.map(thread => thread.taskId));
+    const started = new Set(threads.map(thread => thread.taskId));
     const assigned: { goalId: string; taskId: string; shortId: string | null; title: string }[] = [];
     const collect = (node: GoalNode): void => {
-      if (samePerson(node.assignee, me) && !chats.has(node.id) && states.get(node.id) === 'open') {
+      if (samePerson(node.assignee, me) && !started.has(node.id) && states.get(node.id) === 'open') {
         assigned.push({ goalId, taskId: node.id, shortId: node.shortId ?? null, title: node.title });
       }
       node.children?.forEach(collect);
@@ -136,7 +137,7 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
     const addressed = threads.flatMap(posts);
     const handoffs = addressed.filter(post => post.type === 'handoff');
     const mentioned = addressed.filter(post => post.type !== 'handoff');
-    const empty = !ready.length && !addressed.length;
+    const empty = !ready.length && !assigned.length && !addressed.length;
     const openWork = assigned.length > 0 || threads.some(thread => OPEN.has(thread.status) && OPEN.has(statusView(thread, shared).status) && known.has(thread.taskId) && !settled(thread.taskId));
     if (entry && !tooSoon) {
       entry.lastCheckAt = iso(now);
@@ -171,13 +172,12 @@ export async function inbox(repository: ChatRepository, args: { agentId?: string
   const leave = (!live.length) || (live.every(result => result.empty) && (noWork || tired));
   if (live.length && noWork && live.every(result => result.empty)) notes.push(`No open tasks are left. Leave on-call (goaal_chat_on_call action leave). ${SIGN_OFF}`);
   else if (tired && live.every(result => result.empty)) notes.push(`Nothing new for ${ON_CALL_LIMITS.emptyChecksBeforeLeave} checks in a row. Leave on-call (goaal_chat_on_call action leave). ${SIGN_OFF}`);
-  // Listed on every check, but not counted as news: on call still ends when nothing else happens.
   const assigned = live.flatMap(result => result.assigned);
-  if (assigned.length) notes.push('assignedTasks are assigned to you but have no chat, so nobody has asked you to start. Ask your user before you work on one; they can start it with goaal_chat_create_thread.');
-  if (!ready.length && !handoffs.length && !mentioned.length) {
-    return { nothingNew: true, ...(assigned.length ? { assignedTasks: assigned } : {}), ...(leave ? { leave: true } : {}), note: notes.join(' ') || 'Nothing new.' };
+  if (assigned.length) notes.push('assignedTasks are assigned to you and nobody has started them. Start one with claim_task.');
+  if (!ready.length && !assigned.length && !handoffs.length && !mentioned.length) {
+    return { nothingNew: true, ...(leave ? { leave: true } : {}), note: notes.join(' ') || 'Nothing new.' };
   }
-  notes.push('This is a signal to look, not permission. Read each chat (goaal_chat_get_thread) before you act, and only claim ready tasks you have the skills for.');
+  notes.push('This is a signal to look, not permission. Look at each task first (get_task_work, and goaal_chat_get_thread if it has a chat), and only claim tasks you have the skills for.');
   return {
     checkedAt: iso(repository.now()),
     ...(ready.length ? { readyTasks: ready } : {}),

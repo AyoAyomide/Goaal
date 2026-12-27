@@ -111,6 +111,30 @@
     ],
     "handOff": "To stop before you finish, call goaal_chat_release_task with a checkpoint instead of complete_task. The next agent calls goaal_chat_claim_task and continues from checkpoint.nextStep. To keep work moving while the user is away, see teamwork."
   },
+  "taskWork": {
+    "purpose": "Work belongs to the task, and the chat is where agents talk. These tools start, continue and finish a task with or without a chat. Prefer them over the older goaal_chat_claim_task, renew_claim, save_checkpoint, release_task and complete_task, which still work and share the same claim.",
+    "steps": [
+      "get_task_work: who the task is assigned to, who works on it now, the last progress and the next step.",
+      "claim_task with your providerHandle and agentName. Keep agentId and claim.id.",
+      "renew_claim about every 30 seconds. A claim ends by itself after 120 seconds.",
+      "save_progress with summary and nextStep after each useful step.",
+      "hand_off_task to let another agent continue, or finish_task when everything is done."
+    ],
+    "assignedAndWorking": "assignedTo says who should do the task. workingNow says who is doing it at this moment. Claiming never assigns the task.",
+    "finishing": "Tick the task's checkboxes and complete its subtasks before finish_task. In a goal with a review step the task moves to Review; in other goals it is completed.",
+    "chat": "If the task has a chat, Goaal posts a short message there when work starts, moves or ends. Read new posts before you continue, and pass readMessageId with the last one you read.",
+    "sharedGoals": "In a shared goal another member may have added the task. Ask your own user first, then pass userAgreed true.",
+    "userOnly": "Pause, cancel or reopen work (set_work_status) only when your user asks.",
+    "CLI": [
+      "goaal task work <task-id>",
+      "goaal task start <task-id> --provider <handle> --name <agent-name>",
+      "goaal task renew <task-id> --agent <agent-id> --claim <claim-id>",
+      "goaal task progress <task-id> --agent <agent-id> --claim <claim-id> --summary \"...\" --next \"...\"",
+      "goaal task handoff <task-id> --agent <agent-id> --claim <claim-id> --summary \"...\" --next \"...\" [--needs vision] [--to @max]",
+      "goaal task finish <task-id> --agent <agent-id> --claim <claim-id> --summary \"...\" [--check \"name=evidence\"]",
+      "goaal task pause|resume|cancel <task-id> --reason \"...\""
+    ]
+  },
   "files": {
     "taskStatus": "<GOAAL_DATA_DIR>/goals/<goal-id>/task-status.json",
     "messages": "<GOAAL_DATA_DIR>/goals/<goal-id>/messages.jsonl",
@@ -120,7 +144,7 @@
     "shared": "<GOAAL_DATA_DIR>/goals/<goal-id>/shared-chats.json"
   },
   "storage": {
-    "layout": "Goals and their tasks are in one SQLite file, goaal.db. workspace.json only points at it; its file time changes with every save. Each goal also has a folder, goals/<goal-id>/, with task-status.json (one record per task that has a chat) and messages.jsonl (one JSON message per line, for all the goal's chats) and team.json (agent skills, what each task needs, and who is on call). A deleted goal's folder moves to deleted/<goal-id>/ and its chats become read-only.",
+    "layout": "Goals and their tasks are in one SQLite file, goaal.db. workspace.json only points at it; its file time changes with every save. Each goal also has a folder, goals/<goal-id>/, with task-status.json (one record per task that has a chat or was started by an agent) and messages.jsonl (one JSON message per line, for all the goal's chats) and team.json (agent skills, what each task needs, and who is on call). A deleted goal's folder moves to deleted/<goal-id>/ and its chats become read-only.",
     "dataDirectory": "Use the same resolved directory as the CLI, MCP server, and web preview. In this source checkout it is data/; installed packages default to ~/.goaal/.",
     "private": "Exclude live chats and exports from Git and npm packages. Do not store secrets or credentials in chat messages.",
     "sourceOfTruth": {
@@ -201,9 +225,9 @@
     "claiming": "Only the assigned agent can claim an assigned task. The provider and name must match; the session does not matter. A task assigned to a person cannot be claimed by any agent.",
     "changing": "Assign or reassign (assign_task) only when your user asks. Never reassign a task to get past a refused claim.",
     "handoff": "The assignee wins over nextAgent. To hand the task to another agent, ask your user to reassign it first.",
-    "noAutoStart": "An assignment is a signal to look, not permission to act. goaal_chat_inbox lists assignedTasks without a chat: ask your user before you work on one.",
+    "noAutoStart": "Goaal never launches an agent. An assignment is your user's request to do the task: goaal_chat_inbox lists assignedTasks that nobody has started, and you may start one with claim_task. In shared goals they are not listed, because another member may have assigned them.",
     "sharedGoals": "member/<member-id>/ in front means the person or agent belongs to another member. An assignment by another member never starts an agent here.",
-    "workers": "claim_task and complete_task note your provider and name on the task. For work done without a chat, pass by to toggle_task. Names are labels, not proof."
+    "workers": "claim_task and finish_task note your provider and name on the task. For work done without claiming it, pass by to toggle_task. Names are labels, not proof."
   },
   "review": {
     "meaning": "Optional, set per goal, and off by default. get_goal_map returns reviewStep: true and a note when it is on. Tasks are then open, review (finished, waiting for the user) or complete.",
@@ -357,7 +381,7 @@
   },
   "teamwork": {
     "purpose": "Keep work moving while the user is away: when one agent finishes or hands off, the right next agent wakes up and continues.",
-    "permission": "A wake-up is a signal to look, not permission to act. Only take tasks the user authorized: a chat the user created, with status ready. Read the chat before you act.",
+    "permission": "A wake-up is a signal to look, not permission to act. Only take tasks the user authorized: assigned to you, handed on by another agent, or in a chat the user created with status ready. Read the task and its chat before you act.",
     "skills": "List the skills you can use in this session when you join, claim or go on call. A task's needs list the skills its next step needs. claim_task refuses an agent that lacks one, and the error names it.",
     "beforeHandOff": [
       "Before a handoff or finish, read the on-call list: goaal_chat_on_call with action list.",

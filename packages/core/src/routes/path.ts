@@ -9,6 +9,7 @@
 //   GET  goal-history            ?goalId&version? -> the versions of a goal, or one of them
 //   GET  chats                   ?goalId -> the agent chats of a goal
 //   POST chats                   { goalId, sendBack } -> { reopened }: a task went back from Review
+//   GET  work                    ?goalId -> { work }: who works on the goal's tasks now
 //   POST attachments             image bytes -> { sha256, size }
 //   GET  attachments/:sha256     the image
 //   GET  shares                  the shared goals of this computer
@@ -26,6 +27,7 @@ export const routePath = {
   workspace: '/workspace',
   goalHistory: '/goal-history',
   chats: '/chats',
+  work: '/work',
   attachments: '/attachments',
   attachment: '/attachments/:sha256',
   shares: '/shares',

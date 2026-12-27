@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { memberAuthorId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
 import { cleanName } from '../shared/member-profile.ts';
 import { isSafeId } from '../shared/short-ids.ts';
-import { identifier, isTerminal, messageSchema, statusSchema, text, timestamp } from './chat-schema.ts';
+import { hasChat, identifier, isTerminal, messageSchema, statusSchema, text, timestamp } from './chat-schema.ts';
 import type { ChatMessage, ChatStatus, ChatThread } from './chat-schema.ts';
 import { errorCode, writeAtomic } from './files.ts';
 
@@ -108,6 +108,7 @@ export const statusChangeId = (): string => STATUS_CHANGE + randomUUID();
 
 // When the status last changed on this computer; 0 when it never did. Every change posts a message.
 function localStatusTime(thread: ChatThread): number {
+  if (thread.statusAt) return time(thread.statusAt);
   const change = thread.messages.findLast(message => !parseMemberAuthor(message.author.id) && (
     message.type === 'handoff' || message.type === 'completion' || isClaimNote(message)
     || (message.author.kind === 'user' && message.type === 'decision' && message.clientRequestId.startsWith(STATUS_CHANGE))));
@@ -116,7 +117,7 @@ function localStatusTime(thread: ChatThread): number {
 }
 
 export function startedByMember(thread: Pick<ChatThread, 'messages' | 'request'>): string | null {
-  const request = thread.messages.find(message => message.id === thread.request.messageId);
+  const request = hasChat(thread) ? thread.messages.find(message => message.id === thread.request.messageId) : undefined;
   return request ? parseMemberAuthor(request.author.id)?.memberId ?? null : null;
 }
 
@@ -249,6 +250,9 @@ export function mergeWire(threads: ChatThread[], shared: SharedChats, wire: Wire
   for (const chat of wire.list) {
     if (otherTasks.has(chat.taskId)) continue;
     let thread = threads.find(item => item.taskId === chat.taskId);
+    // Work started here before the member's chat came: that chat is added to it.
+    const work = thread && !hasChat(thread) ? thread : undefined;
+    if (work) thread = undefined;
     const messages = thread?.messages ?? earlier(chat.taskId);
     for (const message of messages) seen.add(message.id);
     const waiting = new Map(chat.messages.filter(message => !seen.has(message.id)).sort(oldestFirst).map(message => [message.id, message]));
@@ -271,10 +275,12 @@ export function mergeWire(threads: ChatThread[], shared: SharedChats, wire: Wire
       // Already here when an earlier save stopped after the messages were written.
       const request = messages.find(message => message.id === chat.request.messageId);
       if (request?.author.kind !== 'user' || request.type !== 'request') continue;
-      thread = {
+      const asked = { messageId: request.id, objective: request.body, acceptanceCriteria: chat.request.acceptanceCriteria, constraints: chat.request.constraints };
+      if (work) thread = Object.assign(work, { messages, request: asked, revision: work.revision + 1 });
+      else thread = {
         id: `chat_${randomUUID()}`, goalId, taskId: chat.taskId, title: chat.title, status: 'paused', revision: 1,
         createdAt: chat.createdAt, updatedAt: chat.createdAt, agents: [], lease: null, messages,
-        request: { messageId: request.id, objective: request.body, acceptanceCriteria: chat.request.acceptanceCriteria, constraints: chat.request.constraints },
+        request: asked,
         context: { projectRoot: null, dataDirectory, branch: null, baseCommit: null, workingTreeSummary: null, relatedFiles: [] },
         checkpoint: {
           throughMessageId: request.id, summary: 'Another member of this shared goal started this chat. No work was done on this computer.', completedSteps: [],
@@ -282,7 +288,7 @@ export function mergeWire(threads: ChatThread[], shared: SharedChats, wire: Wire
           updatedAt: new Date(now).toISOString(),
         },
       };
-      threads.push(thread);
+      if (!work) threads.push(thread);
     }
     for (const message of [...waiting.values()]) if (waiting.has(message.id)) add(message);
 

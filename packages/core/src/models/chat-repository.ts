@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { createWorkspaceRepository } from './workspace-repository.ts';
 import { appendLines, messageLine, readGoalChats, readMessages, readStatus, statusJson, writeStatus } from './chat-files.ts';
 import { exists, lockGoalChats } from './files.ts';
-import { validateThreads } from './chat-schema.ts';
+import { hasChat, validateThreads } from './chat-schema.ts';
 import { readTeamOrEmpty, teamContent, tidyTeam, writeTeam } from './chat-team.ts';
 import type { Team } from './chat-team.ts';
 import type { ChatMessage, ChatThread } from './chat-schema.ts';
@@ -114,7 +114,7 @@ export function createChatRepository(directory?: string, { now = Date.now }: { n
       tidyTeam(team, threads, now());
       const teamChanged = teamContent(team) !== teamBefore;
       if (teamChanged && teamError) throw new Error(`${teamError.message} Fix or delete team.json to change skills, task needs or the on-call list. Your other chat actions still work.`);
-      const added = threads.flatMap(thread => thread.messages.slice(messages.get(thread.taskId)?.length ?? 0).map(message => messageLine(thread.taskId, message)));
+      const added = threads.flatMap(thread => (hasChat(thread) ? thread.messages.slice(messages.get(thread.taskId)?.length ?? 0) : []).map(message => messageLine(thread.taskId, message)));
       await mkdir(folder, { recursive: true, mode: 0o700 });
       // Before the messages, so a reader never sees a member's chat without its status.
       if (JSON.stringify(shared) !== sharedBefore) {
