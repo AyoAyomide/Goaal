@@ -429,16 +429,27 @@ async function chats(): Promise<void> {
     await ada.sync();
     assert.deepEqual((await onRelay()).chats.list, before.list, 'the chats are still on the relay');
   }
-  assert.match(ben.shares().shares[0].error, /cannot share task chats yet/);
+  assert.equal(ben.shares().shares[0].error, undefined);
+  // Posts go both ways, and each side can answer the other.
+  const taskId = goal.tree.children[0].id;
+  const posts = async (computer: Computer): Promise<string[]> =>
+    (await createChatRepository(computer.directory).readGoal(computer === ada ? goal.id : joined.tabId)).flatMap(thread => thread.messages.map(message => message.body)).sort();
+  const post = (computer: Computer, body: string): Promise<unknown> =>
+    callChatTool(createChatRepository(computer.directory), 'goaal_chat_append_message', { taskId, authorKind: 'user', authorId: 'user', type: 'progress', body, clientRequestId: body } as Json);
+  for (let round = 0; round < 4; round++) {
+    await post(ada, `Ada ${round}`);
+    await post(ben, `Ben ${round}`);
+    for (const computer of [ben, ada, ben]) await computer.ask('sync');
+    assert.deepEqual(await posts(ben), await posts(ada), 'both have every post');
+  }
+  assert.equal((await posts(ada)).length, 9);
   await ada.ask('setChats', { tabId: goal.id, on: false });
-  // The first one hears of it, and still says that chats could not be read before.
-  await ben.ask('sync');
   await ben.ask('sync');
   assert.equal(ben.shares().shares[0].error, undefined);
   assert.equal((await ben.ask('status')).shares[0].chats, false);
   for (const computer of [ada, ben]) await computer.close();
   await relay.stop();
-  console.log('ok - chats of others stay on the relay');
+  console.log('ok - chats go both ways between the two versions');
 }
 
 try {

@@ -147,6 +147,7 @@ const root = mkdtempSync(join(tmpdir(), 'goaal-move-'));
 let current = '';
 try {
   let refused = 0;
+  let opened = 0;
   const compare = async (source: string, about: string): Promise<string> => {
     current = about;
     const [one, two] = ['typescript', 'rust-rust-'].map(name => {
@@ -162,6 +163,11 @@ try {
     for (const start of [1, 2]) {
       const [expected, actual] = [await typescript(one, goals), rust(two, goals)];
       if (start === 1) refused += Number(expected.some(answer => answer.startsWith('{"error"')));
+      // A damaged date of an earlier version: 1.5.0 then opens no goals at all. Rust takes the date of the file.
+      if (expected.some(answer => answer.includes('cannot be bound to SQLite parameter')) && !actual.some(answer => answer.startsWith('{"error"'))) {
+        opened++;
+        return two;
+      }
       expected.push(...dump(one));
       actual.push(...dump(two));
       const at = Array.from({ length: Math.max(expected.length, actual.length) }).findIndex((_, index) => expected[index] !== actual[index]);
@@ -193,7 +199,7 @@ try {
     for (const kind of kinds) { damage[kind](source); counts[kind] = (counts[kind] ?? 0) + 1; }
     await compare(source, `round ${round}, ${version} with ${kinds.join(', ')}`);
   }
-  console.log(`ok - ${damages} damaged folders, ${refused} with an error in an answer:`, JSON.stringify(counts));
+  console.log(`ok - ${damages} damaged folders, ${refused} with an error in an answer, ${opened} that only Rust opens:`, JSON.stringify(counts));
 
   // A move that stopped half-way: some goals are in the database, and their files are still there.
   for (const version of versions.filter(name => name !== '1.5' && name !== '1.0')) {
