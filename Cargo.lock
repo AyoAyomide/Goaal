@@ -434,6 +434,7 @@ version = "2.0.0"
 dependencies = [
  "goaal-cli",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -502,6 +503,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

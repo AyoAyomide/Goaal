@@ -326,6 +326,7 @@ impl Worker {
             const DETACHED_PROCESS: u32 = 0x8;
             const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
             command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+            keep_own_output();
         }
         let mut child = command.spawn()?;
         let stdin = child.stdin.take();
@@ -400,6 +401,8 @@ pub async fn open_in_browser(url: &str) -> Result<()> {
         "windows" => ("rundll32.exe", &["url.dll,FileProtocolHandler"]),
         _ => ("xdg-open", &[]),
     };
+    #[cfg(windows)]
+    keep_own_output();
     let mut child = Command::new(program).args(args).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     let end = Instant::now() + Duration::from_secs(10);
     while Instant::now() < end {
@@ -411,6 +414,19 @@ pub async fn open_in_browser(url: &str) -> Result<()> {
     child.kill()?;
     child.wait()?;
     Err(Error::new(format!("{program} did not finish.")))
+}
+
+/// Windows gives a new program every handle that can be inherited. The background app would hold on to
+/// the pipe that reads the output of `goaal start`, and whoever reads it would wait until the app ends.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn keep_own_output() {
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+    for name in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: these only read and mark a handle of this program. Without one, the call fails and changes nothing.
+        unsafe { SetHandleInformation(GetStdHandle(name), HANDLE_FLAG_INHERIT, 0) };
+    }
 }
 
 #[cfg(test)]

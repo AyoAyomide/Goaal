@@ -54,3 +54,29 @@ fn agrees_on_an_mcp_version() {
         child.wait().unwrap();
     }
 }
+
+/// The installers read the output of `goaal start`. It must end while the background app runs on.
+#[test]
+fn starting_the_app_does_not_hold_the_output_open() {
+    let home = tempfile::tempdir().unwrap();
+    let goaal = |args: &[&str]| {
+        let mut command = Command::new(GOAAL);
+        command.args(args).env("HOME", home.path()).env("GOAAL_DATA_DIR", home.path().join("data")).stdin(Stdio::null()).stderr(Stdio::piped());
+        command
+    };
+    let mut start = goaal(&["start", "--port", "0", "--no-open"]).stdout(Stdio::piped()).spawn().unwrap();
+    let (sender, output) = std::sync::mpsc::channel();
+    let mut pipes: (_, _) = (start.stdout.take().unwrap(), start.stderr.take().unwrap());
+    std::thread::spawn(move || {
+        let read = (std::io::read_to_string(&mut pipes.0), std::io::read_to_string(&mut pipes.1));
+        let _ = sender.send(read);
+    });
+    let read = output.recv_timeout(std::time::Duration::from_secs(20));
+    let is_running = goaal(&["status"]).output().unwrap();
+    let stopped = goaal(&["stop"]).output().unwrap();
+    let (text, errors) = read.expect("the output ends");
+    assert!(start.wait().unwrap().success(), "{errors:?}");
+    assert!(text.unwrap().contains("127.0.0.1"));
+    assert!(String::from_utf8_lossy(&is_running.stdout).contains("\"running\": true"));
+    assert!(stopped.status.success());
+}

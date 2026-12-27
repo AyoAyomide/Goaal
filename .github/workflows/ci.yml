@@ -76,6 +76,7 @@ jobs:
           [ "$RUNNER_OS" != Windows ] || file="$file.exe"
           node scripts/check-size.ts "$file"
           "$file" self-check
+          node scripts/smoke-binary.ts "$file"
       # The commands, AI tools and local API of the program that ships, from the outside.
       - name: Test the program
         run: |
