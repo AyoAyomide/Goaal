@@ -119,6 +119,8 @@ class Computer {
     const value = await pick(this.programs).ask({ do: what, ...request });
     return JSON.parse(JSON.stringify(value ?? null));
   }
+  // Both versions at once on one folder: they wait for each other's lock.
+  async syncAtOnce(): Promise<void> { await Promise.all(this.programs.map(program => program.ask({ do: 'sync' }))); }
   async close(): Promise<void> { for (const program of this.programs.splice(0)) await program.close(); }
   async edit(change: (workspace: Json) => void): Promise<void> {
     const { revision, workspace } = await this.ask('read');
@@ -286,7 +288,7 @@ async function together(kinds: [Kind, Kind, Kind], relayKinds: ('rust' | 'typesc
       if (random() < 0.5) await computer.sync();
     }
     // Truly at once.
-    if (random() < 0.3) await Promise.all(members.map(({ computer }) => computer.ask('sync')));
+    if (random() < 0.3) await Promise.all(members.map(({ computer }) => computer.syncAtOnce()));
     if (round % 5 === 4) await settle(`round ${round}`);
   }
   await settle('after all rounds');

@@ -130,10 +130,17 @@ pub struct Shares {
     turn: tokio::sync::Mutex<()>,
 }
 
+/// The most that is shown and saved of what a relay says went wrong.
+const RELAY_SAID_CHARS: usize = 300;
+
 fn relay_error(answer: &Answer) -> Error {
     Error::new(match answer.data["errors"].as_text() {
         _ if answer.status == 413 => "This goal is too large for the relay.".to_owned(),
-        Some(errors) => format!("The relay said: {errors}."),
+        // It goes to a terminal and into shares.json, and anyone can run a relay.
+        Some(errors) => {
+            let errors: String = errors.to_lossy().chars().filter(|letter| !letter.is_control()).take(RELAY_SAID_CHARS).collect();
+            format!("The relay said: {errors}.")
+        }
         None => format!("The relay returned {}.", answer.status),
     })
 }
