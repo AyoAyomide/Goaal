@@ -1,0 +1,24 @@
+[package]
+name = "goaal-cli"
+description = "Goaal's commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+goaal-mcp.workspace = true
+goaal-rules.workspace = true
+goaal-server.workspace = true
+goaal-sharing.workspace = true
+goaal-store.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+toml_edit.workspace = true

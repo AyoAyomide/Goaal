@@ -1,0 +1,320 @@
+# Goaal: Rust migration plan
+
+| | |
+|---|---|
+| Status | Ready to start |
+| Date | 27 December 2026 |
+| Starting version | 1.5.0 (TypeScript, built with Bun) |
+| Target version | 2.0.0 (Rust) |
+| Board task | `gl_bqv203` |
+
+## 1. Summary
+
+We will move the Goaal program from TypeScript on Bun to Rust. The main reason is size. The program file is 65 MB, and an empty Bun program is already 63 MB of that.
+
+- The port covers about 8,700 lines: storage, MCP server, CLI, background app and sharing.
+- The web app, the Cloudflare relay and the shared rules (about 1,900 lines) stay in TypeScript.
+- The Rust program runs those same shared rules inside a small JavaScript engine, QuickJS. This keeps one copy of the merge rules.
+- The database format does not change. People can go back to 1.5 at any time before phase 9.
+- The Bun version keeps shipping until the Rust version passes every test.
+
+## 2. Targets
+
+CI checks the file size on every build from phase 1. Memory is checked at the end of each phase.
+
+| Measure | Today | Target |
+|---|---|---|
+| Program file | 65 MB | 15 MB or less |
+| One `goaal mcp` process | 31–71 MB | 15 MB or less, new and after 1,000 calls |
+| Background app, real data | 184 MB after 11 hours | 40 MB or less, and level over 8 hours |
+| Goals, chats or files lost | – | None |
+
+"Today" was measured on an Apple silicon Mac with 1.4.0. Phase 2 measures 1.5.0 again. Memory is the macOS "footprint" number. The targets are design goals, not measured results.
+
+## 3. Scope
+
+**Moves to Rust**
+
+| Part | TypeScript today | Lines, about |
+|---|---|---|
+| Storage | `models/` goal, file and database code | 1,900 |
+| MCP server and tools | `tools/`, `mcp.ts`, task work and chat models | 2,100 |
+| CLI | `packages/cli/bin`, `agent-connect.ts`, `settings.ts`, `listen-events.ts` | 1,200 |
+| Background app | `app-server.ts`, `preview*.ts`, `pairing.ts`, `json-events.ts`, `routes/` | 1,600 |
+| Sharing | `share-sync.ts`, `share-crypto.ts`, `relay.ts`, `chat-shared.ts` | 1,900 |
+
+**Stays in TypeScript**
+
+- `packages/app`: the web app
+- `packages/relay`: the Cloudflare relay
+- `packages/core/src/shared`: the rules for merging, IDs, links, people, reviews and search
+
+**Not part of this work:** new features, a new database format, a new share protocol, or changes to how the web app looks.
+
+## 4. Rules for the port
+
+1. **Same behaviour.** Tool names, inputs, results, commands, exit codes and local API answers stay the same. Any planned difference goes in the changelog.
+2. **Same data.** `goaal.db` stays at schema version 1, and `workspace.json` at layout 3.
+3. **Same share protocol.** Rust and Bun copies must be able to share one goal.
+4. **No live data in tests.** Tests use made-up data, or a copy in a temporary folder.
+5. **Core changes go in both.** A core fix made during the port goes into both versions, with one test that runs on both.
+6. **Finish each phase.** A phase ends only when its exit checks pass.
+
+## 5. Design
+
+```
+goaal (one Rust program)
+├── cli          commands and help
+├── mcp          MCP server over stdin and stdout
+├── server       web app files, local API, live events, pairing
+├── sharing      encryption, sync, WebSockets, own relay
+├── store        SQLite, locks, backups, old data
+└── rules        QuickJS running packages/core/src/shared
+        ▲
+        └── the same source is used by the web app and the Cloudflare relay
+```
+
+The code goes in `crates/`, with one crate for each part above and one small program crate.
+
+### Main decisions
+
+| Decision | Reason |
+|---|---|
+| Run the shared rules in QuickJS | Two copies of the merge rules could drift apart and damage shared goals. |
+| Compile the rules at build time | Nothing is loaded from disk while Goaal runs. |
+| Each `goaal mcp` opens the database itself, as today | It works without the background app, and there is less to change. |
+| Build the web app into the program file and serve it from memory | No unpacked copy in the cache folder. |
+| Take tool names, descriptions and input schemas from the TypeScript definitions in phase 4 | The text that agents read stays exactly the same. |
+| Ship the Rust program in the npm package and the Claude Desktop bundle | Otherwise the TypeScript core must live on for them. |
+
+### Libraries
+
+Latest versions on 27 December 2026. Pin them in `Cargo.lock`. All of them build with Rust 1.91 or newer; the current stable version is 1.101.
+
+| Need | Library | Version |
+|---|---|---|
+| MCP server | `rmcp` (official SDK) | 3.17.0 |
+| Database, with SQLite built in | `rusqlite` | 0.44.0 |
+| JavaScript engine | `rquickjs` | 0.15.0 |
+| Commands | `clap` | 4.6.10 |
+| Async work | `tokio`, on one thread | 1.55.0 |
+| Local web server | `axum` | 0.8.9 |
+| Web requests | `reqwest`, with `rustls` | 0.13.5, 0.23.49 |
+| WebSockets | `tokio-tungstenite` | 0.30.0 |
+| Encryption | `aes-gcm`, `hkdf`, `sha2` | 0.11.1, 0.13.0, 0.11.3 |
+| File watching | `notify` | 9.0.1 |
+| Codex settings (TOML) | `toml_edit` | 0.25.22 |
+
+Two points to settle in phase 1:
+
+- **MCP version:** check which protocol versions `rmcp` accepts, and compare them with the current server.
+- **Windows:** the `rquickjs` docs call QuickJS support with the Microsoft compiler experimental. Run the rules tests on Windows from the first build. If they fail, use the GNU build for Windows.
+
+## 6. Details that must match
+
+These are easy to get wrong in Rust. Each needs its own test.
+
+| Detail | What must happen |
+|---|---|
+| Field order | The web app compares goals as text. Keep the order of fields, and keep fields Goaal does not know. |
+| Half an emoji | JavaScript text can hold one, but a Rust `String` cannot. Use our own JSON text type, and save such text in the `extra` column as today. |
+| Text length | Limits count JavaScript characters (UTF-16), not bytes. |
+| Numbers and dates | Write them as JavaScript does: `1`, not `1.0`, and dates with milliseconds and `Z`. |
+| Locks | Use the same `<file>.lock` folders, with the same times. See the table below. |
+| Database | WAL mode, full sync, foreign keys on, and a 10-second wait when busy. |
+| Change signal | Update the file time of `workspace.json` with every save. |
+| Safe writes | Write to a temporary file, sync it, then rename it. Data files are readable only by the user. |
+| Backups | Keep 20 workspace backups and 7 daily database copies, as today. |
+| Background app control | Keep `preview.json`, the token, and the status and stop requests, so each version can stop the other. |
+| Web safety | Keep the host and origin checks, pairing tokens and security headers. |
+| Missing in QuickJS | Supply random IDs, text encoding and base64 from Rust. |
+
+**Lock times.** If one version thinks a lock is old too soon, it takes a lock that is still in use.
+
+| Lock | Refresh | Old after | Where it is today |
+|---|---|---|---|
+| Goals and data files | 5 s | 10 s | `models/files.ts` |
+| Pairing | 5 s (default) | 10 s (default) | `local/pairing.ts` |
+| Starting the background app | 5 s (default) | 10 s (default) | `local/preview.ts` |
+| Sharing | 10 s | 30 s | `local/share-sync.ts` |
+
+Each also has its own number of retries. Copy those too.
+
+## 7. Phases
+
+Phases 1 to 3 can overlap. Phases 4 to 9 go in order.
+
+### Phase 1: Set up the Rust project (`gl_bqv204`)
+
+This is the start of the real program, not a test version. All of it is kept.
+
+**Work**
+- Install Rust, and add `crates/` with formatting, lint and licence checks.
+- Build for macOS and Linux (arm64 and x64) and Windows x64 in CI.
+- Link every library in section 5, and build in the web app, so the size is real from day one.
+- Compile the shared rules and run them in QuickJS.
+- Add the file size check to CI.
+
+**Exit checks**
+- The program builds and starts on macOS, Linux and Windows.
+- The shared rules give the same answers in QuickJS as in Node, on all three.
+- The file is 15 MB or less.
+
+If the file is too big, fix that here. Remove unused library features first, then replace the largest library.
+
+**Found in phase 1** (Apple silicon Mac, 27 December 2026)
+
+- **Size:** 7.0 MB for Apple silicon, 7.7 MB for Intel. Every library and the web app are in it, but most of Goaal's own code is still to come.
+- **Memory:** 4.3 MB at most in `goaal self-check`, which uses every part once. This is with test data only.
+- **Rules:** QuickJS gave the same answer as Node to all 2,923 questions, including upper and lower case for all of Unicode.
+- **MCP versions:** `rmcp` answers like today's server for 2024-11-05 to 2025-11-25, and for versions it does not know. It has no 2024-10-07, which today's server accepts. A client that asks for it is offered 2025-11-25.
+- **TLS:** `rustls` marks its smaller `ring` option as deprecated, so we use `aws-lc-rs`. It adds 0.5 MB.
+- **Linux and Windows:** not run yet. They run in CI after the first push.
+- **For phase 8:** choose the oldest Linux to support, because a program built on a new Linux may not start on an old one. Include the licence texts of the libraries.
+
+### Phase 2: Record how Goaal works today (`gl_bqv205`)
+
+**Work**
+- Save the inputs and results of all 52 MCP tools, every CLI command, and every local API route.
+- Make test data folders: empty, normal, very large, odd text, shared goals, and each older layout.
+- Measure size, memory and start time of 1.5.0.
+
+**Exit checks**
+- The Bun version gives the same recorded results twice in a row. Times and random IDs are replaced first.
+- The new 1.5.0 numbers are in section 2.
+
+### Phase 3: Make the tests run on any version (`gl_bqv206`)
+
+Today, 33 of the 35 core test files import the TypeScript code. The browser tests use Vite's server, not Goaal's.
+
+**Work**
+- Add a setting that names the `goaal` program to test.
+- Change the core tests to use the CLI, MCP server or local API. Tests of the shared rules can stay as they are.
+- Open the web app from the `goaal` program in the browser tests.
+
+**Exit checks**
+- All tests pass on the Bun program on macOS, Linux and Windows.
+- No test was removed without a replacement.
+
+### Phase 4: Port storage and the MCP server (`gl_bqv207`)
+
+**Work, in this order**
+1. Save goals exactly as Bun does (`gl_bqv212`).
+2. Let Bun and Rust share one data folder (`gl_bqv213`).
+3. Move data from 1.4 or older (`gl_bqv214`).
+4. Port the 52 MCP tools (`gl_bqv215`).
+
+**Exit checks**
+- Data saved by Rust and read by Bun is the same text, and the other way round.
+- Both versions write at once for 10 minutes. One is killed part-way. No saved change is lost.
+- Moving old data gives the same result as Bun, also after a stop half-way.
+- All MCP tests pass, within the memory target.
+
+### Phase 5: Port the CLI commands (`gl_bqv208`)
+
+**Work**
+- Port goals, tasks, work, chats, files, settings, `events`, `connect`, `disconnect` and `uninstall`.
+- Keep the help text, the JSON output, and the split between normal output and errors.
+
+**Exit checks**
+- Recorded output and exit codes match.
+- `connect` keeps other settings in the Claude, Cursor and Codex files.
+
+### Phase 6: Port the background app (`gl_bqv209`)
+
+**Work**
+- Port the web server, local API, live events and pairing.
+- Port `start`, `stop`, `status`, `pair` and `unpair`.
+- Replace the Node message channel used at startup with one that works on all systems.
+
+**Exit checks**
+- All browser tests pass, except sharing.
+- The Rust version can stop and replace a running 1.4 or 1.5 app on the same port.
+- Requests with a wrong host, origin or token are refused.
+- Memory stays level for 8 hours with real data.
+
+### Phase 7: Port sharing and sync (`gl_bqv210`)
+
+This has the highest risk, because a mistake can reach other people's goals.
+
+**Work**
+- Port encryption and share codes first, and test them against saved Bun examples.
+- Port sync, shared chats, WebSockets and reconnecting.
+- Port the `share` commands and `goaal relay`.
+
+**Exit checks**
+- Each version can read what the other encrypted.
+- A Rust and a Bun copy edit one goal at once, and also after one was offline. Both end with the same goal.
+- All sharing tests pass with the Cloudflare relay code and with `goaal relay`.
+- A security review of encryption, pairing and the local API has no open serious finding.
+
+### Phase 8: Release the Rust version (`gl_bqv211`)
+
+**Work**
+- Build and sign all five programs. Keep the current file names, so the installers still work.
+- Change the npm package to one small launcher and one package per system. `goaal connect` must save the path of the Rust program, not the launcher, so that Node does not stay in memory.
+- Change the Claude Desktop bundle to use the Rust program.
+- Make the version check understand beta numbers. Today it ignores them.
+- Update the README, docs and licence notices.
+
+**Release steps**
+1. Beta on our own computers for one week, after a full backup.
+2. Public beta as a GitHub pre-release and the npm `beta` tag, for two weeks.
+3. Release 2.0.0.
+
+**Exit checks**
+- Updates from 1.4 and 1.5 keep every goal, chat and file on every system.
+- An update works while old agent sessions are still running.
+- Going back to the last Bun version works, with the newest data.
+- No open data loss or security bug.
+
+### Phase 9: Remove the old TypeScript core (`gl_bqv216`)
+
+Start this one month after 2.0.0, if no serious bug is open.
+
+**Work**
+- Point Vite's development server at the Rust program.
+- Move the tool definitions into the Rust project.
+- Remove the old core, the Bun build and the parts of the tests that only served them.
+
+**Exit checks**
+- A new checkout builds and passes all tests without Bun.
+- Only the shared rules are left in `packages/core`.
+
+## 8. Risks
+
+| Risk | Chance | Harm | What we do |
+|---|---|---|---|
+| Goals change or are lost when saving | Medium | High | Exact text tests, daily backups, and phase 4 before anything else |
+| Old and new versions write at once | High | High | Same locks and database settings, plus the 10-minute test |
+| Sync damages a shared goal | Low | High | One copy of the merge rules, and tests with both versions |
+| QuickJS has problems on Windows | Medium | Medium | Test on Windows from phase 1, with the GNU build as the second choice |
+| The program is over 15 MB | Low | Medium | Link everything in phase 1, and check size on every build |
+| TypeScript and Rust versions drift apart | High | Medium | Only fixes in the core during the port, each with a shared test |
+| An MCP app does not accept the new server | Low | High | Test Claude Code, Claude Desktop, Cursor and Codex in the beta |
+| Antivirus tools flag the new Windows file | Medium | Low | Sign it, and test before release |
+
+## 9. Going back
+
+- **Before release:** nothing to undo. Users still have the Bun version.
+- **During the beta and until phase 9:** install the last 1.5 version again. The data format is the same, so it opens the newest goals.
+- **If data is damaged:** stop Goaal, keep a copy of the data folder, then restore from `backups/`.
+
+Stop the release at once if a goal is lost, a shared goal is damaged, or a security check fails.
+
+## 10. When it is done
+
+- 2.0.0 is out on every system, through the installers, npm and the Claude Desktop bundle.
+- The size and memory targets in section 2 are met, with measured numbers.
+- All tests pass on the Rust program.
+- The old core and the Bun build are gone.
+
+## 11. Before we start
+
+1. Publish 1.5.0 (`gl_bqv179`), so the starting point is fixed.
+2. Agree to install Rust on the development computer.
+3. Allow only fixes in the core until 2.0.0. New web app features can go on.
+
+## Sources
+
+Library versions come from [crates.io](https://crates.io). The Rust version comes from the [Rust release channel](https://static.rust-lang.org/dist/channel-rust-stable.toml). See also [rmcp](https://docs.rs/crate/rmcp/latest), [rquickjs and its supported systems](https://docs.rs/crate/rquickjs/latest), [serde_json and half an emoji](https://github.com/serde-rs/json/issues/827), and [publishing programs on npm](https://blog.sentry.io/publishing-binaries-on-npm/).

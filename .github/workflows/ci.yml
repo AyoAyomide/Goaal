@@ -28,3 +28,64 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run check
+
+  # The Rust version (docs/rust-migration.md), on every system it will ship for.
+  rust:
+    name: Rust on ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: macOS x64, os: macos-latest, target: x86_64-apple-darwin }
+          - { name: Linux x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { name: Linux arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { name: Windows x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+    env:
+      # aws-lc-rs brings its own assembled files, so Windows does not need NASM.
+      AWS_LC_SYS_PREBUILT_NASM: 1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
+      - run: npm run build:rules
+      # rust-toolchain.toml names the version.
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo test --workspace --locked --target ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Check the size, then run the file that ships
+        run: |
+          file="target/${{ matrix.target }}/release/goaal"
+          [ "$RUNNER_OS" != Windows ] || file="$file.exe"
+          node scripts/check-size.ts "$file"
+          "$file" self-check
+
+  rust-lint:
+    name: Rust format, lint and licences
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web && npm run build:rules
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo install --locked cargo-deny@0.22.3
+      - run: cargo deny --workspace --locked check

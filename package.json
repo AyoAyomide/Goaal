@@ -65,6 +65,8 @@
     "build:web": "node scripts/build-llms.ts && vite build --config packages/app/vite.config.ts",
     "build:node": "rm -rf build && tsc -p tsconfig.build.json",
     "build:binary": "npm run build:web && node scripts/build-binary.ts",
+    "build:rules": "node scripts/build-rules.ts",
+    "build:rust": "npm run build:web && npm run build:rules && cargo build --release --locked",
     "build:mcpb": "node scripts/build-mcpb.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p packages/app/tsconfig.json",
     "test": "playwright test -c packages/app/playwright.config.ts",
