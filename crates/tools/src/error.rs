@@ -1,10 +1,10 @@
-//! What went wrong in a tool, ready to show to the agent or person who called it.
 use std::fmt;
 
 use goaal_rules::RuleError;
 
 use crate::InputError;
 
+/// Why a tool did not do what was asked, in words for the agent or the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolError {
     pub message: String,
@@ -17,8 +17,8 @@ impl ToolError {
 }
 
 impl fmt::Display for ToolError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.message)
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(&self.message)
     }
 }
 
@@ -38,6 +38,6 @@ impl From<InputError> for ToolError {
 
 impl From<RuleError> for ToolError {
     fn from(error: RuleError) -> Self {
-        Self::new(error.to_string())
+        Self::new(error.0)
     }
 }
