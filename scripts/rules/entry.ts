@@ -13,6 +13,7 @@ import * as taskPeople from '../../packages/core/src/shared/task-people.ts';
 import * as taskRules from '../../packages/core/src/shared/task-rules.ts';
 import * as taskState from '../../packages/core/src/shared/task-state.ts';
 import * as templates from '../../packages/core/src/shared/templates.ts';
+import type { GoalNode } from '../../packages/core/src/shared/types.ts';
 
 // The parts of tasks that crates/store does not check itself.
 type Details = Parameters<typeof taskPeople.validPeople>[0] & Parameters<typeof taskState.validReview>[0] & { rules?: unknown; attachments?: unknown };
@@ -24,8 +25,19 @@ const limits = () => ({ notes: taskNotes.MAX_NOTES_LENGTH, goalBytes: attachment
 // Dates that people type, such as "5 May 2026" or a time without a zone. crates/base reads plain ISO dates itself.
 const parseDate = (text: string): number | null => { const time = Date.parse(text); return Number.isFinite(time) ? time : null; };
 
+// The state of every task in a goal, by ID.
+const statesById = (root: GoalNode): Record<string, string> => Object.fromEntries(taskState.taskStates(root));
+// Calls a rule that takes a goal and one of its tasks: rule(root, task, ...more). Sent apart, the task
+// would be a copy, and a change to it would be lost.
+function onTask(name: string, root: GoalNode, nodeId: string, ...more: unknown[]): unknown {
+  const find = (node: GoalNode): GoalNode | undefined => node.id === nodeId ? node : (node.children ?? []).map(find).find(Boolean);
+  const node = find(root);
+  if (!node) throw new Error(`Task not found: ${nodeId}`);
+  return (rules[name] as (...args: unknown[]) => unknown)(root, node, ...more);
+}
+
 const rules: Record<string, unknown> = {
-  validDetails, limits, parseDate,
+  validDetails, limits, parseDate, statesById, onTask,
   ...agentIdentity, ...attachments, ...contentNotice, ...memberProfile, ...merge, ...search, ...shortIds,
   ...taskLinks, ...taskNotes, ...taskPeople, ...taskRules, ...taskState, ...templates,
 };

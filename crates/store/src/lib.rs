@@ -5,24 +5,38 @@
 //! Everything here waits for the disk, and for other Goaal processes. Keep it off a thread that
 //! must answer at once.
 mod attachments;
+mod chat_files;
+pub mod chat_history;
+pub mod chat_on_call;
+mod chat_repository;
+pub mod chat_schema;
+pub mod chat_shared;
+mod chat_tables;
+pub mod chat_team;
 mod database;
 mod error;
 mod files;
 mod goal_store;
 mod goal_tables;
 mod history;
+pub mod identity;
+mod input;
 mod layout_move;
 mod lock;
 mod tables;
+pub mod task_work;
 mod tree;
 mod version_tables;
 mod workspace;
 
 pub use attachments::AttachmentStore;
+pub use chat_repository::{Chats, FIND_TASK_HINT, PlacedThread, with_task_hint};
+pub use chat_tables::{ChatChanges, ChatPlace, ChatTables, FoundMessage, GoalChats, GoalPage, MessagePage};
 pub use database::{Access, Database};
 pub use error::{Error, Result};
 pub use files::{exists, make_folder, modified, private_file, touch, write_atomic};
 pub use goal_tables::{GoalEntry, GoalIndex};
+pub use input::{InputError, check, is_timestamp, read_date, without_extras};
 pub use lock::{Lock, LockOptions};
 pub use tables::Tables;
 pub use tree::{children, each_node, find_node, find_node_mut, tab, tab_mut, tabs, valid_workspace};
