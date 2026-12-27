@@ -7,10 +7,11 @@ import { AGENT_NAME_PATTERN, MEMBER_PREFIX, parseAgentId, parseMemberAuthor, PRO
 import { resolveNodeId } from '../shared/short-ids.ts';
 import { measure, usesReview } from '../shared/task-state.ts';
 import { personLabel } from '../shared/task-people.ts';
+import { rulesView } from '../shared/task-rules.ts';
 import { checklistStats } from '../shared/task-notes.ts';
 import type { GoalNode } from '../shared/types.ts';
 import { sharedGoals } from '../local/share-sync.ts';
-import { checkpointFields, contextSchema, hasChat, identifier, text } from '../models/chat-schema.ts';
+import { brokenRulesAccepted, checkpointFields, contextSchema, hasChat, identifier, ruleAnswersInput, text } from '../models/chat-schema.ts';
 import type { ChatThread, CheckpointInput } from '../models/chat-schema.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import { needsInput, ON_CALL_LIMITS, skillsInput, taskNeeds } from '../models/chat-team.ts';
@@ -44,8 +45,8 @@ const definition = <Shape extends z.ZodRawShape>(description: string, shape: Sha
 });
 
 export const WORK_TOOLS = {
-  get_task_work: definition('See the work on one task: who it is assigned to, who is working on it now, its status, last progress and next step. Works with or without a chat.', taskId, true),
-  claim_task: definition(`Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, the last progress and the next step. The claim ends by itself after ${CLAIM_SECONDS} seconds: call renew_claim about every 30 seconds. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.`, {
+  get_task_work: definition('See the work on one task: who it is assigned to, who is working on it now, its rules, status, last progress and next step. Works with or without a chat.', taskId, true),
+  claim_task: definition(`Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, the rules you must follow, the last progress and the next step. The claim ends by itself after ${CLAIM_SECONDS} seconds: call renew_claim about every 30 seconds. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.`, {
     ...taskId,
     providerHandle: z.string().regex(PROVIDER_PATTERN, 'Use lowercase letters, digits and dashes, such as claude.').describe('The AI provider you run on, in lowercase: claude, codex, gemini.'),
     agentName: z.string().regex(AGENT_NAME_PATTERN, 'Use up to 40 letters, digits, spaces, dots, dashes or underscores, such as max.').describe('Your own name, such as max. Use the name the user gave you.'),
@@ -61,7 +62,9 @@ export const WORK_TOOLS = {
     nextAgent: z.string().trim().regex(/^@?[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/, 'Use an agent name, such as max or @max.').optional()
       .describe(`Who should continue, such as max. Only they are offered it for the first ${ON_CALL_LIMITS.nextAgentWaitMinutes} minutes.`),
   }),
-  finish_task: definition('Finish the task and end your claim. In a goal with a review step it moves to Review for your user; in other goals it is completed. Tick its checkboxes and complete its subtasks first. Every acceptance criterion of its chat, if it has one, needs a passed check with that exact name.', { ...claim, ...progress }),
+  finish_task: definition('Finish the task and end your claim. In a goal with a review step it moves to Review for your user; in other goals it is completed. Tick its checkboxes and complete its subtasks first. Every acceptance criterion of its chat, if it has one, needs a passed check with that exact name. If the task has rules, answer every one in rules; it is refused otherwise.', {
+    ...claim, ...progress, rules: ruleAnswersInput.optional(), brokenRulesAccepted,
+  }),
   set_work_status: definition('Pause, cancel or reopen work because the user asked. This ends any claim. paused: stop for now. cancelled: stop for good. ready: unpause, unblock or reopen it, so an agent can claim it again. Also use ready to record that your user agrees to work another member of a shared goal asked for.', {
     ...taskId, status: z.enum(['ready', 'paused', 'cancelled']), userId: identifier.default('user').describe('ID of the user who asked.'), reason: text.describe("Why, in the user's words."),
   }, false, true),
@@ -113,6 +116,7 @@ function workView(repository: ChatRepository, task: FoundTask, thread: ChatThrea
   const view = thread && hasChat(thread) ? statusView(thread, shared) : null;
   return {
     task: { taskId: node.id, shortId: node.shortId ?? null, goalId, title: node.title, state: measure(node, usesReview(root)).state },
+    ...rulesView(root, node.id),
     assignedTo: node.assignee ? personLabel(node.assignee) : null,
     workingNow: active,
     status: view?.status ?? thread?.status ?? 'not_started',

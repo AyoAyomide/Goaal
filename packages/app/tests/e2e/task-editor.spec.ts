@@ -66,9 +66,12 @@ test('the task window edits the title and shows notes rendered, with checkboxes 
 
   // The arrow keys move between the tabs.
   await details.getByRole('tab', { name: 'Notes' }).press('ArrowRight');
+  await expect(details.getByRole('tab', { name: 'Rules' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
   await expect(details.getByRole('tab', { name: 'Attachments' })).toBeFocused();
   await expect(details.getByText('Scripts, images, and Markdown')).toBeVisible();
   await expect(field).toHaveCount(0);
+  await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');
   await expect(preview).toBeVisible();
 });

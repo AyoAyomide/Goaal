@@ -134,6 +134,12 @@ function eachPerson(tree: GoalNode, change: (ref: string) => string | null): voi
     }
     tree.workers = [...workers.values()];
   }
+  if (tree.rules) {
+    tree.rules = tree.rules.flatMap(rule => {
+      const by = change(rule.by);
+      return by ? [{ ...rule, by }] : [];
+    });
+  }
   for (const child of tree.children || []) eachPerson(child, change);
 }
 

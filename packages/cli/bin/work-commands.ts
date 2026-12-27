@@ -5,7 +5,8 @@ import type { WorkToolName } from '../../core/src/tools/work-tools.ts';
 import type { Command } from 'commander';
 
 interface ClaimOptions { agent: string; claim: string }
-interface ProgressOptions extends ClaimOptions {
+export interface AnswerOptions { followed?: string[]; broken?: string[]; brokenAccepted?: boolean }
+interface ProgressOptions extends ClaimOptions, AnswerOptions {
   summary: string; next?: string; done: string[]; check: string[]; read?: string; file?: string;
   blocked?: string[]; needs?: string[]; to?: string;
 }
@@ -19,6 +20,22 @@ function passed(value: string) {
   if (at < 1 || !value.slice(at + 1).trim()) throw new Error('Write a check as "name=evidence", such as "Tests pass=npm test: 40 passed".');
   return { name: value.slice(0, at).trim(), command: null, result: 'passed', evidence: value.slice(at + 1).trim() };
 }
+
+// "rule_1a2b=Pushed to dev only": the rule's ID, then the proof or the reason.
+const answer = (followed: boolean) => (value: string) => {
+  const at = value.indexOf('=');
+  if (at < 1 || !value.slice(at + 1).trim()) throw new Error('Answer a rule as "ruleId=text", such as "rule_1a2b=Pushed to dev only".');
+  return { ruleId: value.slice(0, at).trim(), followed, note: value.slice(at + 1).trim() };
+};
+
+export const withAnswers = (command: Command) => command
+  .option('--followed <ruleId=proof>', 'A rule you followed, with your proof; repeat for each', collect)
+  .option('--broken <ruleId=reason>', 'A rule you did not follow, with the reason; repeat for each', collect)
+  .option('--broken-accepted', 'Goals without a review step: your user accepted the broken rules');
+export const answers = ({ followed, broken, brokenAccepted }: AnswerOptions) => ({
+  ...(followed || broken ? { rules: [...(followed ?? []).map(answer(true)), ...(broken ?? []).map(answer(false))] } : {}),
+  ...(brokenAccepted ? { brokenRulesAccepted: true } : {}),
+});
 
 // The task commands an agent uses while it works: goaal task start, progress, handoff, finish.
 export function registerWorkCommands(program: Command, task: Command) {
@@ -53,6 +70,9 @@ export function registerWorkCommands(program: Command, task: Command) {
       .option('--read <messageId>', 'The last message you have read in the task’s chat')
       .option('--file <path>', 'JSON file with more fields, such as decisions, checks, artifacts or context');
     if (command !== 'finish') item.requiredOption('--next <text>', 'The exact next step');
+    if (command === 'finish') {
+      withAnswers(item);
+    }
     if (command === 'handoff') {
       item.option('--blocked <reason>', 'What must be fixed first; repeat for more', collect)
         .option('--needs <skills>', 'Skills the next step needs, comma-separated', list).option('--to <name>', 'Agent who should continue, such as @max');
@@ -63,6 +83,7 @@ export function registerWorkCommands(program: Command, task: Command) {
       ...(options.done ? { completedSteps: options.done } : {}), ...(options.check ? { checks: options.check.map(passed) } : {}),
       ...(options.read ? { readMessageId: options.read } : {}), ...(options.next ? { nextStep: options.next } : {}),
       ...(options.blocked ? { status: 'blocked', blockers: options.blocked } : {}), ...(options.needs ? { needs: options.needs } : {}), ...(options.to ? { nextAgent: options.to } : {}),
+      ...answers(options),
     }));
   }
   for (const [command, status, description] of [

@@ -17,6 +17,11 @@ export const checkpointFields = {
   artifacts: z.array(artifact),
   pendingOperations: z.array(z.object({ id: identifier, action: text, state: z.enum(['planned', 'started', 'confirmed', 'unknown']), evidence: text.nullable() }).strict()),
 };
+// How a finishing agent answers the rules of its task.
+export const ruleAnswersInput = z.array(z.object({
+  ruleId: identifier, followed: z.boolean(), note: text.max(2000).describe('Your proof if you followed it, or the reason if you did not.'),
+}).strict()).max(500).describe('Your answer to every rule of the task. Needed when it has rules.');
+export const brokenRulesAccepted = z.boolean().optional().describe('Only for goals without a review step: true after your user accepted that a rule was not followed.');
 export const checkpointInput = z.object({ ...checkpointFields, updatedAt: timestamp.optional() }).strict();
 export const messageSchema = z.object({
   id: identifier, clientRequestId: identifier, sequence: z.number().int().positive(),
@@ -30,7 +35,10 @@ const threadFields = {
   request: z.object({ messageId: identifier.nullable(), objective: text, acceptanceCriteria: strings, constraints: strings }).strict(),
   context: contextSchema,
   lease: z.object({ id: identifier, agentId: identifier, heartbeatAt: timestamp, expiresAt: timestamp }).strict().nullable(),
-  checkpoint: z.object({ ...checkpointFields, throughMessageId: identifier.nullable(), updatedAt: timestamp }).strict(),
+  checkpoint: z.object({ ...checkpointFields, throughMessageId: identifier.nullable(), updatedAt: timestamp,
+    // Once finished: the answer to each rule of the task (shared/task-rules.ts).
+    rules: z.array(z.object({ ruleId: identifier, text, followed: z.boolean(), note: text }).strict()).optional(),
+  }).strict(),
 };
 
 // The work on one task: who does it, and how far it is. `revision` counts changes to its state, not

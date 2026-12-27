@@ -13,6 +13,10 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - **Agents work on the task itself.** An agent can start, hand off and finish a task that has no chat, with
   `claim_task`, `save_progress`, `hand_off_task` and `finish_task`, or `goaal task start`, `progress`, `handoff`
   and `finish`. The older chat tools still work and share the same claim.
+- **Rules.** Write what agents must follow on a goal or task, such as "Don't push to main", in the **Rules** tab of its card.
+  Agents can also write them for you while you plan together. They get the rules when they start and each time they save progress,
+  and must answer every rule before they finish. If one was not followed, you see it in Review, or the agent asks you first.
+  Rules from other members or imported files count only after you agree.
 - **See who is working.** A task's card says when an agent is working on it, stopped, or is blocked.
 - **Search chats.** The chat has a search field, agents can use `goaal_chat_search`, and the CLI has `goaal chat search`.
 - **Worked on by.** Each task shows which agents and people worked on it. Agents are added when

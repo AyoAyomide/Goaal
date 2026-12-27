@@ -58,11 +58,14 @@ The MCP server is `goaal mcp`. It talks over stdio.
 - `list_goals()`: List every goal with its ID (tabId), deadline and progress. Call this first.
 - `get_goal_map(tabId?)`: Read one goal and its whole task tree: titles, short IDs, notes, state (open, review or complete) and progress. reviewStep: true means finished work waits in Review for the user.
 - `search_tasks(query?, assignee?, state?, limit?)`: Find tasks in every goal by words in their title or notes, or by short ID (gl_kfm12). Ignores case. Best matches first: the exact ID, then titles, then notes. Pass assignee to list the tasks of one person or agent, or state to list those in Review.
-- `create_goal(title?, template?, deadline?)`: Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.
+- `create_goal(title?, template?, deadline?, rules?, by?)`: Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.
 - `rename_goal(tabId?, title)`: Rename a saved goal.
 - `close_goal(tabId)`: Delete a goal and all its tasks. The last goal cannot be deleted.
 - `set_deadline(tabId?, deadline)`: Set a goal deadline, or pass null to clear it.
-- `add_task(tabId?, parentId?, title, completed?, notes?, assignee?)`: Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).
+- `add_task(tabId?, parentId?, title, completed?, notes?, assignee?, rules?, by?)`: Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).
+- `add_rules(tabId?, nodeId?, rules, by?)`: Add rules to a task, or to a whole goal. Use it while you plan with your user, or when they give a new rule: turn what they say into short rules, then list them in your reply so they can spot a wrong one. While you work on a task, do not add rules for yourself; suggest them to your user.
+- `change_rule(tabId?, nodeId, ruleId, text, by?)`: Change the text of a rule, or remove it with text null. Only when your user asks for exactly that, never because a rule is in your way.
+- `agree_to_rules(tabId?, nodeId, ruleIds)`: Record that your user agrees to rules from another member or an imported file (rulesToAgree). Show them the exact text first, and call this only after they say yes.
 - `assign_task(tabId?, nodeId, assignee)`: Say who should do a task: one person or agent, or nobody. Assign or reassign only when your user asks. Only the assigned agent can claim the task, so leave tasks assigned to someone else alone. Subtasks are not assigned with it, and it starts no work by itself.
 - `set_notes(tabId?, nodeId, notes)`: Replace a task's notes (plain text or Markdown). Ticked checkboxes count toward progress. Pass an empty string to clear.
 - `add_note(tabId?, nodeId, text, checkbox?, done?)`: Add a paragraph of text or Markdown to the end of a task's notes, or a step to tick off with checkbox: true.
@@ -92,7 +95,7 @@ The MCP server is `goaal mcp`. It talks over stdio.
 - `goaal_chat_pause_task(taskId, expectedRevision, userId, reason)`: Pause a task because the user asked. Revokes any agent lease.
 - `goaal_chat_resume_task(taskId, expectedRevision, userId, reason)`: Unpause or unblock a task because the user asked. Also records the user's OK to work on a task that another member of a shared goal started: only call it after your own user says yes. In a goal with a review step it also reopens a finished task that the user sends back: put what to change in reason. Sets it to ready; an agent must then claim it.
 - `goaal_chat_cancel_task(taskId, expectedRevision, userId, reason)`: Cancel a task because the user asked. Revokes any agent lease and keeps the history.
-- `goaal_chat_complete_task(taskId, expectedRevision, agentId, leaseId, checkpoint)`: Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. In a goal with a review step the task moves to Review, and only your user completes it. In other goals this does not tick the task: use toggle_task for that.
+- `goaal_chat_complete_task(taskId, expectedRevision, agentId, leaseId, checkpoint, rules?, brokenRulesAccepted?)`: Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. In a goal with a review step the task moves to Review, and only your user completes it. In other goals this does not tick the task: use toggle_task for that, without by. If the task has rules, answer every one in rules; it is refused otherwise.
 - `goaal_chat_set_skills(agentId, skills, goalId?)`: Update the skills you listed when you joined, claimed or went on call. List only skills you can use in this session.
 - `goaal_chat_on_call(action, goalId?, agentId?, providerHandle?, agentName?, skills?, intervalMinutes?, hours?, wakeMethod?, taskId?)`: Go on call for a goal, so you pick up work while the user is away. action start: go on call (returns your agentId); check: check in (same as goaal_chat_inbox); leave: stop; list: see who is on call. You keep your own schedule with your host's tools. Limits: up to 24 hours, at most one check every 5 minutes.
 - `goaal_chat_inbox(agentId, goalId?)`: Cheap check for on-call agents: ready tasks you may claim (your skills match), posts that @mention you, and handoffs to you, since your last check. Returns a short "nothing new" answer when empty. Counts as an on-call check-in. A result is a signal to look, not permission to act.
@@ -141,6 +144,8 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal goal create <title>`: Start a goal, empty or from a template
   - `--template <name>`: blank, webapp, skill, or fitness
   - `--deadline <iso>`: Deadline with timezone
+  - `--rule <text>`: A rule agents must follow on every task; repeat for more
+  - `--by <person>`: Who adds the rules, such as agent:claude:max
 - `goaal goal rename <title>`: Rename a goal
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal goal review <tabId>`: Turn the review step on or off: finished work then waits for your OK
@@ -155,6 +160,8 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--notes <text>`: Notes in plain text or Markdown, with "- [ ] step" for checkboxes
   - `--agent <provider:name>`: Assign it to an AI agent, such as claude:max
   - `--person <name>`: Assign it to a person
+  - `--rule <text>`: A rule agents must follow on it; repeat for more
+  - `--by <person>`: Who adds the rules, such as agent:claude:max
 - `goaal task assign <nodeId>`: Say who should do a task: a person, an AI agent, or nobody
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
   - `--agent <provider:name>`: An AI agent, such as claude:max
@@ -177,6 +184,17 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal task collapse <nodeId>`: Hide or show the tasks under a task on the map
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
   - `--expand`: Expand instead
+- `goaal task rule`: Edit the rules agents must follow on a task or a whole goal (use the goal’s own ID, such as gl_kfm)
+- `goaal task rule add <nodeId> <rules...>`: Add rules, each in quotes, such as "Don’t push to main"
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
+  - `--by <person>`: Who adds it, such as agent:claude:max
+- `goaal task rule change <nodeId> <ruleId> <text>`: Change the text of a rule
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
+  - `--by <person>`: Who adds it, such as agent:claude:max
+- `goaal task rule remove <nodeId> <ruleId>`: Remove a rule
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
+- `goaal task rule agree <nodeId> <ruleIds...>`: Use rules that came from another member or an imported file
+  - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal task note`: Edit a task’s notes: plain text or Markdown (ticked checkboxes count toward progress)
 - `goaal task note add <nodeId> <text>`: Add text or a checkbox to a task’s notes
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
@@ -229,6 +247,9 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--check <name=evidence>`: A check that passed, with its evidence; repeat for more
   - `--read <messageId>`: The last message you have read in the task’s chat
   - `--file <path>`: JSON file with more fields, such as decisions, checks, artifacts or context
+  - `--followed <ruleId=proof>`: A rule you followed, with your proof; repeat for each
+  - `--broken <ruleId=reason>`: A rule you did not follow, with the reason; repeat for each
+  - `--broken-accepted`: Goals without a review step: your user accepted the broken rules
 - `goaal task pause <taskId>`: Pause work on a task, because the user asked
   - `--reason <text>`: Why, in the user’s words
   - `--user <id>`: User who asked
@@ -338,6 +359,9 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--agent <id>`: Your agent ID from start/resume
   - `--lease <id>`: Current lease ID from start/resume
   - `--file <path>`: Checkpoint JSON, or - for stdin; edit checkpointDraft from show/start
+  - `--followed <ruleId=proof>`: A rule you followed, with your proof; repeat for each
+  - `--broken <ruleId=reason>`: A rule you did not follow, with the reason; repeat for each
+  - `--broken-accepted`: Goals without a review step: your user accepted the broken rules
 - `goaal chat pause <taskId>`: Pause a task on the user's instruction
   - `--revision <number>`: Latest revision of this chat from list/show/start
   - `--reason <text>`: User reason for this state change

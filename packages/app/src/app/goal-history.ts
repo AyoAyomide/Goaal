@@ -22,6 +22,8 @@ interface Row {
     position: number;
 }
 
+const ruleList = (node: { rules?: { text: string }[] }): string => (node.rules ?? []).map(rule => rule.text).join('\n');
+
 export function treeRows(tree: GoalNode): Row[] {
     const rows: Row[] = [];
     function visit(node: GoalNode, depth: number, position: number, parent?: GoalNode): void {
@@ -79,6 +81,7 @@ export function goalChanges(current: GoalNode, earlier: GoalNode): GoalChange[] 
         if (now !== then) details.push({ label: 'Status', before: STATE_LABELS[now], after: STATE_LABELS[then] });
         if (usesReview(a) !== usesReview(b)) details.push({ label: 'Allow Review', before: usesReview(a) ? 'On' : 'Off', after: usesReview(b) ? 'On' : 'Off' });
         if (a.assignee !== b.assignee) details.push({ label: 'Assigned to', before: a.assignee ? personLabel(a.assignee) : 'Nobody', after: b.assignee ? personLabel(b.assignee) : 'Nobody' });
+        if (ruleList(a) !== ruleList(b)) details.push({ label: 'Rules', before: ruleList(a) || 'None', after: ruleList(b) || 'None' });
         if ((a.deadline ?? null) !== (b.deadline ?? null)) details.push({ label: 'Deadline', before: a.deadline || 'None', after: b.deadline || 'None' });
         if (!same(a.attachments ?? [], b.attachments ?? [])) details.push({ label: 'Files', before: files(a), after: files(b) });
         if (!!a.collapsed !== !!b.collapsed) details.push({ label: 'Branch', before: a.collapsed ? 'Closed' : 'Open', after: b.collapsed ? 'Closed' : 'Open' });

@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { createChatRepository } from '../../core/src/models/chat-repository.ts';
 import { callChatTool } from '../../core/src/tools/chat-tools.ts';
 import type { Command } from 'commander';
+import { answers, withAnswers } from './work-commands.ts';
+import type { AnswerOptions } from './work-commands.ts';
 
 interface RevisionOptions { revision: number }
 interface OwnerOptions extends RevisionOptions { agent: string; lease: string }
@@ -110,14 +112,16 @@ export function registerChatCommands(program: Command) {
   ]) {
     const item = withOwner(chat.command(`${command} <taskId>`).description(description))
       .requiredOption('--file <path>', 'Checkpoint JSON, or - for stdin; edit checkpointDraft from show/start');
-    if (command !== 'complete') item.option('--context <file>', 'Updated project context JSON');
+    if (command === 'complete') withAnswers(item);
+    else item.option('--context <file>', 'Updated project context JSON');
     if (command === 'handoff') {
       item.option('--blocked', 'Wait for a blocker to be resolved before another agent starts')
         .option('--needs <skills>', 'Skills the next step needs, comma-separated, such as vision,code', list)
         .option('--next <name>', 'Agent who should take the next step, such as @max');
     }
-    item.action(async (taskId: string, options: OwnerOptions & { file: string; context?: string; blocked?: boolean; needs?: string[]; next?: string }) => run(operation, {
+    item.action(async (taskId: string, options: OwnerOptions & AnswerOptions & { file: string; context?: string; blocked?: boolean; needs?: string[]; next?: string }) => run(operation, {
       ...ownership(taskId, options), checkpoint: await jsonFile(options.file),
+      ...answers(options),
       ...(command === 'handoff' ? { status: options.blocked ? 'blocked' : 'ready', needs: options.needs, nextAgent: options.next } : {}),
       ...(options.context ? { context: await jsonFile(options.context) } : {}),
     }));

@@ -14,6 +14,7 @@ import type { createWorkspaceRepository } from '../models/workspace-repository.t
 import { adoptIds, assignShortIds, cleanWireIds, rememberIds } from '../shared/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
 import { cleanWirePeople, peopleFromWire, peopleToWire } from '../shared/task-people.ts';
+import { checkArrivedRules, cleanWireRules } from '../shared/task-rules.ts';
 import type { GoalNode, Workspace } from '../shared/types.ts';
 import type { EncryptedPayload } from './share-crypto.ts';
 import { createSettings } from './settings.ts';
@@ -167,7 +168,7 @@ const wasRemoved = (reply: RelayReply): boolean => reply.status === 403 && typeo
 
 // What is worked out on each computer. cleanWireIds() checks the parts of an ID that do travel.
 function strip<T>(tree: T): T {
-  return JSON.parse(JSON.stringify(tree), (key, value) => key === 'shortId' || key === 'localId' || key === 'sharedIds' || key.startsWith('_') ? undefined : value);
+  return JSON.parse(JSON.stringify(tree), (key, value) => key === 'shortId' || key === 'localId' || key === 'sharedIds' || key === 'agreed' || key === 'unconfirmed' || key.startsWith('_') ? undefined : value);
 }
 
 // Keep the wire format compatible with older clients.
@@ -175,6 +176,7 @@ const outgoing = (tree: GoalNode, workspace: Workspace, me: string): GoalNode =>
 
 function localize(tree: GoalNode, workspace: Workspace, entry: ShareEntry, before?: GoalNode): void {
   peopleFromWire(tree, entry.memberId, entry.pastIds);
+  checkArrivedRules(tree, before);
   tree.sharedIds = true;
   assignShortIds(workspace);
   if (before) rememberIds(tree, before);
@@ -360,6 +362,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
     const shared = isObject(value) ? value : undefined;
     const tree = strip(shared?.tree);
     cleanWirePeople(tree);
+    cleanWireRules(tree);
     const workspace: unknown = { tabs: [{ id: 'shared', tree }] };
     if (shared?.format !== 'goaal-shared-goal' || !validWorkspace(workspace)) throw new Error('The shared goal from the relay is not valid.');
     cleanWireIds(workspace.tabs[0].tree);

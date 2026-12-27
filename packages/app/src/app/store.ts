@@ -826,6 +826,15 @@ export function assignNode(nodeId: string, assignee: string | null): void {
     saveWorkspace();
 }
 
+// Rules that agents must follow on a task and on everything under it. Text typed here is the user's own.
+export function editRules(nodeId: string, change: (node: AppNode) => void): void {
+    const node = findNode(nodeId)?.node;
+    if (!node) return;
+    try { change(node); }
+    catch (error) { showToast((error as Error).message); return; }
+    saveWorkspace();
+}
+
 // `by` is noted as the one who did it, unless the task already says who worked on it or was waiting
 // for approval: ticking off an agent's work is not doing it.
 export function toggleNodeCompletion(nodeId: string, by: string | null = null): void {

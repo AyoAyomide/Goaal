@@ -31,6 +31,26 @@ export interface TaskWorker {
   doneAt?: string;
 }
 
+// Something agents must follow; see task-rules.ts.
+export interface TaskRule {
+  id: string;
+  text: string;
+  // Who added it, as task-people.ts writes it. person:user is the user of this computer.
+  by: string;
+  // Kept on this computer only. The text that the user here agreed to.
+  agreed?: string;
+  // Kept on this computer only. It says it is from here, but came from a file or another member.
+  unconfirmed?: boolean;
+}
+
+// What an agent said about a rule when it finished: its proof, or why it did not follow it.
+export interface RuleAnswer {
+  ruleId: string;
+  text: string;
+  followed: boolean;
+  note: string;
+}
+
 // One goal or task. The goal is the root of its tab's tree.
 export interface GoalNode {
   id: string;
@@ -44,6 +64,8 @@ export interface GoalNode {
   // Who should do it, and who did; see task-people.ts for how a person or agent is written.
   assignee?: string;
   workers?: TaskWorker[];
+  // Also count for everything under it.
+  rules?: TaskRule[];
   // Used only while the goal's review step is on; see task-state.ts.
   review?: 'waiting' | 'sent-back';
   // Set on a goal root: finished tasks can wait in Review for the user's approval.
@@ -167,6 +189,8 @@ export interface TaskWorkState {
   status: ChatHistoryThread['status'];
   agent: string | null;
   active: boolean;
+  // Set once it is finished: how its agent answered the rules.
+  rules?: RuleAnswer[];
 }
 
 // The chats of one goal, newest first. `revision` changes whenever any of them does.

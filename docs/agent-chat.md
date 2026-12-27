@@ -89,6 +89,31 @@ or with `goaal task assign gl_kfm12 --agent claude:max` (`--person "Sam"`, `--cl
 Each task also shows who worked on it. Claiming or finishing a task adds the agent.
 Ticking a task in the app adds you, if you set a name and nobody else is listed.
 
+## Rules
+
+Rules are what agents must follow, such as "Don't push to main" or "Run the tests first".
+Open a card's **Rules** tab to add one. A rule on a goal counts for all its tasks, and a rule on a task for its subtasks.
+
+You don't have to write them yourself. While you plan with an agent, it turns what you say into rules and lists them in its reply.
+
+| To do this | MCP tool | CLI |
+| --- | --- | --- |
+| Add rules | `add_rules`, or `rules` in `create_goal` and `add_task` | `goaal task rule add gl_kfm "Don't push to main"` |
+| Change or remove one | `change_rule` | `goaal task rule change`, `goaal task rule remove` |
+| Use rules from someone else | `agree_to_rules` | `goaal task rule agree gl_kfm rule_1a2b` |
+| Answer them at the end | `finish_task` with `rules` | `goaal task finish ... --followed "rule_1a2b=Used dev"` |
+
+- An agent gets the rules when it starts and each time it saves progress.
+- It can't finish until it has answered every rule: followed, with proof, or not followed, with the reason.
+- With Review on, the card says **Rule not followed** and you decide. With Review off, the agent must ask you first.
+- Agents change or remove a rule only when you ask.
+- In a shared goal, another member's rules count for your agents only after you agree. If the text changes, you are asked again.
+  Any member can edit or remove a shared rule, as with tasks. If someone edits yours, it waits for your yes.
+- Rules in an imported file also wait for your yes.
+
+Goaal reminds and checks, but can't stop an agent from breaking a rule outside Goaal, and an answer is the agent's own word.
+For something critical, also use a hard limit, such as branch protection on GitHub.
+
 ## Review
 
 Review is optional and off by default. Turn it on for one goal with **Allow Review** in

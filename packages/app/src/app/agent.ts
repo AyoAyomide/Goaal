@@ -7,6 +7,7 @@ import { relinkCopies } from '../../../core/src/shared/task-links.ts';
 import { isShortId, resolveIdArgs, resolveTabId } from '../../../core/src/shared/short-ids.ts';
 import { editNotes, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../../../core/src/shared/task-notes.ts';
 import { PERSON_FORMAT, personLabel, readPerson, recordWorker } from '../../../core/src/shared/task-people.ts';
+import { ruleApplies, ruleAuthor } from '../../../core/src/shared/task-rules.ts';
 import { markSubtree, reviewAfterEdit, setReviewStep, setTaskState, STATE_LABELS, TASK_STATES, usesReview, workLeft } from '../../../core/src/shared/task-state.ts';
 import type { TaskState } from '../../../core/src/shared/task-state.ts';
 import type { TaskWorker } from '../../../core/src/shared/types.ts';
@@ -72,6 +73,7 @@ interface TreeSummary {
     items?: NoteCheck[];
     assignee?: string;
     workers?: TaskWorker[];
+    rules?: { ruleId: string; text: string; addedBy: string }[];
     reviewStep?: boolean;
     state: TaskState;
     completed: boolean;
@@ -401,6 +403,7 @@ function serializeTreeSummary(node: AppNode): TreeSummary {
         ...(node.notes ? { notes: node.notes, items: noteChecks(node.notes) } : {}),
         ...(node.assignee ? { assignee: node.assignee } : {}),
         ...(node.workers?.length ? { workers: node.workers } : {}),
+        ...(node.rules?.some(ruleApplies) ? { rules: node.rules.filter(ruleApplies).map(rule => ({ ruleId: rule.id, text: rule.text, addedBy: ruleAuthor(rule) })) } : {}),
         ...(node.reviewStep ? { reviewStep: true } : {}),
         state: node._state ?? 'open',
         completed: Boolean(node.completed),

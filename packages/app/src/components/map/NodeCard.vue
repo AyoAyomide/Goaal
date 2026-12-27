@@ -11,7 +11,7 @@ import {
 } from '../../app/store.ts';
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
 import { me } from '../../app/people.ts';
-import { workLabel } from '../../app/task-work.ts';
+import { brokenRules, workLabel } from '../../app/task-work.ts';
 import { personLabel } from '../../../../core/src/shared/task-people.ts';
 import PersonAvatar from './PersonAvatar.vue';
 import { checklistStats } from '../../../../core/src/shared/task-notes.ts';
@@ -30,8 +30,8 @@ const theme = computed(() => getDepthTheme(depth.value));
 const pct = computed(() => node.value?._progress ?? 0);
 // Only in a goal whose review step is on: the check button then approves the task.
 const inReview = computed(() => node.value?._state === 'review');
-// What agents are doing with it, only while it is open.
-const work = computed(() => node.value?._state === 'open' ? workLabel(props.nodeId) : null);
+// What agents are doing with it while it is open; in Review, whether a rule was not followed.
+const work = computed(() => node.value?._state === 'open' ? workLabel(props.nodeId) : node.value?._state === 'review' ? brokenRules(props.nodeId) : null);
 const shortId = computed(() => node.value?.shortId ?? '');
 // Names the task in button labels, so a screen reader can tell the cards apart.
 const taskLabel = computed(() => shortId.value || 'this task');

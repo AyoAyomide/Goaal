@@ -6,6 +6,7 @@
 import { MAX_NOTES_LENGTH } from '../../../core/src/shared/task-notes.ts';
 import type { NoteCheck } from '../../../core/src/shared/task-notes.ts';
 import { keptWorkers, parsePerson, personLabel, validPeople } from '../../../core/src/shared/task-people.ts';
+import { importedRules, ruleApplies, validRules } from '../../../core/src/shared/task-rules.ts';
 import { STATE_LABELS, measure, settleMark, usesReview, validReview } from '../../../core/src/shared/task-state.ts';
 import type { TaskState } from '../../../core/src/shared/task-state.ts';
 import { cloneAttachments } from '../../../core/src/shared/attachments.ts';
@@ -47,6 +48,7 @@ export interface CloneSource {
     title: string;
     notes?: string;
     assignee?: string;
+    rules?: unknown;
     workers?: GoalNode['workers'];
     attachments?: Attachment[];
     completed?: boolean;
@@ -109,6 +111,7 @@ export function cloneWithFreshIds(node: CloneSource): AppNode {
         ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments) } : {}),
         ...(parsePerson(node.assignee) ? { assignee: node.assignee } : {}),
         ...keptWorkers(node.workers),
+        ...importedRules(node.rules),
         completed: Boolean(node.completed),
         // An imported goal keeps its review step, so nothing waiting for approval is lost.
         ...(node.review && validReview(node) ? { review: node.review } : {}),
@@ -137,6 +140,7 @@ export function validateTreeIds(tab: AppTab): void {
     const walk = (node: AppNode, depth: number) => {
         if (!node || typeof node !== 'object' || depth > 100 || !isSafeId(node.id)) throw new Error('Backup contains an invalid task ID.');
         if (!validPeople(node)) throw new Error('Backup contains an invalid person on a task.');
+        if (!validRules(node)) throw new Error('Backup contains an invalid rule on a task.');
         if (!validReview(node)) throw new Error('Backup contains an invalid review state.');
         (Array.isArray(node.children) ? node.children : []).forEach(child => walk(child, depth + 1));
     };
@@ -286,6 +290,7 @@ export function describeNode(tab: AppTab, nodeId: string): string {
     if (parent) lines.push(`Parent: ${parent.title} (${parent.shortId})`);
     if (node.assignee) lines.push(`Assigned to: ${personLabel(node.assignee)}`);
     if (node.workers?.length) lines.push(`Worked on by: ${node.workers.map(worker => personLabel(worker.id)).join(', ')}`);
+    if (node.rules?.length) lines.push('Rules:', ...node.rules.map(rule => `  - ${rule.text}${ruleApplies(rule) ? '' : ' (not agreed yet)'}`));
     if (node.notes) {
         lines.push('Notes:');
         for (const line of node.notes.trimEnd().split('\n')) lines.push(line.trim() ? `  ${line}` : '');

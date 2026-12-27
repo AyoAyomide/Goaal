@@ -9,12 +9,15 @@ import { chatAgents, emptyTeam, missingSkills, onCallView, taskNeeds, teamRevisi
 import type { MessagePage } from './sqlite/chat-tables.ts';
 import type { WorkspaceRepository } from './workspace-repository.ts';
 
-// Who works on the goal's tasks, with or without a chat. Finished and cancelled work is left out.
+// Who works on the goal's tasks, with or without a chat. Finished work is only there when it
+// answered rules; cancelled work is left out.
 export async function goalWork(chats: ReturnType<typeof createChatRepository>, goalId: string): Promise<TaskWorkState[]> {
   const threads = await chats.readGoal(goalId);
   const shared = await chats.readGoalShared(goalId);
-  return threads.flatMap(thread => {
+  return threads.flatMap((thread): TaskWorkState[] => {
     const status = hasChat(thread) ? statusView(thread, shared).status : thread.status;
+    const { rules } = thread.checkpoint;
+    if (status === 'done' && rules?.length) return [{ taskId: thread.taskId, status, agent: null, active: false, rules }];
     if (status === 'done' || status === 'cancelled') return [];
     // Another member's agent has no claim here; its name is in the chat.
     if (status === 'in_progress' && !thread.lease) return [];

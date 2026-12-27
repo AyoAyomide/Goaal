@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { measure, setTaskState, settleReview, usesReview } from '../shared/task-state.ts';
 import type { TaskState } from '../shared/task-state.ts';
 import { agentSessionId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
+import { answerRules } from '../shared/task-rules.ts';
+import type { AnswerInput } from '../shared/task-rules.ts';
 import { parsePerson, personLabel, personRef, recordWorker, samePerson } from '../shared/task-people.ts';
 import { hasChat, isTerminal } from './chat-schema.ts';
 import type { ChatContext, ChatMessage, ChatThread, CheckpointInput } from './chat-schema.ts';
@@ -14,7 +16,7 @@ import { agentSkills, rememberSkills, setTaskNeeds, splitSkills, taskNeeds } fro
 import type { Skill, Team } from './chat-team.ts';
 import { CLAIMED, RECOVERED, statusChangeId, statusView } from './chat-shared.ts';
 import type { SharedChats } from './chat-shared.ts';
-import type { GoalNode, Workspace } from '../shared/types.ts';
+import type { GoalNode, RuleAnswer, Workspace } from '../shared/types.ts';
 
 export const CLAIM_SECONDS = 120;
 
@@ -79,6 +81,7 @@ export async function saveTask(repository: ChatRepository, taskId: string, { wor
 export function reopen(thread: ChatThread, userId: string, reason: string, time: string): ChatMessage | undefined {
   thread.status = 'ready';
   thread.statusAt = time;
+  delete thread.checkpoint.rules;
   thread.checkpoint.nextStep = `The user sent this back: ${reason}`;
   return note(thread, { author: { kind: 'user', id: userId }, type: 'decision', body: `ready: ${reason}`, clientRequestId: statusChangeId() }, time);
 }
@@ -170,6 +173,9 @@ export interface WorkArgs {
   status?: 'ready' | 'blocked';
   needs?: Skill[];
   nextAgent?: string;
+  // Finishing only: the answers to the task's rules.
+  rules?: AnswerInput[];
+  brokenRulesAccepted?: boolean;
   // Finished or cancelled work may be opened again, also without a review step.
   reopens?: boolean;
 }
@@ -184,7 +190,7 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
   const time = new Date(now).toISOString();
   let message: ChatMessage | undefined;
   let agentId: string | undefined;
-if (action === 'claim') {
+  if (action === 'claim') {
     const task = findTask((await repository.workspace.read()).workspace, thread.taskId);
     const other = statusView(thread, shared);
     const current = claimStatus(repository, thread, task, other.open);
@@ -245,6 +251,13 @@ if (action === 'claim') {
     if (action === 'handoff' && args.status === 'blocked' && !checkpoint.blockers.length) throw new Error('A blocked handoff must explain its blockers.');
     if (action === 'handoff' && args.status === 'ready' && checkpoint.blockers.length) throw new Error('Resolve blockers or hand off with status blocked.');
     let ending = '';
+    let rules: RuleAnswer[] = [];
+    if (finishing) {
+      const task = findTask((await repository.workspace.read()).workspace, thread.taskId);
+      if (task.exists) rules = answerRules(task.root, task.node.id, args.rules, { reviewOn: usesReview(task.root), accepted: args.brokenRulesAccepted });
+      const broken = rules.filter(answer => !answer.followed);
+      if (broken.length) ending = `Rules not followed: ${broken.map(({ text, note }) => `"${text}" (${note})`).join('; ')}`.slice(0, 10000);
+    }
     if (action === 'handoff') {
       const needs = args.needs ? [...new Set(args.needs)] : taskNeeds(team, thread.taskId)?.needs ?? [];
       const next = args.nextAgent?.replace(/^@/, '') ?? null;
@@ -257,6 +270,7 @@ if (action === 'claim') {
       ending = [next ? `Next: @${next}.` : '', needs.length ? `Needs: ${needs.join(', ')}.` : ''].filter(Boolean).join(' ');
     }
     message = saveCheckpoint(thread, checkpoint, time, { kind: 'agent', id: args.agentId! }, finishing ? 'completion' : action === 'handoff' ? 'handoff' : 'progress', ending);
+    if (rules.length) thread.checkpoint.rules = rules;
     if (args.context) thread.context = { ...args.context, dataDirectory: repository.directory };
     if (finishing || action === 'handoff') {
       thread.status = finishing ? 'done' : args.status!;

@@ -3,11 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { STORED_CONTENT_NOTICE } from '../shared/content-notice.ts';
 import { resolveNodeId } from '../shared/short-ids.ts';
+import { rulesView } from '../shared/task-rules.ts';
 import { callGoalTool, FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
 import type { GoalToolResult } from './goal-tools.ts';
 import { AGENT_NAME_PATTERN, MEMBER_PREFIX, parseAgentId, parseMemberAuthor, PROVIDER_PATTERN } from '../shared/agent-identity.ts';
 import { fromRoot } from '../local/paths.ts';
-import { hasChat, identifier, text, statusSchema, contextSchema, checkpointInput } from '../models/chat-schema.ts';
+import { hasChat, identifier, text, statusSchema, contextSchema, checkpointInput, ruleAnswersInput, brokenRulesAccepted } from '../models/chat-schema.ts';
 import type { ChatMessage, ChatThread } from '../models/chat-schema.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import { addAgent, append, changeWork, claimStatus, CLAIM_SECONDS, findTask, finishWork, linkedTask, needsOk, reopen, requireJoined, requireOwner } from '../models/task-work.ts';
@@ -76,8 +77,8 @@ export const CHAT_TOOLS = {
   goaal_chat_pause_task: definition('Pause a task because the user asked. Revokes any agent lease.', user),
   goaal_chat_resume_task: definition('Unpause or unblock a task because the user asked. Also records the user\'s OK to work on a task that another member of a shared goal started: only call it after your own user says yes. In a goal with a review step it also reopens a finished task that the user sends back: put what to change in reason. Sets it to ready; an agent must then claim it.', user),
   goaal_chat_cancel_task: definition('Cancel a task because the user asked. Revokes any agent lease and keeps the history.', user, false, true),
-  goaal_chat_complete_task: definition('Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. In a goal with a review step the task moves to Review, and only your user completes it. In other goals this does not tick the task: use toggle_task for that.', {
-    ...owner, checkpoint: checkpointInput,
+  goaal_chat_complete_task: definition('Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. In a goal with a review step the task moves to Review, and only your user completes it. In other goals this does not tick the task: use toggle_task for that, without by. If the task has rules, answer every one in rules; it is refused otherwise.', {
+    ...owner, checkpoint: checkpointInput, rules: ruleAnswersInput.optional(), brokenRulesAccepted,
   }),
   goaal_chat_set_skills: definition('Update the skills you listed when you joined, claimed or went on call. List only skills you can use in this session.', {
     agentId, skills: skillsInput, goalId: goalId.optional().describe('Leave out to update every goal that knows you.'),
@@ -211,6 +212,7 @@ async function view(repository: ChatRepository, thread: ChatThread, team: Team, 
   const pending = pendingReplies(thread, agentId);
   const summary = {
     ...(agentId ? { agentId } : {}), revision: thread.revision, task: linkedTask(task, !posted),
+    ...(task.exists && !posted ? rulesView(task.root, task.node.id) : {}),
     ...claimStatus(repository, thread, task, statusView(thread, shared).open), shared: sharedView(thread, shared),
     latestMessageId, unreadCount: messages.length - firstUnread, pendingReplyCount: pending.length,
     needs: taskNeeds(team, taskId)?.needs ?? [], nextAgent: taskNeeds(team, taskId)?.nextAgent ?? null,

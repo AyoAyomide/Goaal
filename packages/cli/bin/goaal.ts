@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import { readFile } from 'node:fs/promises';
 import { createWorkspaceRepository } from '../../core/src/models/workspace-repository.ts';
 import { personLabel } from '../../core/src/shared/task-people.ts';
+import { RULE_USER } from '../../core/src/shared/task-rules.ts';
 import { callGoalTool } from '../../core/src/tools/goal-tools.ts';
 import { createChatRepository } from '../../core/src/models/chat-repository.ts';
 import { callGoalToolWithChats } from '../../core/src/tools/chat-tools.ts';
@@ -121,6 +122,7 @@ const run = async (name: string, args: Record<string, unknown> = {}) => {
   console.log(JSON.stringify(result, null, 2));
 };
 const withTab = (command: Command) => command.option('--tab <id>', 'Goal ID from list, or any task ID in it (gl_kfm12)');
+const collect = (value: string, previous: string[] = []) => [...previous, value];
 const completion = (options: CompletionOptions) => {
   if (options.done && options.undone) throw new Error('Use either --done or --undone.');
   return options.done ? true : options.undone ? false : undefined;
@@ -142,6 +144,7 @@ withTab(program.command('tree [tabId]').description('Print a goal’s task tree'
     const plain = (text: string) => text.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '');
     function print(node: GoalSummary, indent = '') {
       console.log(`${indent}${{ open: '[ ]', review: '[r]', complete: '[x]' }[node.state]} ${plain(node.title)} (${node.progress}%) [${node.shortId}]${node.assignee ? ` → ${plain(personLabel(node.assignee))}` : ''}`);
+      for (const item of node.rules ?? []) console.log(`${indent}    Rule: ${plain(item.text)} [${item.ruleId}]${item.needsAgreement ? ' (not agreed yet)' : ''}`);
       for (const line of node.notes?.split('\n') ?? []) console.log(line.trim() ? `${indent}    ${plain(line)}` : '');
       node.children.forEach(child => print(child, `${indent}  `));
     }
@@ -160,7 +163,8 @@ program.command('search [words...]').description('Find tasks in every goal by wo
 const goal = program.command('goal').description('Create, rename, or close goals, and turn on their review step');
 goal.command('create <title>').description('Start a goal, empty or from a template').option('--template <name>', 'blank, webapp, skill, or fitness', 'blank')
   .option('--deadline <iso>', 'Deadline with timezone')
-  .action((title: string, options: { template: string; deadline?: string }) => run('create_goal', { title, template: options.template, deadline: options.deadline }));
+  .option('--rule <text>', 'A rule agents must follow on every task; repeat for more', collect).option('--by <person>', 'Who adds the rules, such as agent:claude:max', RULE_USER)
+  .action((title: string, options: { template: string; deadline?: string; rule?: string[]; by: string }) => run('create_goal', { title, template: options.template, deadline: options.deadline, ...(options.rule ? { rules: options.rule, by: options.by } : {}) }));
 withTab(goal.command('rename <title>').description('Rename a goal')).action((title: string, options: TabOption) => run('rename_goal', { title, tabId: options.tab }));
 goal.command('review <tabId>').description('Turn the review step on or off: finished work then waits for your OK').option('--on', 'Turn it on').option('--off', 'Turn it off')
   .action((tabId: string, options: { on?: boolean; off?: boolean }) => {
@@ -173,7 +177,8 @@ const task = program.command('task').description('Manage tasks and milestones');
 withTab(task.command('add <title>').description('Add a task to a goal, or under another task')).option('--parent <id>', 'Parent task ID, such as gl_kfm12').option('--done', 'Create as completed')
   .option('--notes <text>', 'Notes in plain text or Markdown, with "- [ ] step" for checkboxes')
   .option('--agent <provider:name>', 'Assign it to an AI agent, such as claude:max').option('--person <name>', 'Assign it to a person')
-  .action((title: string, options: TabOption & PersonOptions & { parent?: string; done?: boolean; notes?: string }) => run('add_task', { title, tabId: options.tab, parentId: options.parent, completed: Boolean(options.done), notes: options.notes, assignee: personOption(options) }));
+  .option('--rule <text>', 'A rule agents must follow on it; repeat for more', collect).option('--by <person>', 'Who adds the rules, such as agent:claude:max', RULE_USER)
+  .action((title: string, options: TabOption & PersonOptions & { parent?: string; done?: boolean; notes?: string; rule?: string[]; by: string }) => run('add_task', { title, tabId: options.tab, parentId: options.parent, completed: Boolean(options.done), notes: options.notes, assignee: personOption(options), ...(options.rule ? { rules: options.rule, by: options.by } : {}) }));
 withTab(task.command('assign <nodeId>').description('Say who should do a task: a person, an AI agent, or nobody'))
   .option('--agent <provider:name>', 'An AI agent, such as claude:max').option('--person <name>', 'A person').option('--clear', 'Nobody')
   .action((nodeId: string, options: TabOption & PersonOptions & { clear?: boolean }) => {
@@ -195,6 +200,16 @@ withTab(task.command('review <nodeId>').description('Move a finished task to Rev
   });
 withTab(task.command('collapse <nodeId>').description('Hide or show the tasks under a task on the map')).option('--expand', 'Expand instead')
   .action((nodeId: string, options: TabOption & { expand?: boolean }) => run('set_collapsed', { nodeId, tabId: options.tab, collapsed: !options.expand }));
+const rule = task.command('rule').description('Edit the rules agents must follow on a task or a whole goal (use the goal’s own ID, such as gl_kfm)');
+const ruleBy = (command: Command) => withTab(command).option('--by <person>', 'Who adds it, such as agent:claude:max', RULE_USER);
+ruleBy(rule.command('add <nodeId> <rules...>').description('Add rules, each in quotes, such as "Don’t push to main"'))
+  .action((nodeId: string, rules: string[], options: TabOption & { by: string }) => run('add_rules', { nodeId, rules, by: options.by, tabId: options.tab }));
+ruleBy(rule.command('change <nodeId> <ruleId> <text>').description('Change the text of a rule'))
+  .action((nodeId: string, ruleId: string, text: string, options: TabOption & { by: string }) => run('change_rule', { nodeId, ruleId, text, by: options.by, tabId: options.tab }));
+withTab(rule.command('remove <nodeId> <ruleId>').description('Remove a rule'))
+  .action((nodeId: string, ruleId: string, options: TabOption) => run('change_rule', { nodeId, ruleId, text: null, tabId: options.tab }));
+withTab(rule.command('agree <nodeId> <ruleIds...>').description('Use rules that came from another member or an imported file'))
+  .action((nodeId: string, ruleIds: string[], options: TabOption) => run('agree_to_rules', { nodeId, ruleIds, tabId: options.tab }));
 const note = task.command('note').description('Edit a task’s notes: plain text or Markdown (ticked checkboxes count toward progress)');
 withTab(note.command('add <nodeId> <text>').description('Add text or a checkbox to a task’s notes')).option('--check', 'Add it as a checkbox').option('--done', 'Add the checkbox already ticked')
   .action((nodeId: string, text: string, options: TabOption & { check?: boolean; done?: boolean }) => run('add_note', { nodeId, text, checkbox: Boolean(options.check), done: Boolean(options.done), tabId: options.tab }));

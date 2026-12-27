@@ -9,6 +9,7 @@ import { adoptIds, assignShortIds, isSafeId, keepLastNumber, lastNumberOf, needs
 import { MAX_NOTES_LENGTH } from '../shared/task-notes.ts';
 import { validAttachments, MAX_GOAL_BYTES } from '../shared/attachments.ts';
 import { validPeople } from '../shared/task-people.ts';
+import { validRules } from '../shared/task-rules.ts';
 import { validReview } from '../shared/task-state.ts';
 import { createAttachmentStore } from './attachment-store.ts';
 import { KEPT_VERSIONS, newVersion, openVersion } from './goal-history.ts';
@@ -102,7 +103,7 @@ export function validWorkspace(value: unknown): value is Workspace {
     if (!node || depth > 100 || ++count > 20000 || !isSafeId(node.id) ||
       typeof node.title !== 'string' || node.title.length > 10000 || ids.has(node.id) ||
       (node.notes !== undefined && (typeof node.notes !== 'string' || node.notes.length > MAX_NOTES_LENGTH))) return false;
-    if (!validPeople(node) || !validReview(node)) return false;
+    if (!validPeople(node) || !validReview(node) || !validRules(node)) return false;
     if (node.attachments !== undefined && !validAttachments(node.attachments)) return false;
     ids.add(node.id);
     return node.children === undefined || (Array.isArray(node.children) && node.children.every((child: Untrusted) => nodeValid(child, depth + 1)));

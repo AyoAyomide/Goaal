@@ -1,5 +1,5 @@
 <!--
-  The open dropdown of a card: the task's title, then a Notes and an Attachments tab. Notes are plain
+  The open dropdown of a card: the task's title, then a Notes, a Rules and an Attachments tab. Notes are plain
   text or Markdown, shown rendered like a README; clicking them opens the text to edit. Anything
   Markdown can say needs no change here. Task links ([text](#gl_kfm12), see task-links.ts) reveal the
   linked task when clicked; "Linked from" lists the tasks whose notes link here. Typing saves through the store without re-rendering the
@@ -15,6 +15,8 @@ import { TOP_OFFSET } from '../../app/model.ts';
 import { cardSize, resetCardSize, saveCardSizes, setCardSize } from '../../app/card-sizes.ts';
 import { MAX_NOTES_LENGTH } from '../../../../core/src/shared/task-notes.ts';
 import TaskPeople from './TaskPeople.vue';
+import TaskRules from './TaskRules.vue';
+import { rulesFor } from '../../../../core/src/shared/task-rules.ts';
 import { usesReview } from '../../../../core/src/shared/task-state.ts';
 import AttachmentList from '../attachments/AttachmentList.vue';
 import { autosizeField, vFieldValue } from './field-value.ts';
@@ -53,11 +55,15 @@ function isComposing(e: KeyboardEvent): boolean {
 
 // --- Tabs ------------------------------------------------------------------
 
-type TabId = 'notes' | 'attachments';
-const TABS: { id: TabId; label: string }[] = [{ id: 'notes', label: 'Notes' }, { id: 'attachments', label: 'Attachments' }];
+type TabId = 'notes' | 'rules' | 'attachments';
+const TABS: { id: TabId; label: string }[] = [{ id: 'notes', label: 'Notes' }, { id: 'rules', label: 'Rules' }, { id: 'attachments', label: 'Attachments' }];
 const tab = ref<TabId>('notes');
 const editing = ref(false);
-const fileCount = computed(() => node.value?.attachments?.length ?? 0);
+// The number beside a tab's name. Rules of the tasks above count here too.
+const counts = computed(() => {
+    const root = findTabOf(props.nodeId)?.tree;
+    return { notes: 0, rules: root ? rulesFor(root, props.nodeId).length : 0, attachments: node.value?.attachments?.length ?? 0 };
+});
 
 function showTab(id: TabId): void {
     tab.value = id;
@@ -292,7 +298,7 @@ onBeforeUnmount(() => {
             ? 'border-indigo-500 text-slate-900 dark:text-neutral-100'
             : 'border-transparent text-slate-400 dark:text-neutral-500 hover:text-slate-700 dark:hover:text-neutral-200'"
           @click="showTab(item.id)"
-        >{{ item.label }}<span v-if="item.id === 'attachments' && fileCount" class="ml-1.5 inline-flex items-center justify-center rounded-full bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 text-[10px] font-mono leading-none text-slate-600 dark:text-neutral-300">{{ fileCount }}</span></button>
+        >{{ item.label }}<span v-if="counts[item.id]" class="ml-1.5 inline-flex items-center justify-center rounded-full bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 text-[10px] font-mono leading-none text-slate-600 dark:text-neutral-300">{{ counts[item.id] }}</span></button>
       </div>
       <div class="ml-auto flex items-center gap-0.5 pb-0.5">
         <!-- mousedown.prevent keeps the field from closing before the click. -->
@@ -349,6 +355,9 @@ onBeforeUnmount(() => {
           </li>
         </ul>
       </div>
+    </div>
+    <div v-if="tab === 'rules'" :id="`task-panel-rules-${nodeId}`" role="tabpanel" :aria-labelledby="`task-tab-rules-${nodeId}`">
+      <TaskRules :node-id="nodeId" />
     </div>
     <!-- Kept in place while hidden, so the card's paperclip can open its file picker. -->
     <div v-show="tab === 'attachments'" :id="`task-panel-attachments-${nodeId}`" role="tabpanel" :aria-labelledby="`task-tab-attachments-${nodeId}`">

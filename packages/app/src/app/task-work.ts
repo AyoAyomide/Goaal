@@ -1,8 +1,10 @@
 // Who is working on the tasks of the active goal right now, read from GET /api/work.
 //   workLabel(taskId)     { text, title, kind } for the task's card; null when there is nothing to say
+//   brokenRules(taskId)   the same, for a finished task whose agent did not follow a rule
+//   ruleAnswer(taskId, ruleId)  how the agent that finished it answered a rule
 //   startTaskWork()       keeps it up to date while the page is visible
 import { reactive, watch } from 'vue';
-import type { TaskWorkState } from '../../../core/src/shared/types.ts';
+import type { RuleAnswer, TaskWorkState } from '../../../core/src/shared/types.ts';
 import { apiFetch } from '../local-api.ts';
 import { activeTab } from './store.ts';
 
@@ -25,6 +27,17 @@ export function workLabel(taskId: string): WorkLabel | null {
     if (status === 'ready') return { text: 'Ready', title: 'Waiting for an agent to start or continue', kind: 'waiting' };
     return null;
 }
+
+export function brokenRules(taskId: string): WorkLabel | null {
+    const broken = current.get(taskId)?.rules?.filter(rule => !rule.followed) ?? [];
+    if (!broken.length) return null;
+    return {
+        text: broken.length === 1 ? 'Rule not followed' : `${broken.length} rules not followed`,
+        title: broken.map(rule => `${rule.text}: ${rule.note}`).join('\n'), kind: 'stuck',
+    };
+}
+
+export const ruleAnswer = (taskId: string, ruleId: string): RuleAnswer | undefined => current.get(taskId)?.rules?.find(rule => rule.ruleId === ruleId);
 
 function show(list: TaskWorkState[]): void {
     const found = new Set(list.map(item => item.taskId));

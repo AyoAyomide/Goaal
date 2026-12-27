@@ -9,6 +9,7 @@ import { editNotes, MAX_NOTES_LENGTH, noteChecks, NOTES_FORMAT, TITLE_FORMAT } f
 import type { NoteCheck } from '../shared/task-notes.ts';
 import { cloneAttachments } from '../shared/attachments.ts';
 import { keptWorkers, parsePerson, PERSON_FORMAT, readPerson, recordWorker } from '../shared/task-people.ts';
+import { addRules, agreeToRule, changeRule, hasRules, importedRules, MAX_RULE_LENGTH, MAX_RULES, removeRule, ruleApplies, ruleAuthor, RULES_FORMAT } from '../shared/task-rules.ts';
 import { markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
 import type { TaskStanding, TaskState } from '../shared/task-state.ts';
 import { SEARCH_LIMIT, searchTasks } from '../shared/search.ts';
@@ -22,6 +23,9 @@ const person = z.string().min(1).max(300).transform((value, context) => {
   try { return readPerson(value); }
   catch (error) { context.addIssue({ code: 'custom', message: (error as Error).message }); return z.NEVER; }
 });
+const rules = z.array(z.string().trim().min(1).max(MAX_RULE_LENGTH)).min(1).max(MAX_RULES).describe(RULES_FORMAT);
+const rulesBy = person.optional().describe('Needed with rules: who you are, such as agent:claude:max. Shown beside each rule.');
+const ruleIdInput = z.string().min(1).max(100);
 const deadline = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Use a valid ISO date/time').nullable();
 // Errors say what to call next, for agents (MCP tool) and people (CLI command).
 const LIST_GOALS_HINT = 'Call list_goals (goaal list in the CLI) to see goal IDs.';
@@ -50,11 +54,21 @@ export const GOAL_TOOLS = {
   }, true),
   create_goal: definition('Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.', {
     title: title.optional(), template: z.enum(['blank', 'webapp', 'skill', 'fitness']).default('blank'), deadline: deadline.optional(),
+    rules: rules.optional(), by: rulesBy,
   }),
   rename_goal: definition('Rename a saved goal.', { tabId, title }),
   close_goal: definition('Delete a goal and all its tasks. The last goal cannot be deleted.', { tabId: id }, false, true),
   set_deadline: definition('Set a goal deadline, or pass null to clear it.', { tabId, deadline }),
-  add_task: definition('Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).', { tabId, parentId: nodeRef.optional(), title: title.describe(TITLE_FORMAT), completed: z.boolean().default(false), notes: notes.optional(), assignee: person.optional().describe(`Who should do it. Set it only when your user asks. ${PERSON_FORMAT}`) }),
+  add_task: definition('Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).', { tabId, parentId: nodeRef.optional(), title: title.describe(TITLE_FORMAT), completed: z.boolean().default(false), notes: notes.optional(), assignee: person.optional().describe(`Who should do it. Set it only when your user asks. ${PERSON_FORMAT}`), rules: rules.optional(), by: rulesBy }),
+  add_rules: definition('Add rules to a task, or to a whole goal. Use it while you plan with your user, or when they give a new rule: turn what they say into short rules, then list them in your reply so they can spot a wrong one. While you work on a task, do not add rules for yourself; suggest them to your user.', {
+    tabId, nodeId: nodeRef.optional().describe('The task the rules are for. Leave out for the whole goal.'), rules, by: rulesBy,
+  }),
+  change_rule: definition('Change the text of a rule, or remove it with text null. Only when your user asks for exactly that, never because a rule is in your way.', {
+    tabId, nodeId: nodeRef.describe('The task or goal root the rule is on, from get_goal_map.'), ruleId: ruleIdInput, text: z.string().trim().min(1).max(MAX_RULE_LENGTH).nullable(), by: rulesBy,
+  }),
+  agree_to_rules: definition('Record that your user agrees to rules from another member or an imported file (rulesToAgree). Show them the exact text first, and call this only after they say yes.', {
+    tabId, nodeId: nodeRef.describe('The task or goal root the rules are on, from get_goal_map.'), ruleIds: z.array(ruleIdInput).min(1).max(MAX_RULES),
+  }),
   assign_task: definition('Say who should do a task: one person or agent, or nobody. Assign or reassign only when your user asks. Only the assigned agent can claim the task, so leave tasks assigned to someone else alone. Subtasks are not assigned with it, and it starts no work by itself.', {
     tabId, nodeId: nodeRef, assignee: person.nullable().describe(`${PERSON_FORMAT} To name another member of a shared goal, copy the full text from get_goal_map. Pass null for nobody.`),
   }),
@@ -88,7 +102,9 @@ type MergedArgs<U> = { [K in AllKeys<U>]?: U extends unknown ? (K extends keyof 
 // Every field any goal tool accepts; each tool's schema decides which are present.
 type GoalArgs = MergedArgs<Exclude<GoalToolInput<GoalToolName>, Record<string, never>>>;
 
-export type GoalSummary = Omit<GoalNode, 'children' | 'review'> & TaskStanding & {
+export type GoalSummary = Omit<GoalNode, 'children' | 'review' | 'rules'> & TaskStanding & {
+  // needsAgreement: from another member or a file, so not a rule until the user agrees.
+  rules?: { ruleId: string; text: string; addedBy: string; needsAgreement?: true }[];
   // The checkboxes in its notes.
   items?: NoteCheck[];
   children: GoalSummary[];
@@ -141,6 +157,7 @@ function freshTree(node: unknown, depth = 0): GoalNode {
     ...(node.notes ? { notes: notes.parse(String(node.notes)) } : {}),
     ...(parsePerson(node.assignee) ? { assignee: String(node.assignee) } : {}),
     ...keptWorkers(node.workers),
+    ...importedRules(node.rules),
     ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments) } : {}),
     ...(node.review && validReview(node) ? { review: node.review as GoalNode['review'] } : {}), ...(node.reviewStep === true ? { reviewStep: true } : {}),
     collapsed: Boolean(node.collapsed), deadline: node.deadline ? new Date(deadline.unwrap().parse(node.deadline)).toISOString() : null,
@@ -150,9 +167,25 @@ function freshTree(node: unknown, depth = 0): GoalNode {
 
 function summary(node: GoalNode, standings: Map<string, TaskStanding>): GoalSummary {
   const items = noteChecks(node.notes);
-  const { localId, formerIds, code, number, lastNumber, sharedIds, review, ...task } = node;
+  const { localId, formerIds, code, number, lastNumber, sharedIds, review, rules, ...task } = node;
   const standing = standings.get(node.id)!;
-  return { ...task, ...(standing.state === 'review' ? { completed: false } : {}), ...standing, ...(items.length ? { items } : {}), children: (node.children || []).map(child => summary(child, standings)) };
+  return { ...task, ...(standing.state === 'review' ? { completed: false } : {}), ...standing, ...(items.length ? { items } : {}),
+    ...(rules?.length ? { rules: rules.map(rule => ({ ruleId: rule.id, text: rule.text, addedBy: ruleAuthor(rule), ...(ruleApplies(rule) ? {} : { needsAgreement: true as const }) })) } : {}),
+    children: (node.children || []).map(child => summary(child, standings)) };
+}
+
+// Rules say who added them, and nobody can write one in another member's name.
+function ruleWriter(by: string | undefined): string {
+  if (!by) throw new Error('Pass by with rules: who you are, such as agent:claude:max.');
+  if (parsePerson(by)?.memberId) throw new Error('Pass yourself in by, without a member ID.');
+  return by;
+}
+
+// An agent answers the rules with finish_task. Ticking the task off must not be a way around that.
+function requireAnswers(root: GoalNode, node: GoalNode, by: string | undefined): void {
+  if (by && parsePerson(by)?.kind === 'agent' && hasRules(root, node)) {
+    throw new Error('This task has rules, and you must answer each one before it is finished. Call claim_task, then finish_task with rules. If you already answered them with goaal_chat_complete_task, leave out by.');
+  }
 }
 
 function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
@@ -173,6 +206,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     const tree = freshTree(TEMPLATES[args.template!]);
     if (args.title) tree.title = args.title;
     tree.deadline = args.deadline ? new Date(args.deadline).toISOString() : null;
+    if (args.rules) addRules(tree, args.rules, ruleWriter(args.by));
     const tab = { id: `tab_${randomUUID()}`, tree };
     dropSampleGoal(workspace);
     workspace.tabs.push(tab);
@@ -222,15 +256,24 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     const found = find(tab.tree, args.parentId || tab.tree.id);
     if (!found) throw new Error(`Parent task not found: ${args.parentId}. ${FIND_TASK_HINT}`);
     const node = freshTree({ title: args.title, completed: args.completed, notes: args.notes, assignee: args.assignee });
+    if (args.rules) addRules(node, args.rules, ruleWriter(args.by));
     found.node.children ??= [];
     found.node.children.push(node);
     found.node.collapsed = false;
     return { tabId: tab.id, parentId: found.node.id, added: node };
   }
-  const found = find(tab.tree, args.nodeId);
+  const found = find(tab.tree, args.nodeId ?? (name === 'add_rules' ? tab.tree.id : undefined));
   if (!found) throw new Error(`Task not found: ${args.nodeId}. ${FIND_TASK_HINT}`);
   // The schema requires title.
   if (name === 'rename_node') found.node.title = args.title!;
+  if (name === 'add_rules' || name === 'change_rule' || name === 'agree_to_rules') {
+    // The schemas require these fields.
+    if (name === 'add_rules') addRules(found.node, args.rules!, ruleWriter(args.by));
+    else if (name === 'agree_to_rules') args.ruleIds!.forEach(id => agreeToRule(found.node, id));
+    else if (args.text === null) removeRule(found.node, args.ruleId!);
+    else changeRule(found.node, args.ruleId!, args.text!, ruleWriter(args.by));
+    return { tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, rules: found.node.rules ?? [] };
+  }
   if (name === 'assign_task') {
     if (args.assignee) found.node.assignee = args.assignee;
     else delete found.node.assignee;
@@ -252,6 +295,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     const completed = args.completed ?? state !== 'complete';
     // Reopening a task in Review sends it back, which keeps its checkboxes.
     const sentBack = !completed && state === 'review';
+    if (completed) requireAnswers(tab.tree, found.node, args.by);
     if (sentBack) setTaskState(tab.tree, found.node, 'open');
     else markSubtree(found.node, completed);
     if (completed && args.by) recordWorker(found.node, args.by, new Date().toISOString(), true);
@@ -261,6 +305,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     const before = standing(tab.tree, found.node).state;
     // The schema requires state.
     const wanted: TaskState = args.state!;
+    if (wanted !== 'open') requireAnswers(tab.tree, found.node, args.by);
     // Open again on an open task tries once more to reopen its chat, or says that Review is off.
     if (before !== wanted || wanted === 'open') setTaskState(tab.tree, found.node, wanted);
     if (wanted !== 'open' && args.by) recordWorker(found.node, args.by, new Date().toISOString(), true);

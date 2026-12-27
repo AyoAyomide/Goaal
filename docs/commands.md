@@ -33,6 +33,7 @@ goaal list                                        # goals and their IDs
 goaal tree gl_kfm                                 # the tasks in a goal, with their IDs
 goaal search passport                             # find tasks in any goal by words or ID
 goaal search passport --limit 5                   # show at most 5 results (default 50)
+goaal task rule add gl_kfm "Ask before paying"    # a rule agents must follow in the whole goal
 goaal task add "Find a place" --parent gl_kfm     # add a task (--notes "..." to add notes)
 goaal task assign gl_kfm2 --agent claude:max      # say who should do a task (or --person "Sam", --clear)
 goaal search --agent claude:max                   # list the tasks assigned to an agent
