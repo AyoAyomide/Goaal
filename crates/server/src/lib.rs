@@ -17,6 +17,8 @@ mod routes;
 mod serve;
 mod settings;
 mod storage;
+#[cfg(test)]
+mod tests;
 mod worker;
 
 pub use events::watch;

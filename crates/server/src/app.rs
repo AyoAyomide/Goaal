@@ -85,7 +85,9 @@ impl App {
     pub(crate) async fn answer(&self, request: Request<Incoming>) -> Reply {
         let target = target(&request);
         let (head, mut body) = request.into_parts();
-        let reply = if head.version == Version::HTTP_11 && !head.headers.contains_key(header::HOST) {
+        // `GET index.html` has no slash: hyper takes that for the name of a computer.
+        let is_address = target.starts_with('/') || target == "*" || target.contains("://");
+        let reply = if !is_address || (head.version == Version::HTTP_11 && !head.headers.contains_key(header::HOST)) {
             // As HTTP demands. Node does the same.
             let mut reply = empty(StatusCode::BAD_REQUEST);
             reply.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));

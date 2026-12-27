@@ -27,6 +27,8 @@ const RETRY: Duration = Duration::from_secs(5);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// The longest first part of a request: the address and the headers. As in Node.
 const MAX_HEAD: usize = 16 * 1024;
+/// Far more than a browser with many extensions sends.
+const MAX_HEADERS: usize = 500;
 
 /// Listens on this computer only.
 pub async fn listen(port: u16) -> io::Result<TcpListener> {
@@ -91,6 +93,7 @@ async fn connection(stream: TcpStream, app: Arc<App>) {
         .timer(TokioTimer::new())
         .header_read_timeout(LONGEST_WAIT)
         .max_header_size(MAX_HEAD)
+        .max_headers(MAX_HEADERS)
         .max_buf_size(64 * 1024)
         .serve_connection(TokioIo::new(stream), service);
     let mut connection = pin!(connection);

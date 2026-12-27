@@ -74,6 +74,10 @@ fn inside(path: &str) -> Option<String> {
         }
     }
     let name = parts.join("/");
+    // Back at the top without a slash is one step too far: `/assets%2f..`. As in Node.
+    if name.is_empty() && path.ends_with("/..") {
+        return None;
+    }
     // `index.html/` is not a file.
     Some(if path.ends_with('/') && !name.is_empty() { name + "/" } else { name })
 }
@@ -117,9 +121,16 @@ mod tests {
         for path in ["/", "/index.html", "/any/page", "/sw.js", "/assets/..%2findex.html", "/../index.html", "//other.example/", "/.env", "/assets", "/a%00b"] {
             assert_eq!(status(path), 200, "{path}");
         }
-        for path in
-            ["/missing.js", "/index.html/", "/..%2fpackage.json", "/%2e%2e%2f%2e%2e%2fetc%2fpasswd", "/x/..%2f..%2findex.html", "/preview.json", "/foo."]
-        {
+        for path in [
+            "/missing.js",
+            "/index.html/",
+            "/..%2fpackage.json",
+            "/%2e%2e%2f%2e%2e%2fetc%2fpasswd",
+            "/x/..%2f..%2findex.html",
+            "/preview.json",
+            "/foo.",
+            "/assets%2f..",
+        ] {
             assert_eq!(status(path), 404, "{path}");
         }
         for path in ["/%", "/%zz", "/%ff"] {

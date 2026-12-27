@@ -11,6 +11,10 @@ use goaal_store::Repository;
 use crate::{Error, VERSION};
 
 pub async fn run(args: &[String]) -> Result<(), Error> {
+    command(args).await.map_err(|error| format!("Error: {error}").into())
+}
+
+async fn command(args: &[String]) -> Result<(), Error> {
     let has = |flag: &str| args.iter().any(|arg| arg == flag);
     let after = |flag: &str| args.iter().position(|arg| arg == flag).and_then(|place| args.get(place + 1)).map(String::as_str);
     let directory = after("--data-dir").map(Path::new);
@@ -46,7 +50,7 @@ pub async fn run(args: &[String]) -> Result<(), Error> {
         }
         _ => {
             if has("--hosted") && has("--local") {
-                return Err("Error: Use either --hosted or --local.".into());
+                return Err("Use either --hosted or --local.".into());
             }
             let started = start(directory, port, VERSION).await?;
             let url = started.running.url();

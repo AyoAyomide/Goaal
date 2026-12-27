@@ -133,6 +133,11 @@ impl Drop for Listener {
 }
 
 impl Events {
+    #[cfg(test)]
+    pub fn listeners(&self) -> usize {
+        self.hub.state().clients.len()
+    }
+
     pub fn start(directory: &Path) -> Result<Self> {
         make_folder(directory)?;
         let state = State { sequence: 0, history: VecDeque::new(), clients: HashMap::new(), next_client: 0, closed: false, on_tick: None };

@@ -281,7 +281,7 @@ impl Call<'_> {
     async fn restore(self, revision: i64, goal_id: String, version: String) -> Answer {
         let restored = self.app.storage.run(move |repository| {
             Ok(match repository.restore_goal(&goal_id, &version, revision)? {
-                Some(saved) => (StatusCode::OK, object! { "revision": saved.revision, "workspace": saved.workspace }.to_string()),
+                Some(saved) => (StatusCode::OK, object! { "workspace": saved.workspace, "revision": saved.revision }.to_string()),
                 None => {
                     let saved = repository.read()?;
                     (StatusCode::CONFLICT, object! { "revision": saved.revision, "workspace": saved.workspace }.to_string())

@@ -27,6 +27,7 @@ url.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["io-util"] }
 tempfile.workspace = true
 
 # Starts and stops the background app, so it must be a program that can run itself again.
