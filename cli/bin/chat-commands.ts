@@ -45,7 +45,12 @@ export function registerChatCommands(program: Command) {
   chat.command('list').description('List task chats, each with its revision, status and owner')
     .option('--status <status>', 'Filter by task chat status').action((options: { status?: string }) => run('list_threads', { status: options.status }));
   chat.command('show <taskId>').description('Read messages, linked task, and a checkpointDraft to save or hand off')
-    .action((taskId: string) => run('get_thread', { taskId }));
+    .option('--agent <id>', 'Show unanswered questions and mentions for this agent')
+    .option('--limit <number>', 'Messages per page, 1 to 100 (default 20)', count)
+    .option('--before <id>', 'Read older messages using nextBeforeMessageId')
+    .action((taskId: string, options: { agent?: string; limit?: number; before?: string }) => run('get_thread', {
+      taskId, agentId: options.agent, limit: options.limit, beforeMessageId: options.before,
+    }));
   chat.command('create <taskId>').description('Create a chat for an existing task from a user request')
     .option('--revision <number>', 'Not needed; ignored', revision)
     .requiredOption('--request <text>', 'Authorized user request')
@@ -72,7 +77,7 @@ export function registerChatCommands(program: Command) {
     .option('--tool <id>', 'Tool author; requires --agent')
     .option('--lease <id>', 'Not needed; ignored')
     .option('--type <type>', 'progress, decision, question, answer, or error', 'progress')
-    .option('--reply-to <id>', 'Earlier message ID in this chat')
+    .option('--reply-to <id>', 'Earlier message ID in this chat, required for agent answers')
     .option('--request-id <id>', 'Reuse this ID only when retrying an identical message')
     .action((taskId: string, options: { text: string; user?: string; agent?: string; tool?: string; lease?: string; type: string; replyTo?: string; requestId?: string }) => {
       if (options.user && (options.agent || options.tool)) throw new Error('Choose a user author or an agent/tool author.');
@@ -83,7 +88,7 @@ export function registerChatCommands(program: Command) {
         clientRequestId: options.requestId || randomUUID(), body: options.text, type: options.type, replyTo: options.replyTo || null,
       });
     });
-  withRevision(chat.command('start <taskId>').aliases(['claim', 'resume']).description('Claim ready work or recover an expired claim, returning the last handoff and all messages'))
+  withRevision(chat.command('start <taskId>').aliases(['claim', 'resume']).description('Claim ready work or recover an expired claim, returning the last handoff and recent messages'))
     .requiredOption('--provider <handle>', 'AI provider the agent runs on, such as claude')
     .requiredOption('--name <name>', 'Agent name, such as max')
     .option('--agent <id>', 'Your agent ID, if you joined this chat or went on call first')

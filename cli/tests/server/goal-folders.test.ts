@@ -57,7 +57,7 @@ test('agents in separate processes post to one chat at once without losing or re
   await Promise.all(agents.flatMap(({ agentId }) => Array.from({ length: 10 }, (_, index) =>
     f.call('append_message', { taskId: rootId, authorKind: 'agent', authorId: agentId, clientRequestId: `fast-${index}`, body: `${agentId} fast ${index}` }))));
 
-  const { thread } = await f.call('get_thread', { taskId: rootId });
+  const { thread } = await f.call('get_thread', { taskId: rootId, limit: 100 });
   assert.equal(thread.messages.length, 1 + 6 * 15);
   assert.deepEqual(thread.messages.map(message => message.sequence), thread.messages.map((_, index) => index + 1));
   assert.equal(new Set(thread.messages.map(message => message.body)).size, thread.messages.length);

@@ -25,7 +25,7 @@ import { goalChanges } from '../../../app/src/app/goal-history.ts';
 import { mergeWorkspace } from '../../../app/src/workspace-sync.ts';
 import type { GoalNode } from '../../../app/src/types.ts';
 
-interface State { revision: number; agentId: string; thread: ChatThread; checkpointDraft: ChatCheckpoint; latestMessageId: string; taskState?: string }
+interface State { task: { node: { state: string } }; revision: number; agentId: string; thread: ChatThread; checkpointDraft: ChatCheckpoint; latestMessageId: string; taskState?: string }
 interface Moved { state: string; goalProgress: number; taskProgress: number; chatReopened?: boolean }
 interface Inbox { readyTasks?: { taskId: string }[]; assignedTasks?: { taskId: string }[]; leave?: boolean }
 
@@ -238,6 +238,7 @@ test('finish, send back, claim again and finish, through the chat', async t => {
   await one.ask(id);
   const first = await one.finish(id);
   assert.equal(first.taskState, 'review');
+  assert.equal(first.task.node.state, first.taskState);
   assert.equal((await one.task(id)).workers!.length, 1);
 
   const { agentId } = await one.chat<{ agentId: string }>('on_call', { action: 'start', goalId: one.tabId, providerHandle: 'claude', agentName: 'max' });
@@ -261,6 +262,7 @@ test('finish, send back, claim again and finish, through the chat', async t => {
   const resumed = await one.chat('resume_task', { taskId: id, expectedRevision: second.revision, userId: 'user', reason: 'One more thing.' });
   assert.equal(resumed.thread.status, 'ready');
   assert.equal(resumed.taskState, 'open');
+  assert.equal(resumed.task.node.state, resumed.taskState);
   assert.equal((await one.task(id)).state, 'open');
 
   // Approved while the agent was still at it: finishing the chat does not undo that.

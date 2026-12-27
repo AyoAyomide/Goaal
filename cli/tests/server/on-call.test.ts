@@ -151,8 +151,8 @@ test('a broken team.json does not block posting or pausing', async t => {
   const taskId = await f.create('write the notes');
   await writeFile(join(f.directory, 'goals', f.tabId, 'team.json'), '{ broken');
   const state = await f.call('get_thread', { taskId });
-  const posted = await f.call('append_message', { taskId, authorKind: 'user', authorId: 'user', clientRequestId: 'r1', body: 'Still here?' });
-  assert.equal(posted.thread.messages.at(-1)!.body, 'Still here?');
+  const posted = await f.call<{ message: { body: string } }>('append_message', { taskId, authorKind: 'user', authorId: 'user', clientRequestId: 'r1', body: 'Still here?' });
+  assert.equal(posted.message.body, 'Still here?');
   await f.call('pause_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Stop for now.' });
   assert.equal((await f.call('get_thread', { taskId })).thread.status, 'paused');
   await assert.rejects(f.onCall('bob', ['code']), /team\.json/);
