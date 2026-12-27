@@ -1,4 +1,6 @@
 import type { Command } from 'commander';
+import { unmarkMemberId } from './parse.ts';
+import { printJson } from './print.ts';
 import { createWorkspaceRepository } from '../../core/src/models/workspace-repository.ts';
 import { createShares } from '../../core/src/local/share-sync.ts';
 import { startPreview } from '../../core/src/local/preview.ts';
@@ -7,7 +9,6 @@ import { memberProfile } from '../../core/src/shared/member-profile.ts';
 import { resolveTabId } from '../../core/src/shared/short-ids.ts';
 
 export function registerShareCommands(program: Command) {
-  const print = (value: unknown): void => console.log(JSON.stringify(value, null, 2));
   const globalOptions = () => program.opts<{ dataDir?: string; port?: number }>();
   const repository = () => createWorkspaceRepository(globalOptions().dataDir);
   const shares = () => createShares(repository());
@@ -38,7 +39,7 @@ export function registerShareCommands(program: Command) {
     .action(async (goalId: string | undefined, options: { relay?: string; chats: boolean }) => {
       const result = await shares().share(await goal(goalId), options.relay, { chats: options.chats });
       await keepSyncing();
-      print({ ...result, note: 'Send the code only to people you trust: anyone with it can read and edit this goal. They join with: goaal share join <code>' });
+      printJson({ ...result, note: 'Send the code only to people you trust: anyone with it can read and edit this goal. They join with: goaal share join <code>' });
     });
   type ProfileOptions = { name?: string; provider?: string };
   const profile = ({ name, provider }: ProfileOptions) => memberProfile({
@@ -50,38 +51,38 @@ export function registerShareCommands(program: Command) {
     .action(async (code: string, options: ProfileOptions) => {
       const result = await shares().join(code, options.name === undefined && options.provider === undefined ? undefined : profile(options));
       await keepSyncing();
-      print(result);
+      printJson(result);
     });
   share.command('profile [goalId]').description('Update your profile on a goal you joined')
     .requiredOption('--name <name>', 'Display name for this goal')
     .option('--provider <handle>', 'AI provider handle, for example codex. Omit for a person.')
     .action(async (goalId: string | undefined, options: ProfileOptions) => {
-      print(await shares().updateProfile(await goal(goalId), profile(options)));
+      printJson(await shares().updateProfile(await goal(goalId), profile(options)));
     });
   share.command('chats <state> [goalId]').description('Turn chat sharing on or off for a goal you shared. on: sends its task chats, with past messages, to everyone who joined. off: new messages stay here; members keep copies they have')
     .action(async (state: string, goalId: string | undefined) => {
       if (state !== 'on' && state !== 'off') throw new Error('Use on or off, for example: goaal share chats off gl_kfm');
-      print(await shares().setChats(await goal(goalId), state === 'on'));
+      printJson(await shares().setChats(await goal(goalId), state === 'on'));
     });
   share.command('relay [url]').description('Show or set the relay new shares use (existing shares keep theirs)')
     .option('--reset', 'Go back to the default relay')
     .action(async (url: string | undefined, options: { reset?: boolean }) => {
-      if (url || options.reset) return print(await shares().setRelay(options.reset ? '' : url));
+      if (url || options.reset) return printJson(await shares().setRelay(options.reset ? '' : url));
       const { relay } = await shares().status();
-      print({ relay });
+      printJson({ relay });
     });
   share.command('status').description('List shared goals and, for goals you shared, how many people joined and are online')
-    .action(async () => print(await shares().status()));
+    .action(async () => printJson(await shares().status()));
   share.command('sync').description('Sync shared goals now (the background app also syncs every few seconds)')
-    .action(async () => print(await shares().sync()));
+    .action(async () => printJson(await shares().sync()));
   share.command('members [goalId]').description('List the people who joined a goal you shared, with their names (when they set one) and member IDs')
-    .action(async (goalId: string | undefined) => print(await shares().members(await goal(goalId))));
-  share.command('remove <memberId> [goalId]').description('Remove one person from a goal you shared (they keep their copy; to shut them out for good, stop and share again)')
-    .action(async (memberId: string, goalId: string | undefined) => print(await shares().remove(await goal(goalId), memberId)));
+    .action(async (goalId: string | undefined) => printJson(await shares().members(await goal(goalId))));
+  share.command('remove').argument('<memberId>', '', unmarkMemberId).argument('[goalId]').description('Remove one person from a goal you shared (they keep their copy; to shut them out for good, stop and share again)')
+    .action(async (memberId: string, goalId: string | undefined) => printJson(await shares().remove(await goal(goalId), memberId)));
   share.command('stop [goalId]').description('Stop sharing a goal you shared; everyone keeps their own copy')
-    .action(async (goalId: string | undefined) => print(await shares().stop(await goal(goalId))));
+    .action(async (goalId: string | undefined) => printJson(await shares().stop(await goal(goalId))));
   share.command('leave [goalId]').description('Stop syncing a goal someone shared with you; your copy is kept')
-    .action(async (goalId: string | undefined) => print(await shares().leave(await goal(goalId))));
+    .action(async (goalId: string | undefined) => printJson(await shares().leave(await goal(goalId))));
 
   program.command('relay').description('Run a share relay that stores encrypted shared goals (put it behind HTTPS to use it across the internet)')
     .option('--port <number>', 'Port (default 8787)', (value: string) => Number(value))

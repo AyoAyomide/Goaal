@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createChatRepository } from '../../core/src/models/chat-repository.ts';
 import { callChatTool } from '../../core/src/tools/chat-tools.ts';
 import type { Command } from 'commander';
+import { printJson } from './print.ts';
 import { answers, withAnswers } from './work-commands.ts';
 import type { AnswerOptions } from './work-commands.ts';
 
@@ -34,7 +35,7 @@ export function registerChatCommands(program: Command) {
   const chat = program.command('chat').description('Messages, task ownership, progress, and agent handoffs');
   const run = async (operation: string, args: Record<string, unknown> = {}) => {
     const result = await callChatTool(createChatRepository(program.opts<{ dataDir?: string }>().dataDir), `goaal_chat_${operation}`, args);
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
   };
   const withRevision = (command: Command) => command.requiredOption('--revision <number>', 'Latest revision of this chat from list/show/start', revision);
   const withOwner = (command: Command) => withRevision(command)

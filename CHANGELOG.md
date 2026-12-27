@@ -6,6 +6,15 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Goals open again after attaching a text file that starts with a byte order mark**, as some Windows programs write.
+  The downloaded program saved such a file without the mark, and then refused to open any goal. Goals that this locked
+  open again, with the whole file.
+- **Long output is no longer cut off.** The downloaded program could lose all but the first 64 KB of `goaal export` and other
+  commands when another program read it slowly through a pipe. If you made a backup that way, make it again.
+- `goaal share remove` works with a member ID that starts with a dash.
+
 ## [1.5.0] - 2026-12-27
 
 ### Added

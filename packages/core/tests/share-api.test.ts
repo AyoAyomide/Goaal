@@ -2,12 +2,15 @@
 // a member is refused; a relay that cannot be reached gives a plain message.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
 import { callGoalTool } from '../src/tools/goal-tools.ts';
 import { createShares } from '../src/local/share-sync.ts';
@@ -82,6 +85,35 @@ test('the host lists who joined and removes one person; that copy stops syncing'
   const status = await ben.shares.status();
   assert.equal(status.shares.length, 0);
   assert.match(status.notices[0].reason, /removed you/);
+});
+
+test('goaal share remove takes a member ID that starts with a dash', async t => {
+  const hub = await relay(t);
+  const ada = await computer(t, 'ada');
+  const ben = await computer(t, 'ben');
+  const tabId = await ada.createGoal('Team goal');
+  const { code } = await ada.shares.share(tabId, hub);
+  await ben.shares.join(code);
+  const joined = JSON.parse(await readFile(ben.shares.file, 'utf8'));
+  await ada.shares.remove(tabId, joined.shares[0].memberId);
+  const cli = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
+  const goaal = (...args: string[]) => promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, GOAAL_DATA_DIR: ada.directory } });
+  const rest = 'bcdefghijklmnopqrstuv';
+  // -V and -h are also options, and --port takes a value.
+  for (const [memberId, ...args] of [[`-xy${rest}`], [`-V_${rest}`, tabId], [`-hy${rest}`, '--data-dir', ada.directory], [`--p${rest}`, tabId], [`-y-${rest}`, '--separator'], [`ab-${rest}`]]) {
+    // Ben joins again, with this ID.
+    joined.shares[0].memberId = memberId;
+    await writeFile(ben.shares.file, JSON.stringify(joined));
+    await ben.shares.sync();
+    const { members } = await ada.shares.members(tabId);
+    if (!members) return t.skip('this relay does not list members');
+    assert.deepEqual(members.map(member => member.memberId), [memberId]);
+    const { stdout } = await goaal('share', 'remove', ...(args[0] === '--separator' ? ['--', memberId] : [memberId, ...args]));
+    assert.deepEqual(JSON.parse(stdout), { tabId, memberId, removed: true });
+    assert.deepEqual((await ada.shares.members(tabId)).members, []);
+  }
+  await assert.rejects(goaal('share', 'remove', '--nope'), /unknown option '--nope'/);
+  assert.match((await goaal('share', 'remove', '--help')).stdout, /<memberId> \[goalId\]/);
 });
 
 test('members of a goal that is not shared, or on a relay that is down, give a plain error', async t => {

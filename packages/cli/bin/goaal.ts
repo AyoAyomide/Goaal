@@ -20,7 +20,8 @@ import { isShortId, movedIdNotes } from '../../core/src/shared/short-ids.ts';
 import { createPairing } from '../../core/src/local/pairing.ts';
 import { createSettings } from '../../core/src/local/settings.ts';
 import type { GoalSummary } from '../../core/src/tools/goal-tools.ts';
-import { wholeNumber, userFile } from './parse.ts';
+import { markMemberId, wholeNumber, userFile } from './parse.ts';
+import { print, printJson, write } from './print.ts';
 
 interface GlobalOptions { dataDir?: string; port?: number; open: boolean }
 interface LaunchOptions { port?: number; open?: boolean; hosted?: boolean; local?: boolean }
@@ -31,6 +32,7 @@ const program = new Command()
   .name('goaal')
   .description('Plan your goals as a map of small steps. Run goaal on its own to open the app.')
   .version(VERSION)
+  .configureOutput({ writeOut: write })
   .option('--data-dir <directory>', 'Use another workspace folder (or set GOAAL_DATA_DIR)')
   .option('--port <number>', 'Web preview port (default: GOAAL_APP_PORT or 4317)', parsePort)
   .option('--no-open', 'Start the web preview without opening a browser');
@@ -39,9 +41,9 @@ async function launch(options: LaunchOptions) {
   if (options.hosted && options.local) throw new Error('Use either --hosted or --local.');
   const directory = program.opts<GlobalOptions>().dataDir;
   const state = await startPreview({ directory, port: options.port });
-  console.log(`Goaal ${state.alreadyRunning ? 'is already running' : 'is running in the background'} at ${state.url}`);
-  if (state.updated) console.log('An older Goaal was still running. This version replaced it.');
-  console.log('Use goaal status to check it, or goaal stop to shut it down.');
+  print(`Goaal ${state.alreadyRunning ? 'is already running' : 'is running in the background'} at ${state.url}`);
+  if (state.updated) print('An older Goaal was still running. This version replaced it.');
+  print('Use goaal status to check it, or goaal stop to shut it down.');
   if (options.open === false) return;
   const settings = await createSettings(createWorkspaceRepository(directory).directory).read();
   const hosted = options.hosted || (!options.local && settings.open === 'hosted');
@@ -73,14 +75,14 @@ program.command('pair').description('Pair a browser with this computer\u2019s Go
     const settings = await createSettings(createWorkspaceRepository(directory).directory).read();
     const link = await pairingLink(directory, state.url, settings.hostedUrl);
     const code = /#pair=([^&]+)/.exec(link)![1];
-    console.log(`Pairing code: ${code} (works once, for 10 minutes)`);
-    console.log(`Or open: ${link}`);
+    print(`Pairing code: ${code} (works once, for 10 minutes)`);
+    print(`Or open: ${link}`);
     if (options.open) await openPreview(link).catch(() => console.error('Could not open a browser.'));
   });
 program.command('unpair').description('Unpair every browser; the hosted web app must pair again')
   .action(async () => {
     const count = await createPairing(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir).directory).revokeAll();
-    console.log(`Unpaired ${count} browser${count === 1 ? '' : 's'}.`);
+    print(`Unpaired ${count} browser${count === 1 ? '' : 's'}.`);
   });
 
 const config = program.command('config').description('Show or change settings: open (hosted or local), hosted-url, name');
@@ -88,18 +90,18 @@ const settingsStore = () => createSettings(createWorkspaceRepository(program.opt
 const SETTING_KEYS: Record<string, 'open' | 'hostedUrl' | 'name'> = { open: 'open', 'hosted-url': 'hostedUrl', name: 'name' };
 config.command('get [key]').description('Show one setting, or all of them').action(async (key?: string) => {
   const settings = await settingsStore().read();
-  if (!key) { console.log(JSON.stringify(settings, null, 2)); return; }
+  if (!key) { printJson(settings); return; }
   if (!SETTING_KEYS[key]) throw new Error(`Unknown setting ${key}. Use: ${Object.keys(SETTING_KEYS).join(', ')}`);
-  console.log(settings[SETTING_KEYS[key]] ?? '');
+  print(settings[SETTING_KEYS[key]] ?? '');
 });
 config.command('set <key> <value>').description('Change a setting, such as: open local, or name "Sam"').action(async (key: string, value: string) => {
   if (!SETTING_KEYS[key]) throw new Error(`Unknown setting ${key}. Use: ${Object.keys(SETTING_KEYS).join(', ')}`);
-  console.log(JSON.stringify(await settingsStore().write({ [SETTING_KEYS[key]]: value }), null, 2));
+  printJson(await settingsStore().write({ [SETTING_KEYS[key]]: value }));
 });
 program.command('status').description('Show whether the background app is running')
-  .action(async () => console.log(JSON.stringify(await previewStatus({ directory: program.opts<GlobalOptions>().dataDir }), null, 2)));
+  .action(async () => printJson(await previewStatus({ directory: program.opts<GlobalOptions>().dataDir })));
 program.command('stop').description('Stop the background app without deleting goals')
-  .action(async () => console.log(JSON.stringify(await stopPreview({ directory: program.opts<GlobalOptions>().dataDir }), null, 2)));
+  .action(async () => printJson(await stopPreview({ directory: program.opts<GlobalOptions>().dataDir })));
 program.command('mcp').description('Run the MCP server over stdio (for Claude, Cursor, Codex, and other MCP clients)')
   .action(async () => {
     // stdout belongs to the MCP protocol from here on, so print nothing else.
@@ -120,7 +122,7 @@ program.hook('preAction', async (_, command) => {
 
 const run = async (name: string, args: Record<string, unknown> = {}) => {
   const result = await callGoalToolWithChats(createChatRepository(program.opts<GlobalOptions>().dataDir), name, args);
-  console.log(JSON.stringify(result, null, 2));
+  printJson(result);
 };
 const withTab = (command: Command) => command.option('--tab <id>', 'Goal ID from list, or any task ID in it (gl_kfm12)');
 const collect = (value: string, previous: string[] = []) => [...previous, value];
@@ -143,13 +145,13 @@ withTab(program.command('tree [tabId]').description('Print a goal’s task tree'
     const { tree } = await callGoalTool(createWorkspaceRepository(program.opts<GlobalOptions>().dataDir), 'get_goal_map', { tabId: tabId || options.tab });
     // Text from a shared goal must not send control codes to the terminal.
     const plain = (text: string) => text.replace(/[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '');
-    function print(node: GoalSummary, indent = '') {
-      console.log(`${indent}${{ open: '[ ]', review: '[r]', complete: '[x]' }[node.state]} ${plain(node.title)} (${node.progress}%) [${node.shortId}]${node.assignee ? ` → ${plain(personLabel(node.assignee))}` : ''}`);
-      for (const item of node.rules ?? []) console.log(`${indent}    Rule: ${plain(item.text)} [${item.ruleId}]${item.needsAgreement ? ' (not agreed yet)' : ''}`);
-      for (const line of node.notes?.split('\n') ?? []) console.log(line.trim() ? `${indent}    ${plain(line)}` : '');
-      node.children.forEach(child => print(child, `${indent}  `));
+    function printTask(node: GoalSummary, indent = '') {
+      print(`${indent}${{ open: '[ ]', review: '[r]', complete: '[x]' }[node.state]} ${plain(node.title)} (${node.progress}%) [${node.shortId}]${node.assignee ? ` → ${plain(personLabel(node.assignee))}` : ''}`);
+      for (const item of node.rules ?? []) print(`${indent}    Rule: ${plain(item.text)} [${item.ruleId}]${item.needsAgreement ? ' (not agreed yet)' : ''}`);
+      for (const line of node.notes?.split('\n') ?? []) print(line.trim() ? `${indent}    ${plain(line)}` : '');
+      node.children.forEach(child => printTask(child, `${indent}  `));
     }
-    print(tree);
+    printTask(tree);
   });
 program.command('search [words...]').description('Find tasks in every goal by words in their title or notes, by ID (gl_kfm12), by assignee (@max), or by state (is:review)')
   .option('--agent <provider:name>', 'Only tasks assigned to this AI agent, such as claude:max').option('--person <name>', 'Only tasks assigned to this person')
@@ -251,7 +253,7 @@ registerShareCommands(program);
 registerInstallCommands(program);
 registerHelp(program);
 
-try { await program.parseAsync(); }
+try { await program.parseAsync(markMemberId(process.argv)); }
 catch (error) {
   console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
