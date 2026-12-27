@@ -67,7 +67,8 @@ jobs:
       HAS_MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
       HAS_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_P8 != '' }}
     strategy:
-      fail-fast: true
+      # GitHub sometimes has no free Mac. Then only that job has to run again.
+      fail-fast: false
       matrix:
         include:
           - { name: macOS arm64, os: macos-latest, target: aarch64-apple-darwin, file: goaal-darwin-arm64 }
