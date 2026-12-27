@@ -16,7 +16,7 @@ Goaal is now written in Rust. It does the same as 1.5, with the same goals, chat
 - **Much less memory.** On a Mac, each connected agent uses about 7 MB (it was 69 MB), and the background app about 5 MB (it was 30 MB).
 - **Faster.** Most commands take about 15 ms.
 - The npm package and the Claude Desktop extension now contain the same program. `goaal connect` points your agents straight at it,
-  so Node.js does not stay in memory.
+  so Node.js does not stay in memory. After an npm update your agents keep working; run `goaal connect` again to get this too.
 - You can go back to 1.5: both versions use the same data.
 
 ### Removed

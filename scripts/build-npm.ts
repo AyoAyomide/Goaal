@@ -46,9 +46,14 @@ for (const { os, cpu, file, libc } of systems) {
 const main = join(OUT, 'goaal-cli');
 cpSync(join(ROOT, 'npm'), main, { recursive: true });
 for (const name of ['LICENSE', 'README.md']) copyFileSync(join(ROOT, name), join(main, name));
+// Until 2.0, `goaal connect` wrote these paths into the settings of AI apps. They must keep working.
+for (const [path, start] of [['build/cli/bin/goaal.js', 'start.js'], ['build/cli/bin/mcp.js', 'mcp.js'], ['build/cli/server/mcp.js', 'mcp.js']]) {
+  mkdirSync(join(main, path, '..'), { recursive: true });
+  writeFileSync(join(main, path), `#!/usr/bin/env node\nimport '../../../${start}';\n`);
+}
 write(main, {
   name: 'goaal-cli', ...shared, description: own.description, mcpName: own.mcpName, keywords: own.keywords, type: 'module',
-  bin: { goaal: 'start.js', 'goaal-cli': 'start.js', 'goaal-mcp': 'mcp.js' }, files: ['*.js'], engines: { node: '>=20' },
+  bin: { goaal: 'start.js', 'goaal-cli': 'start.js', 'goaal-mcp': 'mcp.js' }, files: ['*.js', 'build/'], engines: { node: '>=20' },
   optionalDependencies: Object.fromEntries(SYSTEMS.map(({ os, cpu }) => [`goaal-cli-${os}-${cpu}`, own.version])),
 });
 console.log(`Done: ${systems.length + 1} packages in ${OUT}`);
