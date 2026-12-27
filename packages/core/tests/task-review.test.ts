@@ -1,24 +1,10 @@
 // The optional review step: Open, Review, Complete, and work that is sent back.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { createServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { createChatRepository } from '../src/models/chat-repository.ts';
-import { callChatTool, callGoalToolWithChats } from '../src/tools/chat-tools.ts';
+import { goaal, relay, syncAll } from './program.ts';
 import type { ChatCheckpoint, ChatThread } from '../src/models/chat-schema.ts';
-import { callGoalTool } from '../src/tools/goal-tools.ts';
 import type { GoalSummary } from '../src/tools/goal-tools.ts';
-import { startRelay } from '../src/local/relay.ts';
-import { createShares } from '../src/local/share-sync.ts';
-import { validWorkspace } from '../src/models/workspace-repository.ts';
-import { createGoalMiddleware } from '../src/local/vite-api.ts';
-import { fromRoot } from '../src/local/paths.ts';
 import { measure, setReviewStep, setTaskState, taskStates } from '../src/shared/task-state.ts';
 import { cloneWithFreshIds, computeProgress } from '../../app/src/app/model.ts';
 import { goalChanges } from '../../app/src/app/goal-history.ts';
@@ -30,19 +16,15 @@ interface Moved { state: string; goalProgress: number; taskProgress: number; cha
 interface Inbox { readyTasks?: { taskId: string }[]; assignedTasks?: { taskId: string }[]; leave?: boolean }
 
 async function computer(t: TestContext, name = 'one', review = true) {
-  const directory = await mkdtemp(join(tmpdir(), `goaal-review-${name}-`));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  let time = Date.parse('2026-12-21T09:00:00.000Z');
-  const chats = createChatRepository(directory, { now: () => time });
-  const goal = async <T = Moved>(tool: string, args: Record<string, unknown> = {}) => await callGoalToolWithChats(chats, tool, args) as T;
-  const chat = async <T = State>(tool: string, args: Record<string, unknown> = {}) => await callChatTool(chats, `goaal_chat_${tool}`, args) as T;
+  const one = goaal(t, { name });
+  const goal = <T = Moved>(tool: string, args: Record<string, unknown> = {}) => one.tool<T>(tool, args);
+  const chat = <T = State>(tool: string, args: Record<string, unknown> = {}) => one.tool<T>(`goaal_chat_${tool}`, args);
   const { tabId } = await goal<{ tabId: string }>('create_goal', { title: `Goal of ${name}` });
   if (review) await goal('set_review_step', { tabId, on: true });
   const map = async () => await goal<{ note?: string; tree: GoalSummary }>('get_goal_map', { tabId });
   return {
-    directory, tabId, goal, chat, chats, map,
-    shares: createShares(chats.workspace, { defaultRelay: '', name: async () => name }),
-    advance: (minutes: number) => { time += minutes * 60_000; },
+    ...one, tabId, goal, chat, map,
+    advance: (minutes: number) => one.wait(minutes * 60),
     add: async (title: string, args: Record<string, unknown> = {}) => (await goal<{ added: GoalNode }>('add_task', { tabId, title, ...args })).added.id,
     task: async (id: string, goalId = tabId): Promise<GoalSummary> => {
       const { tree } = await goal<{ tree: GoalSummary }>('get_goal_map', { tabId: goalId });
@@ -110,7 +92,7 @@ test('a task in Review is not finished, and comes back with its checkboxes', asy
   assert.equal(approved.state, 'complete');
   assert.equal(approved.goalProgress, 100);
   assert.equal((await one.task(id)).workers![0].id, 'agent:claude:max');
-  const { workspace } = await one.chats.workspace.read();
+  const { workspace } = await one.read();
   assert.ok(!JSON.stringify(workspace).includes('"review"'), 'no mark is left behind');
 });
 
@@ -136,7 +118,7 @@ test('sending back again reopens a chat that could not be reopened the first tim
   await one.ask(id);
   await one.finish(id);
   // Only the task went back, as when the chat could not be saved.
-  await callGoalTool(one.chats.workspace, 'set_task_state', { nodeId: id, state: 'open' });
+  await one.update(({ tabs: [{ tree }] }) => setTaskState(tree, tree.children!.find(node => node.id === id)!, 'open'));
   assert.equal((await one.chat('get_thread', { taskId: id })).thread.status, 'done');
   assert.equal((await one.goal('set_task_state', { nodeId: id, state: 'open', reason: 'Add a test.' })).chatReopened, true);
   const { thread } = await one.chat('get_thread', { taskId: id });
@@ -207,15 +189,20 @@ test('one open part of 200 keeps a task open', () => {
   }
 });
 
-test('the app and the server agree, and older versions cannot approve by accident', () => {
+test('the app and the server agree, and older versions cannot approve by accident', async t => {
   // Version 1.4.0 sets completed when every box is ticked.
   const old = tree([leaf('ticked', { notes: '- [x] a', review: 'waiting', completed: true }), leaf('clicked', { review: 'waiting', completed: true })]);
   assert.deepEqual([...taskStates(old)], [['ticked', 'review'], ['clicked', 'complete'], ['root', 'open']]);
   computeProgress(old);
   assert.equal(old.children![0].completed, false);
   assert.equal(old.children![1].review, undefined);
-  assert.equal(validWorkspace({ tabs: [{ id: 'tab_a', tree: old }] }), true);
-  for (const bad of [{ review: 'yes' }, { review: true }, { reviewStep: 'on' }]) assert.equal(validWorkspace({ tabs: [{ id: 'tab_a', tree: { ...old, ...bad } }] }), false);
+  const { api } = goaal(t);
+  const save = async (more = {}) => {
+    const { body: { revision } } = await api('GET', 'workspace');
+    return (await api('PUT', 'workspace', { revision, workspace: { tabs: [{ id: 'tab_a', tree: { ...old, ...more } }] } })).status;
+  };
+  for (const bad of [{ review: 'yes' }, { review: true }, { reviewStep: 'on' }]) assert.equal(await save(bad), 400);
+  assert.equal(await save(), 200);
   const copy = cloneWithFreshIds(old);
   assert.deepEqual([copy.reviewStep, copy.children![0].review], [true, 'waiting'], 'a backup keeps what waits for approval');
   const [change] = goalChanges(old, tree([leaf('ticked', { notes: '- [x] a' }), leaf('clicked', { completed: true })], false)).filter(item => item.id === 'ticked');
@@ -275,11 +262,8 @@ test('the app reopens a chat, only in a goal with the review step', async t => {
   const id = await one.add('Build it');
   await one.ask(id);
   await one.finish(id);
-  const { middleware } = createGoalMiddleware({ directory: one.directory });
-  const server = createServer((req, res) => { middleware(req, res, () => { res.writeHead(404).end(); }); });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => server.close());
-  const post = (body: unknown, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/chats`, {
+  const address = await one.url();
+  const post = (body: unknown, headers: Record<string, string> = {}) => fetch(`${address}/api/chats`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body),
   });
   const ask = { goalId: one.tabId, sendBack: id };
@@ -296,14 +280,12 @@ test('the app reopens a chat, only in a goal with the review step', async t => {
 });
 
 test('the switch and the states reach other members, but nobody else starts your agent', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-review-relay-'));
-  const server = await startRelay({ port: 0, directory });
-  t.after(async () => { server.close(); await rm(directory, { recursive: true, force: true }); });
+  const hub = await relay(t);
   const [ada, ben] = [await computer(t, 'ada'), await computer(t, 'ben')];
   const id = await ada.add('Shared work');
-  const { code } = await ada.shares.share(ada.tabId, `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  const { code } = await ada.shares.share(ada.tabId, hub.url);
   const { tabId } = await ben.shares.join(code);
-  const sync = async () => { for (const who of [ben, ada, ben]) { await who.shares.sync(); for (const share of (await who.shares.status()).shares) assert.equal(share.error, null); } };
+  const sync = () => syncAll(ben, ada, ben);
   assert.equal((await ben.goal<{ tree: GoalSummary }>('get_goal_map', { tabId })).tree.reviewStep, true);
 
   await ben.ask(id);
@@ -324,8 +306,8 @@ test('the switch and the states reach other members, but nobody else starts your
 test('the CLI turns Review on, moves tasks and lists them', async t => {
   const one = await computer(t, 'one', false);
   const id = await one.add('Pack');
-  const cli = async (...args: string[]) => (await promisify(execFile)(process.execPath, [fromRoot('packages', 'cli', 'bin', 'goaal.ts'), '--data-dir', one.directory, ...args])).stdout;
-  const fails = (...args: string[]) => cli(...args).then(() => '', (error: Error) => error.message);
+  const cli = async (...args: string[]) => (await one.run(args)).out;
+  const fails = async (...args: string[]) => (await one.run(args)).err;
   assert.match(await fails('task', 'review', id), /Review is off/);
   assert.match(await fails('task', 'review', id, '--back'), /cannot be sent back/);
   assert.equal(JSON.parse(await cli('goal', 'review', one.tabId, '--on')).reviewStep, true);

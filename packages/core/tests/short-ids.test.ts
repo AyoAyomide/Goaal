@@ -1,24 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { goaal } from './program.ts';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
-import { createChatRepository } from '../src/models/chat-repository.ts';
-import { callChatTool } from '../src/tools/chat-tools.ts';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
 import { adoptIds, assignShortIds, cleanWireIds, findClash, movedIdNotes, resolveIdArgs, settleSavedIds } from '../src/shared/short-ids.ts';
 import { searchTasks } from '../src/shared/search.ts';
-import { openTables } from '../src/models/sqlite/tables.ts';
 import { writeOldGoals } from './old-goals.ts';
 import { mergeWorkspace } from '../src/shared/merge.ts';
 import { changeGoalCode, findBacklinks, linksToShortIds, resolveTaskLink } from '../src/shared/task-links.ts';
-
-const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
 
 test('goals get letters, tasks count from 1 in each goal, and old IDs still work', () => {
   const workspace: Workspace = { tabs: [
@@ -52,10 +42,8 @@ test('goals get letters, tasks count from 1 in each goal, and old IDs still work
 });
 
 test('the CLI shows and accepts short IDs', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-short-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
-  const cli = async (...args: string[]) => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout);
+  const one = goaal(t);
+  const { cli } = one;
 
   const goal = await cli('goal', 'create', 'Short goal', '--template', 'blank');
   const [listed] = (await cli('list')).goals;
@@ -68,42 +56,38 @@ test('the CLI shows and accepts short IDs', async t => {
   assert.equal(childId, `${listed.shortId}2`);
   const done = await cli('task', 'toggle', childId, '--done');
   assert.equal(done.completed, true);
-  const tree = await exec(process.execPath, [cliPath, 'tree', goal.tabId], { env });
-  assert.match(tree.stdout, new RegExp(`\\[x\\] Child \\(100%\\) \\[${childId}\\]`));
+  assert.match(await cli('tree', goal.tabId), new RegExp(`\\[x\\] Child \\(100%\\) \\[${childId}\\]`));
   const removed = await cli('task', 'delete', parentId);
   assert.equal(removed.deletedShortId, parentId);
   await assert.rejects(cli('task', 'toggle', childId), /Task not found/);
 });
 
 test('existing shares upgrade offline, keeping local links, chats, CLI commands and pre-share history', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-upgrade-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const original = createWorkspaceRepository(directory);
-  await original.update(ws => ws.tabs.push(
+  const one = goaal(t);
+  await one.update(ws => ws.tabs.push(
     { id: 'tab_team', tree: { id: 'node_team', title: 'Team', notes: '[Plan](#id_2)', children: [{ id: 'node_plan', title: 'Plan' }] } },
     { id: 'tab_home', tree: { id: 'node_home', title: 'Home' } },
   ));
-  await original.update(ws => { ws.tabs[0].tree.children![0].title = 'Rename'; });
-  const version = (await original.goalHistory('tab_team'))!.versions![0].id;
-  await writeFile(join(directory, 'shares.json'), JSON.stringify({ shares: [{ tabId: 'tab_team' }] }));
-  const repo = createWorkspaceRepository(directory);
-  const { workspace, revision } = await repo.read();
+  await one.update(ws => { ws.tabs[0].tree.children![0].title = 'Rename'; });
+  const versions = async () => (await one.api<{ versions: { id: string }[] }>('GET', 'goal-history?goalId=tab_team')).body.versions;
+  const version = (await versions())[0].id;
+  await writeFile(join(one.directory, 'shares.json'), JSON.stringify({ shares: [{ tabId: 'tab_team' }] }));
+  await one.stop();
+  const { workspace, revision } = await one.read();
   const child = workspace!.tabs[0].tree.children![0];
   const id = child.shortId!;
   const team = workspace!.tabs[0].tree;
   assert.equal(id, `gl_${team.code}1`);
   assert.equal(team.sharedIds, true);
-  assert.equal((await repo.read()).revision, revision);
-  assert.equal((await repo.goalHistory('tab_team'))!.versions!.length, 1);
-  const restored = (await repo.restoreGoal('tab_team', version, revision))!.workspace.tabs[0].tree;
+  assert.equal((await one.read()).revision, revision);
+  assert.equal((await versions()).length, 1);
+  const restored = (await one.api<{ workspace: Workspace }>('PUT', 'workspace', { revision, restore: { goalId: 'tab_team', version } })).body.workspace.tabs[0].tree;
   assert.equal(restored.children![0].shortId, id);
   assert.equal(resolveTaskLink({ tabs: [{ id: 'tab_team', tree: restored }] }, 'id_2') ?? null, null);
-  const chats = createChatRepository(directory);
-  await callChatTool(chats, 'goaal_chat_create_thread', { taskId: id, userId: 'sam', request: 'Test', acceptanceCriteria: ['Done'] });
-  for (const ref of [id, id.toUpperCase(), child.id]) assert.equal((await chats.find(ref)).taskId, child.id);
+  await one.tool('goaal_chat_create_thread', { taskId: id, userId: 'sam', request: 'Test', acceptanceCriteria: ['Done'] });
+  for (const ref of [id, id.toUpperCase(), child.id]) assert.equal((await one.tool('goaal_chat_get_thread', { taskId: ref })).thread.taskId, child.id);
 
-  const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
-  const cli = async (...args: string[]) => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout);
+  const { cli } = one;
   assert.equal((await cli('search', id.toLowerCase())).results[0].nodeId, child.id);
   assert.equal((await cli('task', 'toggle', id, '--done')).completed, true);
   const added = (await cli('task', 'add', 'New', '--parent', id)).added;
@@ -112,45 +96,37 @@ test('existing shares upgrade offline, keeping local links, chats, CLI commands 
 });
 
 test('goals shared by Goaal 1.4.0 get numbers once, and their codes still work', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-codes-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const one = goaal(t);
   // As 1.4.0 saved it: codes, the old number for a task from before sharing, none for a later one.
   const code = 'G9HB-8R7HZ0BKL9';
-  await writeOldGoals(directory, [{ id: 'tab_team', tree: { id: 'node_team', title: 'Team', sharedIds: true, shortId: 'G9HB-0000000000', localId: 'id_7', children: [
+  await writeOldGoals(one.directory, [{ id: 'tab_team', tree: { id: 'node_team', title: 'Team', sharedIds: true, shortId: 'G9HB-0000000000', localId: 'id_7', children: [
     { id: 'node_plan', title: 'Plan', shortId: code, localId: 'id_9' }, { id: 'node_new', title: 'New', shortId: 'G9HB-1111111111', notes: `[Plan](#${code})` },
   ] } }, { id: 'tab_home', tree: { id: 'node_home', title: 'Home' } }]);
-  const repo = createWorkspaceRepository(directory);
-  const { workspace, revision } = await repo.read();
+  const { workspace, revision } = await one.read();
   const team = workspace!.tabs[0].tree;
   assert.deepEqual(team.children!.map(node => node.shortId), [`gl_${team.code}1`, `gl_${team.code}2`]);
-  const tables = openTables(join(directory, 'goaal.db'));
-  t.after(() => tables.close());
-  assert.equal(tables.read().tabs[0].tree.children![1].number, 2, 'saved, so that later changes cannot alter it');
+  assert.equal(one.sql("SELECT number FROM tasks WHERE id = 'node_new'")[0].number, 2, 'saved, so that later changes cannot alter it');
   assert.equal(resolveIdArgs(workspace!, { nodeId: 'id_9' }).nodeId, 'node_plan');
-  assert.equal((await repo.read()).revision, revision);
+  assert.equal((await one.read()).revision, revision);
   assert.equal(resolveIdArgs(workspace!, { nodeId: code.toLowerCase() }).nodeId, 'node_plan');
   assert.equal(findBacklinks(workspace, 'node_plan')[0].nodeId, 'node_new');
 });
 
 test('a stale page or undo does not free the number of a deleted task', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-last-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const repo = createWorkspaceRepository(directory);
-  await repo.update(ws => ws.tabs.push({ id: 'tab_a', tree: { id: 'node_a', title: 'A' } }));
-  const { workspace: stale } = await repo.read();
-  await repo.update(ws => { ws.tabs[0].tree.children = [{ id: 'node_b', title: 'B' }]; });
-  await repo.update(ws => { ws.tabs[0].tree = stale!.tabs[0].tree; });
-  await repo.update(ws => { ws.tabs[0].tree.children = [{ id: 'node_c', title: 'C' }]; });
-  assert.equal((await repo.read()).workspace!.tabs[0].tree.children![0].number, 2);
+  const one = goaal(t);
+  await one.update(ws => ws.tabs.push({ id: 'tab_a', tree: { id: 'node_a', title: 'A' } }));
+  const { workspace: stale } = await one.read();
+  await one.update(ws => { ws.tabs[0].tree.children = [{ id: 'node_b', title: 'B' }]; });
+  await one.update(ws => { ws.tabs[0].tree = stale!.tabs[0].tree; });
+  await one.update(ws => { ws.tabs[0].tree.children = [{ id: 'node_c', title: 'C' }]; });
+  assert.equal((await one.read()).workspace!.tabs[0].tree.children![0].number, 2);
 });
 
 test('an old ID works in the CLI, which says what it is now', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-moved-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const one = goaal(t);
   // As saved before gl_ IDs.
-  await writeOldGoals(directory, [{ id: 'tab_a', tree: { id: 'node_a', title: 'A', shortId: 'id_7', children: [{ id: 'node_b', title: 'B', shortId: 'id_8' }] } }]);
-  const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
-  const { stdout, stderr } = await exec(process.execPath, [cliPath, 'task', 'toggle', 'id_8', '--done'], { env });
+  await writeOldGoals(one.directory, [{ id: 'tab_a', tree: { id: 'node_a', title: 'A', shortId: 'id_7', children: [{ id: 'node_b', title: 'B', shortId: 'id_8' }] } }]);
+  const { out: stdout, err: stderr } = await one.run(['task', 'toggle', 'id_8', '--done']);
   const { shortId, completed } = JSON.parse(stdout);
   assert.equal(completed, true);
   assert.match(shortId, /^gl_[a-z]{3}1$/);

@@ -1,16 +1,11 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { counting, goaal, relay } from './program.ts';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { findBacklinks, linksToInternalIds, linksToShortIds, parseTaskLinks, resolveTaskLink, rewriteTaskLinks, taskLinkTarget } from '../src/shared/task-links.ts';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
-import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
-import { callGoalTool } from '../src/tools/goal-tools.ts';
-import { createShares } from '../src/local/share-sync.ts';
-import { startRelay } from '../src/local/relay.ts';
 import { decryptGoal, parseCode } from '../src/local/share-crypto.ts';
 
 const workspace: Workspace = { tabs: [
@@ -107,49 +102,41 @@ test('links in a shared tree switch between short IDs and internal IDs, and back
   assert.deepEqual(linksToInternalIds(structuredClone(received), other), sent);
 });
 
-async function computer(t: TestContext, name: string) {
-  const directory = await mkdtemp(join(tmpdir(), `goaal-links-${name}-`));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const repository = createWorkspaceRepository(directory);
-  return { repository, shares: createShares(repository, { defaultRelay: '' }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<Record<string, any>> };
-}
-
 test('a shared goal sends task links with internal IDs, and both members use the same short IDs', async t => {
-  const relayDirectory = await mkdtemp(join(tmpdir(), 'goaal-links-relay-'));
-  const server = await startRelay({ port: 0, directory: relayDirectory });
-  t.after(async () => { server.close(); await rm(relayDirectory, { recursive: true, force: true }); });
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const ada = await computer(t, 'ada');
-  const ben = await computer(t, 'ben');
+  const hub = await relay(t);
+  if (!hub.directory) return t.skip('needs to look into the relay');
+  const { url, updates } = await counting(t, hub.url);
+  const [ada, ben] = ['ada', 'ben'].map(name => goaal(t, { name }));
+  const sync = async () => { await ada.shares.sync(); await ben.shares.sync(); };
 
   const secretTitle = 'Secret salary review';
-  const privateGoal = await ada.call('create_goal', { title: 'Private goal' });
-  const secret = (await ada.call('add_task', { tabId: privateGoal.tabId, title: secretTitle })).added;
+  const privateGoal = await ada.tool('create_goal', { title: 'Private goal' });
+  const secret = (await ada.tool('add_task', { tabId: privateGoal.tabId, title: secretTitle })).added;
   assert.match(secret.shortId, /^gl_[a-z]{3}1$/);
-  const sharedGoal = await ada.call('create_goal', { title: 'Team goal' });
-  const budget = (await ada.call('add_task', { tabId: sharedGoal.tabId, title: 'Set budget' })).added;
+  const sharedGoal = await ada.tool('create_goal', { title: 'Team goal' });
+  const budget = (await ada.tool('add_task', { tabId: sharedGoal.tabId, title: 'Set budget' })).added;
   const notes = `Needs [the budget](#${budget.shortId}), [salary](#${secret.shortId}), [gone](#id_999) and [top](#top).`;
-  const linking = (await ada.call('add_task', { tabId: sharedGoal.tabId, title: 'Plan budget', notes })).added;
+  const linking = (await ada.tool('add_task', { tabId: sharedGoal.tabId, title: 'Plan budget', notes })).added;
 
   const { code } = await ada.shares.share(sharedGoal.tabId, url);
   const { shareId, key } = parseCode(code);
-  const [file] = await readdir(join(relayDirectory, 'shares'));
-  const stored = JSON.parse(await readFile(join(relayDirectory, 'shares', file), 'utf8'));
+  const [file] = await readdir(join(hub.directory, 'shares'));
+  const stored = JSON.parse(await readFile(join(hub.directory, 'shares', file), 'utf8'));
   const payload = JSON.stringify(await decryptGoal(key, shareId, stored.payload));
   const sentNotes = `Needs [the budget](#${budget.id}), [salary](#${secret.id}), [gone](#id_999) and [top](#top).`;
   assert.ok(payload.includes(JSON.stringify(sentNotes).slice(1, -1)), 'links travel with internal IDs');
   assert.ok(!payload.includes(secretTitle), 'the linked task title is not sent');
   assert.ok(!payload.includes('shortId'), 'short IDs are not sent');
-  const adaNotes = async () => (await ada.repository.read()).workspace!.tabs.find(tab => tab.id === sharedGoal.tabId)!.tree.children!.find(node => node.id === linking.id)!.notes;
+  const adaNotes = async () => (await ada.read()).workspace!.tabs.find(tab => tab.id === sharedGoal.tabId)!.tree.children!.find(node => node.id === linking.id)!.notes;
   assert.equal(await adaNotes(), notes, 'Ada keeps her notes as written');
 
   // Ben already has a goal of his own, with other letters.
-  const own = await ben.call('create_goal', { title: 'Ben goal' });
-  for (const title of ['One', 'Two', 'Three', 'Four', 'Five']) await ben.call('add_task', { tabId: own.tabId, title });
+  const own = await ben.tool('create_goal', { title: 'Ben goal' });
+  for (const title of ['One', 'Two', 'Three', 'Four', 'Five']) await ben.tool('add_task', { tabId: own.tabId, title });
   const joined = await ben.shares.join(code);
-  const benTab = async () => (await ben.repository.read()).workspace!.tabs.find(tab => tab.id === joined.tabId)!.tree;
+  const benTab = async () => (await ben.read()).workspace!.tabs.find(tab => tab.id === joined.tabId)!.tree;
   const benBudget = (await benTab()).children!.find(node => node.id === budget.id)!;
-  const adaWorkspace = (await ada.repository.read()).workspace!;
+  const adaWorkspace = (await ada.read()).workspace!;
   const shared = resolveTaskLink(adaWorkspace, budget.shortId)!;
   assert.equal(shared.shortId, budget.shortId, 'sharing keeps the number');
   assert.equal(benBudget.shortId, shared.shortId);
@@ -157,7 +144,7 @@ test('a shared goal sends task links with internal IDs, and both members use the
   assert.equal(resolveTaskLink(adaWorkspace, shared.shortId!.toLowerCase())?.nodeId, budget.id);
   assert.equal(findBacklinks(adaWorkspace, budget.id)[0].nodeId, linking.id);
   for (const query of [budget.shortId, shared.shortId!.toLowerCase()]) {
-    const [hit] = (await ada.call('search_tasks', { query })).results;
+    const [hit] = (await ada.tool('search_tasks', { query })).results;
     assert.equal(hit.nodeId, budget.id);
     assert.equal(hit.shortId, shared.shortId);
     assert.equal(hit.match, 'id');
@@ -165,32 +152,29 @@ test('a shared goal sends task links with internal IDs, and both members use the
   const benNotes = (await benTab()).children!.find(node => node.id === linking.id)!.notes;
   // A link to a task in the goal uses the shared ID; a link to Ada's private task keeps its opaque ID.
   assert.equal(benNotes, `Needs [the budget](#${benBudget.shortId}), [salary](#${secret.id}), [gone](#id_999) and [top](#top).`);
-  const benWorkspace = (await ben.repository.read()).workspace!;
+  const benWorkspace = (await ben.read()).workspace!;
   assert.equal(resolveTaskLink(benWorkspace, benBudget.shortId!, benWorkspace.tabs.find(tab => tab.id === joined.tabId)!.tree.id)?.title, 'Set budget');
   assert.equal(resolveTaskLink(benWorkspace, secret.id), null);
   assert.ok(!JSON.stringify(benWorkspace).includes(secretTitle));
 
   // Syncing with no edits sends nothing, however often it runs.
-  let updates = 0;
-  const counting: typeof fetch = (input, init) => { if (String(input).endsWith('/update')) updates++; return fetch(input, init); };
-  const adaCounted = createShares(ada.repository, { fetch: counting, defaultRelay: '' });
-  const benCounted = createShares(ben.repository, { fetch: counting, defaultRelay: '' });
-  for (let round = 0; round < 2; round++) { await adaCounted.sync(); await benCounted.sync(); }
-  assert.equal(updates, 0);
+  const before = updates();
+  for (let round = 0; round < 2; round++) await sync();
+  assert.equal(updates(), before);
 
   // Ben can address the task and its goal with the same public ID.
   const back = `Back to [the plan](#${(await benTab()).children!.find(node => node.id === linking.id)!.shortId}).`;
-  await ben.call('set_notes', { tabId: joined.tabId, nodeId: benBudget.shortId, notes: back });
-  await benCounted.sync();
-  await adaCounted.sync();
-  assert.equal(updates, 1);
-  const adaBudget = (await ada.repository.read()).workspace!.tabs.find(tab => tab.id === sharedGoal.tabId)!.tree.children!.find(node => node.id === budget.id)!;
+  await ben.tool('set_notes', { tabId: joined.tabId, nodeId: benBudget.shortId, notes: back });
+  await ben.shares.sync();
+  await ada.shares.sync();
+  assert.equal(updates(), before + 1);
+  const adaBudget = (await ada.read()).workspace!.tabs.find(tab => tab.id === sharedGoal.tabId)!.tree.children!.find(node => node.id === budget.id)!;
   assert.equal(adaBudget.notes, back);
   assert.equal(adaBudget.shortId, budget.shortId);
   assert.equal(await adaNotes(), notes);
-  const refreshed = (await ada.repository.read()).workspace!;
+  const refreshed = (await ada.read()).workspace!;
   assert.equal(resolveTaskLink(refreshed, budget.shortId)?.nodeId, budget.id);
   assert.equal(findBacklinks(refreshed, linking.id)[0].nodeId, budget.id);
-  for (let round = 0; round < 2; round++) { await adaCounted.sync(); await benCounted.sync(); }
-  assert.equal(updates, 1, 'the round trip settles');
+  for (let round = 0; round < 2; round++) await sync();
+  assert.equal(updates(), before + 1, 'the round trip settles');
 });
