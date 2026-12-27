@@ -12,6 +12,8 @@ import { callChatTool } from '../src/tools/chat-tools.ts';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
 import { adoptIds, assignShortIds, cleanWireIds, findClash, movedIdNotes, resolveIdArgs, settleSavedIds } from '../src/shared/short-ids.ts';
 import { searchTasks } from '../src/shared/search.ts';
+import { openGoalTables } from '../src/models/sqlite/goal-tables.ts';
+import { writeOldGoals } from './old-goals.ts';
 import { mergeWorkspace } from '../src/shared/merge.ts';
 import { changeGoalCode, findBacklinks, linksToShortIds, resolveTaskLink } from '../src/shared/task-links.ts';
 
@@ -112,21 +114,18 @@ test('existing shares upgrade offline, keeping local links, chats, CLI commands 
 test('goals shared by Goaal 1.4.0 get numbers once, and their codes still work', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-codes-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  await createWorkspaceRepository(directory).update(ws => ws.tabs.push(
-    { id: 'tab_team', tree: { id: 'node_team', title: 'Team', children: [{ id: 'node_plan', title: 'Plan' }, { id: 'node_new', title: 'New' }] } },
-    { id: 'tab_home', tree: { id: 'node_home', title: 'Home' } },
-  ));
   // As 1.4.0 saved it: codes, the old number for a task from before sharing, none for a later one.
-  const file = join(directory, 'goals', 'tab_team', 'goal.json');
   const code = 'G9HB-8R7HZ0BKL9';
-  await writeFile(file, JSON.stringify({ format: 'goaal-goal', id: 'tab_team', tree: { id: 'node_team', title: 'Team', sharedIds: true, shortId: 'G9HB-0000000000', localId: 'id_7', children: [
+  await writeOldGoals(directory, [{ id: 'tab_team', tree: { id: 'node_team', title: 'Team', sharedIds: true, shortId: 'G9HB-0000000000', localId: 'id_7', children: [
     { id: 'node_plan', title: 'Plan', shortId: code, localId: 'id_9' }, { id: 'node_new', title: 'New', shortId: 'G9HB-1111111111', notes: `[Plan](#${code})` },
-  ] } }));
+  ] } }, { id: 'tab_home', tree: { id: 'node_home', title: 'Home' } }]);
   const repo = createWorkspaceRepository(directory);
   const { workspace, revision } = await repo.read();
   const team = workspace!.tabs[0].tree;
   assert.deepEqual(team.children!.map(node => node.shortId), [`gl_${team.code}1`, `gl_${team.code}2`]);
-  assert.match(await readFile(file, 'utf8'), /"number": 2/, 'saved, so that later changes cannot alter it');
+  const tables = openGoalTables(join(directory, 'goaal.db'));
+  t.after(() => tables.close());
+  assert.equal(tables.read().tabs[0].tree.children![1].number, 2, 'saved, so that later changes cannot alter it');
   assert.equal(resolveIdArgs(workspace!, { nodeId: 'id_9' }).nodeId, 'node_plan');
   assert.equal((await repo.read()).revision, revision);
   assert.equal(resolveIdArgs(workspace!, { nodeId: code.toLowerCase() }).nodeId, 'node_plan');
@@ -148,9 +147,8 @@ test('a stale page or undo does not free the number of a deleted task', async t 
 test('an old ID works in the CLI, which says what it is now', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-moved-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  await createWorkspaceRepository(directory).update(ws => ws.tabs.push({ id: 'tab_a', tree: { id: 'node_a', title: 'A' } }));
   // As saved before gl_ IDs.
-  await writeFile(join(directory, 'goals', 'tab_a', 'goal.json'), JSON.stringify({ format: 'goaal-goal', id: 'tab_a', tree: { id: 'node_a', title: 'A', shortId: 'id_7', children: [{ id: 'node_b', title: 'B', shortId: 'id_8' }] } }));
+  await writeOldGoals(directory, [{ id: 'tab_a', tree: { id: 'node_a', title: 'A', shortId: 'id_7', children: [{ id: 'node_b', title: 'B', shortId: 'id_8' }] } }]);
   const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
   const { stdout, stderr } = await exec(process.execPath, [cliPath, 'task', 'toggle', 'id_8', '--done'], { env });
   const { shortId, completed } = JSON.parse(stdout);

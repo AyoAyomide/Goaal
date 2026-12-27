@@ -64,8 +64,8 @@ const manifest = {
     },
   },
   tools,
-  // Node 20 is the first LTS with the global Web Crypto the bundled MCP SDK needs (16 and 18 fail).
-  compatibility: { platforms: ['darwin', 'win32'], runtimes: { node: '>=20.0.0' } },
+  // Goals are saved in SQLite, which is built into Node from 22.13 on.
+  compatibility: { platforms: ['darwin', 'win32'], runtimes: { node: '>=22.13.0' } },
 };
 writeFileSync(join(WORK, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 

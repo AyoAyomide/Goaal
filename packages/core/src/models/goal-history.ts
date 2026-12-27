@@ -2,7 +2,7 @@
 // All reads and writes run under the workspace lock.
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gzip, gunzip } from 'node:zlib';
 import { isStoredImage } from '../shared/attachments.ts';
@@ -74,13 +74,12 @@ export async function readVersion(folder: string, id: string): Promise<Tab | nul
   return readTab(join(folder, 'versions'), id);
 }
 
-export async function archiveGoal(path: string, previous: string): Promise<void> {
-  const folder = dirname(path);
+export async function archiveGoal(folder: string, savedAt: string, previous: string): Promise<void> {
   const versions = join(folder, 'versions');
   const entries = await catalogue(folder);
   const { tree }: Tab = JSON.parse(previous);
   const id = randomUUID();
-  entries.unshift(describe(id, (await stat(path)).mtime.toISOString(), tree));
+  entries.unshift(describe(id, savedAt, tree));
   const expired = entries.splice(KEPT_VERSIONS);
   await mkdir(versions, { recursive: true, mode: 0o700 });
   await writeAtomic(join(versions, id + '.json.gz'), await compress(previous, { level: 1 }));

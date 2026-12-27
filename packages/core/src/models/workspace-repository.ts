@@ -14,44 +14,24 @@ import { createAttachmentStore } from './attachment-store.ts';
 import { archiveGoal, readVersion, versionImages, versionList } from './goal-history.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
 import { errorCode, exists, lockFile, lockGoalChats, moveFolder, writeAtomic } from './files.ts';
+import { createGoalStore, GOAL_FILE, GOAL_FORMAT } from './goal-store.ts';
+import type { StoredGoals } from './goal-store.ts';
+import type { GoalEntry, GoalIndex } from './sqlite/goal-tables.ts';
 import { backupDataFolder, moveOldChats, OLD_CHATS_FILE } from './layout-move.ts';
 import { fromRoot } from '../local/paths.ts';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 
 export const MAX_BYTES = MAX_GOAL_BYTES;
 export const KEPT_BACKUPS = 20;
-// workspace.json is a small index; each goal has a folder, goals/<goal-id>/, that holds goal.json
-// and, once it has chats, task-status.json and messages.jsonl (see chat-files.ts). A deleted
-// goal's folder moves to deleted/ and stays there until someone removes it.
-export const INDEX_FORMAT = 'goaal-workspace-index';
-export const GOAL_FORMAT = 'goaal-goal';
+// Goals are in a database (see goal-store.ts). Each also has a folder, goals/<goal-id>/, for its
+// chats (see chat-files.ts) and earlier versions. A deleted goal is written to goal.json in its
+// folder, which moves to deleted/ and stays there until someone removes it.
 export const GOALS_FOLDER = 'goals';
 export const DELETED_FOLDER = 'deleted';
-export const GOAL_FILE = 'goal.json';
-// 1: goals/<goal-id>.json (Goaal 1.0). 2: one folder per goal.
-export const LAYOUT_VERSION = 2;
 const KEPT_DELETIONS = 1000;
 
 // Parsed JSON before it is checked: any property may hold anything.
 type Untrusted = { [key: string]: unknown } | null | undefined;
-
-// One entry per goal in workspace.json: the revisions that last changed and created it.
-export interface GoalMeta {
-  id: string;
-  changed: number;
-  created: number;
-}
-
-// workspace.json: the order of goals plus the revisions used to merge concurrent saves.
-export interface WorkspaceIndex {
-  format: typeof INDEX_FORMAT;
-  version: number;
-  revision: number;
-  orderChanged: number;
-  goals: GoalMeta[];
-  // Deleted goal ID -> the revision that deleted it.
-  deleted: Record<string, number>;
-}
 
 // What read() returns. `workspace` is null before anything has been saved.
 export interface WorkspaceSnapshot {
@@ -76,8 +56,12 @@ export type CompareAndSwapResult =
   | { conflict: false; saved: SavedWorkspace };
 
 interface WorkspaceState extends WorkspaceSnapshot {
-  index: WorkspaceIndex | null;
+  index: GoalIndex | null;
+  // The revision in the database, which the next save replaces.
+  stored: number;
   legacy?: boolean;
+  // Goals still in the JSON files of Goaal 1.x.
+  old?: StoredGoals;
   // Goals with a task whose ID is not saved yet, and the goals as they were read, as JSON.
   withoutIds?: string[];
   original?: string;
@@ -86,7 +70,8 @@ interface WorkspaceState extends WorkspaceSnapshot {
 // The state before a change, as text (see snapshot()).
 interface Before {
   revision: number;
-  index: WorkspaceIndex | null;
+  index: GoalIndex | null;
+  stored: number;
   legacy: boolean;
   ids: Set<string>;
   shared: Set<string>;
@@ -134,62 +119,28 @@ export type WorkspaceRepository = ReturnType<typeof createWorkspaceRepository>;
 
 export function createWorkspaceRepository(directory: string = process.env.GOAAL_DATA_DIR || DEFAULT_DATA_DIRECTORY) {
   const dataDirectory = resolve(directory);
-  const file = join(dataDirectory, 'workspace.json');
   const goalsDirectory = join(dataDirectory, GOALS_FOLDER);
+  const store = createGoalStore(dataDirectory, goalsDirectory);
+  const { file } = store;
   const deletedDirectory = join(dataDirectory, DELETED_FOLDER);
   const attachments = createAttachmentStore(dataDirectory);
-  const goalFile = (id: string): string => {
-    if (!isSafeId(id)) throw new Error(`Invalid goal ID in ${file}.`);
-    return join(goalsDirectory, id, GOAL_FILE);
-  };
-  const oldGoalFile = (id: string): string => join(goalsDirectory, `${id}.json`);
-  const invalid = () => new Error(`Invalid workspace file: ${file}. Restore a valid backup from the backups folder before saving.`);
+  const invalid = () => new Error(`Invalid workspace: ${file}. Restore a valid backup from the backups folder before saving.`);
 
-  function validIndex(index: { [key: string]: unknown }): index is { [key: string]: unknown } & WorkspaceIndex {
-    const revisionOk = (value: unknown): boolean => isRevisionNumber(value) && value >= 0;
-    return Boolean(revisionOk(index.revision) && revisionOk(index.orderChanged) && Array.isArray(index.goals) && index.goals.length <= 500 &&
-      index.goals.every((goal: Untrusted) => goal && isSafeId(goal.id) && revisionOk(goal.changed) && revisionOk(goal.created)) &&
-      index.deleted && typeof index.deleted === 'object' && Object.values(index.deleted).every(revisionOk));
-  }
-
-  // Returns the saved workspace plus the index that describes it. A workspace.json that
-  // holds the whole workspace (Goaal 1.0, or a backup copied back) is read as it is and
-  // split into goal files on the next save.
   async function readState(): Promise<WorkspaceState> {
-    let saved: Untrusted;
-    try { saved = JSON.parse(await readFile(file, 'utf8')); }
-    catch (error) {
-      if (errorCode(error) === 'ENOENT') return { revision: 0, workspace: null, index: null };
-      if (error instanceof SyntaxError) throw invalid();
-      throw error;
-    }
-    if (saved?.format !== INDEX_FORMAT) {
-      if (!isRevisionNumber(saved?.revision) || saved.revision < 0 || !validWorkspace(saved.workspace)) throw invalid();
-      assignShortIds(saved.workspace);
-      return { revision: saved.revision, workspace: { tabs: saved.workspace.tabs.map(({ id, tree }) => ({ id, tree })) }, index: null, legacy: true };
-    }
-    if (typeof saved.version === 'number' && saved.version > LAYOUT_VERSION) throw new Error('These goals were saved by a newer Goaal. Update Goaal to open them.');
-    if (!validIndex(saved)) throw invalid();
-    const pathOf = saved.version === LAYOUT_VERSION ? goalFile : oldGoalFile;
-    const tabs = await Promise.all(saved.goals.map(async ({ id }) => {
-      const path = pathOf(id);
-      let goal: Untrusted;
-      try { goal = JSON.parse(await readFile(path, 'utf8')); }
-      catch (error) {
-        if (errorCode(error) === 'ENOENT') throw new Error(`Missing goal file: ${path}. Restore a backup from the backups folder before saving.`);
-        if (error instanceof SyntaxError) throw new Error(`Invalid goal file: ${path}. Restore a backup from the backups folder before saving.`);
-        throw error;
-      }
-      if (goal?.format !== GOAL_FORMAT || goal.id !== id) throw new Error(`Invalid goal file: ${path}. Restore a backup from the backups folder before saving.`);
-      // Checked by validWorkspace below.
-      return { id, tree: goal.tree as GoalNode };
-    }));
-    const workspace = { tabs };
+    const saved = await store.read();
+    const { revision, stored, index } = saved;
+    if (saved.from === 'none') return { revision: 0, workspace: null, index: null, stored };
+    const workspace: Workspace = { tabs: saved.tabs };
     if (!validWorkspace(workspace)) throw invalid();
-    const withoutIds = tabs.filter(tab => needsIds(tab.tree)).map(tab => tab.id);
-    const original = withoutIds.length ? JSON.stringify({ revision: saved.revision, workspace }, null, 2) + '\n' : undefined;
+    if (saved.from === 'single') {
+      assignShortIds(workspace);
+      return { revision, workspace: { tabs: workspace.tabs.map(({ id, tree }) => ({ id, tree })) }, index: null, stored, legacy: true };
+    }
+    if (saved.from === 'json') return { revision, workspace, index, stored, old: saved };
+    const withoutIds = workspace.tabs.filter(tab => needsIds(tab.tree)).map(tab => tab.id);
+    const original = withoutIds.length ? JSON.stringify({ revision, workspace }, null, 2) + '\n' : undefined;
     assignShortIds(workspace);
-    return { revision: saved.revision, workspace, index: saved, withoutIds, original };
+    return { revision, workspace, index, stored, withoutIds, original };
   }
 
   // One startup check for goals shared before 1.4.0. Only keep tab IDs,
@@ -242,7 +193,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     for (let attempt = 0; ; attempt++) {
       try {
         let state = await readState();
-        if (isOldLayout(state) || (await goalsToNumber(state)).length) state = await locked(async current => current);
+        if (state.old || (await goalsToNumber(state)).length) state = await locked(async current => current);
         return { revision: state.revision, workspace: state.workspace };
       } catch (error) {
         // A goal deleted or moved between reading the index and its file: read both again.
@@ -250,22 +201,6 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
         await delay(50);
       }
     }
-  }
-
-  const isOldLayout = (state: WorkspaceState): boolean => Boolean(state.index && state.index.version < LAYOUT_VERSION);
-
-  // Moves goals saved by Goaal 1.0 into folders. Needs the workspace lock.
-  async function moveOldGoals(state: WorkspaceState, backup: () => Promise<string>): Promise<WorkspaceState> {
-    await backup();
-    // isOldLayout checked that the index, and so the workspace, is there.
-    for (const tab of state.workspace!.tabs) {
-      await mkdir(join(goalsDirectory, tab.id), { recursive: true, mode: 0o700 });
-      await writeAtomic(goalFile(tab.id), goalJson(tab));
-    }
-    const index = { ...state.index!, version: LAYOUT_VERSION };
-    await writeAtomic(file, JSON.stringify(index, null, 2) + '\n');
-    await tidyGoalFolders(state.workspace!);
-    return { ...state, index };
   }
 
   // Moves the old chats.json into the goal folders. Needs the workspace lock.
@@ -277,13 +212,15 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     } }, backup);
   };
 
-  // Leaves one folder per saved goal in goals/: removes 1.0 goal files that were moved, and
-  // moves the folders of deleted goals to deleted/. Needs the workspace lock.
+  // Leaves one folder per saved goal in goals/, and moves those of deleted goals to deleted/. Goal
+  // files of saved goals go: they are from before the move to the database, or from deleted/, and
+  // would look like the goals but never change. Needs the workspace lock.
   async function tidyGoalFolders(workspace: Workspace): Promise<void> {
     const keep = new Set(workspace.tabs.map(tab => tab.id));
     const entries = await readdir(goalsDirectory, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (entry.isFile() && entry.name.endsWith('.json')) await unlink(join(goalsDirectory, entry.name)).catch(() => {});
+      if (keep.has(entry.name)) await unlink(join(goalsDirectory, entry.name, GOAL_FILE)).catch(() => {});
       if (!entry.isDirectory() || keep.has(entry.name) || !isSafeId(entry.name)) continue;
       const release = await lockGoalChats(dataDirectory, entry.name);
       try {
@@ -344,7 +281,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
   function snapshot(state: WorkspaceState): Before {
     const tabs = state.workspace?.tabs || [];
     return {
-      revision: state.revision, index: state.index, legacy: Boolean(state.legacy),
+      revision: state.revision, index: state.index, stored: state.stored, legacy: Boolean(state.legacy),
       shared: new Set(tabs.filter(tab => tab.tree.sharedIds).map(tab => tab.id)),
       lastNumbers: new Map(tabs.map(tab => [tab.id, lastNumberOf(tab.tree)])),
       ids: nodeIds(state.workspace), order: tabs.map(tab => tab.id),
@@ -352,10 +289,15 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     };
   }
 
-  // Before a write that removes goals or tasks, or that first splits a single-file workspace,
-  // save the previous workspace as one file in backups/ (newest 20 kept). Copying a backup
-  // over workspace.json restores it.
+  // Before a write that removes goals or tasks, or that takes over a single-file workspace, save
+  // the previous workspace as one file in backups/ (newest 20 kept). Copying a backup over
+  // workspace.json restores it.
   async function backup(before: Before, saved: SavedWorkspace): Promise<void> {
+    if (before.legacy && before.stored) {
+      // A backup was copied back: also keep the goals it replaces.
+      const tabs = await store.readStored();
+      await saveBackup(before.stored, JSON.stringify({ revision: before.stored, workspace: { tabs } }, null, 2) + '\n');
+    }
     if (!before.ids.size) return;
     const next = nodeIds(saved.workspace);
     if (!before.legacy && [...before.ids].every(id => next.has(id))) return;
@@ -414,32 +356,34 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     for (const id of before.order) if (!order.includes(id)) deleted[id] = revision;
     for (const id of order) delete deleted[id];
     const recentDeletions = Object.entries(deleted).sort((a, b) => b[1] - a[1]).slice(0, KEPT_DELETIONS);
-    const index = {
-      format: INDEX_FORMAT,
-      version: LAYOUT_VERSION,
+    const savedAt = new Date().toISOString();
+    const index: GoalIndex = {
       revision,
       orderChanged: sameOrder ? before.index!.orderChanged : revision,
       goals: goals.map(({ tab }) => {
         const previous = meta.get(tab.id);
         const isChanged = !previous || changedIds.has(tab.id);
-        return { id: tab.id, changed: isChanged ? revision : previous.changed, created: previous ? previous.created : revision };
+        return { id: tab.id, changed: isChanged ? revision : previous.changed, created: previous ? previous.created : revision, savedAt: isChanged ? savedAt : previous.savedAt };
       }),
       deleted: Object.fromEntries(recentDeletions),
     };
 
-    // Goal files first, then the index that points at them, then folders no goal uses.
-    // A crash part-way leaves every goal file complete and the index still readable.
+    // Folders and history first, then all goals in one step. What a crash leaves behind is
+    // either not used yet or tidied by the next save.
     await mkdir(goalsDirectory, { recursive: true, mode: 0o700 });
     for (const { tab } of changed) await makeGoalFolder(tab.id);
     for (const { tab, json } of changed) {
       const previous = before.goals.get(tab.id);
-      // A single-file legacy workspace is backed up as a whole before its first split.
-      if (!archive || !before.index || !previous || content(previous) === content(json)) continue;
+      const entry = meta.get(tab.id);
+      // A single-file workspace is backed up as a whole before it is taken over.
+      if (!archive || !entry || !previous || content(previous) === content(json)) continue;
       // History is an extra: a problem there must not stop the goal from being saved.
-      await archiveGoal(goalFile(tab.id), previous).catch(error => console.error(`Could not add to the history of "${tab.tree.title.slice(0, 80)}":`, (error as Error).message));
+      await archiveGoal(join(goalsDirectory, tab.id), entry.savedAt, previous).catch(error => console.error(`Could not add to the history of "${tab.tree.title.slice(0, 80)}":`, (error as Error).message));
     }
-    await Promise.all(changed.map(({ tab, json }) => writeAtomic(goalFile(tab.id), json)));
-    await writeAtomic(file, JSON.stringify(index, null, 2) + '\n');
+    for (const id of before.order) {
+      if (!order.includes(id) && await exists(join(goalsDirectory, id))) await writeAtomic(join(goalsDirectory, id, GOAL_FILE), before.goals.get(id)!);
+    }
+    await store.save(before.stored, index, changed.map(({ tab }) => tab));
     await cleanUp(saved.workspace);
   }
 
@@ -455,12 +399,18 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     const release = await lockFile(file);
     try {
       let state = await readState();
-      if (isOldLayout(state)) {
+      if (state.old) {
         let saved: Promise<string> | undefined;
         const backup = () => saved ??= backupDataFolder(dataDirectory);
-        state = await moveOldGoals(state, backup);
+        const { workspace } = state;
+        await backup();
+        // Before the switch, so that every goal in the database has its folder.
+        for (const tab of workspace!.tabs) await makeGoalFolder(tab.id);
+        await store.moveJson(state.old, backup);
         // Broken chats must not lock people out of their goals; opening the chats reports it.
         await moveChats(state, backup).catch(error => console.error((error as Error).message));
+        await tidyGoalFolders(workspace!);
+        state = await readState();
       }
       const ids = await goalsToNumber(state);
       if (ids.length) state = await saveIds(state, ids);
@@ -553,8 +503,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     // Called before every chat operation, so no move is left to start while a goal's chat lock
     // is held (the workspace lock must come first). Does nothing once everything has moved.
     async moveOldData(): Promise<void> {
-      const index = await readFile(file, 'utf8').then(text => JSON.parse(text) as Untrusted, () => null);
-      if (index?.format === INDEX_FORMAT && typeof index.version === 'number' && index.version < LAYOUT_VERSION) await read();
+      if (await store.isOld()) await read();
       if (!await exists(join(dataDirectory, OLD_CHATS_FILE))) return;
       await locked(state => moveChats(state, () => backupDataFolder(dataDirectory)));
     },

@@ -5,7 +5,7 @@ Bug reports, fixes, documentation, and small improvements are welcome.
 ## Get started
 
 1. Fork the project on GitHub and clone your fork.
-2. Use Node.js 24 for development (`nvm use` reads `.nvmrc`). Goaal itself runs on Node.js 22.12 or newer.
+2. Use Node.js 24 for development (`nvm use` reads `.nvmrc`). Goaal itself runs on Node.js 22.13 or newer.
 3. Run `npm ci`.
 4. Run `npm run build`, then `npm start` for the background app and web preview.
    Use `npm run dev` for live interface changes. Stop the background app with

@@ -30,7 +30,7 @@ const goal = (id: string, children: GoalNode[]): Tab => ({ id, tree: task(`${id}
 // Saves `tabs` as the whole workspace, as the next revision.
 function save(tables: GoalTables, tabs: Tab[], deleted: GoalIndex['deleted'] = {}): void {
   const { revision } = tables.read();
-  tables.save(revision, { revision: revision + 1, orderChanged: 1, goals: tabs.map(({ id }) => ({ id, changed: revision + 1, created: 1 })), deleted }, tabs);
+  tables.save(revision, { revision: revision + 1, orderChanged: 1, goals: tabs.map(({ id }) => ({ id, changed: revision + 1, created: 1, savedAt: 'now' })), deleted }, tabs);
 }
 
 test('a goal comes back exactly as it was saved', async t => {
@@ -41,6 +41,7 @@ test('a goal comes back exactly as it was saved', async t => {
     code: 'kfm', lastNumber: 9, sharedIds: true, reviewStep: true, formerIds: [{ id: 'id_1' }], shortId: 'gl_kfm',
     children: [
       { id: 'bare', title: 'Only a title' },
+      { title: 'Other order', notes: 'x', newField: 1, children: [], id: 'order', completed: true, attachments: [{ content: 'b', ...file, id: 'f3' }] },
       task('full', {
         completed: true, collapsed: true, notes: 'Line 1\nLine 2 "quoted" 🎉', deadline: '2026-12-31', assignee: 'claude:max', number: 1, shortId: 'gl_kfm1',
         review: 'waiting', workers: [{ id: 'claude:max', firstAt: 'a', lastAt: 'b' }],
@@ -56,6 +57,7 @@ test('a goal comes back exactly as it was saved', async t => {
   const tabs: Tab[] = [{ id: 'one', tree }, goal('two', [task('b'), task('a')])];
   save(tables, tabs, { old: 1 });
   assert.deepEqual(tables.read().tabs, tabs);
+  assert.equal(JSON.stringify(tables.read().tabs), JSON.stringify(tabs), 'also the order of the fields');
   assert.deepEqual(tables.read().deleted, { old: 1 });
   // Another process sees the same.
   const other = openGoalTables(path);
@@ -115,7 +117,7 @@ test('a save that fails or comes too late changes nothing', async t => {
   // The second goal is broken, so the first is not saved either.
   assert.throws(() => tables.save(1, { ...index, goals: [index.goals[0]] }, [goal('one', []), { id: 'three', tree: task('x') }]), /FOREIGN KEY/);
   // A new goal without its tasks.
-  assert.throws(() => tables.save(1, { ...index, goals: [...index.goals, { id: 'new', changed: 2, created: 2 }] }, [goal('one', [])]), /Goal new is new/);
+  assert.throws(() => tables.save(1, { ...index, goals: [...index.goals, { id: 'new', changed: 2, created: 2, savedAt: 'now' }] }, [goal('one', [])]), /Goal new is new/);
   assert.deepEqual(tables.read(), before);
 });
 
@@ -153,7 +155,7 @@ test('several processes can open a new file and save at once without losing anyt
       const { revision, orderChanged, goals, deleted, tabs } = tables.read();
       const next = revision + 1;
       const tab = { id: name + saved, tree: { id: 'root', title: name } };
-      try { tables.save(revision, { revision: next, orderChanged, goals: [...goals, { id: tab.id, changed: next, created: next }], deleted }, [tab]); saved++; }
+      try { tables.save(revision, { revision: next, orderChanged, goals: [...goals, { id: tab.id, changed: next, created: next, savedAt: 'now' }], deleted }, [tab]); saved++; }
       catch (error) { if (!/another Goaal process/.test(error.message)) throw error; }
     }
     tables.close();`;

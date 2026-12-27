@@ -74,7 +74,7 @@ The MCP server is `goaal mcp`. It talks over stdio.
 - `set_review_step(tabId?, on)`: Turn the review step of a goal on or off. Only when your user asks. On: finished work waits in Review until the user approves it. Off: tasks are only open or complete, and tasks in Review become complete if all their checkboxes and subtasks are done, else open.
 - `delete_node(tabId?, nodeId)`: Delete a task and its descendants. Cannot delete a goal root.
 - `export_workspace()`: Read the saved workspace as an importable JSON backup.
-- `import_workspace(data, mode?)`: Import an exported workspace, a single goal.json file from a goal folder, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).
+- `import_workspace(data, mode?)`: Import an exported workspace, a single goal.json file from a deleted goal folder or an older Goaal, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).
 
 ### Task chats (agents working together)
 

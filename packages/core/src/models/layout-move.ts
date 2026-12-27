@@ -1,8 +1,8 @@
-// Moves data saved by Goaal 1.0 into one folder per goal. Runs once, with the workspace lock held.
-//   goals/<id>.json  ->  goals/<id>/goal.json
-//   chats.json       ->  goals/<id>/task-status.json + messages.jsonl
-//                        (deleted/<id>/ when the goal no longer exists)
-// The whole data folder is copied to backups/ first. Each part writes the new files, then switches
+// Backs up the data folder before its goals move into the database (see goal-store.ts), and moves
+// the chats of Goaal 1.0 into one folder per goal. Runs once, with the workspace lock held.
+//   chats.json  ->  goals/<id>/task-status.json + messages.jsonl
+//                   (deleted/<id>/ when the goal no longer exists)
+// Each part writes the new files, then switches
 // over in one step, so stopping half-way leaves data the next start can finish moving.
 import { cp, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
@@ -17,7 +17,7 @@ const NOT_BACKED_UP = new Set(['backups', 'locks', 'preview.json', 'preview.log'
 export async function backupDataFolder(dataDirectory: string): Promise<string> {
   const backups = join(dataDirectory, 'backups');
   await mkdir(backups, { recursive: true, mode: 0o700 });
-  const target = join(backups, `before-goal-folders-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  const target = join(backups, `before-database-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   const partial = `${target}.partial`;
   await mkdir(partial, { mode: 0o700 });
   try {

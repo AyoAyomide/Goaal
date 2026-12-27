@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { writeOldGoals } from './old-goals.ts';
 import { createWorkspaceRepository, MAX_BYTES } from '../src/models/workspace-repository.ts';
 import { KEPT_VERSIONS } from '../src/models/goal-history.ts';
 import { goalChanges } from '../../app/src/app/goal-history.ts';
@@ -132,12 +133,11 @@ test('a page that still sends IDs from before does not make new revisions', asyn
 
 test('a goal with no room for its IDs does not lock the other goals', async t => {
   const { directory } = await setup(t);
-  const { goalsDirectory } = createWorkspaceRepository(directory);
   const tree: GoalNode = { id: 'node_a', title: 'First', shortId: 'id_1', children: Array.from({ length: 300 }, (_, i) => ({ id: `node_f${i}`, title: 'Task', shortId: `id_${i + 10}`, notes: '' })) };
   const text = () => JSON.stringify({ format: 'goaal-goal', id: 'tab_one', tree }, null, 2) + '\n';
   let room = MAX_BYTES - text().length - 100;
   for (const node of tree.children!) { const size = Math.min(room, 20000); node.notes = 'x'.repeat(size); room -= size; }
-  await writeFile(join(goalsDirectory, 'tab_one', 'goal.json'), text());
+  await writeOldGoals(directory, [{ id: 'tab_one', tree }, { id: 'tab_two', tree: { id: 'node_b', title: 'Second' } }]);
   await writeFile(join(directory, 'shares.json'), JSON.stringify({ shares: [{ tabId: 'tab_one' }, { tabId: 'tab_two' }] }));
   const errors = t.mock.method(console, 'error', () => {});
   const repository = createWorkspaceRepository(directory);

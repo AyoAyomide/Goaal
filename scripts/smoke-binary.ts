@@ -81,12 +81,12 @@ try {
   }
   check(stream.includes(tabId), 'announces new chat messages');
 
-  // Data saved by Goaal 1.0 moves into goal folders.
+  // Data saved by Goaal 1.0 moves into the database.
   const old = join(home, 'old');
   mkdirSync(join(old, 'goals'), { recursive: true });
   writeFileSync(join(old, 'goals', 'tab_old.json'), JSON.stringify({ format: 'goaal-goal', id: 'tab_old', tree: { id: 'node_old', title: 'Goal from 1.0' } }));
   writeFileSync(join(old, 'workspace.json'), JSON.stringify({ format: 'goaal-workspace-index', version: 1, revision: 1, orderChanged: 1, goals: [{ id: 'tab_old', changed: 1, created: 1 }], deleted: {} }));
-  check(goaal('--data-dir', old, 'list').includes('Goal from 1.0') && existsSync(join(old, 'goals', 'tab_old', 'goal.json')), 'moves Goaal 1.0 data');
+  check(goaal('--data-dir', old, 'list').includes('Goal from 1.0') && existsSync(join(old, 'goaal.db')), 'moves Goaal 1.0 data');
   check(JSON.parse(goaal('stop')).running === false, 'stops the background app');
   console.log('Smoke test passed.');
 } catch (error) {

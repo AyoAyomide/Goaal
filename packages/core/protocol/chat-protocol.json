@@ -120,11 +120,11 @@
     "shared": "<GOAAL_DATA_DIR>/goals/<goal-id>/shared-chats.json"
   },
   "storage": {
-    "layout": "Each goal has a folder, goals/<goal-id>/, with goal.json (the goal and its tasks), task-status.json (one record per task that has a chat) and messages.jsonl (one JSON message per line, for all the goal's chats) and team.json (agent skills, what each task needs, and who is on call). A deleted goal's folder moves to deleted/<goal-id>/ and its chats become read-only.",
+    "layout": "Goals and their tasks are in one SQLite file, goaal.db. workspace.json only points at it; its file time changes with every save. Each goal also has a folder, goals/<goal-id>/, with task-status.json (one record per task that has a chat) and messages.jsonl (one JSON message per line, for all the goal's chats) and team.json (agent skills, what each task needs, and who is on call). A deleted goal's folder moves to deleted/<goal-id>/ and its chats become read-only.",
     "dataDirectory": "Use the same resolved directory as the CLI, MCP server, and web preview. In this source checkout it is data/; installed packages default to ~/.goaal/.",
     "private": "Exclude live chats and exports from Git and npm packages. Do not store secrets or credentials in chat messages.",
     "sourceOfTruth": {
-      "goal.json": "Goal/task IDs, titles, hierarchy, completion, and notes.",
+      "goaal.db": "Goal/task IDs, titles, hierarchy, completion, and notes.",
       "task-status.json": "Ownership, status, request, checkpoint, next step, and the agents that joined.",
       "messages.jsonl": "Everything that was said, in order.",
       "team.json": "Skills agents listed, skills each task's next step needs, the next agent named in a handoff, and the on-call list. Older Goaal versions ignore it.",
@@ -240,7 +240,7 @@
         "get_goal_map"
       ]
     },
-    "taskCompletion": "Completing a chat records verified work and releases ownership. In a goal with a review step it moves the task to Review, and the user completes it. In other goals it does not change goal.json task completion flags. To mark the Goaal task complete separately, use task toggle --done / toggle_task only after verifying all descendants and checklists; that command completes descendants too.",
+    "taskCompletion": "Completing a chat records verified work and releases ownership. In a goal with a review step it moves the task to Review, and the user completes it. In other goals it does not change the task's completion flag. To mark the Goaal task complete separately, use task toggle --done / toggle_task only after verifying all descendants and checklists; that command completes descendants too.",
     "missingTask": "Keep the conversation if its task is deleted. Flag the missing link instead of dropping messages or attaching it to a different task.",
     "webPreview": "The current web preview keeps its goal/task UI. The chat button on each goal opens its history, read-only. The tick stream reports chat writes."
   },

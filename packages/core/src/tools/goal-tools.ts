@@ -76,7 +76,7 @@ export const GOAL_TOOLS = {
   set_review_step: definition('Turn the review step of a goal on or off. Only when your user asks. On: finished work waits in Review until the user approves it. Off: tasks are only open or complete, and tasks in Review become complete if all their checkboxes and subtasks are done, else open.', { tabId, on: z.boolean() }),
   delete_node: definition('Delete a task and its descendants. Cannot delete a goal root.', { tabId, nodeId: nodeRef }, false, true),
   export_workspace: definition('Read the saved workspace as an importable JSON backup.', {}, true),
-  import_workspace: definition('Import an exported workspace, a single goal.json file from a goal folder, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).', {
+  import_workspace: definition('Import an exported workspace, a single goal.json file from a deleted goal folder or an older Goaal, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).', {
     data: z.record(z.string(), z.unknown()), mode: z.enum(['append_tab', 'replace']).default('append_tab'),
   }, false, true),
 };
@@ -183,7 +183,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     const data = args.data!;
     const found: unknown = data.workspace || data;
     const source: Record<string, unknown> = isRecord(found) ? found : {};
-    // Accepts a workspace backup, a single goal.json file from a goal folder, or a bare task tree.
+    // Accepts a workspace backup, a single goal.json file from a deleted goal folder or an older Goaal, or a bare task tree.
     const tabs: unknown[] | null = Array.isArray(source.tabs) ? source.tabs : source.tree ? [{ tree: source.tree }] : source.title ? [{ tree: source }] : null;
     if (!tabs?.length || tabs.length > 500) throw new Error('Expected a nonempty workspace or goal tree.');
     const originals = tabs.map(tab => isRecord(tab) ? tab.tree : undefined);

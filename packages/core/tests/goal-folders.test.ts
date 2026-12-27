@@ -13,6 +13,7 @@ import { promisify } from 'node:util';
 import { createChatRepository } from '../src/models/chat-repository.ts';
 import { callChatTool } from '../src/tools/chat-tools.ts';
 import { callGoalTool } from '../src/tools/goal-tools.ts';
+import { openGoalTables } from '../src/models/sqlite/goal-tables.ts';
 import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
 import { attachmentFormat, storedImage } from '../src/shared/attachments.ts';
 import type { ChatMessage, ChatThread } from '../src/models/chat-schema.ts';
@@ -66,7 +67,7 @@ test('agents in separate processes post to one chat at once without losing or re
     assert.deepEqual(thread.messages.filter(message => message.body.startsWith(`${agentId} says`)).map(message => message.body.at(-1)), ['0', '1', '2', '3', '4']);
   }
   assert.equal(await readFile(join(f.goalFolder(tabId), 'task-status.json'), 'utf8'), status, 'posting never rewrites the task status');
-  assert.deepEqual((await readdir(f.goalFolder(tabId))).sort(), ['goal.json', 'messages.jsonl', 'task-status.json']);
+  assert.deepEqual((await readdir(f.goalFolder(tabId))).sort(), ['messages.jsonl', 'task-status.json']);
 });
 
 test('talking does not get in the way of the agent that owns the task, and a goal never waits for another', async t => {
@@ -143,6 +144,7 @@ test('a deleted goal keeps its chat in deleted/, and gets it back if the goal re
   await f.repository.workspace.update(workspace => { workspace.tabs = before.tabs; });
   assert.equal((await f.repository.readGoal(tabId))[0].messages.length, 1);
   assert.ok(!existsSync(join(f.directory, 'deleted', tabId)));
+  assert.ok(!existsSync(join(f.goalFolder(tabId), 'goal.json')), 'the database has it again');
 });
 
 // Data as Goaal 1.0 saved it: two goals, and chats for one of them and for a goal since deleted.
@@ -191,7 +193,7 @@ async function checkMoved(directory: string, { goals, chats }: Awaited<ReturnTyp
   assert.ok(!existsSync(join(directory, 'chats.json')));
 }
 
-test('data from Goaal 1.0 moves into goal folders once, after a full backup that restores it', async t => {
+test('data from Goaal 1.0 moves into the database and goal folders once, after a full backup that restores it', async t => {
   const old = await oldData(t);
   const { directory } = old;
   await createWorkspaceRepository(directory).read();
@@ -225,12 +227,17 @@ test('the move finishes when several processes start at once, or after stopping 
   await checkMoved(old.directory, old);
 
   const moved = old.directory;
+  const copyDatabase = async (directory: string) => {
+    for (const end of ['', '-wal']) if (existsSync(join(moved, `goaal.db${end}`))) await cp(join(moved, `goaal.db${end}`), join(directory, `goaal.db${end}`));
+  };
   // Each case is a state the folder can be in if the computer stops part-way.
   const cases: Record<string, (directory: string) => Promise<unknown>> = {
-    'some goal folders written': directory => cp(join(moved, 'goals', 'tab_one', 'goal.json'), join(directory, 'goals', 'tab_one', 'goal.json'), { recursive: true }),
-    'index switched, old files left': async directory => {
-      await cp(join(moved, 'goals', 'tab_one', 'goal.json'), join(directory, 'goals', 'tab_one', 'goal.json'), { recursive: true });
-      await cp(join(moved, 'goals', 'tab_two', 'goal.json'), join(directory, 'goals', 'tab_two', 'goal.json'), { recursive: true });
+    'temporary database left': directory => writeFile(join(directory, 'goaal.db.1234.tmp'), 'half a database'),
+    'an empty database written, not switched to': directory => { openGoalTables(join(directory, 'goaal.db')).close(); return Promise.resolve(); },
+    'database written, not switched to': directory => copyDatabase(directory),
+    'switched to the database, old files left': async directory => {
+      for (const id of ['tab_one', 'tab_two']) await mkdir(join(directory, 'goals', id));
+      await copyDatabase(directory);
       await cp(join(moved, 'workspace.json'), join(directory, 'workspace.json'));
     },
     'messages written without a status': async directory => {
@@ -238,6 +245,7 @@ test('the move finishes when several processes start at once, or after stopping 
       await cp(join(moved, 'goals', 'tab_one', 'messages.jsonl'), join(directory, 'goals', 'tab_one', 'messages.jsonl'));
     },
     'one chat moved, chats.json left': async directory => {
+      await copyDatabase(directory);
       await cp(join(moved, 'goals'), join(directory, 'goals'), { recursive: true });
       await cp(join(moved, 'workspace.json'), join(directory, 'workspace.json'));
     },
@@ -266,7 +274,7 @@ test('broken old chats never block goals or get lost, and a newer layout is refu
   assert.equal(await readFile(chats, 'utf8'), '{broken');
 
   const index = JSON.parse(await readFile(repository.workspace.file, 'utf8'));
-  await writeFile(repository.workspace.file, JSON.stringify({ ...index, version: 3 }));
+  await writeFile(repository.workspace.file, JSON.stringify({ ...index, version: 4 }));
   await assert.rejects(repository.workspace.read(), /Update Goaal/);
 });
 

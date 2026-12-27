@@ -20,6 +20,11 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Goals are saved in a database**, `goaal.db`, in your data folder. Saving one task no longer rewrites its
+  whole goal. Your goals move by themselves the first time you use this version, after a full backup to
+  `backups/before-database-<date>/`. Older versions of Goaal can't open the goals after that: update every
+  copy you use, and restart your AI app. Chats and attachments stay in the same files.
+- Goaal needs Node.js 22.13 or newer. The standalone download is not affected.
 - **New task IDs.** `gl_kfm` is a goal and `gl_kfm12` is its task 12, in private and shared goals, the same for
   every member. Old IDs like `id_12` and the long codes from 1.4.0 still work. If an ID fits two tasks, Goaal
   lists both and never guesses. All members of a shared goal should update to see the same IDs.

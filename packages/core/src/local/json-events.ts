@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { MESSAGES_FILE, STATUS_FILE } from '../models/chat-files.ts';
 import { GOALS_FOLDER } from '../models/workspace-repository.ts';
 
-// workspace.json changes with every goal edit; the other two are in each goal's folder, and their
+// workspace.json is touched with every goal edit (see goal-store.ts); the other two are in each goal's folder, and their
 // ticks name the goal.
 export const WATCHED_JSON_FILES = ['workspace.json', STATUS_FILE, MESSAGES_FILE];
 const HISTORY_LIMIT = 128;

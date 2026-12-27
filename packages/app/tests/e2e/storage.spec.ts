@@ -1,30 +1,30 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { openGoalTables } from '../../../core/src/models/sqlite/goal-tables.ts';
 import { mergeWorkspace } from '../../../core/src/shared/merge.ts';
-import type { GoalNode, Workspace } from '../../../core/src/shared/types.ts';
+import type { Workspace } from '../../../core/src/shared/types.ts';
 import { TEST_DATA } from './test-data.ts';
 
-// The data folder keeps an index in workspace.json and one folder per goal in goals/.
-async function readDisk() {
-  const index: { revision: number; goals: { id: string }[] } = JSON.parse(await readFile(`${TEST_DATA}/workspace.json`, 'utf8'));
-  const tabs = await Promise.all(index.goals.map(async ({ id }) => {
-    const { tree }: { tree: GoalNode } = JSON.parse(await readFile(`${TEST_DATA}/goals/${id}/goal.json`, 'utf8'));
-    return { id, tree };
-  }));
-  return { revision: index.revision, workspace: { tabs } };
+// Reads the database itself, not through the app.
+function readDisk() {
+  const tables = openGoalTables(join(TEST_DATA, 'goaal.db'));
+  try {
+    const { revision, tabs } = tables.read();
+    return { revision, workspace: { tabs } };
+  } finally { tables.close(); }
 }
 
 const saved = (page: Page) => expect(page.locator('#save-status')).toHaveText('Saved to file');
 const cli = (page: Page, command: string) => page.evaluate(command => window.GoalOrganogramAgent.execCLI(command), command);
 
-test('saves a JSON file and syncs goals, edits, and deletions between separate browsers', async ({ page, browser, request }) => {
+test('saves to the database and syncs goals, edits, and deletions between separate browsers', async ({ page, browser, request }) => {
   await page.goto('/');
   await saved(page);
   const title = `Shared goal ${Date.now()}`;
   await cli(page, `goaal goal create "${title}"`);
   await saved(page);
-  const disk = await readDisk();
+  const disk = readDisk();
   expect(disk.workspace.tabs.some(tab => tab.tree.title === title)).toBe(true);
 
   const other = await browser.newContext();
