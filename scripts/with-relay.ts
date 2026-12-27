@@ -36,7 +36,7 @@ async function start(): Promise<{ relay: ChildProcess; url: string } | null> {
   const { port } = server.address() as AddressInfo;
   await new Promise(done => server.close(done));
   const relay = spawn(process.execPath, [join(RELAY, 'scripts/start.mjs'), '--port', String(port), '--data', data], {
-    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CREATE_LIMIT_PER_HOUR: '1000000', WRANGLER_HIDE_BANNER: 'true' },
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CREATE_LIMIT_PER_HOUR: '1000000' },
   });
   let errors = '';
   relay.stderr!.on('data', text => { errors += text; });

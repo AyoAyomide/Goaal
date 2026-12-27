@@ -36,7 +36,7 @@ const file = join(data, 'wrangler.json');
 writeFileSync(file, JSON.stringify(config, null, 2));
 
 const child = spawn(process.execPath, [WRANGLER, 'dev', '--config', file, '--ip', values.host, '--port', values.port, '--persist-to', data, '--inspector-port', '0', '--log-level', 'warn', '--show-interactive-dev-session=false'], {
-  cwd: ROOT, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+  cwd: ROOT, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' },
 });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
 child.on('exit', code => process.exit(code ?? 0));
