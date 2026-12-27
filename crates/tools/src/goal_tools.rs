@@ -514,7 +514,7 @@ impl Goals {
                     "add_rules" => self.add_rules(node, args)?,
                     "agree_to_rules" => {
                         for id in args["ruleIds"].items() {
-                            self.change_fields(node, &["rules"], "agreeToRule", &[id.clone()])?;
+                            self.change_fields(node, &["rules"], "agreeToRule", std::slice::from_ref(id))?;
                         }
                     }
                     _ if args["text"].is_null() => drop(self.change_fields(node, &["rules"], "removeRule", &[rule_id()])?),
