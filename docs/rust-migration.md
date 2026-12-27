@@ -22,14 +22,19 @@ We will move the Goaal program from TypeScript on Bun to Rust. The main reason i
 
 CI checks the file size on every build from phase 1. Memory is checked at the end of each phase.
 
-| Measure | Today | Target |
+| Measure | 1.5.0 today | Target |
 |---|---|---|
-| Program file | 65 MB | 15 MB or less |
-| One `goaal mcp` process | 31–71 MB | 15 MB or less, new and after 1,000 calls |
-| Background app, real data | 184 MB after 11 hours | 40 MB or less, and level over 8 hours |
+| Program file | 65.3 MB | 15 MB or less |
+| One `goaal mcp` process, just started | 36 MB | 15 MB or less |
+| The same after 1,000 calls, small workspace | 69 MB | 15 MB or less |
+| The same after 100 calls, 20,000 tasks | 301 MB | Measure in phase 4, then set a limit |
+| Background app, small workspace | 29–31 MB | 40 MB or less, and level over 8 hours |
+| Background app, 20,000 tasks, while all goals are read | 201 MB, then 79 MB | Measure in phase 6, then set a limit |
+| `goaal list`, small workspace | 78 ms | Not slower |
+| `goaal list`, 20,000 tasks | 160 ms | Not slower |
 | Goals, chats or files lost | – | None |
 
-"Today" was measured on an Apple silicon Mac with 1.4.0. Phase 2 measures 1.5.0 again. Memory is the macOS "footprint" number. The targets are design goals, not measured results.
+Measured on an Apple silicon Mac on 27 December 2026, with `npm run measure` and made-up data. Memory is the macOS "footprint" number. On Sam's own data, 1.4.0 used 31–71 MB for each MCP process, and 184 MB for the background app after 11 hours. The 8-hour run was not repeated with 1.5.0. The targets are design goals, not measured results.
 
 ## 3. Scope
 
@@ -182,6 +187,23 @@ If the file is too big, fix that here. Remove unused library features first, the
 **Exit checks**
 - The Bun version gives the same recorded results twice in a row. Times and random IDs are replaced first.
 - The new 1.5.0 numbers are in section 2.
+
+**How to use it**
+- `npm run record -- <program> --check` compares a program with the recordings. It takes about 15 seconds. Without `--check` it records again.
+- `--only chat-tools` runs one part. `--full` keeps long answers whole, to see what differs.
+- It stops when a tool, a command or an API address has no recording.
+- The recordings are in `recordings/`. The saved data folders in `recordings/data` were made with the real 1.0, 1.2, 1.4 and 1.5. The very large workspace is made by `scripts/record/large.ts`. Shared goals are made live, with the program's own relay.
+
+**Found in phase 2** (Apple silicon Mac, 27 December 2026)
+
+- **Recorded:** 52 tools, 84 commands and 18 API addresses, in 1,168 steps. Several runs in a row gave the same results.
+- **Bun and Node agree,** apart from the `content-length` header (not recorded), the text of two errors that come from Bun or Node (a file that is not UTF-8, and `chat list` with a broken `workspace.json`), and `install`, because the source starts through Node. The Rust version may word those two errors in its own way.
+- **Three bugs in 1.5.0 that the Rust version must not copy.** They are not in the recordings:
+  1. *Goals can't be opened after a text file with a byte order mark is attached.* Only the Bun program. Bun's SQLite drops the mark, so the saved size is wrong and the whole workspace counts as invalid.
+  2. *Long output to a pipe is cut off, without an error.* Only the Bun program. `goaal export | gzip` can make a broken backup. `goaal export > file` is complete.
+  3. *`goaal share remove <memberId>` fails for a member ID that starts with a dash,* about 1 in 64. `goaal share remove -- <memberId>` works.
+- **Memory grows with the workspace,** because every call reads all goals. The Rust version should read only what a call needs.
+- **Not recorded:** Linux and Windows, the 8-hour run, `goaal events` without `--once`, and answers from the real relay. `install` has Mac paths, so it needs its own recording on other systems.
 
 ### Phase 3: Make the tests run on any version (`gl_bqv206`)
 

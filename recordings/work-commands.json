@@ -1,0 +1,6414 @@
+[
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "goal",
+  "create",
+  "Build the app"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "tabId": "tab_<uuid 1>",
+   "rootId": "node_<uuid 2>",
+   "title": "Build the app",
+   "deadline": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "add",
+  "Add login",
+  "--tab",
+  "tab_<uuid 1>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "tabId": "tab_<uuid 1>",
+   "parentId": "node_<uuid 2>",
+   "added": {
+    "id": "node_<uuid 3>",
+    "title": "Add login",
+    "completed": false,
+    "collapsed": false,
+    "deadline": null,
+    "children": [],
+    "number": 1,
+    "shortId": "gl_<goal 1>1"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "add",
+  "Draw a logo",
+  "--tab",
+  "tab_<uuid 1>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "tabId": "tab_<uuid 1>",
+   "parentId": "node_<uuid 2>",
+   "added": {
+    "id": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "completed": false,
+    "collapsed": false,
+    "deadline": null,
+    "children": [],
+    "number": 2,
+    "shortId": "gl_<goal 1>2"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "add",
+  "Write the words",
+  "--tab",
+  "tab_<uuid 1>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "tabId": "tab_<uuid 1>",
+   "parentId": "node_<uuid 2>",
+   "added": {
+    "id": "node_<uuid 5>",
+    "title": "Write the words",
+    "completed": false,
+    "collapsed": false,
+    "deadline": null,
+    "children": [],
+    "number": 3,
+    "shortId": "gl_<goal 1>3"
+   }
+  }
+ }
+},
+{
+ "do": "note",
+ "text": "goaal task"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "work",
+  "node_<uuid 3>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "not_started",
+   "needs": [],
+   "nextAgent": null,
+   "chat": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "start",
+  "node_<uuid 3>",
+  "--provider",
+  "claude",
+  "--name",
+  "max",
+  "--skills",
+  "code, vision"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:max:<session 1>",
+   "claim": {
+    "id": "lease_<uuid 6>",
+    "expiresAt": "<time +2 min>"
+   },
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": "max",
+   "status": "in_progress",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the task and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "needs": [],
+   "nextAgent": null,
+   "chat": null,
+   "notes": ""
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "start",
+  "node_<uuid 3>",
+  "--provider",
+  "codex",
+  "--name",
+  "neon"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Task cannot be claimed: in_progress, owned by claude:max:<session 1>. Call get_task_work to see its status.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "start",
+  "node_<uuid 3>"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "error: required option '--provider <handle>' not specified\nRun goaal task start --help to see how to use it.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "renew",
+  "node_<uuid 3>",
+  "--agent",
+  "claude:max:<session 1>",
+  "--claim",
+  "lease_<uuid 6>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "taskId": "node_<uuid 3>",
+   "claim": {
+    "id": "lease_<uuid 6>",
+    "expiresAt": "<time +2 min>"
+   },
+   "chat": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "progress",
+  "node_<uuid 3>",
+  "--agent",
+  "claude:max:<session 1>",
+  "--claim",
+  "lease_<uuid 6>",
+  "--summary",
+  "The form works",
+  "--next",
+  "Password",
+  "--done",
+  "Form",
+  "--done",
+  "Button",
+  "--check",
+  "Tests pass=npm test: 40 passed",
+  "--file",
+  "<Ada's home>/more.json"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:max:<session 1>",
+   "claim": {
+    "id": "lease_<uuid 6>",
+    "expiresAt": "<time +2 min>"
+   },
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": "max",
+   "status": "in_progress",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "The form works",
+    "nextStep": "Password",
+    "completedSteps": [
+     "Form",
+     "Button"
+    ],
+    "decisions": [
+     "No email"
+    ],
+    "artifacts": [],
+    "checks": [
+     {
+      "name": "Tests pass",
+      "command": null,
+      "result": "passed",
+      "evidence": "npm test: 40 passed"
+     }
+    ],
+    "pendingOperations": [],
+    "blockers": [],
+    "updatedAt": "<time>"
+   },
+   "needs": [],
+   "nextAgent": null,
+   "chat": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "progress",
+  "node_<uuid 3>",
+  "--agent",
+  "claude:max:<session 1>",
+  "--claim",
+  "lease_<uuid 6>",
+  "--summary",
+  "Bad check",
+  "--next",
+  "x",
+  "--check",
+  "no evidence"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Write a check as \"name=evidence\", such as \"Tests pass=npm test: 40 passed\".\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "handoff",
+  "node_<uuid 3>",
+  "--agent",
+  "claude:max:<session 1>",
+  "--claim",
+  "lease_<uuid 6>",
+  "--summary",
+  "Stuck",
+  "--next",
+  "Key",
+  "--blocked",
+  "No key",
+  "--needs",
+  "code",
+  "--to",
+  "@neon"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:max:<session 1>",
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "blocked",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Stuck",
+    "nextStep": "Key",
+    "completedSteps": [
+     "Form",
+     "Button"
+    ],
+    "decisions": [
+     "No email"
+    ],
+    "artifacts": [],
+    "checks": [
+     {
+      "name": "Tests pass",
+      "command": null,
+      "result": "passed",
+      "evidence": "npm test: 40 passed"
+     }
+    ],
+    "pendingOperations": [],
+    "blockers": [
+     "No key"
+    ],
+    "updatedAt": "<time>"
+   },
+   "needs": [
+    "code"
+   ],
+   "nextAgent": "neon",
+   "chat": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "resume",
+  "node_<uuid 3>",
+  "--reason",
+  "Here is the key"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "ready",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Stuck",
+    "completedSteps": [
+     "Form",
+     "Button"
+    ],
+    "nextStep": "Key",
+    "blockers": [],
+    "decisions": [
+     "No email"
+    ],
+    "checks": [
+     {
+      "name": "Tests pass",
+      "command": null,
+      "result": "passed",
+      "evidence": "npm test: 40 passed"
+     }
+    ],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "needs": [
+    "code"
+   ],
+   "nextAgent": "neon",
+   "chat": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "pause",
+  "node_<uuid 3>",
+  "--reason",
+  "Not today"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "paused",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Stuck",
+    "completedSteps": [
+     "Form",
+     "Button"
+    ],
+    "nextStep": "Key",
+    "blockers": [],
+    "decisions": [
+     "No email"
+    ],
+    "checks": [
+     {
+      "name": "Tests pass",
+      "command": null,
+      "result": "passed",
+      "evidence": "npm test: 40 passed"
+     }
+    ],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "needs": [
+    "code"
+   ],
+   "nextAgent": "neon",
+   "chat": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "pause",
+  "node_<uuid 3>"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "error: required option '--reason <text>' not specified\nRun goaal task pause --help to see how to use it.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "resume",
+  "node_<uuid 3>",
+  "--reason",
+  "Go",
+  "--user",
+  "sam"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "ready",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Stuck",
+    "completedSteps": [
+     "Form",
+     "Button"
+    ],
+    "nextStep": "Key",
+    "blockers": [],
+    "decisions": [
+     "No email"
+    ],
+    "checks": [
+     {
+      "name": "Tests pass",
+      "command": null,
+      "result": "passed",
+      "evidence": "npm test: 40 passed"
+     }
+    ],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "needs": [
+    "code"
+   ],
+   "nextAgent": "neon",
+   "chat": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "rule",
+  "add",
+  "node_<uuid 3>",
+  "No new packages"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "gl_<goal 1>1",
+   "title": "Add login",
+   "rules": [
+    {
+     "id": "rule_<rule 1>",
+     "text": "No new packages",
+     "by": "person:user"
+    }
+   ]
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "start",
+  "node_<uuid 3>",
+  "--provider",
+  "codex",
+  "--name",
+  "neon",
+  "--skills",
+  "code"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "codex:neon:<session 2>",
+   "claim": {
+    "id": "lease_<uuid 7>",
+    "expiresAt": "<time +2 min>"
+   },
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "open"
+   },
+   "rules": [
+    {
+     "ruleId": "rule_<rule 1>",
+     "text": "No new packages",
+     "addedBy": "you"
+    }
+   ],
+   "rulesNote": "Your user set these rules. Follow every one while you work. To finish, you must answer for each: followed, with proof, or not followed, with the reason. If one is in the way, ask your user; do not change it.",
+   "assignedTo": null,
+   "workingNow": "neon",
+   "status": "in_progress",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Stuck",
+    "completedSteps": [
+     "Form",
+     "Button"
+    ],
+    "nextStep": "Key",
+    "blockers": [],
+    "decisions": [
+     "No email"
+    ],
+    "checks": [
+     {
+      "name": "Tests pass",
+      "command": null,
+      "result": "passed",
+      "evidence": "npm test: 40 passed"
+     }
+    ],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "needs": [
+    "code"
+   ],
+   "nextAgent": "neon",
+   "chat": null,
+   "notes": ""
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "finish",
+  "node_<uuid 3>",
+  "--agent",
+  "codex:neon:<session 2>",
+  "--claim",
+  "lease_<uuid 7>",
+  "--summary",
+  "Works"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Not finished yet: answer each rule of this task in rules, as { ruleId, followed, note }. note is your proof if you followed it, or the reason if you did not. Be honest: your user reads this. Missing: [{\"ruleId\":\"rule_<rule 1>\",\"text\":\"No new packages\"}]\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "finish",
+  "node_<uuid 3>",
+  "--agent",
+  "codex:neon:<session 2>",
+  "--claim",
+  "lease_<uuid 7>",
+  "--summary",
+  "Works",
+  "--followed",
+  "no text"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Answer a rule as \"ruleId=text\", such as \"rule_1a2b=Pushed to dev only\".\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "finish",
+  "node_<uuid 3>",
+  "--agent",
+  "codex:neon:<session 2>",
+  "--claim",
+  "lease_<uuid 7>",
+  "--summary",
+  "Works",
+  "--broken",
+  "rule_<rule 1>=Needed one",
+  "--broken-accepted"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "codex:neon:<session 2>",
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "complete"
+   },
+   "rules": [
+    {
+     "ruleId": "rule_<rule 1>",
+     "text": "No new packages",
+     "addedBy": "you"
+    }
+   ],
+   "rulesNote": "Your user set these rules. Follow every one while you work. To finish, you must answer for each: followed, with proof, or not followed, with the reason. If one is in the way, ask your user; do not change it.",
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "done",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Works",
+    "nextStep": null,
+    "completedSteps": [
+     "Form",
+     "Button"
+    ],
+    "decisions": [
+     "No email"
+    ],
+    "artifacts": [],
+    "checks": [
+     {
+      "name": "Tests pass",
+      "command": null,
+      "result": "passed",
+      "evidence": "npm test: 40 passed"
+     }
+    ],
+    "pendingOperations": [],
+    "blockers": [],
+    "updatedAt": "<time>",
+    "rules": [
+     {
+      "ruleId": "rule_<rule 1>",
+      "text": "No new packages",
+      "followed": false,
+      "note": "Needed one"
+     }
+    ]
+   },
+   "needs": [
+    "code"
+   ],
+   "nextAgent": "neon",
+   "chat": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "cancel",
+  "node_<uuid 5>",
+  "--reason",
+  "No words"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "task": {
+    "taskId": "node_<uuid 5>",
+    "shortId": "gl_<goal 1>3",
+    "goalId": "tab_<uuid 1>",
+    "title": "Write the words",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "cancelled",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Work has not started.",
+    "completedSteps": [],
+    "nextStep": null,
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "needs": [],
+   "nextAgent": null,
+   "chat": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "work",
+  "node_<uuid 3>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "task": {
+    "taskId": "node_<uuid 3>",
+    "shortId": "gl_<goal 1>1",
+    "goalId": "tab_<uuid 1>",
+    "title": "Add login",
+    "state": "complete"
+   },
+   "rules": [
+    {
+     "ruleId": "rule_<rule 1>",
+     "text": "No new packages",
+     "addedBy": "you"
+    }
+   ],
+   "rulesNote": "Your user set these rules. Follow every one while you work. To finish, you must answer for each: followed, with proof, or not followed, with the reason. If one is in the way, ask your user; do not change it.",
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "done",
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Works",
+    "completedSteps": [
+     "Form",
+     "Button"
+    ],
+    "nextStep": null,
+    "blockers": [],
+    "decisions": [
+     "No email"
+    ],
+    "checks": [
+     {
+      "name": "Tests pass",
+      "command": null,
+      "result": "passed",
+      "evidence": "npm test: 40 passed"
+     }
+    ],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>",
+    "rules": [
+     {
+      "ruleId": "rule_<rule 1>",
+      "text": "No new packages",
+      "followed": false,
+      "note": "Needed one"
+     }
+    ]
+   },
+   "needs": [],
+   "nextAgent": null,
+   "chat": null
+  }
+ }
+},
+{
+ "do": "note",
+ "text": "goaal chat"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "protocol"
+ ],
+ "exit": 0,
+ "out": {
+  "long": true,
+  "characters": 33825,
+  "sha256": "2ad21d61bdb619171d54a7479c5ce3af147d311b9f79f36959bfc479b1bcc38a",
+  "start": "{\"json, 2 spaces, new line\":{\"name\":\"Goaal agent chat protocol\",\"version\":2,\"stage\":\"implemented_cli_mcp\",\"purpose\":\"Chats that let any number of agents talk about a Goaal task, and give any agent enough context to start or resume it.\",\"implementationStatus\":\"Task chats, joining, message reads/writes, claims, renewals, checkpoints, handoffs, pause/unpause/cancel, completion, skills, task needs, on"
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "create",
+  "node_<uuid 4>",
+  "--request",
+  "Draw it",
+  "--accept",
+  "Blue",
+  "--accept",
+  "Round",
+  "--constraint",
+  "No text",
+  "--context",
+  "<Ada's home>/context.json",
+  "--needs",
+  "image"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 1,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 8>",
+   "unreadCount": 0,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [
+    "image"
+   ],
+   "thread": {
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     }
+    ],
+    "updatedAt": "<time>",
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "ready",
+    "revision": 1,
+    "createdAt": "<time>",
+    "agents": [],
+    "lease": null,
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ],
+     "dataDirectory": "<Ada's home>/data"
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 8>",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    }
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 8>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "create",
+  "node_<uuid 4>",
+  "--request",
+  "No criteria"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: [\n  {\n    \"origin\": \"array\",\n    \"code\": \"too_small\",\n    \"minimum\": 1,\n    \"inclusive\": true,\n    \"path\": [\n      \"acceptanceCriteria\"\n    ],\n    \"message\": \"Too small: expected array to have >=1 items\"\n  }\n]\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "list"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "threads": [
+    {
+     "id": "chat_<uuid 10>",
+     "taskId": "node_<uuid 4>",
+     "goalId": "tab_<uuid 1>",
+     "title": "Draw a logo",
+     "status": "ready",
+     "revision": 1,
+     "owner": null,
+     "leaseExpired": false,
+     "taskExists": true,
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "needs": [
+      "image"
+     ],
+     "nextAgent": null,
+     "missingSkills": [
+      "image"
+     ],
+     "messageCount": 1,
+     "updatedAt": "<time>"
+    }
+   ]
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "list",
+  "--status",
+  "nope"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: [\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"ready\",\n      \"in_progress\",\n      \"blocked\",\n      \"paused\",\n      \"done\",\n      \"cancelled\"\n    ],\n    \"path\": [\n      \"status\"\n    ],\n    \"message\": \"Invalid option: expected one of \\\"ready\\\"|\\\"in_progress\\\"|\\\"blocked\\\"|\\\"paused\\\"|\\\"done\\\"|\\\"cancelled\\\"\"\n  }\n]\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "join",
+  "node_<uuid 4>",
+  "--provider",
+  "claude",
+  "--name",
+  "ada",
+  "--skills",
+  "image"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 1,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 8>",
+   "unreadCount": 0,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "ready",
+    "revision": 1,
+    "createdAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 8>",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 8>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "send",
+  "node_<uuid 4>",
+  "--agent",
+  "claude:ada:<session 4>",
+  "--text",
+  "Which blue?",
+  "--type",
+  "question",
+  "--request-id",
+  "one"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 1,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 11>",
+   "unreadCount": 1,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "status": "ready",
+    "lease": null
+   },
+   "message": {
+    "id": "msg_<uuid 11>",
+    "clientRequestId": "one",
+    "sequence": 2,
+    "author": {
+     "kind": "agent",
+     "id": "claude:ada:<session 4>"
+    },
+    "type": "question",
+    "createdAt": "<time>",
+    "replyTo": null,
+    "body": "Which blue?"
+   },
+   "pendingReplies": [],
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 11>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "unreadMessages": [],
+   "moreUnread": false,
+   "reminder": "For a reply, set replyTo to the post ID. Leave it empty only for a new topic."
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "send",
+  "node_<uuid 4>",
+  "--text",
+  "Light blue",
+  "--reply-to",
+  "msg_<uuid 11>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 1,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 12>",
+   "unreadCount": 2,
+   "pendingReplyCount": 1,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "status": "ready",
+    "lease": null
+   },
+   "message": {
+    "id": "msg_<uuid 12>",
+    "clientRequestId": "<uuid 13>",
+    "sequence": 3,
+    "author": {
+     "kind": "user",
+     "id": "user"
+    },
+    "type": "progress",
+    "createdAt": "<time>",
+    "replyTo": "msg_<uuid 11>",
+    "body": "Light blue"
+   },
+   "pendingReplies": [
+    {
+     "id": "msg_<uuid 11>",
+     "type": "question",
+     "mentioned": false
+    }
+   ],
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 12>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 11>",
+     "clientRequestId": "one",
+     "sequence": 2,
+     "author": {
+      "kind": "agent",
+      "id": "claude:ada:<session 4>"
+     },
+     "type": "question",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "Which blue?"
+    }
+   ],
+   "moreUnread": false
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "send",
+  "node_<uuid 4>",
+  "--text",
+  "x",
+  "--user",
+  "sam",
+  "--agent",
+  "claude:ada:<session 4>"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Choose a user author or an agent/tool author.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "send",
+  "node_<uuid 4>",
+  "--text",
+  "saved logo.png",
+  "--tool",
+  "pen",
+  "--agent",
+  "claude:ada:<session 4>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 1,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 14>",
+   "unreadCount": 3,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "status": "ready",
+    "lease": null
+   },
+   "message": {
+    "id": "msg_<uuid 14>",
+    "clientRequestId": "<uuid 15>",
+    "sequence": 4,
+    "author": {
+     "kind": "tool",
+     "id": "pen"
+    },
+    "type": "progress",
+    "createdAt": "<time>",
+    "replyTo": null,
+    "body": "saved logo.png"
+   },
+   "pendingReplies": [],
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 14>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 11>",
+     "clientRequestId": "one",
+     "sequence": 2,
+     "author": {
+      "kind": "agent",
+      "id": "claude:ada:<session 4>"
+     },
+     "type": "question",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "Which blue?"
+    },
+    {
+     "id": "msg_<uuid 12>",
+     "clientRequestId": "<uuid 13>",
+     "sequence": 3,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 11>",
+     "body": "Light blue"
+    }
+   ],
+   "moreUnread": false
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "send",
+  "node_<uuid 4>",
+  "--text",
+  "x",
+  "--tool",
+  "pen"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Tool messages require --agent.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "show",
+  "node_<uuid 4>",
+  "--agent",
+  "claude:ada:<session 4>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 1,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 14>",
+   "unreadCount": 3,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "ready",
+    "revision": 1,
+    "createdAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 8>",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     },
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 11>",
+     "clientRequestId": "one",
+     "sequence": 2,
+     "author": {
+      "kind": "agent",
+      "id": "claude:ada:<session 4>"
+     },
+     "type": "question",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "Which blue?"
+    },
+    {
+     "id": "msg_<uuid 12>",
+     "clientRequestId": "<uuid 13>",
+     "sequence": 3,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 11>",
+     "body": "Light blue"
+    },
+    {
+     "id": "msg_<uuid 14>",
+     "clientRequestId": "<uuid 15>",
+     "sequence": 4,
+     "author": {
+      "kind": "tool",
+      "id": "pen"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "saved logo.png"
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 14>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "show",
+  "node_<uuid 4>",
+  "--limit",
+  "2"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 1,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 14>",
+   "unreadCount": 3,
+   "pendingReplyCount": 1,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "ready",
+    "revision": 1,
+    "createdAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 8>",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     }
+    ]
+   },
+   "nextBeforeMessageId": "msg_<uuid 12>",
+   "pendingReplies": [],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 12>",
+     "clientRequestId": "<uuid 13>",
+     "sequence": 3,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 11>",
+     "body": "Light blue"
+    },
+    {
+     "id": "msg_<uuid 14>",
+     "clientRequestId": "<uuid 15>",
+     "sequence": 4,
+     "author": {
+      "kind": "tool",
+      "id": "pen"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "saved logo.png"
+    }
+   ],
+   "moreUnread": true,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 8>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "show",
+  "node_<uuid 4>",
+  "--limit",
+  "2",
+  "--before",
+  "msg_<uuid 12>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 1,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 14>",
+   "unreadCount": 3,
+   "pendingReplyCount": 1,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "ready",
+    "revision": 1,
+    "createdAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 8>",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [
+    {
+     "id": "msg_<uuid 11>",
+     "type": "question",
+     "mentioned": false
+    }
+   ],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 11>",
+     "clientRequestId": "one",
+     "sequence": 2,
+     "author": {
+      "kind": "agent",
+      "id": "claude:ada:<session 4>"
+     },
+     "type": "question",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "Which blue?"
+    }
+   ],
+   "moreUnread": true,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 8>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "search",
+  "light",
+  "blue",
+  "--goal",
+  "tab_<uuid 1>",
+  "--limit",
+  "5"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "messages": [
+    {
+     "messageId": "msg_<uuid 12>",
+     "goalId": "tab_<uuid 1>",
+     "taskId": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "body": "Light blue"
+    }
+   ]
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "search",
+  "blue",
+  "--limit",
+  "many"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Use a positive number.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "start",
+  "node_<uuid 4>",
+  "--revision",
+  "1",
+  "--provider",
+  "claude",
+  "--name",
+  "ada",
+  "--agent",
+  "claude:ada:<session 4>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 2,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_<uuid 16>",
+   "unreadCount": 4,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "in_progress",
+    "revision": 2,
+    "createdAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 8>",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": {
+     "id": "lease_<uuid 17>",
+     "agentId": "claude:ada:<session 4>",
+     "heartbeatAt": "<time>",
+     "expiresAt": "<time +2 min>"
+    },
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     },
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     },
+     {
+      "id": "msg_<uuid 16>",
+      "clientRequestId": "<uuid 18>",
+      "sequence": 5,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     }
+    ],
+    "statusAt": "<time>"
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 11>",
+     "clientRequestId": "one",
+     "sequence": 2,
+     "author": {
+      "kind": "agent",
+      "id": "claude:ada:<session 4>"
+     },
+     "type": "question",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "Which blue?"
+    },
+    {
+     "id": "msg_<uuid 12>",
+     "clientRequestId": "<uuid 13>",
+     "sequence": 3,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 11>",
+     "body": "Light blue"
+    },
+    {
+     "id": "msg_<uuid 14>",
+     "clientRequestId": "<uuid 15>",
+     "sequence": 4,
+     "author": {
+      "kind": "tool",
+      "id": "pen"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "saved logo.png"
+    },
+    {
+     "id": "msg_<uuid 16>",
+     "clientRequestId": "<uuid 18>",
+     "sequence": 5,
+     "author": {
+      "kind": "agent",
+      "id": "claude:ada:<session 4>"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 8>",
+     "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 16>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "message": {
+    "id": "msg_<uuid 16>",
+    "clientRequestId": "<uuid 18>",
+    "sequence": 5,
+    "author": {
+     "kind": "agent",
+     "id": "claude:ada:<session 4>"
+    },
+    "type": "progress",
+    "createdAt": "<time>",
+    "replyTo": "msg_<uuid 8>",
+    "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "claim",
+  "node_<uuid 4>",
+  "--revision",
+  "x",
+  "--provider",
+  "claude",
+  "--name",
+  "ada"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Revision must be a nonnegative safe integer.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "renew",
+  "node_<uuid 4>",
+  "--revision",
+  "2",
+  "--agent",
+  "claude:ada:<session 4>",
+  "--lease",
+  "lease_<uuid 17>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 2,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_<uuid 16>",
+   "unreadCount": 4,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "in_progress",
+    "revision": 2,
+    "createdAt": "<time>",
+    "statusAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 8>",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": {
+     "id": "lease_<uuid 17>",
+     "agentId": "claude:ada:<session 4>",
+     "heartbeatAt": "<time>",
+     "expiresAt": "<time +2 min>"
+    },
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     },
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     },
+     {
+      "id": "msg_<uuid 16>",
+      "clientRequestId": "<uuid 18>",
+      "sequence": 5,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 11>",
+     "clientRequestId": "one",
+     "sequence": 2,
+     "author": {
+      "kind": "agent",
+      "id": "claude:ada:<session 4>"
+     },
+     "type": "question",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "Which blue?"
+    },
+    {
+     "id": "msg_<uuid 12>",
+     "clientRequestId": "<uuid 13>",
+     "sequence": 3,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 11>",
+     "body": "Light blue"
+    },
+    {
+     "id": "msg_<uuid 14>",
+     "clientRequestId": "<uuid 15>",
+     "sequence": 4,
+     "author": {
+      "kind": "tool",
+      "id": "pen"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "saved logo.png"
+    },
+    {
+     "id": "msg_<uuid 16>",
+     "clientRequestId": "<uuid 18>",
+     "sequence": 5,
+     "author": {
+      "kind": "agent",
+      "id": "claude:ada:<session 4>"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 8>",
+     "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 16>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "checkpoint",
+  "node_<uuid 4>",
+  "--revision",
+  "2",
+  "--agent",
+  "claude:ada:<session 4>",
+  "--lease",
+  "lease_<uuid 17>",
+  "--file",
+  "<Ada's home>/checkpoint.json"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 3,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_<uuid 19>",
+   "unreadCount": 0,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "in_progress",
+    "revision": 3,
+    "createdAt": "<time>",
+    "statusAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 19>",
+     "summary": "A circle",
+     "completedSteps": [],
+     "nextStep": "Colour",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": {
+     "id": "lease_<uuid 17>",
+     "agentId": "claude:ada:<session 4>",
+     "heartbeatAt": "<time>",
+     "expiresAt": "<time +2 min>"
+    },
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     },
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     },
+     {
+      "id": "msg_<uuid 16>",
+      "clientRequestId": "<uuid 18>",
+      "sequence": 5,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     },
+     {
+      "id": "msg_<uuid 19>",
+      "clientRequestId": "<uuid 20>",
+      "sequence": 6,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "A circle"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 19>",
+    "summary": "A circle",
+    "completedSteps": [],
+    "nextStep": "Colour",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "message": {
+    "id": "msg_<uuid 19>",
+    "clientRequestId": "<uuid 20>",
+    "sequence": 6,
+    "author": {
+     "kind": "agent",
+     "id": "claude:ada:<session 4>"
+    },
+    "type": "progress",
+    "createdAt": "<time>",
+    "replyTo": "msg_<uuid 8>",
+    "body": "A circle"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "handoff",
+  "node_<uuid 4>",
+  "--revision",
+  "3",
+  "--agent",
+  "claude:ada:<session 4>",
+  "--lease",
+  "lease_<uuid 17>",
+  "--file",
+  "-",
+  "--needs",
+  "image",
+  "--next",
+  "@ada"
+ ],
+ "stdin": "{\"throughMessageId\":\"msg_<uuid 19>\",\"summary\":\"Coloured\",\"completedSteps\":[],\"nextStep\":\"Look at it\",\"blockers\":[],\"decisions\":[],\"checks\":[],\"artifacts\":[],\"pendingOperations\":[],\"updatedAt\":\"<time>\"}",
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 4,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 21>",
+   "unreadCount": 0,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": "ada",
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "ready",
+    "revision": 4,
+    "createdAt": "<time>",
+    "statusAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 21>",
+     "summary": "Coloured",
+     "completedSteps": [],
+     "nextStep": "Look at it",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     },
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     },
+     {
+      "id": "msg_<uuid 16>",
+      "clientRequestId": "<uuid 18>",
+      "sequence": 5,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     },
+     {
+      "id": "msg_<uuid 19>",
+      "clientRequestId": "<uuid 20>",
+      "sequence": 6,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "A circle"
+     },
+     {
+      "id": "msg_<uuid 21>",
+      "clientRequestId": "<uuid 22>",
+      "sequence": 7,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "handoff",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Coloured Next: @ada. Needs: image."
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 21>",
+    "summary": "Coloured",
+    "completedSteps": [],
+    "nextStep": "Look at it",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "message": {
+    "id": "msg_<uuid 21>",
+    "clientRequestId": "<uuid 22>",
+    "sequence": 7,
+    "author": {
+     "kind": "agent",
+     "id": "claude:ada:<session 4>"
+    },
+    "type": "handoff",
+    "createdAt": "<time>",
+    "replyTo": "msg_<uuid 8>",
+    "body": "Coloured Next: @ada. Needs: image."
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "pause",
+  "node_<uuid 4>",
+  "--revision",
+  "4",
+  "--reason",
+  "Wait"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 5,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_<uuid 23>",
+   "unreadCount": 1,
+   "pendingReplyCount": 1,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": "ada",
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "paused",
+    "revision": 5,
+    "createdAt": "<time>",
+    "statusAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 21>",
+     "summary": "Coloured",
+     "completedSteps": [],
+     "nextStep": "Look at it",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     },
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     },
+     {
+      "id": "msg_<uuid 16>",
+      "clientRequestId": "<uuid 18>",
+      "sequence": 5,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     },
+     {
+      "id": "msg_<uuid 19>",
+      "clientRequestId": "<uuid 20>",
+      "sequence": 6,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "A circle"
+     },
+     {
+      "id": "msg_<uuid 21>",
+      "clientRequestId": "<uuid 22>",
+      "sequence": 7,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "handoff",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Coloured Next: @ada. Needs: image."
+     },
+     {
+      "id": "msg_<uuid 23>",
+      "clientRequestId": "status-change/<uuid 24>",
+      "sequence": 8,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "decision",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "paused: Wait"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [
+    {
+     "id": "msg_<uuid 11>",
+     "type": "question",
+     "mentioned": false
+    }
+   ],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 23>",
+     "clientRequestId": "status-change/<uuid 24>",
+     "sequence": 8,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "decision",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 8>",
+     "body": "paused: Wait"
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 23>",
+    "summary": "Coloured",
+    "completedSteps": [],
+    "nextStep": "Look at it",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "message": {
+    "id": "msg_<uuid 23>",
+    "clientRequestId": "status-change/<uuid 24>",
+    "sequence": 8,
+    "author": {
+     "kind": "user",
+     "id": "user"
+    },
+    "type": "decision",
+    "createdAt": "<time>",
+    "replyTo": "msg_<uuid 8>",
+    "body": "paused: Wait"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "unpause",
+  "node_<uuid 4>",
+  "--revision",
+  "5",
+  "--reason",
+  "Go"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 6,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 25>",
+   "unreadCount": 2,
+   "pendingReplyCount": 1,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": "ada",
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "ready",
+    "revision": 6,
+    "createdAt": "<time>",
+    "statusAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 21>",
+     "summary": "Coloured",
+     "completedSteps": [],
+     "nextStep": "Look at it",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     },
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     },
+     {
+      "id": "msg_<uuid 16>",
+      "clientRequestId": "<uuid 18>",
+      "sequence": 5,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     },
+     {
+      "id": "msg_<uuid 19>",
+      "clientRequestId": "<uuid 20>",
+      "sequence": 6,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "A circle"
+     },
+     {
+      "id": "msg_<uuid 21>",
+      "clientRequestId": "<uuid 22>",
+      "sequence": 7,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "handoff",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Coloured Next: @ada. Needs: image."
+     },
+     {
+      "id": "msg_<uuid 23>",
+      "clientRequestId": "status-change/<uuid 24>",
+      "sequence": 8,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "decision",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "paused: Wait"
+     },
+     {
+      "id": "msg_<uuid 25>",
+      "clientRequestId": "status-change/<uuid 26>",
+      "sequence": 9,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "decision",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "ready: Go"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [
+    {
+     "id": "msg_<uuid 11>",
+     "type": "question",
+     "mentioned": false
+    }
+   ],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 23>",
+     "clientRequestId": "status-change/<uuid 24>",
+     "sequence": 8,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "decision",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 8>",
+     "body": "paused: Wait"
+    },
+    {
+     "id": "msg_<uuid 25>",
+     "clientRequestId": "status-change/<uuid 26>",
+     "sequence": 9,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "decision",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 8>",
+     "body": "ready: Go"
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 25>",
+    "summary": "Coloured",
+    "completedSteps": [],
+    "nextStep": "Look at it",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "message": {
+    "id": "msg_<uuid 25>",
+    "clientRequestId": "status-change/<uuid 26>",
+    "sequence": 9,
+    "author": {
+     "kind": "user",
+     "id": "user"
+    },
+    "type": "decision",
+    "createdAt": "<time>",
+    "replyTo": "msg_<uuid 8>",
+    "body": "ready: Go"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "resume",
+  "node_<uuid 4>",
+  "--revision",
+  "6",
+  "--provider",
+  "claude",
+  "--name",
+  "ada",
+  "--agent",
+  "claude:ada:<session 4>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 7,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_<uuid 27>",
+   "unreadCount": 3,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": "ada",
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "in_progress",
+    "revision": 7,
+    "createdAt": "<time>",
+    "statusAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 21>",
+     "summary": "Coloured",
+     "completedSteps": [],
+     "nextStep": "Look at it",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": {
+     "id": "lease_<uuid 28>",
+     "agentId": "claude:ada:<session 4>",
+     "heartbeatAt": "<time>",
+     "expiresAt": "<time +2 min>"
+    },
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     },
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     },
+     {
+      "id": "msg_<uuid 16>",
+      "clientRequestId": "<uuid 18>",
+      "sequence": 5,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     },
+     {
+      "id": "msg_<uuid 19>",
+      "clientRequestId": "<uuid 20>",
+      "sequence": 6,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "A circle"
+     },
+     {
+      "id": "msg_<uuid 21>",
+      "clientRequestId": "<uuid 22>",
+      "sequence": 7,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "handoff",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Coloured Next: @ada. Needs: image."
+     },
+     {
+      "id": "msg_<uuid 23>",
+      "clientRequestId": "status-change/<uuid 24>",
+      "sequence": 8,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "decision",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "paused: Wait"
+     },
+     {
+      "id": "msg_<uuid 25>",
+      "clientRequestId": "status-change/<uuid 26>",
+      "sequence": 9,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "decision",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "ready: Go"
+     },
+     {
+      "id": "msg_<uuid 27>",
+      "clientRequestId": "<uuid 29>",
+      "sequence": 10,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 23>",
+     "clientRequestId": "status-change/<uuid 24>",
+     "sequence": 8,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "decision",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 8>",
+     "body": "paused: Wait"
+    },
+    {
+     "id": "msg_<uuid 25>",
+     "clientRequestId": "status-change/<uuid 26>",
+     "sequence": 9,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "decision",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 8>",
+     "body": "ready: Go"
+    },
+    {
+     "id": "msg_<uuid 27>",
+     "clientRequestId": "<uuid 29>",
+     "sequence": 10,
+     "author": {
+      "kind": "agent",
+      "id": "claude:ada:<session 4>"
+     },
+     "type": "progress",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 8>",
+     "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 27>",
+    "summary": "Coloured",
+    "completedSteps": [],
+    "nextStep": "Look at it",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "message": {
+    "id": "msg_<uuid 27>",
+    "clientRequestId": "<uuid 29>",
+    "sequence": 10,
+    "author": {
+     "kind": "agent",
+     "id": "claude:ada:<session 4>"
+    },
+    "type": "progress",
+    "createdAt": "<time>",
+    "replyTo": "msg_<uuid 8>",
+    "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "complete",
+  "node_<uuid 4>",
+  "--revision",
+  "7",
+  "--agent",
+  "claude:ada:<session 4>",
+  "--lease",
+  "lease_<uuid 28>",
+  "--file",
+  "<Ada's home>/done.json"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "revision": 8,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 4>",
+     "title": "Draw a logo",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_<uuid 30>",
+   "unreadCount": 0,
+   "pendingReplyCount": 0,
+   "needs": [
+    "image"
+   ],
+   "nextAgent": "ada",
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 10>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 4>",
+    "title": "Draw a logo",
+    "status": "done",
+    "revision": 8,
+    "createdAt": "<time>",
+    "statusAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 8>",
+     "objective": "Draw it",
+     "acceptanceCriteria": [
+      "Blue",
+      "Round"
+     ],
+     "constraints": [
+      "No text"
+     ]
+    },
+    "context": {
+     "projectRoot": "/work/app",
+     "dataDirectory": "<Ada's home>/data",
+     "branch": "dev",
+     "baseCommit": "abc123",
+     "workingTreeSummary": "Clean",
+     "relatedFiles": [
+      {
+       "path": "a.ts",
+       "description": "The start"
+      }
+     ]
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 30>",
+     "summary": "Done",
+     "completedSteps": [],
+     "nextStep": null,
+     "blockers": [],
+     "decisions": [],
+     "checks": [
+      {
+       "name": "Blue",
+       "command": "npm test",
+       "result": "passed",
+       "evidence": "40 passed"
+      },
+      {
+       "name": "Round",
+       "command": "npm test",
+       "result": "passed",
+       "evidence": "40 passed"
+      }
+     ],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [
+     {
+      "id": "claude:ada:<session 4>",
+      "joinedAt": "<time>"
+     }
+    ],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 8>",
+      "clientRequestId": "<uuid 9>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Draw it"
+     },
+     {
+      "id": "msg_<uuid 11>",
+      "clientRequestId": "one",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "question",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Which blue?"
+     },
+     {
+      "id": "msg_<uuid 12>",
+      "clientRequestId": "<uuid 13>",
+      "sequence": 3,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 11>",
+      "body": "Light blue"
+     },
+     {
+      "id": "msg_<uuid 14>",
+      "clientRequestId": "<uuid 15>",
+      "sequence": 4,
+      "author": {
+       "kind": "tool",
+       "id": "pen"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "saved logo.png"
+     },
+     {
+      "id": "msg_<uuid 16>",
+      "clientRequestId": "<uuid 18>",
+      "sequence": 5,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     },
+     {
+      "id": "msg_<uuid 19>",
+      "clientRequestId": "<uuid 20>",
+      "sequence": 6,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "A circle"
+     },
+     {
+      "id": "msg_<uuid 21>",
+      "clientRequestId": "<uuid 22>",
+      "sequence": 7,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "handoff",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Coloured Next: @ada. Needs: image."
+     },
+     {
+      "id": "msg_<uuid 23>",
+      "clientRequestId": "status-change/<uuid 24>",
+      "sequence": 8,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "decision",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "paused: Wait"
+     },
+     {
+      "id": "msg_<uuid 25>",
+      "clientRequestId": "status-change/<uuid 26>",
+      "sequence": 9,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "decision",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "ready: Go"
+     },
+     {
+      "id": "msg_<uuid 27>",
+      "clientRequestId": "<uuid 29>",
+      "sequence": 10,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "progress",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     },
+     {
+      "id": "msg_<uuid 30>",
+      "clientRequestId": "<uuid 31>",
+      "sequence": 11,
+      "author": {
+       "kind": "agent",
+       "id": "claude:ada:<session 4>"
+      },
+      "type": "completion",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 8>",
+      "body": "Done"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 30>",
+    "summary": "Done",
+    "completedSteps": [],
+    "nextStep": null,
+    "blockers": [],
+    "decisions": [],
+    "checks": [
+     {
+      "name": "Blue",
+      "command": "npm test",
+      "result": "passed",
+      "evidence": "40 passed"
+     },
+     {
+      "name": "Round",
+      "command": "npm test",
+      "result": "passed",
+      "evidence": "40 passed"
+     }
+    ],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "message": {
+    "id": "msg_<uuid 30>",
+    "clientRequestId": "<uuid 31>",
+    "sequence": 11,
+    "author": {
+     "kind": "agent",
+     "id": "claude:ada:<session 4>"
+    },
+    "type": "completion",
+    "createdAt": "<time>",
+    "replyTo": "msg_<uuid 8>",
+    "body": "Done"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "create",
+  "node_<uuid 5>",
+  "--request",
+  "Write",
+  "--accept",
+  "Written"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 2,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 5>",
+     "title": "Write the words",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_<uuid 32>",
+   "unreadCount": 1,
+   "pendingReplyCount": 0,
+   "needs": [],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "work_<uuid 33>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 5>",
+    "title": "Write the words",
+    "status": "cancelled",
+    "revision": 2,
+    "createdAt": "<time>",
+    "statusAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 32>",
+     "objective": "Write",
+     "acceptanceCriteria": [
+      "Written"
+     ],
+     "constraints": []
+    },
+    "context": {
+     "projectRoot": null,
+     "dataDirectory": "<Ada's home>/data",
+     "branch": null,
+     "baseCommit": null,
+     "workingTreeSummary": null,
+     "relatedFiles": []
+    },
+    "checkpoint": {
+     "throughMessageId": null,
+     "summary": "Work has not started.",
+     "completedSteps": [],
+     "nextStep": null,
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 32>",
+      "clientRequestId": "<uuid 34>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Write"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 32>",
+     "clientRequestId": "<uuid 34>",
+     "sequence": 1,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "request",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "Write"
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 32>",
+    "summary": "Work has not started.",
+    "completedSteps": [],
+    "nextStep": null,
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "cancel",
+  "node_<uuid 5>",
+  "--revision",
+  "99",
+  "--reason",
+  "Wrong revision"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Chat revision conflict: expected 99, current 2. Call goaal_chat_get_thread for the current revision, then retry.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "show",
+  "node_<uuid 5>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 2,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 5>",
+     "title": "Write the words",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_<uuid 32>",
+   "unreadCount": 1,
+   "pendingReplyCount": 0,
+   "needs": [],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "work_<uuid 33>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 5>",
+    "title": "Write the words",
+    "status": "cancelled",
+    "revision": 2,
+    "createdAt": "<time>",
+    "statusAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 32>",
+     "objective": "Write",
+     "acceptanceCriteria": [
+      "Written"
+     ],
+     "constraints": []
+    },
+    "context": {
+     "projectRoot": null,
+     "dataDirectory": "<Ada's home>/data",
+     "branch": null,
+     "baseCommit": null,
+     "workingTreeSummary": null,
+     "relatedFiles": []
+    },
+    "checkpoint": {
+     "throughMessageId": null,
+     "summary": "Work has not started.",
+     "completedSteps": [],
+     "nextStep": null,
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 32>",
+      "clientRequestId": "<uuid 34>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "Write"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 32>",
+     "clientRequestId": "<uuid 34>",
+     "sequence": 1,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "request",
+     "createdAt": "<time>",
+     "replyTo": null,
+     "body": "Write"
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 32>",
+    "summary": "Work has not started.",
+    "completedSteps": [],
+    "nextStep": null,
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "skills",
+  "claude:ada:<session 4>",
+  "--skills",
+  "image,writing"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:ada:<session 4>",
+   "skills": [
+    "image",
+    "writing"
+   ],
+   "tags": [],
+   "goals": [
+    "tab_<uuid 1>"
+   ]
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "on-call",
+  "start",
+  "--goal",
+  "tab_<uuid 1>",
+  "--provider",
+  "claude",
+  "--name",
+  "night",
+  "--skills",
+  "code",
+  "--every",
+  "30",
+  "--hours",
+  "2",
+  "--wake",
+  "cron"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "agentId": "claude:night:<session 5>",
+   "goalId": "tab_<uuid 1>",
+   "onCall": {
+    "agentId": "claude:night:<session 5>",
+    "provider": "claude",
+    "name": "night",
+    "skills": [
+     "code"
+    ],
+    "intervalMinutes": 30,
+    "wakeMethod": "cron",
+    "startedAt": "<time>",
+    "lastCheckAt": null,
+    "endsAt": "<time +120 min>",
+    "stale": false
+   },
+   "others": [],
+   "limits": {
+    "minCheckMinutes": 5,
+    "maxHours": 24,
+    "staleAfterIntervals": 2,
+    "emptyChecksBeforeLeave": 6
+   },
+   "note": "You are on call until <time +120 min>. Build your own schedule with your host's tools, and call goaal_chat_inbox with this agentId about every 30 minutes (not more often than every 5). Prefer a blocking wait (goaal events --once) over fixed polling. Post your schedule in the chat as a decision message that starts with \"Schedule:\". A wake-up is a signal to look, not permission to act."
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "on-call",
+  "list",
+  "--goal",
+  "tab_<uuid 1>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "goalId": "tab_<uuid 1>",
+   "onCall": [
+    {
+     "agentId": "claude:night:<session 5>",
+     "provider": "claude",
+     "name": "night",
+     "skills": [
+      "code"
+     ],
+     "intervalMinutes": 30,
+     "wakeMethod": "cron",
+     "startedAt": "<time>",
+     "lastCheckAt": null,
+     "endsAt": "<time +120 min>",
+     "stale": false
+    }
+   ]
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "on-call",
+  "check",
+  "--agent",
+  "claude:night:<session 5>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "nothingNew": true,
+   "leave": true,
+   "note": "No open tasks are left. Leave on-call (goaal_chat_on_call action leave). Remove your schedule and post a short \"signing off\" message in the chats you worked in."
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "inbox",
+  "--agent",
+  "claude:night:<session 5>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "nothingNew": true,
+   "leave": true,
+   "note": "Checked too soon: wait at least 5 minutes between checks. This check was not counted. No open tasks are left. Leave on-call (goaal_chat_on_call action leave). Remove your schedule and post a short \"signing off\" message in the chats you worked in."
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "on-call",
+  "leave",
+  "--agent",
+  "claude:night:<session 5>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "left": [
+    "tab_<uuid 1>"
+   ],
+   "note": "Remove your schedule and post a short \"signing off\" message in the chats you worked in."
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "add",
+  "Cancel me",
+  "--tab",
+  "tab_<uuid 1>"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "tabId": "tab_<uuid 1>",
+   "parentId": "node_<uuid 2>",
+   "added": {
+    "id": "node_<uuid 35>",
+    "title": "Cancel me",
+    "completed": false,
+    "collapsed": false,
+    "deadline": null,
+    "children": [],
+    "number": 4,
+    "shortId": "gl_<goal 1>4"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "create",
+  "node_<uuid 35>",
+  "--request",
+  "x",
+  "--accept",
+  "x"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 1,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 35>",
+     "title": "Cancel me",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": true,
+   "latestMessageId": "msg_<uuid 36>",
+   "unreadCount": 0,
+   "pendingReplyCount": 0,
+   "needs": [],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "messages": [
+     {
+      "id": "msg_<uuid 36>",
+      "clientRequestId": "<uuid 37>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "x"
+     }
+    ],
+    "updatedAt": "<time>",
+    "id": "chat_<uuid 38>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 35>",
+    "title": "Cancel me",
+    "status": "ready",
+    "revision": 1,
+    "createdAt": "<time>",
+    "agents": [],
+    "lease": null,
+    "request": {
+     "messageId": "msg_<uuid 36>",
+     "objective": "x",
+     "acceptanceCriteria": [
+      "x"
+     ],
+     "constraints": []
+    },
+    "context": {
+     "projectRoot": null,
+     "branch": null,
+     "baseCommit": null,
+     "workingTreeSummary": null,
+     "relatedFiles": [],
+     "dataDirectory": "<Ada's home>/data"
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 36>",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    }
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 36>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   }
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "chat",
+  "cancel",
+  "node_<uuid 35>",
+  "--revision",
+  "1",
+  "--reason",
+  "Stop"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "revision": 2,
+   "task": {
+    "exists": true,
+    "goalId": "tab_<uuid 1>",
+    "node": {
+     "id": "node_<uuid 35>",
+     "title": "Cancel me",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_<uuid 39>",
+   "unreadCount": 1,
+   "pendingReplyCount": 0,
+   "needs": [],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_<uuid 38>",
+    "goalId": "tab_<uuid 1>",
+    "taskId": "node_<uuid 35>",
+    "title": "Cancel me",
+    "status": "cancelled",
+    "revision": 2,
+    "createdAt": "<time>",
+    "request": {
+     "messageId": "msg_<uuid 36>",
+     "objective": "x",
+     "acceptanceCriteria": [
+      "x"
+     ],
+     "constraints": []
+    },
+    "context": {
+     "projectRoot": null,
+     "dataDirectory": "<Ada's home>/data",
+     "branch": null,
+     "baseCommit": null,
+     "workingTreeSummary": null,
+     "relatedFiles": []
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_<uuid 36>",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": null,
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "<time>"
+    },
+    "agents": [],
+    "lease": null,
+    "updatedAt": "<time>",
+    "messages": [
+     {
+      "id": "msg_<uuid 36>",
+      "clientRequestId": "<uuid 37>",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "request",
+      "createdAt": "<time>",
+      "replyTo": null,
+      "body": "x"
+     },
+     {
+      "id": "msg_<uuid 39>",
+      "clientRequestId": "status-change/<uuid 40>",
+      "sequence": 2,
+      "author": {
+       "kind": "user",
+       "id": "user"
+      },
+      "type": "decision",
+      "createdAt": "<time>",
+      "replyTo": "msg_<uuid 36>",
+      "body": "cancelled: Stop"
+     }
+    ],
+    "statusAt": "<time>"
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [
+    {
+     "id": "msg_<uuid 39>",
+     "clientRequestId": "status-change/<uuid 40>",
+     "sequence": 2,
+     "author": {
+      "kind": "user",
+      "id": "user"
+     },
+     "type": "decision",
+     "createdAt": "<time>",
+     "replyTo": "msg_<uuid 36>",
+     "body": "cancelled: Stop"
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_<uuid 39>",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": null,
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "<time>"
+   },
+   "message": {
+    "id": "msg_<uuid 39>",
+    "clientRequestId": "status-change/<uuid 40>",
+    "sequence": 2,
+    "author": {
+     "kind": "user",
+     "id": "user"
+    },
+    "type": "decision",
+    "createdAt": "<time>",
+    "replyTo": "msg_<uuid 36>",
+    "body": "cancelled: Stop"
+   }
+  }
+ }
+},
+{
+ "do": "files",
+ "on": "Ada",
+ "files": [
+  "backups/goaal-<day>.db",
+  "goaal.db",
+  "workspace.json"
+ ]
+},
+{
+ "do": "file",
+ "on": "Ada",
+ "name": "workspace.json",
+ "text": {
+  "json, 2 spaces, new line": {
+   "format": "goaal-workspace-index",
+   "version": 3,
+   "database": "goaal.db"
+  }
+ }
+},
+{
+ "do": "database",
+ "on": "Ada",
+ "version": 1,
+ "schema": [
+  "CREATE TABLE attachments (\n    goal_id TEXT NOT NULL,\n    task_id TEXT NOT NULL,\n    position INTEGER NOT NULL,\n    sha256 TEXT,\n    content TEXT,\n    details TEXT NOT NULL,\n    PRIMARY KEY (goal_id, task_id, position),\n    FOREIGN KEY (goal_id, task_id) REFERENCES tasks (goal_id, id) ON DELETE CASCADE\n  ) STRICT",
+  "CREATE INDEX attachments_sha256 ON attachments (sha256) WHERE sha256 IS NOT NULL",
+  "CREATE TABLE claims (\n    goal_id TEXT NOT NULL,\n    task_id TEXT NOT NULL,\n    id TEXT NOT NULL,\n    agent_id TEXT NOT NULL,\n    heartbeat_at TEXT NOT NULL,\n    expires_at TEXT NOT NULL,\n    PRIMARY KEY (goal_id, task_id),\n    FOREIGN KEY (goal_id, task_id) REFERENCES work (goal_id, task_id) ON DELETE CASCADE\n  ) STRICT",
+  "CREATE TABLE deleted_goals (\n    id TEXT PRIMARY KEY,\n    revision INTEGER NOT NULL\n  ) STRICT",
+  "CREATE TABLE goal_chats (\n    goal_id TEXT PRIMARY KEY,\n    saves INTEGER NOT NULL,\n    work_changes INTEGER NOT NULL,\n    message_changes INTEGER NOT NULL,\n    team TEXT,\n    shared TEXT\n  ) STRICT",
+  "CREATE TABLE goals (\n    id TEXT PRIMARY KEY,\n    position INTEGER NOT NULL,\n    changed INTEGER NOT NULL,\n    created INTEGER NOT NULL,\n    saved_at TEXT NOT NULL\n  ) STRICT",
+  "CREATE TABLE messages (\n    goal_id TEXT NOT NULL,\n    task_id TEXT NOT NULL,\n    sequence INTEGER NOT NULL,\n    id TEXT NOT NULL,\n    request_id TEXT NOT NULL,\n    author_kind TEXT NOT NULL,\n    author_id TEXT NOT NULL,\n    type TEXT NOT NULL,\n    created_at TEXT NOT NULL,\n    reply_to TEXT,\n    body TEXT NOT NULL,\n    PRIMARY KEY (goal_id, task_id, sequence),\n    UNIQUE (goal_id, id),\n    UNIQUE (goal_id, task_id, author_kind, author_id, request_id)\n  ) STRICT",
+  "CREATE INDEX messages_reply ON messages (goal_id, reply_to) WHERE reply_to IS NOT NULL",
+  "CREATE TABLE tasks (\n    goal_id TEXT NOT NULL REFERENCES goals (id) ON DELETE CASCADE,\n    id TEXT NOT NULL,\n    parent_id TEXT,\n    position INTEGER NOT NULL,\n    title TEXT NOT NULL,\n    completed INTEGER,\n    collapsed INTEGER,\n    notes TEXT,\n    deadline TEXT,\n    assignee TEXT,\n    review TEXT,\n    short_id TEXT,\n    code TEXT,\n    number INTEGER,\n    workers TEXT,\n    fields TEXT NOT NULL,\n    extra TEXT,\n    PRIMARY KEY (goal_id, id),\n    FOREIGN KEY (goal_id, parent_id) REFERENCES tasks (goal_id, id) DEFERRABLE INITIALLY DEFERRED\n  ) STRICT",
+  "CREATE INDEX tasks_assignee ON tasks (assignee) WHERE assignee IS NOT NULL",
+  "CREATE INDEX tasks_parent ON tasks (goal_id, parent_id, position)",
+  "CREATE INDEX tasks_short_id ON tasks (short_id) WHERE short_id IS NOT NULL",
+  "CREATE TABLE versions (\n    number INTEGER PRIMARY KEY,\n    goal_id TEXT NOT NULL,\n    id TEXT NOT NULL,\n    title TEXT NOT NULL,\n    saved_at TEXT NOT NULL,\n    tasks INTEGER NOT NULL,\n    images TEXT NOT NULL,\n    goal BLOB NOT NULL,\n    UNIQUE (goal_id, id)\n  ) STRICT",
+  "CREATE TABLE work (\n    goal_id TEXT NOT NULL,\n    task_id TEXT NOT NULL,\n    id TEXT NOT NULL UNIQUE,\n    title TEXT NOT NULL,\n    status TEXT NOT NULL,\n    revision INTEGER NOT NULL,\n    created_at TEXT NOT NULL,\n    status_at TEXT,\n    request TEXT NOT NULL,\n    context TEXT NOT NULL,\n    checkpoint TEXT NOT NULL,\n    agents TEXT NOT NULL,\n    PRIMARY KEY (goal_id, task_id)\n  ) STRICT",
+  "CREATE INDEX work_task ON work (task_id)",
+  "CREATE TABLE workspace (\n    id INTEGER PRIMARY KEY CHECK (id = 1),\n    revision INTEGER NOT NULL,\n    order_changed INTEGER NOT NULL,\n    files_moved INTEGER NOT NULL DEFAULT 0\n  ) STRICT"
+ ],
+ "tables": {
+  "attachments": [],
+  "claims": [],
+  "deleted_goals": [],
+  "goal_chats": [
+   {
+    "goal_id": "tab_<uuid 1>",
+    "saves": 30,
+    "work_changes": 23,
+    "message_changes": 14,
+    "team": {
+     "json": {
+      "format": "goaal-team",
+      "version": 1,
+      "goalId": "tab_<uuid 1>",
+      "revision": 12,
+      "agents": [
+       {
+        "id": "claude:max:<session 1>",
+        "provider": "claude",
+        "name": "max",
+        "skills": [
+         "code",
+         "vision"
+        ],
+        "tags": [],
+        "updatedAt": "<time>"
+       },
+       {
+        "id": "codex:neon:<session 2>",
+        "provider": "codex",
+        "name": "neon",
+        "skills": [
+         "code"
+        ],
+        "tags": [],
+        "updatedAt": "<time>"
+       },
+       {
+        "id": "claude:ada:<session 4>",
+        "provider": "claude",
+        "name": "ada",
+        "skills": [
+         "image",
+         "writing"
+        ],
+        "tags": [],
+        "updatedAt": "<time>"
+       },
+       {
+        "id": "claude:night:<session 5>",
+        "provider": "claude",
+        "name": "night",
+        "skills": [
+         "code"
+        ],
+        "tags": [],
+        "updatedAt": "<time>"
+       }
+      ],
+      "tasks": [],
+      "onCall": []
+     }
+    },
+    "shared": {
+     "json": {
+      "format": "goaal-shared-chats",
+      "version": 1,
+      "goalId": "tab_<uuid 1>",
+      "revision": 0,
+      "members": [],
+      "tasks": []
+     }
+    }
+   }
+  ],
+  "goals": [
+   {
+    "id": "tab_<uuid 1>",
+    "position": 0,
+    "changed": 12,
+    "created": 1,
+    "saved_at": "<time>"
+   }
+  ],
+  "messages": [
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 35>",
+    "sequence": 1,
+    "id": "msg_<uuid 36>",
+    "request_id": "<uuid 37>",
+    "author_kind": "user",
+    "author_id": "user",
+    "type": "request",
+    "created_at": "<time>",
+    "reply_to": null,
+    "body": "x"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 35>",
+    "sequence": 2,
+    "id": "msg_<uuid 39>",
+    "request_id": "status-change/<uuid 40>",
+    "author_kind": "user",
+    "author_id": "user",
+    "type": "decision",
+    "created_at": "<time>",
+    "reply_to": "msg_<uuid 36>",
+    "body": "cancelled: Stop"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 1,
+    "id": "msg_<uuid 8>",
+    "request_id": "<uuid 9>",
+    "author_kind": "user",
+    "author_id": "user",
+    "type": "request",
+    "created_at": "<time>",
+    "reply_to": null,
+    "body": "Draw it"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 10,
+    "id": "msg_<uuid 27>",
+    "request_id": "<uuid 29>",
+    "author_kind": "agent",
+    "author_id": "claude:ada:<session 4>",
+    "type": "progress",
+    "created_at": "<time>",
+    "reply_to": "msg_<uuid 8>",
+    "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 11,
+    "id": "msg_<uuid 30>",
+    "request_id": "<uuid 31>",
+    "author_kind": "agent",
+    "author_id": "claude:ada:<session 4>",
+    "type": "completion",
+    "created_at": "<time>",
+    "reply_to": "msg_<uuid 8>",
+    "body": "Done"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 2,
+    "id": "msg_<uuid 11>",
+    "request_id": "one",
+    "author_kind": "agent",
+    "author_id": "claude:ada:<session 4>",
+    "type": "question",
+    "created_at": "<time>",
+    "reply_to": null,
+    "body": "Which blue?"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 3,
+    "id": "msg_<uuid 12>",
+    "request_id": "<uuid 13>",
+    "author_kind": "user",
+    "author_id": "user",
+    "type": "progress",
+    "created_at": "<time>",
+    "reply_to": "msg_<uuid 11>",
+    "body": "Light blue"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 4,
+    "id": "msg_<uuid 14>",
+    "request_id": "<uuid 15>",
+    "author_kind": "tool",
+    "author_id": "pen",
+    "type": "progress",
+    "created_at": "<time>",
+    "reply_to": null,
+    "body": "saved logo.png"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 5,
+    "id": "msg_<uuid 16>",
+    "request_id": "<uuid 18>",
+    "author_kind": "agent",
+    "author_id": "claude:ada:<session 4>",
+    "type": "progress",
+    "created_at": "<time>",
+    "reply_to": "msg_<uuid 8>",
+    "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 6,
+    "id": "msg_<uuid 19>",
+    "request_id": "<uuid 20>",
+    "author_kind": "agent",
+    "author_id": "claude:ada:<session 4>",
+    "type": "progress",
+    "created_at": "<time>",
+    "reply_to": "msg_<uuid 8>",
+    "body": "A circle"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 7,
+    "id": "msg_<uuid 21>",
+    "request_id": "<uuid 22>",
+    "author_kind": "agent",
+    "author_id": "claude:ada:<session 4>",
+    "type": "handoff",
+    "created_at": "<time>",
+    "reply_to": "msg_<uuid 8>",
+    "body": "Coloured Next: @ada. Needs: image."
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 8,
+    "id": "msg_<uuid 23>",
+    "request_id": "status-change/<uuid 24>",
+    "author_kind": "user",
+    "author_id": "user",
+    "type": "decision",
+    "created_at": "<time>",
+    "reply_to": "msg_<uuid 8>",
+    "body": "paused: Wait"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "sequence": 9,
+    "id": "msg_<uuid 25>",
+    "request_id": "status-change/<uuid 26>",
+    "author_kind": "user",
+    "author_id": "user",
+    "type": "decision",
+    "created_at": "<time>",
+    "reply_to": "msg_<uuid 8>",
+    "body": "ready: Go"
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 5>",
+    "sequence": 1,
+    "id": "msg_<uuid 32>",
+    "request_id": "<uuid 34>",
+    "author_kind": "user",
+    "author_id": "user",
+    "type": "request",
+    "created_at": "<time>",
+    "reply_to": null,
+    "body": "Write"
+   }
+  ],
+  "tasks": [
+   {
+    "goal_id": "tab_<uuid 1>",
+    "id": "node_<uuid 2>",
+    "parent_id": null,
+    "position": 0,
+    "title": "Build the app",
+    "completed": 0,
+    "collapsed": 0,
+    "notes": null,
+    "deadline": null,
+    "assignee": null,
+    "review": null,
+    "short_id": "gl_<goal 1>",
+    "code": "<goal 1>",
+    "number": null,
+    "workers": null,
+    "fields": {
+     "json": [
+      "id",
+      "title",
+      "completed",
+      "collapsed",
+      "deadline",
+      "children",
+      "code",
+      "shortId",
+      "lastNumber"
+     ]
+    },
+    "extra": {
+     "json": {
+      "lastNumber": 4
+     }
+    }
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "id": "node_<uuid 35>",
+    "parent_id": "node_<uuid 2>",
+    "position": 3,
+    "title": "Cancel me",
+    "completed": 0,
+    "collapsed": 0,
+    "notes": null,
+    "deadline": null,
+    "assignee": null,
+    "review": null,
+    "short_id": "gl_<goal 1>4",
+    "code": null,
+    "number": 4,
+    "workers": null,
+    "fields": {
+     "json": [
+      "id",
+      "title",
+      "completed",
+      "collapsed",
+      "deadline",
+      "children",
+      "number",
+      "shortId"
+     ]
+    },
+    "extra": null
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "id": "node_<uuid 3>",
+    "parent_id": "node_<uuid 2>",
+    "position": 0,
+    "title": "Add login",
+    "completed": 1,
+    "collapsed": 0,
+    "notes": null,
+    "deadline": null,
+    "assignee": null,
+    "review": null,
+    "short_id": "gl_<goal 1>1",
+    "code": null,
+    "number": 1,
+    "workers": {
+     "json": [
+      {
+       "id": "agent:claude:max",
+       "firstAt": "<time>",
+       "lastAt": "<time>"
+      },
+      {
+       "id": "agent:codex:neon",
+       "firstAt": "<time>",
+       "lastAt": "<time>",
+       "doneAt": "<time>"
+      }
+     ]
+    },
+    "fields": {
+     "json": [
+      "id",
+      "title",
+      "completed",
+      "collapsed",
+      "deadline",
+      "children",
+      "number",
+      "shortId",
+      "workers",
+      "rules"
+     ]
+    },
+    "extra": {
+     "json": {
+      "rules": [
+       {
+        "id": "rule_<rule 1>",
+        "text": "No new packages",
+        "by": "person:user"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "id": "node_<uuid 4>",
+    "parent_id": "node_<uuid 2>",
+    "position": 1,
+    "title": "Draw a logo",
+    "completed": 0,
+    "collapsed": 0,
+    "notes": null,
+    "deadline": null,
+    "assignee": null,
+    "review": null,
+    "short_id": "gl_<goal 1>2",
+    "code": null,
+    "number": 2,
+    "workers": {
+     "json": [
+      {
+       "id": "agent:claude:ada",
+       "firstAt": "<time>",
+       "lastAt": "<time>",
+       "doneAt": "<time>"
+      }
+     ]
+    },
+    "fields": {
+     "json": [
+      "id",
+      "title",
+      "completed",
+      "collapsed",
+      "deadline",
+      "children",
+      "number",
+      "shortId",
+      "workers"
+     ]
+    },
+    "extra": null
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "id": "node_<uuid 5>",
+    "parent_id": "node_<uuid 2>",
+    "position": 2,
+    "title": "Write the words",
+    "completed": 0,
+    "collapsed": 0,
+    "notes": null,
+    "deadline": null,
+    "assignee": null,
+    "review": null,
+    "short_id": "gl_<goal 1>3",
+    "code": null,
+    "number": 3,
+    "workers": null,
+    "fields": {
+     "json": [
+      "id",
+      "title",
+      "completed",
+      "collapsed",
+      "deadline",
+      "children",
+      "number",
+      "shortId"
+     ]
+    },
+    "extra": null
+   }
+  ],
+  "versions": [
+   {
+    "number": 1,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 41>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 0,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>"
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 10,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 42>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 3,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": true,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1",
+          "workers": [
+           {
+            "id": "agent:claude:max",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           },
+           {
+            "id": "agent:codex:neon",
+            "firstAt": "<time>",
+            "lastAt": "<time>",
+            "doneAt": "<time>"
+           }
+          ],
+          "rules": [
+           {
+            "id": "rule_<rule 1>",
+            "text": "No new packages",
+            "by": "person:user"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 4>",
+          "title": "Draw a logo",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 2,
+          "shortId": "gl_<goal 1>2",
+          "workers": [
+           {
+            "id": "agent:claude:ada",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 5>",
+          "title": "Write the words",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 3,
+          "shortId": "gl_<goal 1>3"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 3
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 11,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 43>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 3,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": true,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1",
+          "workers": [
+           {
+            "id": "agent:claude:max",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           },
+           {
+            "id": "agent:codex:neon",
+            "firstAt": "<time>",
+            "lastAt": "<time>",
+            "doneAt": "<time>"
+           }
+          ],
+          "rules": [
+           {
+            "id": "rule_<rule 1>",
+            "text": "No new packages",
+            "by": "person:user"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 4>",
+          "title": "Draw a logo",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 2,
+          "shortId": "gl_<goal 1>2",
+          "workers": [
+           {
+            "id": "agent:claude:ada",
+            "firstAt": "<time>",
+            "lastAt": "<time>",
+            "doneAt": "<time>"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 5>",
+          "title": "Write the words",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 3,
+          "shortId": "gl_<goal 1>3"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 3
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 2,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 44>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 1,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 1
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 3,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 45>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 2,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1"
+         },
+         {
+          "id": "node_<uuid 4>",
+          "title": "Draw a logo",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 2,
+          "shortId": "gl_<goal 1>2"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 2
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 4,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 46>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 3,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1"
+         },
+         {
+          "id": "node_<uuid 4>",
+          "title": "Draw a logo",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 2,
+          "shortId": "gl_<goal 1>2"
+         },
+         {
+          "id": "node_<uuid 5>",
+          "title": "Write the words",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 3,
+          "shortId": "gl_<goal 1>3"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 3
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 5,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 47>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 3,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1",
+          "workers": [
+           {
+            "id": "agent:claude:max",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 4>",
+          "title": "Draw a logo",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 2,
+          "shortId": "gl_<goal 1>2"
+         },
+         {
+          "id": "node_<uuid 5>",
+          "title": "Write the words",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 3,
+          "shortId": "gl_<goal 1>3"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 3
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 6,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 48>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 3,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1",
+          "workers": [
+           {
+            "id": "agent:claude:max",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           }
+          ],
+          "rules": [
+           {
+            "id": "rule_<rule 1>",
+            "text": "No new packages",
+            "by": "person:user"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 4>",
+          "title": "Draw a logo",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 2,
+          "shortId": "gl_<goal 1>2"
+         },
+         {
+          "id": "node_<uuid 5>",
+          "title": "Write the words",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 3,
+          "shortId": "gl_<goal 1>3"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 3
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 7,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 49>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 3,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1",
+          "workers": [
+           {
+            "id": "agent:claude:max",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           },
+           {
+            "id": "agent:codex:neon",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           }
+          ],
+          "rules": [
+           {
+            "id": "rule_<rule 1>",
+            "text": "No new packages",
+            "by": "person:user"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 4>",
+          "title": "Draw a logo",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 2,
+          "shortId": "gl_<goal 1>2"
+         },
+         {
+          "id": "node_<uuid 5>",
+          "title": "Write the words",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 3,
+          "shortId": "gl_<goal 1>3"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 3
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 8,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 50>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 3,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": true,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1",
+          "workers": [
+           {
+            "id": "agent:claude:max",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           },
+           {
+            "id": "agent:codex:neon",
+            "firstAt": "<time>",
+            "lastAt": "<time>",
+            "doneAt": "<time>"
+           }
+          ],
+          "rules": [
+           {
+            "id": "rule_<rule 1>",
+            "text": "No new packages",
+            "by": "person:user"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 4>",
+          "title": "Draw a logo",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 2,
+          "shortId": "gl_<goal 1>2"
+         },
+         {
+          "id": "node_<uuid 5>",
+          "title": "Write the words",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 3,
+          "shortId": "gl_<goal 1>3"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 3
+       }
+      }
+     }
+    }
+   },
+   {
+    "number": 9,
+    "goal_id": "tab_<uuid 1>",
+    "id": "<uuid 51>",
+    "title": "Build the app",
+    "saved_at": "<time>",
+    "tasks": 3,
+    "images": {
+     "json": []
+    },
+    "goal": {
+     "gzip": {
+      "json, 2 spaces, new line": {
+       "format": "goaal-goal",
+       "id": "tab_<uuid 1>",
+       "tree": {
+        "id": "node_<uuid 2>",
+        "title": "Build the app",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+         {
+          "id": "node_<uuid 3>",
+          "title": "Add login",
+          "completed": true,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 1,
+          "shortId": "gl_<goal 1>1",
+          "workers": [
+           {
+            "id": "agent:claude:max",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           },
+           {
+            "id": "agent:codex:neon",
+            "firstAt": "<time>",
+            "lastAt": "<time>",
+            "doneAt": "<time>"
+           }
+          ],
+          "rules": [
+           {
+            "id": "rule_<rule 1>",
+            "text": "No new packages",
+            "by": "person:user"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 4>",
+          "title": "Draw a logo",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 2,
+          "shortId": "gl_<goal 1>2",
+          "workers": [
+           {
+            "id": "agent:claude:ada",
+            "firstAt": "<time>",
+            "lastAt": "<time>"
+           }
+          ]
+         },
+         {
+          "id": "node_<uuid 5>",
+          "title": "Write the words",
+          "completed": false,
+          "collapsed": false,
+          "deadline": null,
+          "children": [],
+          "number": 3,
+          "shortId": "gl_<goal 1>3"
+         }
+        ],
+        "code": "<goal 1>",
+        "shortId": "gl_<goal 1>",
+        "lastNumber": 3
+       }
+      }
+     }
+    }
+   }
+  ],
+  "work": [
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 35>",
+    "id": "chat_<uuid 38>",
+    "title": "Cancel me",
+    "status": "cancelled",
+    "revision": 2,
+    "created_at": "<time>",
+    "status_at": "<time>",
+    "request": {
+     "json": {
+      "messageId": "msg_<uuid 36>",
+      "objective": "x",
+      "acceptanceCriteria": [
+       "x"
+      ],
+      "constraints": []
+     }
+    },
+    "context": {
+     "json": {
+      "projectRoot": null,
+      "dataDirectory": "<Ada's home>/data",
+      "branch": null,
+      "baseCommit": null,
+      "workingTreeSummary": null,
+      "relatedFiles": []
+     }
+    },
+    "checkpoint": {
+     "json": {
+      "throughMessageId": "msg_<uuid 36>",
+      "summary": "Request recorded; work has not started.",
+      "completedSteps": [],
+      "nextStep": null,
+      "blockers": [],
+      "decisions": [],
+      "checks": [],
+      "artifacts": [],
+      "pendingOperations": [],
+      "updatedAt": "<time>"
+     }
+    },
+    "agents": {
+     "json": []
+    }
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 3>",
+    "id": "work_<uuid 52>",
+    "title": "Add login",
+    "status": "done",
+    "revision": 8,
+    "created_at": "<time>",
+    "status_at": "<time>",
+    "request": {
+     "json": {
+      "messageId": null,
+      "objective": "Add login",
+      "acceptanceCriteria": [],
+      "constraints": []
+     }
+    },
+    "context": {
+     "json": {
+      "projectRoot": "/work/app",
+      "dataDirectory": "<Ada's home>/data",
+      "branch": "dev",
+      "baseCommit": "abc123",
+      "workingTreeSummary": "Clean",
+      "relatedFiles": [
+       {
+        "path": "a.ts",
+        "description": "The start"
+       }
+      ]
+     }
+    },
+    "checkpoint": {
+     "json": {
+      "throughMessageId": null,
+      "summary": "Works",
+      "completedSteps": [
+       "Form",
+       "Button"
+      ],
+      "nextStep": null,
+      "blockers": [],
+      "decisions": [
+       "No email"
+      ],
+      "checks": [
+       {
+        "name": "Tests pass",
+        "command": null,
+        "result": "passed",
+        "evidence": "npm test: 40 passed"
+       }
+      ],
+      "artifacts": [],
+      "pendingOperations": [],
+      "updatedAt": "<time>",
+      "rules": [
+       {
+        "ruleId": "rule_<rule 1>",
+        "text": "No new packages",
+        "followed": false,
+        "note": "Needed one"
+       }
+      ]
+     }
+    },
+    "agents": {
+     "json": [
+      {
+       "id": "claude:max:<session 1>",
+       "joinedAt": "<time>"
+      },
+      {
+       "id": "codex:neon:<session 2>",
+       "joinedAt": "<time>"
+      }
+     ]
+    }
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 4>",
+    "id": "chat_<uuid 10>",
+    "title": "Draw a logo",
+    "status": "done",
+    "revision": 8,
+    "created_at": "<time>",
+    "status_at": "<time>",
+    "request": {
+     "json": {
+      "messageId": "msg_<uuid 8>",
+      "objective": "Draw it",
+      "acceptanceCriteria": [
+       "Blue",
+       "Round"
+      ],
+      "constraints": [
+       "No text"
+      ]
+     }
+    },
+    "context": {
+     "json": {
+      "projectRoot": "/work/app",
+      "dataDirectory": "<Ada's home>/data",
+      "branch": "dev",
+      "baseCommit": "abc123",
+      "workingTreeSummary": "Clean",
+      "relatedFiles": [
+       {
+        "path": "a.ts",
+        "description": "The start"
+       }
+      ]
+     }
+    },
+    "checkpoint": {
+     "json": {
+      "throughMessageId": "msg_<uuid 30>",
+      "summary": "Done",
+      "completedSteps": [],
+      "nextStep": null,
+      "blockers": [],
+      "decisions": [],
+      "checks": [
+       {
+        "name": "Blue",
+        "command": "npm test",
+        "result": "passed",
+        "evidence": "40 passed"
+       },
+       {
+        "name": "Round",
+        "command": "npm test",
+        "result": "passed",
+        "evidence": "40 passed"
+       }
+      ],
+      "artifacts": [],
+      "pendingOperations": [],
+      "updatedAt": "<time>"
+     }
+    },
+    "agents": {
+     "json": [
+      {
+       "id": "claude:ada:<session 4>",
+       "joinedAt": "<time>"
+      }
+     ]
+    }
+   },
+   {
+    "goal_id": "tab_<uuid 1>",
+    "task_id": "node_<uuid 5>",
+    "id": "work_<uuid 33>",
+    "title": "Write the words",
+    "status": "cancelled",
+    "revision": 2,
+    "created_at": "<time>",
+    "status_at": "<time>",
+    "request": {
+     "json": {
+      "messageId": "msg_<uuid 32>",
+      "objective": "Write",
+      "acceptanceCriteria": [
+       "Written"
+      ],
+      "constraints": []
+     }
+    },
+    "context": {
+     "json": {
+      "projectRoot": null,
+      "dataDirectory": "<Ada's home>/data",
+      "branch": null,
+      "baseCommit": null,
+      "workingTreeSummary": null,
+      "relatedFiles": []
+     }
+    },
+    "checkpoint": {
+     "json": {
+      "throughMessageId": null,
+      "summary": "Work has not started.",
+      "completedSteps": [],
+      "nextStep": null,
+      "blockers": [],
+      "decisions": [],
+      "checks": [],
+      "artifacts": [],
+      "pendingOperations": [],
+      "updatedAt": "<time>"
+     }
+    },
+    "agents": {
+     "json": []
+    }
+   }
+  ],
+  "workspace": [
+   {
+    "id": 1,
+    "revision": 12,
+    "order_changed": 1,
+    "files_moved": 1
+   }
+  ]
+ }
+}
+]
