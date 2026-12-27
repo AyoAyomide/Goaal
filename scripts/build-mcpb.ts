@@ -17,8 +17,8 @@ const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
 // Tool names and descriptions, straight from the server's own definitions.
 const load = async (file: string) => import(pathToFileURL(join(ROOT, 'packages', 'core', 'src', 'tools', file)).href);
-const [{ GOAL_TOOLS }, { CHAT_TOOLS }, { ATTACHMENT_TOOLS }] = await Promise.all([load('goal-tools.ts'), load('chat-tools.ts'), load('attachment-tools.ts')]);
-const tools = Object.entries({ ...GOAL_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS })
+const [{ GOAL_TOOLS }, { WORK_TOOLS }, { CHAT_TOOLS }, { ATTACHMENT_TOOLS }] = await Promise.all([load('goal-tools.ts'), load('work-tools.ts'), load('chat-tools.ts'), load('attachment-tools.ts')]);
+const tools = Object.entries({ ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS })
   .map(([name, tool]) => ({ name, description: (tool as { description: string }).description }));
 
 rmSync(WORK, { recursive: true, force: true });

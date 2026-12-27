@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { STORED_CONTENT_NOTICE } from '../shared/content-notice.ts';
 import { resolveNodeId } from '../shared/short-ids.ts';
-import { rulesView } from '../shared/task-rules.ts';
+import { hasRules, rulesView } from '../shared/task-rules.ts';
+import { measure, usesReview } from '../shared/task-state.ts';
 import { callGoalTool, FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
 import type { GoalToolResult } from './goal-tools.ts';
 import { AGENT_NAME_PATTERN, MEMBER_PREFIX, parseAgentId, parseMemberAuthor, PROVIDER_PATTERN } from '../shared/agent-identity.ts';
@@ -148,7 +149,24 @@ export async function reopenChat(repository: ChatRepository, goalId: string, tas
 }
 
 // Runs a goal tool. Sending a task back from Review also reopens its chat.
+// Without `by`, nothing says that a person finished the task, so its rules must have been answered.
+// callGoalTool refuses an agent in `by`.
+async function requireRuleAnswers(repository: ChatRepository, name: string, args: Record<string, unknown>): Promise<void> {
+  if (args.by || typeof args.nodeId !== 'string' || !(name === 'toggle_task' ? args.completed !== false : name === 'set_task_state' && args.state !== 'open')) return;
+  const { workspace } = await repository.workspace.read();
+  let task: ReturnType<typeof findTask>;
+  // An ID that is not there is reported by the tool itself.
+  try { task = findTask(workspace, resolveNodeId(workspace ?? { tabs: [] }, args.nodeId)); } catch { return; }
+  if (!task.exists || !hasRules(task.root, task.node)) return;
+  if (measure(task.node, usesReview(task.root)).state === 'complete') return;
+  const { id } = task.node;
+  const work = (await repository.readGoal(task.goalId)).find(thread => thread.taskId === id);
+  if (work?.status === 'done' && work.checkpoint.rules?.length) return;
+  throw new Error('This task has rules, and nobody has answered them. If you did the work, call claim_task, then finish_task with rules. If your user did it, or wants it complete anyway, pass by with their name, such as person:Sam.');
+}
+
 export async function callGoalToolWithChats(repository: ChatRepository, name: string, args: Record<string, unknown> = {}): Promise<GoalToolResult & { chatReopened?: boolean; chatNotReopened?: string }> {
+  await requireRuleAnswers(repository, name, args);
   const result = await callGoalTool(repository.workspace, name, args);
   if (!('sentBack' in result) || !result.sentBack) return result;
   try {

@@ -17,6 +17,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   Agents can also write them for you while you plan together. They get the rules when they start and each time they save progress,
   and must answer every rule before they finish. If one was not followed, you see it in Review, or the agent asks you first.
   Rules from other members or imported files count only after you agree.
+- **Daily backup.** The first save of each day copies all goals, chats and history to the `backups/` folder. The newest seven copies stay.
 - **See who is working.** A task's card says when an agent is working on it, stopped, or is blocked.
 - **Search chats.** The chat has a search field, agents can use `goaal_chat_search`, and the CLI has `goaal chat search`.
 - **Worked on by.** Each task shows which agents and people worked on it. Agents are added when

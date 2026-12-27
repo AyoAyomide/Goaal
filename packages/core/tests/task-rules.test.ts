@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createChatRepository } from '../src/models/chat-repository.ts';
 import { goalWork } from '../src/models/chat-history.ts';
-import { callChatTool } from '../src/tools/chat-tools.ts';
+import { callChatTool, callGoalToolWithChats } from '../src/tools/chat-tools.ts';
 import { callGoalTool } from '../src/tools/goal-tools.ts';
 import { callWorkTool } from '../src/tools/work-tools.ts';
 import { startRelay } from '../src/local/relay.ts';
@@ -65,6 +65,26 @@ test('an agent plans a goal with rules, and another agent cannot finish a task w
   const done = await work('finish_task', { ...mine, summary: 'Done.', rules });
   assert.equal(done.task.state, 'complete');
   assert.deepEqual((await goalWork(chats, tabId))[0].rules!.map(({ text, followed, note }) => [text, followed, note]), [["Don't push to main", true, 'Used dev.'], ['Run the tests first', true, '40 passed.']]);
+});
+
+test('leaving out who finished a task does not get around its rules', async t => {
+  const { chats, rootId, add } = await setup(t);
+  const taskId = await add('Write it', { rules: ['Test it'], by: BY });
+  const call = (name: string, args: Record<string, unknown>) => callGoalToolWithChats(chats, name, { nodeId: taskId, ...args });
+  await assert.rejects(call('toggle_task', {}), /nobody has answered them/);
+  await assert.rejects(call('toggle_task', { nodeId: rootId, completed: true }), /nobody has answered them/);
+  await call('toggle_task', { completed: true, by: 'person:Sam' });
+  // Reopening needs no answers.
+  await call('toggle_task', { completed: false });
+  // The older chat tool leaves completing the task to toggle_task, once the rules are answered.
+  await callChatTool(chats, 'goaal_chat_create_thread', { taskId, userId: 'sam', request: 'Write it.', acceptanceCriteria: ['Written'] });
+  const claimed = await callChatTool(chats, 'goaal_chat_claim_task', { taskId, expectedRevision: 1, ...MAX }) as any;
+  const { rules } = await callWorkTool(chats, 'get_task_work', { taskId }) as unknown as { rules: View[] };
+  await callChatTool(chats, 'goaal_chat_complete_task', {
+    taskId, expectedRevision: 2, agentId: claimed.agentId, leaseId: claimed.thread.lease.id, rules: rules.map(({ ruleId }) => ({ ruleId, followed: true, note: 'Tested.' })),
+    checkpoint: { ...claimed.checkpointDraft, summary: 'Done.', nextStep: null, checks: [{ name: 'Written', command: null, result: 'passed', evidence: 'Read it.' }] },
+  });
+  await call('toggle_task', { completed: true });
 });
 
 test('a broken rule goes to the user: in Review, or by asking them', async t => {

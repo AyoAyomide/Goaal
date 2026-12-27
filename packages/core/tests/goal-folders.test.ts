@@ -228,7 +228,9 @@ test('data from Goaal 1.0 moves into the database once, after a full backup that
   const { directory } = old;
   await createWorkspaceRepository(directory).read();
   await checkMoved(directory, old);
-  const all = await readdir(join(directory, 'backups'));
+  // Without the daily copy of the database, which comes after the move.
+  const list = async () => (await readdir(join(directory, 'backups'))).filter(name => !name.endsWith('.db'));
+  const all = await list();
   assert.equal(all.length, 2, 'one from before the move, one from before the new IDs');
   const backups = all.filter(name => !name.startsWith('workspace-'));
 
@@ -240,7 +242,7 @@ test('data from Goaal 1.0 moves into the database once, after a full backup that
 
   // Nothing is left to do the next time.
   await checkMoved(directory, old);
-  assert.equal((await readdir(join(directory, 'backups'))).length, 2);
+  assert.equal((await list()).length, 2);
 
   // Chats from 1.0 carry on: its agents' old IDs stay, and new agents join.
   const repository = createChatRepository(directory);

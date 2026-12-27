@@ -31,10 +31,12 @@ test('removing goals or tasks keeps a backup of the previous file', async t => {
   const repository = createWorkspaceRepository(directory);
   const goal = await callGoalTool(repository, 'create_goal', { title: 'Keep me' }) as { tabId: string };
   await callGoalTool(repository, 'add_task', { title: 'Task', tabId: goal.tabId });
-  assert.equal((await readdir(join(directory, 'backups')).catch(() => [])).length, 0, 'additions need no backup');
+  // Without the daily copy of the database.
+  const list = async () => (await readdir(join(directory, 'backups')).catch(() => [])).filter(name => !name.endsWith('.db'));
+  assert.equal((await list()).length, 0, 'additions need no backup');
 
   await callGoalTool(repository, 'import_workspace', { data: { title: 'Replacement' }, mode: 'replace' });
-  const backups = await readdir(join(directory, 'backups'));
+  const backups = await list();
   assert.equal(backups.length, 1);
   const saved = JSON.parse(await readFile(join(directory, 'backups', backups[0]!), 'utf8')) as { workspace: { tabs: { tree: { title: string } }[] } };
   assert.equal(saved.workspace.tabs[0].tree.title, 'Keep me');

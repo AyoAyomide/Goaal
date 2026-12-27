@@ -117,7 +117,7 @@ async function moveGoalFiles(folder: string, name: string, { dataDirectory, tabl
 
 // Returns the goals whose chats could not be read. Their files stay where they are.
 export async function moveOldFiles(old: OldFiles): Promise<Map<string, Error>> {
-  const { dataDirectory, saved } = old;
+  const { dataDirectory, saved, backup } = old;
   await moveOldChats(old);
   const goals = join(dataDirectory, GOALS_FOLDER);
   const deleted = join(dataDirectory, DELETED_FOLDER);
@@ -125,9 +125,16 @@ export async function moveOldFiles(old: OldFiles): Promise<Map<string, Error>> {
   for (const entry of await list(goals)) {
     const path = join(goals, entry.name);
     // The goals themselves are in the database.
-    if (entry.isFile() && entry.name.endsWith('.json')) await unlink(path);
+    if (entry.isFile() && entry.name.endsWith('.json')) {
+      await backup();
+      await unlink(path);
+    }
     if (!entry.isDirectory()) continue;
-    if (saved.has(entry.name)) await rm(join(path, GOAL_FILE), { force: true });
+    if (saved.has(entry.name)) {
+      if (!await exists(join(path, GOAL_FILE))) continue;
+      await backup();
+      await rm(join(path, GOAL_FILE), { force: true });
+    }
     else if (isSafeId(entry.name)) {
       await mkdir(deleted, { recursive: true, mode: 0o700 });
       const target = join(deleted, entry.name);

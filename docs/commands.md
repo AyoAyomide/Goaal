@@ -105,6 +105,8 @@ See [sharing.md](sharing.md).
 - Goals live in `~/.goaal/`: goals, tasks, chats and earlier versions in the database `goaal.db`, and
   images in `attachments/`. A deleted goal is kept in `deleted/`; remove its folder to remove its chats too. A backup goes to `backups/` before anything is deleted.
   To restore one, stop Goaal and copy it over `workspace.json`.
+- The first save of each day also copies the whole database to `backups/goaal-<date>.db`. The newest seven stay. To go back to
+  one, stop Goaal and your AI apps, delete `goaal.db-wal` and `goaal.db-shm`, and copy it over `goaal.db`.
 - To copy the folder by hand, stop Goaal first, so that `goaal.db` is complete.
 - Use `--data-dir <folder>` or `GOAAL_DATA_DIR` for another folder.
 - `goaal export > backup.json` prints a backup of all goals. `goaal import backup.json` adds them back

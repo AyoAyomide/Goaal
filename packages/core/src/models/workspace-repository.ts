@@ -1,7 +1,8 @@
-import { mkdir, readdir, readFile, rm, rmdir, unlink } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, rmdir, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -25,6 +26,8 @@ import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 
 export const MAX_BYTES = MAX_GOAL_BYTES;
 export const KEPT_BACKUPS = 20;
+// Daily copies of the database: goals, chats and history.
+export const KEPT_DAYS = 7;
 // Goals, chats and earlier versions are in a database (see goal-store.ts). A deleted goal is also
 // written to deleted/<goal-id>/goal.json. Its chats and versions stay in the database until someone
 // removes that folder.
@@ -212,11 +215,16 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     return broken;
   }
 
+  // The folders in deleted/. Only a missing folder counts as empty: one that can't be read must not
+  // look like one that someone cleared.
+  const deletedNames = (): Promise<string[]> =>
+    readdir(deletedDirectory).catch(error => { if (errorCode(error) === 'ENOENT') return []; throw error; });
+
   // Keeps deleted/ in step with the goals. One that came back (from a backup, or a shared goal
   // joined again) leaves it. One whose folder someone removed is forgotten, with its chats.
   async function tidyDeleted(workspace: Workspace, tables: Tables): Promise<void> {
     const saved = new Set(workspace.tabs.map(tab => tab.id));
-    const names: string[] = await readdir(deletedDirectory).catch(() => []);
+    const names = await deletedNames();
     for (const id of names.filter(name => saved.has(name))) {
       await rm(join(deletedDirectory, id, GOAL_FILE), { force: true });
       await rmdir(join(deletedDirectory, id)).catch(() => {});
@@ -227,10 +235,13 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
 
   // Goals in deleted/, so their images are kept as long as they are.
   async function deletedGoals(): Promise<Tab[]> {
-    const names: string[] = await readdir(deletedDirectory).catch(() => []);
-    const goals = await Promise.all(names.map(async name => {
+    const goals = await Promise.all((await deletedNames()).map(async name => {
       try { return JSON.parse(await readFile(join(deletedDirectory, name, GOAL_FILE), 'utf8')) as Tab; }
-      catch { return null; }
+      catch (error) {
+        // Missing or damaged. Any other problem may pass, so its images must stay until then.
+        if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR' || error instanceof SyntaxError) return null;
+        throw error;
+      }
     }));
     return goals.filter((goal): goal is Tab => Boolean(goal?.tree));
   }
@@ -255,12 +266,9 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
   // Before a write that removes goals or tasks, or that takes over a single-file workspace, save
   // the previous workspace as one file in backups/ (newest 20 kept). Copying a backup over
   // workspace.json restores it.
-  async function backup(before: Before, saved: SavedWorkspace): Promise<void> {
-    if (before.legacy && before.stored) {
-      // A backup was copied back: also keep the goals it replaces.
-      const tabs = await store.readStored();
-      await saveBackup(before.stored, JSON.stringify({ revision: before.stored, workspace: { tabs } }, null, 2) + '\n');
-    }
+  // `replaced`: the goals in the database, when a backup was copied back over them.
+  async function backup(before: Before, saved: SavedWorkspace, replaced: Tab[]): Promise<void> {
+    if (replaced.length) await saveBackup(before.stored, JSON.stringify({ revision: before.stored, workspace: { tabs: replaced } }, null, 2) + '\n');
     if (!before.ids.size) return;
     const next = nodeIds(saved.workspace);
     if (!before.legacy && [...before.ids].every(id => next.has(id))) return;
@@ -279,6 +287,22 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     await writeAtomic(join(folder, `workspace-${stamp}-r${revision}.json`), json);
     const names = (await readdir(folder)).filter(name => /^workspace-.*\.json$/.test(name)).sort();
     await Promise.all(names.slice(0, -KEPT_BACKUPS).map(name => unlink(join(folder, name)).catch(() => {})));
+  }
+
+  // Before the first save of each day, copies the whole database to backups/goaal-<date>.db. All goals
+  // are in one file, so one damaged file must not be the only copy.
+  async function backupToday(): Promise<void> {
+    const folder = join(dataDirectory, 'backups');
+    const target = join(folder, `goaal-${new Date().toISOString().slice(0, 10)}.db`);
+    if (await exists(target)) return;
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const temporary = `${target}.${randomUUID()}.tmp`;
+    try {
+      store.tables().copyTo(temporary);
+      await rename(temporary, target);
+    } finally { await rm(temporary, { force: true }); }
+    const names = (await readdir(folder)).filter(name => /^goaal-\d{4}-\d\d-\d\d\.db$/.test(name)).sort();
+    await Promise.all(names.slice(0, -KEPT_DAYS).map(name => unlink(join(folder, name)).catch(() => {})));
   }
 
   async function write(saved: SavedWorkspace, before: Before, archive = true, force = new Set<string>()): Promise<void> {
@@ -309,14 +333,19 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
       saved.revision = before.revision;
       return cleanUp(saved.workspace);
     }
-    await backup(before, saved);
+    const replaced = before.legacy && before.stored ? await store.readStored() : [];
+    await backup(before, saved, replaced);
+    // A full disk or a locked folder must not stop the save itself.
+    if (before.stored) await backupToday().catch(error => console.error('Could not make the daily backup:', (error as Error).message));
 
     const revision = saved.revision;
     const meta = new Map((before.index?.goals || []).map(goal => [goal.id, goal]));
     const order = goals.map(({ tab }) => tab.id);
     const changedIds = new Set(changed.map(({ tab }) => tab.id));
     const deleted: Record<string, number> = { ...(before.index?.deleted || {}) };
-    for (const id of before.order) if (!order.includes(id)) deleted[id] = revision;
+    // Goal -> its text, of those that this save removes.
+    const removed = new Map([...replaced.map(tab => [tab.id, goalJson(tab)] as const), ...before.goals].filter(([id]) => !order.includes(id)));
+    for (const id of removed.keys()) deleted[id] = revision;
     for (const id of order) delete deleted[id];
     const recentDeletions = Object.entries(deleted).sort((a, b) => b[1] - a[1]).slice(0, KEPT_DELETIONS);
     const savedAt = new Date().toISOString();
@@ -338,9 +367,9 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
       return !archive || !entry || !previous || content(previous) === content(json) ? [] : [newVersion(tab.id, entry.savedAt, previous)];
     }));
     // First, so that a deleted goal is never without its file. If the save fails, the next one tidies it.
-    for (const id of before.order.filter(id => !order.includes(id))) {
+    for (const [id, json] of removed) {
       await mkdir(join(deletedDirectory, id), { recursive: true, mode: 0o700 });
-      await writeAtomic(join(deletedDirectory, id, GOAL_FILE), before.goals.get(id)!);
+      await writeAtomic(join(deletedDirectory, id, GOAL_FILE), json);
     }
     // The first save on a computer that never had Goaal 1.x: there is nothing to look for.
     const isNew = !before.stored && !before.legacy && !await exists(goalsDirectory) && !await exists(join(dataDirectory, OLD_CHATS_FILE));

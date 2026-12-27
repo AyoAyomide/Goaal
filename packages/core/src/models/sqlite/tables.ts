@@ -1,4 +1,5 @@
 // Everything in goaal.db: goals and tasks, the work and chats on them, and earlier versions.
+import { chmodSync } from 'node:fs';
 import { openDatabase } from './database.ts';
 import type { SqlDatabase } from './database.ts';
 import { createGoalTables, GOAL_SCHEMA } from './goal-tables.ts';
@@ -21,6 +22,8 @@ export interface Tables extends GoalTables {
   forgetGoal(goalId: string): void;
   // Runs all of `action` or none of it, also when it uses several of the tables.
   together<T>(action: () => T): T;
+  // Writes a complete copy to a new file.
+  copyTo(path: string): void;
   close(): void;
 }
 
@@ -51,6 +54,11 @@ export function openTables(path: string): Tables {
     filesMoved: () => database.all<{ files_moved: number }>('SELECT files_moved FROM workspace')[0].files_moved === 1,
     setFilesMoved: () => database.run('UPDATE workspace SET files_moved = 1'),
     together: action => database.transaction('write', action),
+    copyTo: target => {
+      // The file must not exist yet: SQLite in Bun refuses even an empty one. The folder is private.
+      database.run('VACUUM INTO ?', target);
+      chmodSync(target, 0o600);
+    },
     close: () => database.close(),
   };
 }
