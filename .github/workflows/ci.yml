@@ -60,7 +60,7 @@ jobs:
       - run: npm ci
       - run: npm run build:web
       - run: npm run build:notices
-      - run: npm run build:rules
+      - run: npm run build:rules && npm run build:tools && npm run build:commands
       # rust-toolchain.toml names the version.
       - run: rustup target add ${{ matrix.target }}
       - run: cargo test --workspace --locked --target ${{ matrix.target }}
@@ -71,6 +71,12 @@ jobs:
           [ "$RUNNER_OS" != Windows ] || file="$file.exe"
           node scripts/check-size.ts "$file"
           "$file" self-check
+      # The commands, AI tools and local API of the program that ships, from the outside.
+      - name: Test the program
+        run: |
+          file="$PWD/target/${{ matrix.target }}/release/goaal"
+          [ "$RUNNER_OS" != Windows ] || file="$(cygpath -m "$file").exe"
+          GOAAL_TEST_PROGRAM="$file" npm run test:server
 
   rust-lint:
     name: Rust format, lint and licences
@@ -85,7 +91,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run build:web && npm run build:notices && npm run build:rules
+      - run: npm run build:web && npm run build:notices && npm run build:rules && npm run build:tools && npm run build:commands
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo install --locked cargo-deny@0.22.3

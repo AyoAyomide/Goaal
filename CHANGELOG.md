@@ -6,6 +6,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-27
+
 Goaal is now written in Rust. It does the same as 1.5, with the same goals, chats and share codes.
 
 ### Changed
@@ -232,7 +234,8 @@ Goaal is now written in Rust. It does the same as 1.5, with the same goals, chat
 - Shared goals, end-to-end encrypted, through a relay.
 - Live change events with `goaal events`.
 
-[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/AyoAyomide/Goaal/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/AyoAyomide/Goaal/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AyoAyomide/Goaal/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/AyoAyomide/Goaal/compare/v1.3.1...v1.3.2

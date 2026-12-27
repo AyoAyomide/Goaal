@@ -326,9 +326,10 @@ This has the highest risk, because a mistake can reach other people's goals.
 - No open data loss or security bug.
 
 **Result so far**
-- The version is `2.0.0-beta.1`. The npm packages, the Claude Desktop bundle and the release workflow are ready. Nothing is published, and the workflow has never run on GitHub.
+- The version is `2.0.0`. The npm packages, the Claude Desktop bundle and the release workflow are ready. Nothing is published, and the workflow has never run on GitHub.
 - An update from 1.5.0 with an open agent session works: both saved 40 tasks at once, and none was lost. Going back to 1.5.0 keeps them.
-- **Still open:** all release steps, and every system except macOS on Apple silicon.
+- On 27 December 2026 the owner chose to release 2.0.0 without the two beta periods, after installing it on their own Mac with their real goals. The checks on every system still come first.
+- **Shared goals through the real relay work:** seven goals synced without an error.
 
 ### Phase 9: Remove the old TypeScript core (`gl_bqv216`)
 
