@@ -1,0 +1,2774 @@
+{
+  "name": "goaal",
+  "description": "Plan your goals as a map of small steps. Run goaal on its own to open the app.",
+  "usage": "[options] [command]",
+  "after": "\nExamples:\n  goaal                                          Open Goaal\n  goaal goal create \"Move to a new home\"         Start a goal\n  goaal tree gl_kfm                              See its tasks and their IDs\n  goaal search passport                          Find a task in any goal\n  goaal task add \"Find a place\" --parent gl_kfm  Add a task\n  goaal task toggle gl_kfm2 --done               Finish a task\n  goaal connect claude                           Let Claude help\n\nRun goaal help <command> for more about a command, such as goaal help task.\n",
+  "options": [
+    {
+      "name": "version",
+      "flags": "-V, --version",
+      "short": "-V",
+      "long": "--version",
+      "description": "output the version number"
+    },
+    {
+      "name": "dataDir",
+      "flags": "--data-dir <directory>",
+      "long": "--data-dir",
+      "description": "Use another workspace folder (or set GOAAL_DATA_DIR)",
+      "value": true
+    },
+    {
+      "name": "port",
+      "flags": "--port <number>",
+      "long": "--port",
+      "description": "Web preview port (default: GOAAL_APP_PORT or 4317)",
+      "value": true,
+      "read": "port"
+    },
+    {
+      "name": "open",
+      "flags": "--no-open",
+      "long": "--no-open",
+      "description": "Start the web preview without opening a browser",
+      "negate": true
+    }
+  ],
+  "commands": [
+    {
+      "name": "start",
+      "aliases": [
+        "preview"
+      ],
+      "description": "Start the background app and open the web app (goaal config set open hosted|local picks which)",
+      "summary": "Open Goaal in your browser",
+      "group": "Open Goaal:",
+      "usage": "[options]",
+      "options": [
+        {
+          "name": "port",
+          "flags": "--port <number>",
+          "long": "--port",
+          "description": "Web preview port",
+          "value": true,
+          "read": "port"
+        },
+        {
+          "name": "open",
+          "flags": "--no-open",
+          "long": "--no-open",
+          "description": "Do not open a browser",
+          "negate": true
+        },
+        {
+          "name": "hosted",
+          "flags": "--hosted",
+          "long": "--hosted",
+          "description": "Open the hosted web app (it uses the goals on this computer)"
+        },
+        {
+          "name": "local",
+          "flags": "--local",
+          "long": "--local",
+          "description": "Open this computer’s copy of the web app"
+        }
+      ]
+    },
+    {
+      "name": "status",
+      "description": "Show whether the background app is running",
+      "group": "Open Goaal:",
+      "usage": "[options]"
+    },
+    {
+      "name": "stop",
+      "description": "Stop the background app without deleting goals",
+      "summary": "Stop Goaal; your goals are kept",
+      "group": "Open Goaal:",
+      "usage": "[options]"
+    },
+    {
+      "name": "pair",
+      "description": "Pair a browser with this computer’s Goaal so the hosted web app can use your goals",
+      "summary": "Let a browser use your goals at goaal.app",
+      "group": "Open Goaal:",
+      "usage": "[options]",
+      "options": [
+        {
+          "name": "open",
+          "flags": "--open",
+          "long": "--open",
+          "description": "Open the hosted web app with the code filled in"
+        }
+      ]
+    },
+    {
+      "name": "unpair",
+      "description": "Unpair every browser; the hosted web app must pair again",
+      "summary": "Undo pair for every browser",
+      "group": "Open Goaal:",
+      "usage": "[options]"
+    },
+    {
+      "name": "config",
+      "description": "Show or change settings: open (hosted or local), hosted-url, name",
+      "summary": "Show or change settings",
+      "group": "Open Goaal:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal config get              Show all settings\n  goaal config set open hosted  Open goaal.app when you run goaal\n  goaal config set name \"Sam\"   Your name in goals shared with you (the host sees it)\n  goaal config set name \"\"      Remove your name; the host sees only a member ID\n",
+      "commands": [
+        {
+          "name": "get",
+          "description": "Show one setting, or all of them",
+          "usage": "[options] [key]",
+          "arguments": [
+            {
+              "name": "key",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "set",
+          "description": "Change a setting, such as: open local, or name \"Sam\"",
+          "usage": "[options] <key> <value>",
+          "arguments": [
+            {
+              "name": "key",
+              "required": true
+            },
+            {
+              "name": "value",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "uninstall",
+      "description": "Remove the Goaal app from this computer; your goals are kept unless you pass --delete-data",
+      "summary": "Remove Goaal; your goals are kept",
+      "group": "Open Goaal:",
+      "usage": "[options]",
+      "options": [
+        {
+          "name": "yes",
+          "flags": "-y, --yes",
+          "short": "-y",
+          "long": "--yes",
+          "description": "Do not ask for confirmation"
+        },
+        {
+          "name": "deleteData",
+          "flags": "--delete-data",
+          "long": "--delete-data",
+          "description": "Also delete your goals, notes, chats, and attachments"
+        }
+      ]
+    },
+    {
+      "name": "help",
+      "description": "Show help, or help for one command: goaal help task add",
+      "group": "Open Goaal:",
+      "usage": "[options] [command...]",
+      "arguments": [
+        {
+          "name": "command",
+          "required": false,
+          "variadic": true
+        }
+      ]
+    },
+    {
+      "name": "list",
+      "description": "List saved goals and their IDs",
+      "group": "Goals and tasks:",
+      "usage": "[options]"
+    },
+    {
+      "name": "tree",
+      "description": "Print a goal’s task tree",
+      "summary": "Show the tasks in a goal",
+      "group": "Goals and tasks:",
+      "usage": "[options] [tabId]",
+      "arguments": [
+        {
+          "name": "tabId",
+          "required": false
+        }
+      ],
+      "options": [
+        {
+          "name": "tab",
+          "flags": "--tab <id>",
+          "long": "--tab",
+          "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+          "value": true
+        }
+      ]
+    },
+    {
+      "name": "search",
+      "description": "Find tasks in every goal by words in their title or notes, by ID (gl_kfm12), by assignee (@max), or by state (is:review)",
+      "summary": "Find tasks in any goal by words or ID",
+      "group": "Goals and tasks:",
+      "usage": "[options] [words...]",
+      "arguments": [
+        {
+          "name": "words",
+          "required": false,
+          "variadic": true
+        }
+      ],
+      "options": [
+        {
+          "name": "agent",
+          "flags": "--agent <provider:name>",
+          "long": "--agent",
+          "description": "Only tasks assigned to this AI agent, such as claude:max",
+          "value": true
+        },
+        {
+          "name": "person",
+          "flags": "--person <name>",
+          "long": "--person",
+          "description": "Only tasks assigned to this person",
+          "value": true
+        },
+        {
+          "name": "state",
+          "flags": "--state <state>",
+          "long": "--state",
+          "description": "Only tasks that are open, review or complete",
+          "value": true
+        },
+        {
+          "name": "limit",
+          "flags": "--limit <number>",
+          "long": "--limit",
+          "description": "Show at most this many results (default 50)",
+          "value": true
+        }
+      ]
+    },
+    {
+      "name": "goal",
+      "description": "Create, rename, or close goals, and turn on their review step",
+      "group": "Goals and tasks:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal goal create \"Learn Spanish\"               Start a goal\n  goaal goal rename \"Speak Spanish\" --tab gl_kfm  Rename it\n  goaal goal review gl_kfm --on                   Let finished work wait for your OK\n",
+      "commands": [
+        {
+          "name": "create",
+          "description": "Start a goal, empty or from a template",
+          "usage": "[options] <title>",
+          "arguments": [
+            {
+              "name": "title",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "template",
+              "flags": "--template <name>",
+              "long": "--template",
+              "description": "blank, webapp, skill, or fitness",
+              "value": true,
+              "default": "blank"
+            },
+            {
+              "name": "deadline",
+              "flags": "--deadline <iso>",
+              "long": "--deadline",
+              "description": "Deadline with timezone",
+              "value": true
+            },
+            {
+              "name": "rule",
+              "flags": "--rule <text>",
+              "long": "--rule",
+              "description": "A rule agents must follow on every task; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "by",
+              "flags": "--by <person>",
+              "long": "--by",
+              "description": "Who adds the rules, such as agent:claude:max",
+              "value": true,
+              "default": "person:user"
+            }
+          ]
+        },
+        {
+          "name": "rename",
+          "description": "Rename a goal",
+          "usage": "[options] <title>",
+          "arguments": [
+            {
+              "name": "title",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "review",
+          "description": "Turn the review step on or off: finished work then waits for your OK",
+          "usage": "[options] <tabId>",
+          "arguments": [
+            {
+              "name": "tabId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "on",
+              "flags": "--on",
+              "long": "--on",
+              "description": "Turn it on"
+            },
+            {
+              "name": "off",
+              "flags": "--off",
+              "long": "--off",
+              "description": "Turn it off"
+            }
+          ]
+        },
+        {
+          "name": "close",
+          "description": "Delete a goal and all its tasks",
+          "usage": "[options] <tabId>",
+          "arguments": [
+            {
+              "name": "tabId",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "task",
+      "description": "Manage tasks and milestones",
+      "summary": "Add, assign, finish or delete tasks, and edit their notes",
+      "group": "Goals and tasks:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal task add \"Book a class\" --parent gl_kfm                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_kfm --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task assign gl_kfm2 --agent claude:max                                                   Say who should do it\n  goaal task toggle gl_kfm2 --done                                                               Finish it\n  goaal task review gl_kfm2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_kfm2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n",
+      "commands": [
+        {
+          "name": "add",
+          "description": "Add a task to a goal, or under another task",
+          "usage": "[options] <title>",
+          "arguments": [
+            {
+              "name": "title",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            },
+            {
+              "name": "parent",
+              "flags": "--parent <id>",
+              "long": "--parent",
+              "description": "Parent task ID, such as gl_kfm12",
+              "value": true
+            },
+            {
+              "name": "done",
+              "flags": "--done",
+              "long": "--done",
+              "description": "Create as completed"
+            },
+            {
+              "name": "notes",
+              "flags": "--notes <text>",
+              "long": "--notes",
+              "description": "Notes in plain text or Markdown, with \"- [ ] step\" for checkboxes",
+              "value": true
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <provider:name>",
+              "long": "--agent",
+              "description": "Assign it to an AI agent, such as claude:max",
+              "value": true
+            },
+            {
+              "name": "person",
+              "flags": "--person <name>",
+              "long": "--person",
+              "description": "Assign it to a person",
+              "value": true
+            },
+            {
+              "name": "rule",
+              "flags": "--rule <text>",
+              "long": "--rule",
+              "description": "A rule agents must follow on it; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "by",
+              "flags": "--by <person>",
+              "long": "--by",
+              "description": "Who adds the rules, such as agent:claude:max",
+              "value": true,
+              "default": "person:user"
+            }
+          ]
+        },
+        {
+          "name": "assign",
+          "description": "Say who should do a task: a person, an AI agent, or nobody",
+          "usage": "[options] <nodeId>",
+          "arguments": [
+            {
+              "name": "nodeId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <provider:name>",
+              "long": "--agent",
+              "description": "An AI agent, such as claude:max",
+              "value": true
+            },
+            {
+              "name": "person",
+              "flags": "--person <name>",
+              "long": "--person",
+              "description": "A person",
+              "value": true
+            },
+            {
+              "name": "clear",
+              "flags": "--clear",
+              "long": "--clear",
+              "description": "Nobody"
+            }
+          ]
+        },
+        {
+          "name": "rename",
+          "description": "Rename a task",
+          "usage": "[options] <nodeId> <title>",
+          "arguments": [
+            {
+              "name": "nodeId",
+              "required": true
+            },
+            {
+              "name": "title",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "toggle",
+          "description": "Mark a task complete or incomplete",
+          "usage": "[options] <nodeId>",
+          "arguments": [
+            {
+              "name": "nodeId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            },
+            {
+              "name": "done",
+              "flags": "--done",
+              "long": "--done",
+              "description": "Mark complete"
+            },
+            {
+              "name": "undone",
+              "flags": "--undone",
+              "long": "--undone",
+              "description": "Mark incomplete"
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <provider:name>",
+              "long": "--agent",
+              "description": "The AI agent that finished it, such as claude:max",
+              "value": true
+            },
+            {
+              "name": "person",
+              "flags": "--person <name>",
+              "long": "--person",
+              "description": "The person who finished it",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "review",
+          "description": "Move a finished task to Review, in a goal with the review step on",
+          "usage": "[options] <nodeId>",
+          "arguments": [
+            {
+              "name": "nodeId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            },
+            {
+              "name": "back",
+              "flags": "--back",
+              "long": "--back",
+              "description": "Send it back to Open instead"
+            },
+            {
+              "name": "reason",
+              "flags": "--reason <text>",
+              "long": "--reason",
+              "description": "With --back: what should change; posted in the task’s chat",
+              "value": true
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <provider:name>",
+              "long": "--agent",
+              "description": "The AI agent that did it, such as claude:max",
+              "value": true
+            },
+            {
+              "name": "person",
+              "flags": "--person <name>",
+              "long": "--person",
+              "description": "The person who did it",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "collapse",
+          "description": "Hide or show the tasks under a task on the map",
+          "usage": "[options] <nodeId>",
+          "arguments": [
+            {
+              "name": "nodeId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            },
+            {
+              "name": "expand",
+              "flags": "--expand",
+              "long": "--expand",
+              "description": "Expand instead"
+            }
+          ]
+        },
+        {
+          "name": "rule",
+          "description": "Edit the rules agents must follow on a task or a whole goal (use the goal’s own ID, such as gl_kfm)",
+          "group_of_commands": true,
+          "usage": "[options] [command]",
+          "commands": [
+            {
+              "name": "add",
+              "description": "Add rules, each in quotes, such as \"Don’t push to main\"",
+              "usage": "[options] <nodeId> <rules...>",
+              "arguments": [
+                {
+                  "name": "nodeId",
+                  "required": true
+                },
+                {
+                  "name": "rules",
+                  "required": true,
+                  "variadic": true
+                }
+              ],
+              "options": [
+                {
+                  "name": "tab",
+                  "flags": "--tab <id>",
+                  "long": "--tab",
+                  "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+                  "value": true
+                },
+                {
+                  "name": "by",
+                  "flags": "--by <person>",
+                  "long": "--by",
+                  "description": "Who adds it, such as agent:claude:max",
+                  "value": true,
+                  "default": "person:user"
+                }
+              ]
+            },
+            {
+              "name": "change",
+              "description": "Change the text of a rule",
+              "usage": "[options] <nodeId> <ruleId> <text>",
+              "arguments": [
+                {
+                  "name": "nodeId",
+                  "required": true
+                },
+                {
+                  "name": "ruleId",
+                  "required": true
+                },
+                {
+                  "name": "text",
+                  "required": true
+                }
+              ],
+              "options": [
+                {
+                  "name": "tab",
+                  "flags": "--tab <id>",
+                  "long": "--tab",
+                  "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+                  "value": true
+                },
+                {
+                  "name": "by",
+                  "flags": "--by <person>",
+                  "long": "--by",
+                  "description": "Who adds it, such as agent:claude:max",
+                  "value": true,
+                  "default": "person:user"
+                }
+              ]
+            },
+            {
+              "name": "remove",
+              "description": "Remove a rule",
+              "usage": "[options] <nodeId> <ruleId>",
+              "arguments": [
+                {
+                  "name": "nodeId",
+                  "required": true
+                },
+                {
+                  "name": "ruleId",
+                  "required": true
+                }
+              ],
+              "options": [
+                {
+                  "name": "tab",
+                  "flags": "--tab <id>",
+                  "long": "--tab",
+                  "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+                  "value": true
+                }
+              ]
+            },
+            {
+              "name": "agree",
+              "description": "Use rules that came from another member or an imported file",
+              "usage": "[options] <nodeId> <ruleIds...>",
+              "arguments": [
+                {
+                  "name": "nodeId",
+                  "required": true
+                },
+                {
+                  "name": "ruleIds",
+                  "required": true,
+                  "variadic": true
+                }
+              ],
+              "options": [
+                {
+                  "name": "tab",
+                  "flags": "--tab <id>",
+                  "long": "--tab",
+                  "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+                  "value": true
+                }
+              ]
+            },
+            {
+              "name": "help",
+              "description": "Show help, or help for one command: goaal help task add",
+              "hidden": true,
+              "usage": "[options] [command...]",
+              "arguments": [
+                {
+                  "name": "command",
+                  "required": false,
+                  "variadic": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "note",
+          "description": "Edit a task’s notes: plain text or Markdown (ticked checkboxes count toward progress)",
+          "group_of_commands": true,
+          "usage": "[options] [command]",
+          "commands": [
+            {
+              "name": "add",
+              "description": "Add text or a checkbox to a task’s notes",
+              "usage": "[options] <nodeId> <text>",
+              "arguments": [
+                {
+                  "name": "nodeId",
+                  "required": true
+                },
+                {
+                  "name": "text",
+                  "required": true
+                }
+              ],
+              "options": [
+                {
+                  "name": "tab",
+                  "flags": "--tab <id>",
+                  "long": "--tab",
+                  "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+                  "value": true
+                },
+                {
+                  "name": "check",
+                  "flags": "--check",
+                  "long": "--check",
+                  "description": "Add it as a checkbox"
+                },
+                {
+                  "name": "done",
+                  "flags": "--done",
+                  "long": "--done",
+                  "description": "Add the checkbox already ticked"
+                }
+              ]
+            },
+            {
+              "name": "check",
+              "description": "Tick or untick checkbox number <item> (1 = first)",
+              "usage": "[options] <nodeId> <item>",
+              "arguments": [
+                {
+                  "name": "nodeId",
+                  "required": true
+                },
+                {
+                  "name": "item",
+                  "required": true
+                }
+              ],
+              "options": [
+                {
+                  "name": "tab",
+                  "flags": "--tab <id>",
+                  "long": "--tab",
+                  "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+                  "value": true
+                },
+                {
+                  "name": "done",
+                  "flags": "--done",
+                  "long": "--done",
+                  "description": "Tick it"
+                },
+                {
+                  "name": "undone",
+                  "flags": "--undone",
+                  "long": "--undone",
+                  "description": "Untick it"
+                }
+              ]
+            },
+            {
+              "name": "set",
+              "description": "Replace all notes; use \"-\" to read them from stdin, \"\" to clear",
+              "usage": "[options] <nodeId> <notes>",
+              "arguments": [
+                {
+                  "name": "nodeId",
+                  "required": true
+                },
+                {
+                  "name": "notes",
+                  "required": true
+                }
+              ],
+              "options": [
+                {
+                  "name": "tab",
+                  "flags": "--tab <id>",
+                  "long": "--tab",
+                  "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+                  "value": true
+                }
+              ]
+            },
+            {
+              "name": "help",
+              "description": "Show help, or help for one command: goaal help task add",
+              "hidden": true,
+              "usage": "[options] [command...]",
+              "arguments": [
+                {
+                  "name": "command",
+                  "required": false,
+                  "variadic": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "delete",
+          "description": "Delete a task and all descendants",
+          "usage": "[options] <nodeId>",
+          "arguments": [
+            {
+              "name": "nodeId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "work",
+          "description": "See who works on a task, its last progress and its next step",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "description": "Start or continue a task as an agent, so no other agent works on it; returns your agent and claim IDs",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "provider",
+              "flags": "--provider <handle>",
+              "long": "--provider",
+              "description": "AI provider the agent runs on, such as claude",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "name",
+              "flags": "--name <name>",
+              "long": "--name",
+              "description": "Agent name, such as max",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID, if you already have one",
+              "value": true
+            },
+            {
+              "name": "skills",
+              "flags": "--skills <skills>",
+              "long": "--skills",
+              "description": "Skills you can use in this session, comma-separated, such as code,vision",
+              "value": true,
+              "read": "list"
+            },
+            {
+              "name": "userAgreed",
+              "flags": "--user-agreed",
+              "long": "--user-agreed",
+              "description": "Shared goals: your own user said yes to this task"
+            }
+          ]
+        },
+        {
+          "name": "renew",
+          "description": "Keep your claim for 120 more seconds; call about every 30 seconds",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from goaal task start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "claim",
+              "flags": "--claim <id>",
+              "long": "--claim",
+              "description": "Your claim ID from goaal task start",
+              "value": true,
+              "mandatory": true
+            }
+          ]
+        },
+        {
+          "name": "progress",
+          "description": "Save how far a task is and its next step",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from goaal task start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "claim",
+              "flags": "--claim <id>",
+              "long": "--claim",
+              "description": "Your claim ID from goaal task start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "summary",
+              "flags": "--summary <text>",
+              "long": "--summary",
+              "description": "What is done so far",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "done",
+              "flags": "--done <step>",
+              "long": "--done",
+              "description": "A finished step; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "check",
+              "flags": "--check <name=evidence>",
+              "long": "--check",
+              "description": "A check that passed, with its evidence; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "read",
+              "flags": "--read <messageId>",
+              "long": "--read",
+              "description": "The last message you have read in the task’s chat",
+              "value": true
+            },
+            {
+              "name": "file",
+              "flags": "--file <path>",
+              "long": "--file",
+              "description": "JSON file with more fields, such as decisions, checks, artifacts or context",
+              "value": true
+            },
+            {
+              "name": "next",
+              "flags": "--next <text>",
+              "long": "--next",
+              "description": "The exact next step",
+              "value": true,
+              "mandatory": true
+            }
+          ]
+        },
+        {
+          "name": "handoff",
+          "description": "Stop, and let another agent continue the task",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from goaal task start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "claim",
+              "flags": "--claim <id>",
+              "long": "--claim",
+              "description": "Your claim ID from goaal task start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "summary",
+              "flags": "--summary <text>",
+              "long": "--summary",
+              "description": "What is done so far",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "done",
+              "flags": "--done <step>",
+              "long": "--done",
+              "description": "A finished step; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "check",
+              "flags": "--check <name=evidence>",
+              "long": "--check",
+              "description": "A check that passed, with its evidence; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "read",
+              "flags": "--read <messageId>",
+              "long": "--read",
+              "description": "The last message you have read in the task’s chat",
+              "value": true
+            },
+            {
+              "name": "file",
+              "flags": "--file <path>",
+              "long": "--file",
+              "description": "JSON file with more fields, such as decisions, checks, artifacts or context",
+              "value": true
+            },
+            {
+              "name": "next",
+              "flags": "--next <text>",
+              "long": "--next",
+              "description": "The exact next step",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "blocked",
+              "flags": "--blocked <reason>",
+              "long": "--blocked",
+              "description": "What must be fixed first; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "needs",
+              "flags": "--needs <skills>",
+              "long": "--needs",
+              "description": "Skills the next step needs, comma-separated",
+              "value": true,
+              "read": "list"
+            },
+            {
+              "name": "to",
+              "flags": "--to <name>",
+              "long": "--to",
+              "description": "Agent who should continue, such as @max",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "finish",
+          "description": "Finish a task: it moves to Review, or is completed in a goal without a review step",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from goaal task start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "claim",
+              "flags": "--claim <id>",
+              "long": "--claim",
+              "description": "Your claim ID from goaal task start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "summary",
+              "flags": "--summary <text>",
+              "long": "--summary",
+              "description": "What is done so far",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "done",
+              "flags": "--done <step>",
+              "long": "--done",
+              "description": "A finished step; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "check",
+              "flags": "--check <name=evidence>",
+              "long": "--check",
+              "description": "A check that passed, with its evidence; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "read",
+              "flags": "--read <messageId>",
+              "long": "--read",
+              "description": "The last message you have read in the task’s chat",
+              "value": true
+            },
+            {
+              "name": "file",
+              "flags": "--file <path>",
+              "long": "--file",
+              "description": "JSON file with more fields, such as decisions, checks, artifacts or context",
+              "value": true
+            },
+            {
+              "name": "followed",
+              "flags": "--followed <ruleId=proof>",
+              "long": "--followed",
+              "description": "A rule you followed, with your proof; repeat for each",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "broken",
+              "flags": "--broken <ruleId=reason>",
+              "long": "--broken",
+              "description": "A rule you did not follow, with the reason; repeat for each",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "brokenAccepted",
+              "flags": "--broken-accepted",
+              "long": "--broken-accepted",
+              "description": "Goals without a review step: your user accepted the broken rules"
+            }
+          ]
+        },
+        {
+          "name": "pause",
+          "description": "Pause work on a task, because the user asked",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "reason",
+              "flags": "--reason <text>",
+              "long": "--reason",
+              "description": "Why, in the user’s words",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "user",
+              "flags": "--user <id>",
+              "long": "--user",
+              "description": "User who asked",
+              "value": true,
+              "default": "user"
+            }
+          ]
+        },
+        {
+          "name": "resume",
+          "description": "Unpause, unblock or reopen work on a task, because the user asked",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "reason",
+              "flags": "--reason <text>",
+              "long": "--reason",
+              "description": "Why, in the user’s words",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "user",
+              "flags": "--user <id>",
+              "long": "--user",
+              "description": "User who asked",
+              "value": true,
+              "default": "user"
+            }
+          ]
+        },
+        {
+          "name": "cancel",
+          "description": "Cancel work on a task, because the user asked",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "reason",
+              "flags": "--reason <text>",
+              "long": "--reason",
+              "description": "Why, in the user’s words",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "user",
+              "flags": "--user <id>",
+              "long": "--user",
+              "description": "User who asked",
+              "value": true,
+              "default": "user"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "deadline",
+      "description": "Set or clear a goal deadline",
+      "group": "Goals and tasks:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal deadline set 2027-03-01T17:00:00Z --tab gl_kfm  Set the goal deadline\n  goaal deadline clear --tab gl_kfm                     Remove it\n",
+      "commands": [
+        {
+          "name": "set",
+          "description": "Set the deadline, such as 2027-03-01T17:00:00Z",
+          "usage": "[options] <iso>",
+          "arguments": [
+            {
+              "name": "iso",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "clear",
+          "description": "Remove the deadline",
+          "usage": "[options]",
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "attachment",
+      "description": "Attach, preview, download, or remove scripts, images, and Markdown on a goal/task",
+      "summary": "Attach files to a goal or task",
+      "group": "Goals and tasks:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal attachment add gl_kfm2 ./plan.md                   Attach a file to a task\n  goaal attachment list gl_kfm2                            See its files and their IDs\n  goaal attachment read gl_kfm2 <attachment-id> --raw      Print a text file as it is\n  goaal attachment save gl_kfm2 <attachment-id> ./copy.md  Download a file\n",
+      "commands": [
+        {
+          "name": "add",
+          "description": "Copy a file into a task or goal",
+          "usage": "[options] <targetId> <file>",
+          "arguments": [
+            {
+              "name": "targetId",
+              "required": true
+            },
+            {
+              "name": "file",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "description": "List the files on a goal or task",
+          "usage": "[options] <targetId>",
+          "arguments": [
+            {
+              "name": "targetId",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "read",
+          "description": "Read content and metadata as JSON; --raw prints text exactly",
+          "usage": "[options] <targetId> <attachmentId>",
+          "arguments": [
+            {
+              "name": "targetId",
+              "required": true
+            },
+            {
+              "name": "attachmentId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "raw",
+              "flags": "--raw",
+              "long": "--raw",
+              "description": "Print script/Markdown text without JSON"
+            }
+          ]
+        },
+        {
+          "name": "save",
+          "description": "Download original bytes to a new file; refuses to overwrite",
+          "usage": "[options] <targetId> <attachmentId> <file>",
+          "arguments": [
+            {
+              "name": "targetId",
+              "required": true
+            },
+            {
+              "name": "attachmentId",
+              "required": true
+            },
+            {
+              "name": "file",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "description": "Remove a file from a goal or task",
+          "usage": "[options] <targetId> <attachmentId>",
+          "arguments": [
+            {
+              "name": "targetId",
+              "required": true
+            },
+            {
+              "name": "attachmentId",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "share",
+      "description": "Share a goal with people on other computers, and see who is working on it",
+      "summary": "Share a goal with people on other computers",
+      "group": "Goals and tasks:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal share create gl_kfm                             Share a goal and print its share code\n  goaal share join GOAAL-… --name Sam                   Join a goal as a person\n  goaal share join GOAAL-… --name Max --provider codex  Join a goal as an AI agent\n  goaal share profile <goalId> --name \"Sam Rivera\"      Edit your profile on this goal\n  goaal share chats off gl_kfm                          Stop sharing the task chats of a goal\n  goaal share status                                    See how many people joined\n  goaal share members gl_kfm                            See who joined, by name\n  goaal config set name \"Sam\"                           Set a default name for goals you join\n",
+      "commands": [
+        {
+          "name": "create",
+          "description": "Share a goal and print its private share code",
+          "usage": "[options] [goalId]",
+          "arguments": [
+            {
+              "name": "goalId",
+              "required": false
+            }
+          ],
+          "options": [
+            {
+              "name": "relay",
+              "flags": "--relay <url>",
+              "long": "--relay",
+              "description": "Relay address for this share (default: goaal share relay, or GOAAL_RELAY_URL); remembered for next time",
+              "value": true
+            },
+            {
+              "name": "chats",
+              "flags": "--no-chats",
+              "long": "--no-chats",
+              "description": "Keep the task chats of this goal on this computer",
+              "negate": true
+            }
+          ]
+        },
+        {
+          "name": "join",
+          "description": "Join a goal with a share code or an old share link",
+          "usage": "[options] <code>",
+          "arguments": [
+            {
+              "name": "code",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "name",
+              "flags": "--name <name>",
+              "long": "--name",
+              "description": "Display name for this goal",
+              "value": true
+            },
+            {
+              "name": "provider",
+              "flags": "--provider <handle>",
+              "long": "--provider",
+              "description": "Join as an AI agent, for example --name Max --provider codex",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "profile",
+          "description": "Update your profile on a goal you joined",
+          "usage": "[options] [goalId]",
+          "arguments": [
+            {
+              "name": "goalId",
+              "required": false
+            }
+          ],
+          "options": [
+            {
+              "name": "name",
+              "flags": "--name <name>",
+              "long": "--name",
+              "description": "Display name for this goal",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "provider",
+              "flags": "--provider <handle>",
+              "long": "--provider",
+              "description": "AI provider handle, for example codex. Omit for a person.",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "chats",
+          "description": "Turn chat sharing on or off for a goal you shared. on: sends its task chats, with past messages, to everyone who joined. off: new messages stay here; members keep copies they have",
+          "usage": "[options] <state> [goalId]",
+          "arguments": [
+            {
+              "name": "state",
+              "required": true
+            },
+            {
+              "name": "goalId",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "relay",
+          "description": "Show or set the relay new shares use (existing shares keep theirs)",
+          "usage": "[options] [url]",
+          "arguments": [
+            {
+              "name": "url",
+              "required": false
+            }
+          ],
+          "options": [
+            {
+              "name": "reset",
+              "flags": "--reset",
+              "long": "--reset",
+              "description": "Go back to the default relay"
+            }
+          ]
+        },
+        {
+          "name": "status",
+          "description": "List shared goals and, for goals you shared, how many people joined and are online",
+          "usage": "[options]"
+        },
+        {
+          "name": "sync",
+          "description": "Sync shared goals now (the background app also syncs every few seconds)",
+          "usage": "[options]"
+        },
+        {
+          "name": "members",
+          "description": "List the people who joined a goal you shared, with their names (when they set one) and member IDs",
+          "usage": "[options] [goalId]",
+          "arguments": [
+            {
+              "name": "goalId",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "description": "Remove one person from a goal you shared (they keep their copy; to shut them out for good, stop and share again)",
+          "usage": "[options] <memberId> [goalId]",
+          "arguments": [
+            {
+              "name": "memberId",
+              "required": true,
+              "read": "member"
+            },
+            {
+              "name": "goalId",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "stop",
+          "description": "Stop sharing a goal you shared; everyone keeps their own copy",
+          "usage": "[options] [goalId]",
+          "arguments": [
+            {
+              "name": "goalId",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "leave",
+          "description": "Stop syncing a goal someone shared with you; your copy is kept",
+          "usage": "[options] [goalId]",
+          "arguments": [
+            {
+              "name": "goalId",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "export",
+      "description": "Print an importable workspace JSON backup",
+      "summary": "Print a backup of all your goals",
+      "group": "Goals and tasks:",
+      "usage": "[options]"
+    },
+    {
+      "name": "import",
+      "description": "Append goals from a JSON backup or a single goal file",
+      "summary": "Add goals from a backup",
+      "group": "Goals and tasks:",
+      "usage": "[options] <file>",
+      "arguments": [
+        {
+          "name": "file",
+          "required": true
+        }
+      ],
+      "options": [
+        {
+          "name": "replace",
+          "flags": "--replace",
+          "long": "--replace",
+          "description": "Replace all existing goals"
+        }
+      ]
+    },
+    {
+      "name": "connect",
+      "description": "Let an AI agent use Goaal: claude (Claude Code and Claude Desktop), cursor, codex, or one of claude-code, claude-desktop. With no agent, connects every one found.",
+      "summary": "Let Claude, Cursor or Codex use your goals",
+      "group": "AI assistants:",
+      "usage": "[options] [agent]",
+      "arguments": [
+        {
+          "name": "agent",
+          "required": false
+        }
+      ],
+      "options": [
+        {
+          "name": "print",
+          "flags": "--print",
+          "long": "--print",
+          "description": "Print the MCP settings to paste into any other agent instead"
+        }
+      ]
+    },
+    {
+      "name": "disconnect",
+      "description": "Remove Goaal from an AI agent (default: every agent)",
+      "summary": "Undo connect",
+      "group": "AI assistants:",
+      "usage": "[options] [agent]",
+      "arguments": [
+        {
+          "name": "agent",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "chat",
+      "description": "Messages, task ownership, progress, and agent handoffs",
+      "summary": "Messages and handoffs between assistants working on a task",
+      "group": "AI assistants:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal chat show gl_kfm2                                                            Read the chat of a task\n  goaal chat join gl_kfm2 --provider claude --name max                               Join it and get your agent ID\n  goaal chat send gl_kfm2 --agent <your-agent-id> --text \"Done\"                      Post a message\n  goaal chat on-call start --goal gl_kfm --provider claude --name max --skills code  Pick up work while the user is away\n  goaal chat inbox --agent <your-agent-id>                                           Check for work and mentions\n",
+      "commands": [
+        {
+          "name": "protocol",
+          "description": "Read the agent instructions and API guide as JSON",
+          "usage": "[options]"
+        },
+        {
+          "name": "list",
+          "description": "List task chats, each with its revision, status and owner",
+          "usage": "[options]",
+          "options": [
+            {
+              "name": "status",
+              "flags": "--status <status>",
+              "long": "--status",
+              "description": "Filter by task chat status",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "search",
+          "description": "Find messages with all of these words, newest first",
+          "usage": "[options] <words...>",
+          "arguments": [
+            {
+              "name": "words",
+              "required": true,
+              "variadic": true
+            }
+          ],
+          "options": [
+            {
+              "name": "goal",
+              "flags": "--goal <id>",
+              "long": "--goal",
+              "description": "Search one goal only",
+              "value": true
+            },
+            {
+              "name": "limit",
+              "flags": "--limit <number>",
+              "long": "--limit",
+              "description": "Most results, 1 to 50 (default 10)",
+              "value": true,
+              "read": "count"
+            }
+          ]
+        },
+        {
+          "name": "show",
+          "description": "Read messages, linked task, and a checkpointDraft to save or hand off",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Show unanswered questions and mentions for this agent",
+              "value": true
+            },
+            {
+              "name": "limit",
+              "flags": "--limit <number>",
+              "long": "--limit",
+              "description": "Messages per page, 1 to 100 (default 20)",
+              "value": true,
+              "read": "count"
+            },
+            {
+              "name": "before",
+              "flags": "--before <id>",
+              "long": "--before",
+              "description": "Read older messages using nextBeforeMessageId",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "create",
+          "description": "Create a chat for an existing task from a user request",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Not needed; ignored",
+              "value": true,
+              "read": "revision"
+            },
+            {
+              "name": "request",
+              "flags": "--request <text>",
+              "long": "--request",
+              "description": "Authorized user request",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "accept",
+              "flags": "--accept <criterion>",
+              "long": "--accept",
+              "description": "Acceptance criterion; repeat for more criteria",
+              "value": true,
+              "mandatory": true,
+              "default": [],
+              "read": "collect"
+            },
+            {
+              "name": "constraint",
+              "flags": "--constraint <text>",
+              "long": "--constraint",
+              "description": "Task constraint; repeat as needed",
+              "value": true,
+              "default": [],
+              "read": "collect"
+            },
+            {
+              "name": "user",
+              "flags": "--user <id>",
+              "long": "--user",
+              "description": "User requesting the work",
+              "value": true,
+              "default": "user"
+            },
+            {
+              "name": "context",
+              "flags": "--context <file>",
+              "long": "--context",
+              "description": "JSON context: projectRoot, branch, baseCommit, workingTreeSummary, relatedFiles",
+              "value": true
+            },
+            {
+              "name": "needs",
+              "flags": "--needs <skills>",
+              "long": "--needs",
+              "description": "Skills the task needs, comma-separated, such as vision,code",
+              "value": true,
+              "read": "list"
+            }
+          ]
+        },
+        {
+          "name": "join",
+          "description": "Join a chat to post in it without claiming its task; returns your agentId",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "provider",
+              "flags": "--provider <handle>",
+              "long": "--provider",
+              "description": "AI provider the agent runs on, such as claude",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "name",
+              "flags": "--name <name>",
+              "long": "--name",
+              "description": "Agent name, such as max",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "skills",
+              "flags": "--skills <skills>",
+              "long": "--skills",
+              "description": "Skills you can use in this session, comma-separated, such as code,research",
+              "value": true,
+              "read": "list"
+            }
+          ]
+        },
+        {
+          "name": "send",
+          "description": "Post a message as a user, or as an agent that joined or claimed the chat",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Not needed; ignored",
+              "value": true,
+              "read": "revision"
+            },
+            {
+              "name": "text",
+              "flags": "--text <text>",
+              "long": "--text",
+              "description": "Message body",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "user",
+              "flags": "--user <id>",
+              "long": "--user",
+              "description": "User author (default: user)",
+              "value": true
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from join or start; for a tool message, the agent that ran it",
+              "value": true
+            },
+            {
+              "name": "tool",
+              "flags": "--tool <id>",
+              "long": "--tool",
+              "description": "Tool author; requires --agent",
+              "value": true
+            },
+            {
+              "name": "lease",
+              "flags": "--lease <id>",
+              "long": "--lease",
+              "description": "Not needed; ignored",
+              "value": true
+            },
+            {
+              "name": "type",
+              "flags": "--type <type>",
+              "long": "--type",
+              "description": "progress, decision, question, answer, or error",
+              "value": true,
+              "default": "progress"
+            },
+            {
+              "name": "replyTo",
+              "flags": "--reply-to <id>",
+              "long": "--reply-to",
+              "description": "Earlier message ID in this chat, required for agent answers",
+              "value": true
+            },
+            {
+              "name": "requestId",
+              "flags": "--request-id <id>",
+              "long": "--request-id",
+              "description": "Reuse this ID only when retrying an identical message",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "aliases": [
+            "claim",
+            "resume"
+          ],
+          "description": "Claim ready work or recover an expired claim, returning the last handoff and recent messages",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Latest revision of this chat from list/show/start",
+              "value": true,
+              "mandatory": true,
+              "read": "revision"
+            },
+            {
+              "name": "provider",
+              "flags": "--provider <handle>",
+              "long": "--provider",
+              "description": "AI provider the agent runs on, such as claude",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "name",
+              "flags": "--name <name>",
+              "long": "--name",
+              "description": "Agent name, such as max",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID, if you joined this chat or went on call first",
+              "value": true
+            },
+            {
+              "name": "skills",
+              "flags": "--skills <skills>",
+              "long": "--skills",
+              "description": "Skills you can use in this session, comma-separated, such as code,vision",
+              "value": true,
+              "read": "list"
+            }
+          ]
+        },
+        {
+          "name": "renew",
+          "description": "Renew ownership for 120 seconds; call about every 30 seconds",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Latest revision of this chat from list/show/start",
+              "value": true,
+              "mandatory": true,
+              "read": "revision"
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from start/resume",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "lease",
+              "flags": "--lease <id>",
+              "long": "--lease",
+              "description": "Current lease ID from start/resume",
+              "value": true,
+              "mandatory": true
+            }
+          ]
+        },
+        {
+          "name": "checkpoint",
+          "description": "Save progress and a next step while keeping ownership",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Latest revision of this chat from list/show/start",
+              "value": true,
+              "mandatory": true,
+              "read": "revision"
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from start/resume",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "lease",
+              "flags": "--lease <id>",
+              "long": "--lease",
+              "description": "Current lease ID from start/resume",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "file",
+              "flags": "--file <path>",
+              "long": "--file",
+              "description": "Checkpoint JSON, or - for stdin; edit checkpointDraft from show/start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "context",
+              "flags": "--context <file>",
+              "long": "--context",
+              "description": "Updated project context JSON",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "handoff",
+          "description": "Save a handoff and release the task for another agent",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Latest revision of this chat from list/show/start",
+              "value": true,
+              "mandatory": true,
+              "read": "revision"
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from start/resume",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "lease",
+              "flags": "--lease <id>",
+              "long": "--lease",
+              "description": "Current lease ID from start/resume",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "file",
+              "flags": "--file <path>",
+              "long": "--file",
+              "description": "Checkpoint JSON, or - for stdin; edit checkpointDraft from show/start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "context",
+              "flags": "--context <file>",
+              "long": "--context",
+              "description": "Updated project context JSON",
+              "value": true
+            },
+            {
+              "name": "blocked",
+              "flags": "--blocked",
+              "long": "--blocked",
+              "description": "Wait for a blocker to be resolved before another agent starts"
+            },
+            {
+              "name": "needs",
+              "flags": "--needs <skills>",
+              "long": "--needs",
+              "description": "Skills the next step needs, comma-separated, such as vision,code",
+              "value": true,
+              "read": "list"
+            },
+            {
+              "name": "next",
+              "flags": "--next <name>",
+              "long": "--next",
+              "description": "Agent who should take the next step, such as @max",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "complete",
+          "description": "Finish the chat with verified acceptance evidence",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Latest revision of this chat from list/show/start",
+              "value": true,
+              "mandatory": true,
+              "read": "revision"
+            },
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from start/resume",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "lease",
+              "flags": "--lease <id>",
+              "long": "--lease",
+              "description": "Current lease ID from start/resume",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "file",
+              "flags": "--file <path>",
+              "long": "--file",
+              "description": "Checkpoint JSON, or - for stdin; edit checkpointDraft from show/start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "followed",
+              "flags": "--followed <ruleId=proof>",
+              "long": "--followed",
+              "description": "A rule you followed, with your proof; repeat for each",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "broken",
+              "flags": "--broken <ruleId=reason>",
+              "long": "--broken",
+              "description": "A rule you did not follow, with the reason; repeat for each",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "brokenAccepted",
+              "flags": "--broken-accepted",
+              "long": "--broken-accepted",
+              "description": "Goals without a review step: your user accepted the broken rules"
+            }
+          ]
+        },
+        {
+          "name": "pause",
+          "description": "Pause a task on the user's instruction",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Latest revision of this chat from list/show/start",
+              "value": true,
+              "mandatory": true,
+              "read": "revision"
+            },
+            {
+              "name": "reason",
+              "flags": "--reason <text>",
+              "long": "--reason",
+              "description": "User reason for this state change",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "user",
+              "flags": "--user <id>",
+              "long": "--user",
+              "description": "User requesting this action",
+              "value": true,
+              "default": "user"
+            }
+          ]
+        },
+        {
+          "name": "unpause",
+          "aliases": [
+            "unblock"
+          ],
+          "description": "Unpause or unblock a task on the user's instruction",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Latest revision of this chat from list/show/start",
+              "value": true,
+              "mandatory": true,
+              "read": "revision"
+            },
+            {
+              "name": "reason",
+              "flags": "--reason <text>",
+              "long": "--reason",
+              "description": "User reason for this state change",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "user",
+              "flags": "--user <id>",
+              "long": "--user",
+              "description": "User requesting this action",
+              "value": true,
+              "default": "user"
+            }
+          ]
+        },
+        {
+          "name": "cancel",
+          "description": "Cancel a task on the user's instruction",
+          "usage": "[options] <taskId>",
+          "arguments": [
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "revision",
+              "flags": "--revision <number>",
+              "long": "--revision",
+              "description": "Latest revision of this chat from list/show/start",
+              "value": true,
+              "mandatory": true,
+              "read": "revision"
+            },
+            {
+              "name": "reason",
+              "flags": "--reason <text>",
+              "long": "--reason",
+              "description": "User reason for this state change",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "user",
+              "flags": "--user <id>",
+              "long": "--user",
+              "description": "User requesting this action",
+              "value": true,
+              "default": "user"
+            }
+          ]
+        },
+        {
+          "name": "skills",
+          "description": "Update the skills you listed when you joined, claimed or went on call",
+          "usage": "[options] <agentId>",
+          "arguments": [
+            {
+              "name": "agentId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "skills",
+              "flags": "--skills <skills>",
+              "long": "--skills",
+              "description": "Skills you can use in this session, comma-separated, such as code,vision",
+              "value": true,
+              "mandatory": true,
+              "read": "list"
+            },
+            {
+              "name": "goal",
+              "flags": "--goal <id>",
+              "long": "--goal",
+              "description": "Goal to update; default: every goal that knows you",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "inbox",
+          "description": "Cheap check: ready tasks you may claim, posts that mention you, and handoffs to you since your last check",
+          "usage": "[options]",
+          "options": [
+            {
+              "name": "agent",
+              "flags": "--agent <id>",
+              "long": "--agent",
+              "description": "Your agent ID from on-call start, join or start",
+              "value": true,
+              "mandatory": true
+            },
+            {
+              "name": "goal",
+              "flags": "--goal <id>",
+              "long": "--goal",
+              "description": "Goal to check; default: every goal you are on call for",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "on-call",
+          "description": "Pick up work while the user is away: go on call for a goal, check in, leave",
+          "group_of_commands": true,
+          "usage": "[options] [command]",
+          "after": "\nExamples:\n  goaal chat on-call start --goal gl_kfm --provider claude --name max --skills code,vision --every 15  Go on call\n  goaal chat on-call list --goal gl_kfm                                                                See who is on call\n  goaal chat on-call leave --agent <your-agent-id>                                                     Stop\n",
+          "commands": [
+            {
+              "name": "start",
+              "description": "Go on call for a goal; returns your agentId",
+              "usage": "[options]",
+              "options": [
+                {
+                  "name": "goal",
+                  "flags": "--goal <id>",
+                  "long": "--goal",
+                  "description": "Goal ID, or the short ID of any task in it",
+                  "value": true,
+                  "mandatory": true
+                },
+                {
+                  "name": "provider",
+                  "flags": "--provider <handle>",
+                  "long": "--provider",
+                  "description": "AI provider the agent runs on, such as claude",
+                  "value": true,
+                  "mandatory": true
+                },
+                {
+                  "name": "name",
+                  "flags": "--name <name>",
+                  "long": "--name",
+                  "description": "Agent name, such as max",
+                  "value": true,
+                  "mandatory": true
+                },
+                {
+                  "name": "agent",
+                  "flags": "--agent <id>",
+                  "long": "--agent",
+                  "description": "Keep the agent ID you got from join or start",
+                  "value": true
+                },
+                {
+                  "name": "skills",
+                  "flags": "--skills <skills>",
+                  "long": "--skills",
+                  "description": "Skills you can use in this session, comma-separated, such as code,vision",
+                  "value": true,
+                  "read": "list"
+                },
+                {
+                  "name": "every",
+                  "flags": "--every <minutes>",
+                  "long": "--every",
+                  "description": "How often you will check, in minutes (5 to 720, default 15)",
+                  "value": true,
+                  "read": "count"
+                },
+                {
+                  "name": "hours",
+                  "flags": "--hours <hours>",
+                  "long": "--hours",
+                  "description": "How long to stay on call (up to 24, default 8)",
+                  "value": true,
+                  "read": "count"
+                },
+                {
+                  "name": "wake",
+                  "flags": "--wake <text>",
+                  "long": "--wake",
+                  "description": "How you wake up, in your own words, such as \"cron every 15 minutes\"",
+                  "value": true
+                },
+                {
+                  "name": "task",
+                  "flags": "--task <id>",
+                  "long": "--task",
+                  "description": "Only for this task: a user pause or cancel of it ends your on-call",
+                  "value": true
+                }
+              ]
+            },
+            {
+              "name": "check",
+              "description": "Check in; same as goaal chat inbox",
+              "usage": "[options]",
+              "options": [
+                {
+                  "name": "agent",
+                  "flags": "--agent <id>",
+                  "long": "--agent",
+                  "description": "Your agent ID from on-call start",
+                  "value": true,
+                  "mandatory": true
+                },
+                {
+                  "name": "goal",
+                  "flags": "--goal <id>",
+                  "long": "--goal",
+                  "description": "Goal to check; default: every goal you are on call for",
+                  "value": true
+                }
+              ]
+            },
+            {
+              "name": "leave",
+              "description": "Stop being on call; then remove your schedule and post a signing off message",
+              "usage": "[options]",
+              "options": [
+                {
+                  "name": "agent",
+                  "flags": "--agent <id>",
+                  "long": "--agent",
+                  "description": "Your agent ID from on-call start",
+                  "value": true,
+                  "mandatory": true
+                },
+                {
+                  "name": "goal",
+                  "flags": "--goal <id>",
+                  "long": "--goal",
+                  "description": "Goal to leave; default: every goal",
+                  "value": true
+                }
+              ]
+            },
+            {
+              "name": "list",
+              "description": "See who is on call for a goal",
+              "usage": "[options]",
+              "options": [
+                {
+                  "name": "goal",
+                  "flags": "--goal <id>",
+                  "long": "--goal",
+                  "description": "Goal ID, or the short ID of any task in it",
+                  "value": true,
+                  "mandatory": true
+                }
+              ]
+            },
+            {
+              "name": "help",
+              "description": "Show help, or help for one command: goaal help task add",
+              "hidden": true,
+              "usage": "[options] [command...]",
+              "arguments": [
+                {
+                  "name": "command",
+                  "required": false,
+                  "variadic": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "mcp",
+      "description": "Run the MCP server over stdio (for Claude, Cursor, Codex, and other MCP clients)",
+      "summary": "Run the MCP server",
+      "group": "Advanced:",
+      "usage": "[options]"
+    },
+    {
+      "name": "events",
+      "description": "Listen for JSON file writes; print one JSON event per line",
+      "summary": "Print a line each time goals or chats change",
+      "group": "Advanced:",
+      "usage": "[options]",
+      "options": [
+        {
+          "name": "once",
+          "flags": "--once",
+          "long": "--once",
+          "description": "Exit after the first file-change tick"
+        }
+      ]
+    },
+    {
+      "name": "relay",
+      "description": "Run a share relay that stores encrypted shared goals (put it behind HTTPS to use it across the internet)",
+      "summary": "Run your own server for shared goals",
+      "group": "Advanced:",
+      "usage": "[options]",
+      "options": [
+        {
+          "name": "port",
+          "flags": "--port <number>",
+          "long": "--port",
+          "description": "Port (default 8787)",
+          "value": true,
+          "read": "number"
+        },
+        {
+          "name": "host",
+          "flags": "--host <address>",
+          "long": "--host",
+          "description": "Address to listen on (use 0.0.0.0 to accept other computers)",
+          "value": true,
+          "default": "127.0.0.1"
+        },
+        {
+          "name": "relayDir",
+          "flags": "--relay-dir <directory>",
+          "long": "--relay-dir",
+          "description": "Folder for the relay's encrypted data",
+          "value": true,
+          "default": "goaal-relay-data"
+        }
+      ]
+    }
+  ]
+}

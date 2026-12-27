@@ -1,58 +1,101 @@
-//! The `goaal` commands. Phase 1 of docs/rust-migration.md has only what is needed to check the
-//! program on each system; the rest come in phases 4 to 7.
-mod codex;
+//! The `goaal` commands.
+mod app_commands;
+mod command_line;
+mod connect;
+mod goal_commands;
+mod install_commands;
+mod output;
+mod parts;
 mod self_check;
+mod share_commands;
 
+use std::cell::OnceCell;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use goaal_base::Json;
+use goaal_store::{Repository, default_data_directory};
+
+use command_line::{Call, Outcome};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Parser)]
-#[command(name = "goaal", version, about = "Plan your goals as a map of small steps.", disable_help_subcommand = true)]
-struct Goaal {
-    #[command(subcommand)]
-    command: Command,
+/// What the commands work with. The goals are opened when a command needs them.
+struct App {
+    directory: PathBuf,
+    repository: OnceCell<Repository>,
 }
 
-#[derive(Subcommand)]
-enum Command {
-    /// Run the MCP server
-    Mcp,
-    /// Serve the web app on this computer
-    #[command(hide = true)]
-    Serve {
-        #[arg(long, default_value_t = goaal_server::DEFAULT_PORT)]
-        port: u16,
-    },
-    /// Try every part of the program once, without your goals and without the internet
-    #[command(hide = true)]
-    SelfCheck,
+impl App {
+    fn new(directory: Option<&str>) -> Result<Self, Error> {
+        let directory = directory.filter(|directory| !directory.is_empty()).map_or_else(default_data_directory, PathBuf::from);
+        Ok(Self { directory: std::path::absolute(directory)?, repository: OnceCell::new() })
+    }
+
+    fn directory(&self) -> &Path {
+        &self.directory
+    }
+
+    fn repository(&self) -> Result<&Repository, Error> {
+        if let Some(repository) = self.repository.get() {
+            return Ok(repository);
+        }
+        let repository = Repository::new(&self.directory)?;
+        Ok(self.repository.get_or_init(|| repository))
+    }
+
+    fn goal_tool(&self, name: &str, input: Json) -> Result<Json, Error> {
+        parts::goal_tool(&self.directory, name, &input)
+    }
+
+    fn chat_tool(&self, name: &str, input: Json) -> Result<Json, Error> {
+        parts::chat_tool(&self.directory, name, &input)
+    }
 }
 
 pub fn run() -> ExitCode {
-    let command = Goaal::parse().command;
-    let result = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::from).and_then(|runtime| {
-        runtime.block_on(async {
-            match command {
-                Command::Mcp => goaal_mcp::serve(VERSION).await,
-                Command::Serve { port } => {
-                    let listener = goaal_server::listen(port).await?;
-                    println!("http://{}", listener.local_addr()?);
-                    Ok(goaal_server::serve(listener).await?)
-                }
-                Command::SelfCheck => self_check::run().await,
-            }
-        })
-    });
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
+    let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
+    match start(&args) {
+        Ok(code) => code.into(),
         Err(error) => {
-            eprintln!("{error}");
+            eprintln!("Error: {error}");
             ExitCode::FAILURE
         }
     }
+}
+
+fn start(args: &[String]) -> Result<u8, Error> {
+    match args {
+        [flag, config] if flag == parts::WORKER_FLAG => return parts::run_worker(config).map(|()| 0),
+        [name] if name == "self-check" => return runtime()?.block_on(self_check::run()).map(|()| 0),
+        _ => {}
+    }
+    let width = terminal_size::terminal_size().map(|(width, _)| usize::from(width.0));
+    let call = match command_line::read(args, VERSION, width) {
+        Outcome::Run(call) => call,
+        Outcome::Show(text) => return Ok(output::write(&text).map(|()| 0)?),
+        Outcome::Wrong(text) => {
+            eprint!("{text}");
+            return Ok(1);
+        }
+    };
+    let app = App::new(call.global.get("dataDir").and_then(Json::as_str))?;
+    goal_commands::note_moved_ids(&app, &call)?;
+    run_command(&app, &call)
+}
+
+fn run_command(app: &App, call: &Call) -> Result<u8, Error> {
+    if call.path == "mcp" {
+        return runtime()?.block_on(goaal_mcp::serve(VERSION)).map(|()| 0);
+    }
+    if goal_commands::run(app, call)? || app_commands::run(app, call)? || share_commands::run(app, call)? {
+        return Ok(0);
+    }
+    install_commands::run(app, call)?.ok_or_else(|| format!("Goaal has no command {}.", call.path).into())
+}
+
+fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread().enable_all().build()
 }

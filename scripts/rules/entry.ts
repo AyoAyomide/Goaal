@@ -19,7 +19,7 @@ type Details = Parameters<typeof taskPeople.validPeople>[0] & Parameters<typeof 
 const validDetails = (tasks: Details[]): boolean => tasks.every(task =>
   taskPeople.validPeople(task) && taskState.validReview(task) && taskRules.validRules(task) && (task.attachments === undefined || attachments.validAttachments(task.attachments)));
 // Limits that the Rust program checks itself. A test there compares them.
-const limits = () => ({ notes: taskNotes.MAX_NOTES_LENGTH, goalBytes: attachments.MAX_GOAL_BYTES, imageBytes: attachments.MAX_IMAGE_BYTES });
+const limits = () => ({ notes: taskNotes.MAX_NOTES_LENGTH, goalBytes: attachments.MAX_GOAL_BYTES, imageBytes: attachments.MAX_IMAGE_BYTES, textBytes: attachments.MAX_TEXT_BYTES });
 
 // Dates that people type, such as "5 May 2026" or a time without a zone. crates/base reads plain ISO dates itself.
 const parseDate = (text: string): number | null => { const time = Date.parse(text); return Number.isFinite(time) ? time : null; };

@@ -7,7 +7,7 @@ use goaal_rules::Rules;
 use goaal_sharing::{crypto, net::Net};
 use goaal_store::Database;
 
-use crate::{Error, codex};
+use crate::Error;
 
 pub async fn run() -> Result<(), Error> {
     let folder = tempfile::tempdir()?;
@@ -41,7 +41,6 @@ pub async fn run() -> Result<(), Error> {
     check(net.socket(&format!("ws://{address}/api/none")).await.is_err(), "can ask for a WebSocket")?;
     server.abort();
 
-    check(codex::with_server("", "goaal", &["mcp"])?.contains("[mcp_servers.goaal]"), "writes Codex settings")?;
     println!("Self-check passed.");
     Ok(())
 }
