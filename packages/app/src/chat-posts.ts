@@ -124,7 +124,8 @@ export function replyCounts(thread: ChatHistoryThread): Map<string, number> {
 
 // The agent names in a chat, for mentions.
 export function agentNames(thread: ChatHistoryThread): string[] {
-  const names = new Set<string>();
+  // Only part of a long chat is loaded, but everyone in it is known.
+  const names = new Set((thread.agents ?? []).map(agent => agent.name));
   for (const message of thread.messages) {
     const { kind, name } = author(message);
     if (kind === 'agent' && name !== 'Agent') names.add(name);

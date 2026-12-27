@@ -40,5 +40,5 @@ For security problems, follow [SECURITY.md](SECURITY.md). Everyone taking part f
 and do not post other people's private information.
 
 Chat storage uses strict schemas in `packages/core/src/models/chat-schema.ts`. After changing its
-shape, run `node scripts/generate-chat-schema.ts` and update the protocol/examples.
+shape, update `packages/core/protocol/chat-protocol.json`.
 Chat tests use temporary workspaces and never change live conversations.

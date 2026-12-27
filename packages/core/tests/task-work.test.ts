@@ -4,10 +4,11 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sql } from './old-goals.ts';
 import { createChatRepository } from '../src/models/chat-repository.ts';
 import { toWire } from '../src/models/chat-shared.ts';
 import { callChatTool } from '../src/tools/chat-tools.ts';
@@ -60,7 +61,7 @@ test('an agent starts, hands off and finishes a task that has no chat', async t 
 
   // No chat was made on the way, and the task says who worked on it.
   assert.deepEqual((await chat('list_threads', {})).threads, []);
-  assert.ok(!(await readdir(join(directory, 'goals', tabId))).includes('messages.jsonl'));
+  assert.deepEqual(sql(directory, 'SELECT count(*) AS count FROM messages'), [{ count: 0 }]);
   const { goal: map } = await goal('get_goal_map', { tabId }) as unknown as { goal: { tree: GoalNode } };
   assert.match(JSON.stringify(map ?? await goal('get_goal_map', { tabId })), /max.*neon|neon.*max/);
 });
@@ -73,6 +74,22 @@ test('two agents cannot claim the same task, also when they ask at the same mome
     run(process.execPath, [cli, 'task', 'start', taskId, '--provider', 'claude', '--name', name], { env: { ...process.env, GOAAL_DATA_DIR: directory } })));
   assert.equal(tries.filter(item => item.status === 'fulfilled').length, 1);
   for (const item of tries) if (item.status === 'rejected') assert.match(String(item.reason), /cannot be claimed: in_progress/);
+});
+
+test('the database refuses a second claim on a task, whatever the code around it does', async t => {
+  const { directory, tabId, chats, add, claim } = await setup(t);
+  const taskId = await add('Only one');
+  await claim(taskId);
+  assert.throws(() => sql(directory, "INSERT INTO claims VALUES (?, ?, 'other', 'codex:neon:1', 'now', 'later')", tabId, taskId), /UNIQUE/);
+  // A save made from an older read is refused as a whole.
+  const tables = chats.workspace.tables()!.chats;
+  const old = tables.read(tabId);
+  const stale = structuredClone(old);
+  old.threads[0].title = 'First';
+  tables.save(old);
+  stale.threads[0].title = 'Second';
+  assert.throws(() => tables.save(stale), /changed by another Goaal process/);
+  assert.equal(tables.read(tabId).threads[0].title, 'First');
 });
 
 test('a claim ends after 120 seconds, and only then another agent takes over', async t => {

@@ -1,28 +1,24 @@
 // Task chats in shared goals: what is sent, and how chats from other members are added here.
 //
 // Shared: a chat's title, request, status and messages, with the poster's name.
-// Kept here: project context (paths, branch), checkpoints, claims, joined agents and team.json.
+// Kept here: project context (paths, branch), checkpoints, claims, joined agents, skills and on-call list.
 //
-// Messages are matched by ID and only ever added. They go at the end of messages.jsonl in the
-// order they arrive, so a late message is still unread; the app sorts posts by time.
+// Messages are matched by ID and only ever added. They go at the end of the chat in the order they
+// arrive, so a late message is still unread; the app sorts posts by time.
 // A chat that another member started is stored as paused, so no agent here can claim it until
 // the user resumes it.
 //
-// goals/<goal-id>/shared-chats.json holds members' names and the last status change by another
-// member. A file that can't be read counts as empty and is rebuilt from the relay before
+// SharedChats holds members' names and the last status change by another member. It is saved with the
+// chats of the goal. One that can't be read counts as empty and is rebuilt from the relay before
 // anything is sent (see needsRebuild).
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { z } from 'zod';
 import { memberAuthorId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
 import { cleanName } from '../shared/member-profile.ts';
 import { isSafeId } from '../shared/short-ids.ts';
 import { hasChat, identifier, isTerminal, messageSchema, statusSchema, text, timestamp } from './chat-schema.ts';
 import type { ChatMessage, ChatStatus, ChatThread } from './chat-schema.ts';
-import { errorCode, writeAtomic } from './files.ts';
 
-export const SHARED_FILE = 'shared-chats.json';
 // The most chat text sent with one goal. Older messages stay on the computers that have them.
 export const MAX_CHAT_BYTES = 4 * 1024 * 1024;
 
@@ -40,7 +36,7 @@ const sharedFileSchema = z.object({
   revision: z.number().int().nonnegative(),
   members: z.array(memberSchema),
   tasks: z.array(z.object({ taskId: identifier, status: sharedStatus, trimmed: z.boolean() })),
-  // True while what was in a damaged file has not come back from the relay.
+  // True while what was damaged has not come back from the relay.
   rebuild: z.boolean().optional(),
 });
 export type SharedChats = z.infer<typeof sharedFileSchema>;
@@ -67,21 +63,17 @@ const oldestFirst = (a: { createdAt: string; id: string }, b: { createdAt: strin
 
 export const emptyShared = (goalId: string): SharedChats => ({ format: 'goaal-shared-chats', version: 1, goalId, revision: 0, members: [], tasks: [] });
 
-export async function readShared(folder: string, goalId: string): Promise<SharedChats> {
-  let file: string;
-  try { file = await readFile(join(folder, SHARED_FILE), 'utf8'); }
-  catch (error) { return errorCode(error) === 'ENOENT' ? emptyShared(goalId) : { ...emptyShared(goalId), rebuild: true }; }
-  try { return sharedFileSchema.parse(JSON.parse(file)); }
+// Null: nothing from other members yet.
+export function parseShared(saved: string | null, goalId: string): SharedChats {
+  if (saved === null) return emptyShared(goalId);
+  try { return sharedFileSchema.parse(JSON.parse(saved)); }
   catch { return { ...emptyShared(goalId), rebuild: true }; }
 }
 
-// Whether members' names and statuses were lost here: the file is damaged, or it is gone although
-// members have posted. Until they are read again, this computer's own older status must not be sent.
+// Whether members' names and statuses were lost here: they are damaged, or gone although members
+// have posted. Until they are read again, this computer's own older status must not be sent.
 export const needsRebuild = (shared: SharedChats, threads: Pick<ChatThread, 'messages'>[]): boolean => shared.rebuild
   ?? (shared.revision === 0 && threads.some(thread => thread.messages.some(message => parseMemberAuthor(message.author.id))));
-
-export const writeShared = (folder: string, shared: SharedChats): Promise<void> =>
-  writeAtomic(join(folder, SHARED_FILE), JSON.stringify(sharedFileSchema.parse(shared), null, 2) + '\n');
 
 // Reads `chats` from another member. Parts that are not valid are left out. Null: the sender's
 // Goaal does not know about chats.
@@ -102,19 +94,19 @@ export function parseWire(value: unknown): WireChats | null {
 
 const isClaimNote = (message: ChatMessage): boolean => message.author.kind === 'agent' && (message.body === CLAIMED || message.body === RECOVERED);
 
-// Marks the message a pause, resume or cancel posts, so that no other post is taken for one.
+// Marks the message that a pause, resume or cancel posts.
 const STATUS_CHANGE = 'status-change/';
 export const statusChangeId = (): string => STATUS_CHANGE + randomUUID();
 
-// When the status last changed on this computer; 0 when it never did. Every change posts a message.
-function localStatusTime(thread: ChatThread): number {
-  if (thread.statusAt) return time(thread.statusAt);
-  const change = thread.messages.findLast(message => !parseMemberAuthor(message.author.id) && (
-    message.type === 'handoff' || message.type === 'completion' || isClaimNote(message)
-    || (message.author.kind === 'user' && message.type === 'decision' && message.clientRequestId.startsWith(STATUS_CHANGE))));
-  if (change) return time(change.createdAt);
-  return startedByMember(thread) ? 0 : time(thread.createdAt);
-}
+// Goaal 1.4 saved no time for a change of status, but posted a message with every one. Undefined: no
+// change here yet.
+export const oldStatusAt = (messages: ChatMessage[]): string | undefined => messages.findLast(message => !parseMemberAuthor(message.author.id) && (
+  message.type === 'handoff' || message.type === 'completion' || isClaimNote(message)
+  || (message.author.kind === 'user' && message.type === 'decision' && message.clientRequestId.startsWith(STATUS_CHANGE))))?.createdAt;
+
+// When the status last changed on this computer; 0 when it never did.
+const localStatusTime = (thread: ChatThread): number =>
+  thread.statusAt ? time(thread.statusAt) : startedByMember(thread) ? 0 : time(thread.createdAt);
 
 export function startedByMember(thread: Pick<ChatThread, 'messages' | 'request'>): string | null {
   const request = hasChat(thread) ? thread.messages.find(message => message.id === thread.request.messageId) : undefined;

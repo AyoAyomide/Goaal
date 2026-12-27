@@ -4,8 +4,9 @@ import { parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
 import type { ChatHistory, GoalNode, TaskWorkState } from '../shared/types.ts';
 import { hasChat } from './chat-schema.ts';
 import type { createChatRepository } from './chat-repository.ts';
-import { memberOf, startedByMember, statusView } from './chat-shared.ts';
+import { emptyShared, memberOf, startedByMember, statusView } from './chat-shared.ts';
 import { chatAgents, emptyTeam, missingSkills, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
+import type { MessagePage } from './sqlite/chat-tables.ts';
 import type { WorkspaceRepository } from './workspace-repository.ts';
 
 // Who works on the goal's tasks, with or without a chat. Finished and cancelled work is left out.
@@ -22,11 +23,16 @@ export async function goalWork(chats: ReturnType<typeof createChatRepository>, g
   });
 }
 
+// Which part of the history to read (see MessagePage). Without a limit, all of it.
+export type HistoryPage = Partial<MessagePage>;
+const EVERYTHING = 1_000_000;
+
 // Without a goal, the history is empty.
-export async function readChatHistory(chats: ReturnType<typeof createChatRepository>, repository: WorkspaceRepository, goalId: string | undefined): Promise<ChatHistory> {
-  const threads = goalId ? (await chats.readGoal(goalId)).filter(hasChat) : [];
-  const team = goalId ? await chats.readGoalTeam(goalId) : emptyTeam('none');
-  const shared = await chats.readGoalShared(goalId ?? 'none');
+export async function readChatHistory(chats: ReturnType<typeof createChatRepository>, repository: WorkspaceRepository, goalId: string | undefined, { newest = EVERYTHING, ...page }: HistoryPage = {}): Promise<ChatHistory> {
+  const saved = goalId ? await chats.readPage(goalId, { newest, ...page }) : null;
+  const threads = saved?.threads.filter(hasChat) ?? [];
+  const team = saved?.team ?? emptyTeam('none');
+  const shared = saved?.shared ?? emptyShared('none');
   const tasks = new Set<string>();
   const collect = (node: GoalNode): void => { tasks.add(node.id); node.children?.forEach(collect); };
   for (const tab of (await repository.read()).workspace?.tabs ?? []) if (tab.id === goalId) collect(tab.tree);
@@ -34,14 +40,14 @@ export async function readChatHistory(chats: ReturnType<typeof createChatReposit
   return {
     // All parts only ever grow, so this changes with every message, change of state, change
     // of the team file, and on-call entry that turns stale or ends.
-    revision: threads.reduce((sum, thread) => sum + thread.revision + thread.messages.length, 0) + teamRevision(team, now) + shared.revision,
+    revision: threads.reduce((sum, thread) => sum + thread.revision + (saved!.totals.get(thread.taskId) ?? 0), 0) + teamRevision(team, now) + shared.revision,
     threads: threads
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
       .map(thread => ({
         id: thread.id, taskId: thread.taskId, title: thread.title, status: statusView(thread, shared).status, updatedAt: thread.updatedAt,
         messages: thread.messages.map(({ id, author, type, createdAt, replyTo, body }) => {
           const from = parseMemberAuthor(author.id);
-          return { id, author, type, createdAt, replyTo: replyTo ?? null, body, ...(from ? { member: memberOf(shared, from.memberId) } : {}) };
+          return { id, author, type, createdAt, replyTo: replyTo ?? null, body, replies: saved!.replies.get(id) ?? 0, ...(from ? { member: memberOf(shared, from.memberId) } : {}) };
         }),
         needs: taskNeeds(team, thread.taskId)?.needs ?? [],
         missingSkills: missingSkills(team, thread, now),
@@ -51,6 +57,8 @@ export async function readChatHistory(chats: ReturnType<typeof createChatReposit
         ...(shared.tasks.some(task => task.taskId === thread.taskId && task.trimmed) ? { trimmed: true } : {}),
         ...(tasks.has(thread.taskId) ? {} : { taskDeleted: true }),
       })),
+    found: [...saved?.found ?? []],
+    more: saved?.more ?? false,
     onCall: onCallView(team, now),
   };
 }

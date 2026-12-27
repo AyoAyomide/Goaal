@@ -2,14 +2,17 @@ import { EventEmitter } from 'node:events';
 import { watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { mkdir, readdir, stat } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { mkdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { MESSAGES_FILE, STATUS_FILE } from '../models/chat-files.ts';
-import { GOALS_FOLDER } from '../models/workspace-repository.ts';
+import { DATABASE_FILE } from '../models/goal-store.ts';
+import { openTables } from '../models/sqlite/tables.ts';
+import type { Tables } from '../models/sqlite/tables.ts';
 
-// workspace.json is touched with every goal edit (see goal-store.ts); the other two are in each goal's folder, and their
-// ticks name the goal.
+// workspace.json is touched with every goal edit (see goal-store.ts). The other two were files in
+// Goaal 1.x. They are now the work and the messages of one goal in the database, and their ticks name
+// the goal. The names stay, because agents listen for them.
 export const WATCHED_JSON_FILES = ['workspace.json', STATUS_FILE, MESSAGES_FILE];
 const HISTORY_LIMIT = 128;
 
@@ -28,7 +31,7 @@ export interface JsonEvents extends EventEmitter {
   close(): void;
 }
 
-// Watch the directory, not the file inode: repository saves replace files atomically.
+// Watch the directory, not the file inode: saves replace workspace.json and add to the database's log.
 export async function createJsonEvents(directory: string): Promise<JsonEvents> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   // handle and close are added below.
@@ -41,13 +44,29 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
   const history: JsonEvent[] = [];
   let sequence = 0;
   let closed = false;
+  let unreadable = false;
   let watcher: FSWatcher | undefined;
 
-  // Every watched file that could exist now, as paths inside the data folder.
-  async function watchedPaths(): Promise<string[]> {
-    const goals = await readdir(join(directory, GOALS_FOLDER), { withFileTypes: true }).catch(() => []);
-    return ['workspace.json', ...goals.filter(entry => entry.isDirectory())
-      .flatMap(entry => [STATUS_FILE, MESSAGES_FILE].map(name => join(GOALS_FOLDER, entry.name, name)))];
+  let open: { tables: Tables; identity: string } | undefined;
+  // What there is to watch now, each with a text that changes whenever it does.
+  async function current(): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    const workspace = await signature('workspace.json');
+    if (workspace) found.set('workspace.json', workspace);
+    const info = await stat(join(directory, DATABASE_FILE), { bigint: true }).catch(() => null);
+    const identity = info && `${info.dev}:${info.ino}`;
+    if (open && open.identity !== identity) {
+      open.tables.close();
+      open = undefined;
+    }
+    // Opening a missing database would make an empty one.
+    if (!identity || closed) return found;
+    open ??= { tables: openTables(join(directory, DATABASE_FILE)), identity };
+    for (const { goalId, work, messages } of open.tables.chats.changes()) {
+      if (work) found.set(`${goalId}/${STATUS_FILE}`, String(work));
+      if (messages) found.set(`${goalId}/${MESSAGES_FILE}`, String(messages));
+    }
+    return found;
   }
 
   async function signature(file: string): Promise<string | null> {
@@ -76,26 +95,25 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
     events.emit(type, event);
   }
 
-  async function inspect(path: string): Promise<void> {
-    const file = basename(path);
-    const goal = file === path ? {} : { goalId: basename(dirname(path)) };
-    try {
-      const next = await signature(path);
-      const previous = signatures.get(path) ?? null;
-      if (next === null) signatures.delete(path);
-      else signatures.set(path, next);
-      if (previous !== next) publish('tick', { file, ...goal, change: next === null ? 'deleted' : previous === null ? 'created' : 'updated' });
-    } catch {
-      publish('reset', { reason: 'file_unreadable', file, ...goal });
-    }
-  }
-
-  // Looks at every watched file, including ones that are gone. Runs one at a time.
+  // Compares everything with the last look, including what is gone. Runs one at a time.
   function inspectAll(): Promise<void> {
     return running = running.then(async () => {
       if (closed) return;
-      for (const path of new Set([...await watchedPaths(), ...signatures.keys()])) await inspect(path);
-    }).catch(() => {});
+      const next = await current();
+      for (const key of new Set([...next.keys(), ...signatures.keys()])) {
+        const [previous, now] = [signatures.get(key), next.get(key)];
+        if (previous === now) continue;
+        if (now === undefined) signatures.delete(key);
+        else signatures.set(key, now);
+        const [goalId, file] = key.includes('/') ? key.split('/') : [undefined, key];
+        publish('tick', { file, ...(goalId ? { goalId } : {}), change: now === undefined ? 'deleted' : previous === undefined ? 'created' : 'updated' });
+      }
+      unreadable = false;
+    }).catch(() => {
+      // Once, not with every look.
+      if (!unreadable) publish('reset', { reason: 'file_unreadable' });
+      unreadable = true;
+    });
   }
 
   function schedule(): void {
@@ -105,13 +123,10 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
     }, 50);
   }
 
-  for (const path of await watchedPaths()) {
-    const current = await signature(path);
-    if (current !== null) signatures.set(path, current);
-  }
+  try { for (const [key, value] of await current()) signatures.set(key, value); }
+  catch { /* The first look reports it. */ }
   try {
-    // Goal folders come and go, so watch the whole data folder.
-    watcher = watch(directory, { persistent: false, recursive: true }, schedule);
+    watcher = watch(directory, { persistent: false }, schedule);
     watcher.on('error', () => {
       watcher!.close();
       publish('reset', { reason: 'watcher_unavailable' });
@@ -155,6 +170,7 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
     clearInterval(poll);
     clearInterval(heartbeat);
     clearTimeout(timer);
+    void running.then(() => open?.tables.close());
     for (const client of clients) client.end();
     clients.clear();
     events.removeAllListeners();

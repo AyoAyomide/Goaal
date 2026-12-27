@@ -1,4 +1,4 @@
-// Where goals are saved: goaal.db, a SQLite file (see sqlite/goal-tables.ts). Goals saved by
+// Where goals are saved: goaal.db, a SQLite file (see sqlite/tables.ts). Goals saved by
 // Goaal 1.x, as JSON files, are moved into it once. Callers that write hold the workspace lock.
 //
 // workspace.json stays as a small marker. It names this layout, so that older versions stop and
@@ -11,12 +11,13 @@ import { join } from 'node:path';
 import { isSafeId } from '../shared/short-ids.ts';
 import type { GoalNode, Tab } from '../shared/types.ts';
 import { errorCode, exists, writeAtomic } from './files.ts';
-import { openGoalTables } from './sqlite/goal-tables.ts';
-import type { GoalIndex, GoalTables } from './sqlite/goal-tables.ts';
+import type { GoalIndex } from './sqlite/goal-tables.ts';
+import { openTables } from './sqlite/tables.ts';
+import type { Tables } from './sqlite/tables.ts';
+import { GOAL_FILE } from './layout-move.ts';
 
 export const INDEX_FORMAT = 'goaal-workspace-index';
 export const GOAL_FORMAT = 'goaal-goal';
-export const GOAL_FILE = 'goal.json';
 export const DATABASE_FILE = 'goaal.db';
 // 1: goals/<goal-id>.json (Goaal 1.0). 2: goals/<goal-id>/goal.json. 3: goaal.db.
 export const LAYOUT_VERSION = 3;
@@ -44,7 +45,7 @@ export function createGoalStore(dataDirectory: string, goalsDirectory: string) {
   const invalid = () => new Error(`Invalid workspace file: ${file}. Restore a valid backup from the backups folder before saving.`);
 
   // Kept open between calls, and opened again when the file was replaced.
-  let open: { tables: GoalTables; identity: string } | undefined;
+  let open: { tables: Tables; identity: string } | undefined;
   const identity = (): string | null => {
     const info = statSync(databasePath, { bigint: true, throwIfNoEntry: false });
     return info ? `${info.dev}:${info.ino}` : null;
@@ -53,10 +54,10 @@ export function createGoalStore(dataDirectory: string, goalsDirectory: string) {
     open?.tables.close();
     open = undefined;
   }
-  function tables(): GoalTables {
+  function tables(): Tables {
     if (open && open.identity === identity()) return open.tables;
     close();
-    const opened = openGoalTables(databasePath);
+    const opened = openTables(databasePath);
     open = { tables: opened, identity: identity()! };
     return opened;
   }
@@ -135,15 +136,20 @@ export function createGoalStore(dataDirectory: string, goalsDirectory: string) {
     databasePath,
     read,
     close,
-    // What the database holds now, also when a backup was copied over workspace.json.
+    tables,
+    // Null until something is saved: opening a missing database would make an empty one.
+    existing: (): Tables | null => identity() === null ? null : tables(),
     // Whether the goals are still in the JSON files of Goaal 1.x.
     async isOld(): Promise<boolean> {
       const saved = await readFile(file, 'utf8').then(text => JSON.parse(text) as Untrusted, () => null);
       return saved?.format === INDEX_FORMAT && typeof saved.version === 'number' && saved.version < LAYOUT_VERSION;
     },
+    // What the database holds now, also when a backup was copied over workspace.json.
     readStored: async (): Promise<Tab[]> => await exists(databasePath) ? tables().read().tabs : [],
-    async save(stored: number, index: GoalIndex, changed: Tab[]): Promise<void> {
-      tables().save(stored, index, changed);
+    // `also` is saved in the same step.
+    async save(stored: number, index: GoalIndex, changed: Tab[], also?: (tables: Tables) => void): Promise<void> {
+      const opened = tables();
+      opened.save(stored, index, changed, also && (() => also(opened)));
       await mark();
     },
     // Moves the goals of Goaal 1.x into the database. `goals` was read under the same lock, and
@@ -154,7 +160,7 @@ export function createGoalStore(dataDirectory: string, goalsDirectory: string) {
       const temporary = join(dataDirectory, `${DATABASE_FILE}.${randomUUID()}.tmp`);
       const leftovers = (path: string) => Promise.all(['', '-wal', '-shm'].map(end => rm(path + end, { force: true })));
       try {
-        const copy = openGoalTables(temporary);
+        const copy = openTables(temporary);
         try {
           // An empty database is at revision 0.
           const next = { ...index!, revision: Math.max(1, index!.revision) };

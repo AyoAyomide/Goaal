@@ -115,8 +115,20 @@ test('posts from several chats show newest first, and new posts keep the reader 
   const panel = page.getByRole('dialog', { name: 'Chat' });
   expect(await panel.boundingBox()).toEqual({ x: 0, y: 0, width: 375, height: 812 });
   const messages = panel.locator('[data-chat-message]');
-  await expect(messages).toHaveCount(92);
+  // Only the newest posts are loaded.
+  await expect(messages).toHaveCount(50);
   await expect(panel.getByText('Message number 90', { exact: true })).toBeInViewport();
+  // Older ones come below, and the list stays where it is.
+  const older = panel.getByRole('button', { name: 'Show older posts' });
+  await older.scrollIntoViewIfNeeded();
+  const list = panel.getByRole('region', { name: 'Posts' });
+  const top = await list.evaluate(el => el.scrollTop);
+  await older.click();
+  await expect(messages).toHaveCount(92);
+  await expect(older).toHaveCount(0);
+  expect(Math.abs(await list.evaluate(el => el.scrollTop) - top)).toBeLessThan(5);
+  await list.evaluate(el => { el.scrollTop = 0; });
+
   // With several chats, each post names its task, as plain text.
   await expect(messages.first().locator('.chat-task')).toHaveText(`in ${BUSY}`);
   await expect(messages.last().locator('.chat-task')).toHaveText('in First milestone');
@@ -134,6 +146,16 @@ test('posts from several chats show newest first, and new posts keep the reader 
   await expect(messages).toHaveCount(94);
   await expect(panel.getByText('Message number 40', { exact: true })).toBeInViewport();
   expect(await scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+
+  // Search finds posts that are not loaded, with all of the words.
+  const search = panel.getByRole('searchbox', { name: 'Search posts' });
+  await search.fill('NUMBER 1');
+  await expect(messages).toHaveCount(19);
+  await expect(messages.last()).toContainText('Message number 1');
+  await search.fill('nothing like this');
+  await expect(panel.getByRole('status')).toHaveText('No posts have all of these words.');
+  await search.fill('');
+  await expect(messages).toHaveCount(50);
 
   await panel.getByRole('button', { name: 'Close chat' }).click();
   await expect(panel).toHaveCount(0);
@@ -257,6 +279,34 @@ test('posts show replies and mentions, and a reply count opens the thread', asyn
   await expect(thread.nth(0)).toContainText('Indigo');
   await expect(thread.nth(1)).toContainText('Sounds good');
   await expect(thread.nth(1)).toHaveClass(/chat-post-highlight/);
+});
+
+test('a thread opens in full, also when only a part of the chat is loaded', async ({ page }) => {
+  const LONG = `Long goal ${run}`;
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await createGoal(page, LONG);
+  const { tree } = await goal(LONG);
+  await startChat(tree.id, 'A long talk');
+  const max = await join(tree.id, 'claude', 'max');
+  const question = await post(tree.id, max, 'question', 'Which color?');
+  await post(tree.id, max, 'answer', 'An early reply', question);
+  for (let index = 1; index <= 55; index++) await addMessage(tree.id, `Filler ${index}`);
+  const late = await post(tree.id, max, 'answer', 'A late reply', question);
+
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Chat' });
+  const messages = panel.locator('[data-chat-message]');
+  await expect(messages).toHaveCount(50);
+  await expect(panel.getByText('Which color?')).toHaveCount(0);
+  await panel.locator(`[data-chat-message="${late}"] .chat-replying`).click();
+  await expect(messages).toHaveCount(3);
+  await expect(messages.nth(0)).toContainText('Which color?');
+  await expect(messages.nth(1)).toContainText('An early reply');
+  await expect(messages.nth(2)).toContainText('A late reply');
+  await panel.getByRole('button', { name: 'Back to chat' }).click();
+  await expect(messages).toHaveCount(50);
+  await expect(panel.getByText('Which color?')).toHaveCount(0);
 });
 
 test('posts from other members show their name, and a member\'s request says agents wait', async ({ page }) => {

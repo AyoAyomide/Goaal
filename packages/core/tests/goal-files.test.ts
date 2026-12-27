@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
 import { DATABASE_FILE, GOAL_FORMAT, INDEX_FORMAT, LAYOUT_VERSION } from '../src/models/goal-store.ts';
-import { openGoalTables } from '../src/models/sqlite/goal-tables.ts';
+import { openTables } from '../src/models/sqlite/tables.ts';
 import { writeOldGoals } from './old-goals.ts';
 import { createAppHandler } from '../src/local/app-server.ts';
 import { mergeWorkspace } from '../src/shared/merge.ts';
@@ -34,7 +34,7 @@ async function setup(t: TestContext) {
 
 // Reads the database itself, not through the repository.
 function stored(directory: string) {
-  const tables = openGoalTables(join(directory, DATABASE_FILE));
+  const tables = openTables(join(directory, DATABASE_FILE));
   try { return tables.read(); } finally { tables.close(); }
 }
 
@@ -56,10 +56,10 @@ test('goals are in the database, and workspace.json only points at it', async t 
   assert.equal(after.tabs[0].tree.children!.at(-1)!.title, 'Only in A');
   assert.notEqual((await stat(repository.file, { bigint: true })).mtimeNs, touched);
 
-  // A closed goal leaves the database. Its folder moves out of goals/, with the goal in a file.
+  // A closed goal leaves the list of goals. It is kept in a file.
   await call('close_goal', { tabId: b.tabId });
   assert.deepEqual(stored(directory).goals.map(goal => goal.id), [a.tabId]);
-  assert.deepEqual(await readdir(repository.goalsDirectory), [a.tabId]);
+  assert.ok(!existsSync(join(directory, 'goals')), 'goals have no folders');
   assert.equal((JSON.parse(await readFile(join(directory, 'deleted', b.tabId, 'goal.json'), 'utf8')) as GoalFile).tree.title, 'Goal B');
 });
 

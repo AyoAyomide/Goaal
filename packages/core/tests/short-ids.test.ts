@@ -12,7 +12,7 @@ import { callChatTool } from '../src/tools/chat-tools.ts';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
 import { adoptIds, assignShortIds, cleanWireIds, findClash, movedIdNotes, resolveIdArgs, settleSavedIds } from '../src/shared/short-ids.ts';
 import { searchTasks } from '../src/shared/search.ts';
-import { openGoalTables } from '../src/models/sqlite/goal-tables.ts';
+import { openTables } from '../src/models/sqlite/tables.ts';
 import { writeOldGoals } from './old-goals.ts';
 import { mergeWorkspace } from '../src/shared/merge.ts';
 import { changeGoalCode, findBacklinks, linksToShortIds, resolveTaskLink } from '../src/shared/task-links.ts';
@@ -123,7 +123,7 @@ test('goals shared by Goaal 1.4.0 get numbers once, and their codes still work',
   const { workspace, revision } = await repo.read();
   const team = workspace!.tabs[0].tree;
   assert.deepEqual(team.children!.map(node => node.shortId), [`gl_${team.code}1`, `gl_${team.code}2`]);
-  const tables = openGoalTables(join(directory, 'goaal.db'));
+  const tables = openTables(join(directory, 'goaal.db'));
   t.after(() => tables.close());
   assert.equal(tables.read().tabs[0].tree.children![1].number, 2, 'saved, so that later changes cannot alter it');
   assert.equal(resolveIdArgs(workspace!, { nodeId: 'id_9' }).nodeId, 'node_plan');

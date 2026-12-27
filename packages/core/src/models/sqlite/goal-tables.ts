@@ -2,22 +2,20 @@
 // edit writes a few rows and not the whole goal. A goal comes back exactly as it was saved: also
 // fields this version of Goaal doesn't know, and the order of the fields. The web app compares
 // goals as text, so another order would look like an edit by someone else.
-import { openDatabase } from './database.ts';
 import type { SqlDatabase, SqlRow, SqlValue } from './database.ts';
 import type { Attachment, GoalNode, Tab } from '../../shared/types.ts';
-
-export const SCHEMA_VERSION = 1;
 
 // The goal itself is the task with no parent. `code` is set on it only, and `number` on the
 // others: together they make `short_id`, such as gl_kfm40.
 // `fields` and `extra` keep what the columns can't: see toRow().
-const SCHEMA = `
+export const GOAL_SCHEMA = `
   CREATE TABLE workspace (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     revision INTEGER NOT NULL,
-    order_changed INTEGER NOT NULL
+    order_changed INTEGER NOT NULL,
+    files_moved INTEGER NOT NULL DEFAULT 0
   ) STRICT;
-  INSERT INTO workspace VALUES (1, 0, 0);
+  INSERT INTO workspace (id, revision, order_changed) VALUES (1, 0, 0);
 
   CREATE TABLE goals (
     id TEXT PRIMARY KEY,
@@ -87,8 +85,8 @@ export interface GoalTables {
   // Saves the index and the goals that changed, or nothing at all. Goals missing from the index
   // are removed. Refused when the saved revision is no longer `expected`. Every save needs a higher
   // revision: with the same one, another process could not tell that its copy is old.
-  save(expected: number, index: GoalIndex, changed: Tab[]): void;
-  close(): void;
+  // `also` runs in the same step.
+  save(expected: number, index: GoalIndex, changed: Tab[], also?: () => void): void;
 }
 
 // Task field -> its column.
@@ -160,23 +158,7 @@ const SAVE_TASK = `INSERT INTO tasks (goal_id, ${listOf(COLUMNS)}) VALUES (?, ${
 const SAVE_ATTACHMENT = `INSERT INTO attachments (goal_id, ${listOf(ATTACHMENT_COLUMNS)}) VALUES (?, ${slots(ATTACHMENT_COLUMNS)})
   ON CONFLICT (goal_id, task_id, position) DO UPDATE SET ${updates(ATTACHMENT_COLUMNS.slice(2))}`;
 
-function prepareSchema(database: SqlDatabase): void {
-  const version = (): number => database.all<{ user_version: number }>('PRAGMA user_version')[0].user_version;
-  if (version() === SCHEMA_VERSION) return;
-  // Two processes can start together: look again once this one holds the lock.
-  database.transaction('write', () => {
-    if (version() > SCHEMA_VERSION) throw new Error('These goals were saved by a newer Goaal. Update Goaal to open them.');
-    if (version() === SCHEMA_VERSION) return;
-    database.exec(SCHEMA);
-    database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-  });
-}
-
-export function openGoalTables(path: string): GoalTables {
-  const database = openDatabase(path);
-  try { prepareSchema(database); }
-  catch (error) { database.close(); throw error; }
-
+export function createGoalTables(database: SqlDatabase, path: string): GoalTables {
   // Writes only the rows that differ from the saved ones.
   function saveGoal({ id: goalId, tree }: Tab): void {
     const tasks = new Map(database.all('SELECT * FROM tasks WHERE goal_id = ?', goalId).map(row => [row.id, row]));
@@ -222,7 +204,7 @@ export function openGoalTables(path: string): GoalTables {
       });
       return { revision, orderChanged, goals, deleted: readDeleted(), tabs };
     }),
-    save: (expected, index, changed) => database.transaction('write', () => {
+    save: (expected, index, changed, also) => database.transaction('write', () => {
       if (readRevision().revision !== expected) throw new Error('The goals were changed by another Goaal process. Read them again before saving.');
       if (!(index.revision > expected)) throw new Error('A save needs a higher revision than the one before.');
       const keep = new Set(index.goals.map(goal => goal.id));
@@ -238,7 +220,7 @@ export function openGoalTables(path: string): GoalTables {
       for (const id of Object.keys(deleted)) if (!Object.hasOwn(index.deleted, id)) database.run('DELETE FROM deleted_goals WHERE id = ?', id);
       for (const [id, revision] of Object.entries(index.deleted)) if (deleted[id] !== revision) database.run('INSERT OR REPLACE INTO deleted_goals (id, revision) VALUES (?, ?)', id, revision);
       database.run('UPDATE workspace SET revision = ?, order_changed = ?', index.revision, index.orderChanged);
+      also?.();
     }),
-    close: () => database.close(),
   };
 }

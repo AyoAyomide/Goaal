@@ -1,22 +1,22 @@
-// One small catalogue per goal. Version files hold the previous tree, never chats or other goals.
-// All reads and writes run under the workspace lock.
+// Earlier versions of a goal: what it was before a save, never chats or other goals. They are saved
+// with the goals (see sqlite/version-tables.ts).
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gzip, gunzip } from 'node:zlib';
 import { isStoredImage } from '../shared/attachments.ts';
 import { isSafeId } from '../shared/short-ids.ts';
 import type { GoalNode, GoalVersion, Tab } from '../shared/types.ts';
-import { errorCode, writeAtomic } from './files.ts';
+import { errorCode } from './files.ts';
+import type { NewVersion } from './sqlite/version-tables.ts';
 
 const compress = promisify(gzip);
 const expand = promisify(gunzip);
 export const KEPT_VERSIONS = 100;
+export const VERSIONS_FOLDER = 'versions';
 
-interface Entry extends GoalVersion {
-  images: string[];
-}
+interface Entry extends GoalVersion { images: string[] }
 
 function describe(id: string, savedAt: string, tree: GoalNode): Entry {
   const images = new Set<string>();
@@ -30,59 +30,33 @@ function describe(id: string, savedAt: string, tree: GoalNode): Entry {
   return { id, title: tree.title.slice(0, 160), tasks: count - 1, savedAt, images: [...images] };
 }
 
-const readTab = async (versions: string, id: string): Promise<Tab> =>
-  JSON.parse((await expand(await readFile(join(versions, id + '.json.gz')))).toString('utf8'));
+export const openVersion = async (goal: Uint8Array): Promise<Tab> => JSON.parse((await expand(goal)).toString('utf8'));
 
-// The version files hold everything the index says, so a damaged index is made again from them.
-// Their file times stand in for the save times.
-async function rebuild(versions: string): Promise<Entry[]> {
-  const entries: Entry[] = [];
-  for (const name of await readdir(versions)) {
+// `previous` is the goal as JSON, and `savedAt` when it was saved.
+export async function newVersion(goalId: string, savedAt: string, previous: string): Promise<NewVersion> {
+  return { goalId, ...describe(randomUUID(), savedAt, (JSON.parse(previous) as Tab).tree), goal: await compress(previous, { level: 1 }) };
+}
+
+// The versions in a goal folder of Goaal 1.x, oldest first: versions/<id>.json.gz, with a list in
+// index.json. A damaged version is left out. Without a usable list, the file times stand in for the
+// save times.
+export async function readOldVersions(folder: string, goalId: string): Promise<{ versions: NewVersion[]; damaged: string[] }> {
+  const path = join(folder, VERSIONS_FOLDER);
+  const names = await readdir(path).catch(error => { if (errorCode(error) === 'ENOENT') return []; throw error; });
+  const listed = await readFile(join(path, 'index.json'), 'utf8').then(text => JSON.parse(text) as Entry[]).catch(() => null);
+  const times = new Map(Array.isArray(listed) ? listed.map(entry => [entry?.id, entry?.savedAt]) : []);
+  const versions: NewVersion[] = [];
+  const damaged: string[] = [];
+  for (const name of names) {
     const id = name.replace(/\.json\.gz$/, '');
     if (id === name || !isSafeId(id)) continue;
-    try { entries.push(describe(id, (await stat(join(versions, name))).mtime.toISOString(), (await readTab(versions, id)).tree)); }
-    catch { /* This version is damaged too. */ }
+    try {
+      const goal = await readFile(join(path, name));
+      const savedAt = times.get(id) ?? (await stat(join(path, name))).mtime.toISOString();
+      versions.push({ goalId, ...describe(id, savedAt, (await openVersion(goal)).tree), goal });
+    } catch { damaged.push(join(path, name)); }
   }
-  return entries.sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
-}
-
-async function catalogue(folder: string): Promise<Entry[]> {
-  const versions = join(folder, 'versions');
-  let text: string;
-  try { text = await readFile(join(versions, 'index.json'), 'utf8'); }
-  catch (error) {
-    if (errorCode(error) === 'ENOENT') return [];
-    throw error;
-  }
-  try {
-    const entries: Entry[] = JSON.parse(text);
-    if (Array.isArray(entries) && entries.every(e => isSafeId(e?.id) && Array.isArray(e.images))) return entries;
-  } catch { /* Cut off or edited by hand. */ }
-  return rebuild(versions);
-}
-
-export async function versionImages(folder: string): Promise<string[]> {
-  return (await catalogue(folder)).flatMap(entry => entry.images);
-}
-
-export async function versionList(folder: string): Promise<GoalVersion[]> {
-  return (await catalogue(folder)).map(({ id, title, savedAt, tasks }) => ({ id, title, savedAt, tasks }));
-}
-
-export async function readVersion(folder: string, id: string): Promise<Tab | null> {
-  if (!(await catalogue(folder)).some(entry => entry.id === id)) return null;
-  return readTab(join(folder, 'versions'), id);
-}
-
-export async function archiveGoal(folder: string, savedAt: string, previous: string): Promise<void> {
-  const versions = join(folder, 'versions');
-  const entries = await catalogue(folder);
-  const { tree }: Tab = JSON.parse(previous);
-  const id = randomUUID();
-  entries.unshift(describe(id, savedAt, tree));
-  const expired = entries.splice(KEPT_VERSIONS);
-  await mkdir(versions, { recursive: true, mode: 0o700 });
-  await writeAtomic(join(versions, id + '.json.gz'), await compress(previous, { level: 1 }));
-  await writeAtomic(join(versions, 'index.json'), JSON.stringify(entries));
-  for (const old of expired) await unlink(join(versions, old.id + '.json.gz')).catch(() => {});
+  // The list has the newest first, also for versions saved in the same moment.
+  const place = [...times.keys()];
+  return { damaged, versions: versions.sort((a, b) => Date.parse(a.savedAt) - Date.parse(b.savedAt) || place.indexOf(b.id) - place.indexOf(a.id)) };
 }

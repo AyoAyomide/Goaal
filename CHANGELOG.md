@@ -14,6 +14,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   `claim_task`, `save_progress`, `hand_off_task` and `finish_task`, or `goaal task start`, `progress`, `handoff`
   and `finish`. The older chat tools still work and share the same claim.
 - **See who is working.** A task's card says when an agent is working on it, stopped, or is blocked.
+- **Search chats.** The chat has a search field, agents can use `goaal_chat_search`, and the CLI has `goaal chat search`.
 - **Worked on by.** Each task shows which agents and people worked on it. Agents are added when
   they claim or finish a task.
 - Search for `@max` to find the tasks assigned to max. `search_tasks` and `goaal search` can also filter by assignee.
@@ -24,10 +25,11 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Goals are saved in a database**, `goaal.db`, in your data folder. Saving one task no longer rewrites its
-  whole goal. Your goals move by themselves the first time you use this version, after a full backup to
-  `backups/before-database-<date>/`. Older versions of Goaal can't open the goals after that: update every
-  copy you use, and restart your AI app. Chats and attachments stay in the same files.
+- **Goals, chats and goal history are saved in a database**, `goaal.db`, in your data folder. Saving one task no longer rewrites its
+  whole goal. Your data moves by itself the first time you use this version, after a full backup to
+  the `backups/` folder. Older versions of Goaal can't open the goals after that: update every
+  copy you use, and restart your AI app. Attached images stay in the same files.
+- A long chat opens faster. It loads the newest 50 posts, with a button for older ones.
 - Goaal needs Node.js 22.13 or newer. The standalone download is not affected.
 - **New task IDs.** `gl_kfm` is a goal and `gl_kfm12` is its task 12, in private and shared goals, the same for
   every member. Old IDs like `id_12` and the long codes from 1.4.0 still work. If an ID fits two tasks, Goaal

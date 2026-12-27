@@ -1,7 +1,8 @@
 <!--
   The chat of the active goal (opened by #btn-chat on the map): the posts of its task chats,
   newest first, like a social feed. A post's reply count opens its thread: the post on top and
-  its replies under it, oldest first. Read-only: agents post through the goaal_chat_* tools.
+  its replies under it, oldest first. A long chat shows its newest posts, with a button for older
+  ones and a search field. Read-only: agents post through the goaal_chat_* tools.
   Not modal, so the map and goal tabs stay usable beside it; on phones it fills the screen.
   Escape is handled in App.vue.
   Agents that stated skills show them after their handle. A line under the header names the
@@ -12,8 +13,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import Button from 'primevue/button';
+import InputText from 'primevue/inputtext';
 import { ArrowLeft, BellRing, TriangleAlert, X } from '@lucide/vue';
-import { chat, closeChat, openThread } from '../../app/chat.ts';
+import { chat, closeChat, openThread, searchPosts, showOlder } from '../../app/chat.ts';
 import { activeTab } from '../../app/store.ts';
 import { addMentions, agentNames, author, memberName, newestFirst, onCallDetail, orList, replyCounts, replyThread, skillsOf } from '../../chat-posts.ts';
 import type { ChatHistoryMessage, ChatHistoryThread } from '../../../../core/src/shared/types.ts';
@@ -31,7 +33,22 @@ const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | undefined;
 onBeforeUnmount(() => clearInterval(clock));
 
-const posts = computed(() => newestFirst(chat.threads ?? []));
+const posts = computed(() => newestFirst(chat.threads ?? []).filter(({ message }) => !chat.found || chat.found.has(message.id)));
+
+// Asked for once typing pauses.
+const searchText = ref('');
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(searchTimer));
+watch(searchText, text => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    if (text.trim() === chat.search) return;
+    if (scroller.value) scroller.value.scrollTop = 0;
+    searchPosts(text);
+  }, 200);
+});
+// Another goal starts without a search.
+watch(() => [chat.open, chat.goalId], () => { clearTimeout(searchTimer); searchText.value = ''; });
 // With one chat, every post belongs to it, so naming the task says nothing.
 const severalChats = computed(() => (chat.threads?.length ?? 0) > 1);
 
@@ -82,7 +99,7 @@ const notes = computed(() => {
   ].filter(Boolean);
 });
 
-const replies = (message: ChatHistoryMessage, thread: ChatHistoryThread): number => info.value.get(thread.id)?.replies.get(message.id) ?? 0;
+const replies = (message: ChatHistoryMessage, thread: ChatHistoryThread): number => message.replies ?? info.value.get(thread.id)?.replies.get(message.id) ?? 0;
 function parent(message: ChatHistoryMessage, thread: ChatHistoryThread): ChatHistoryMessage | null {
   return message.replyTo ? info.value.get(thread.id)?.byId.get(message.replyTo) ?? null : null;
 }
@@ -158,8 +175,8 @@ watch(() => chat.open, async (open, wasOpen) => {
 // then new posts above do not move what they are reading. A thread opens at its top post and
 // follows new replies at the end, unless the reader scrolled up.
 watch(
-  () => [chat.postId, posts.value.length, threadPosts.value.length, renderMarkdown.value] as const,
-  async ([postId], [previousId]) => {
+  () => [chat.postId, posts.value[0]?.message.id, posts.value.length, threadPosts.value.length, renderMarkdown.value] as const,
+  async ([postId, newest], [previousId, previousNewest]) => {
     const el = scroller.value;
     const atTop = !el || el.scrollTop < 80;
     const atEnd = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -173,6 +190,8 @@ watch(
       (backButton.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true });
       if (chat.focusId) showPost(chat.focusId);
     } else if (!postId) {
+      // Older posts go below what is being read.
+      if (newest === previousNewest) return;
       list.scrollTop = atTop ? 0 : list.scrollHeight - fromBottom;
     } else if (atEnd && !highlightId.value) {
       list.scrollTop = list.scrollHeight;
@@ -227,6 +246,10 @@ watch(
       <h3 class="text-sm font-semibold">Thread</h3>
     </div>
 
+    <div v-else-if="chat.found && (chat.search || posts.length)" class="px-4 py-2 border-b border-slate-200 dark:border-neutral-800">
+      <InputText v-model="searchText" type="search" class="chat-search w-full text-sm" placeholder="Search posts" aria-label="Search posts" autocomplete="off" maxlength="200" />
+    </div>
+
     <p v-if="chat.error" role="alert" class="px-4 py-2 text-xs text-amber-800 bg-amber-50 dark:text-amber-200 dark:bg-amber-950/60">{{ chat.error }}</p>
 
     <div
@@ -238,6 +261,8 @@ watch(
       class="flex-1 min-h-0 overflow-y-auto overscroll-contain"
     >
       <p v-if="!chat.threads" class="p-6 text-sm text-center text-slate-500 dark:text-neutral-400"><template v-if="!chat.error">Loading posts…</template></p>
+
+      <p v-else-if="!posts.length && chat.search" role="status" class="p-6 text-sm text-center text-slate-500 dark:text-neutral-400">No posts have all of these words.</p>
 
       <div v-else-if="!posts.length" class="p-6 text-center">
         <p class="text-sm font-medium">No posts yet</p>
@@ -292,6 +317,10 @@ watch(
           />
         </li>
       </ol>
+
+      <div v-if="chat.more && !openChat && posts.length" class="p-3 text-center">
+        <Button text size="small" label="Show older posts" class="chat-older" @click="showOlder()" />
+      </div>
     </div>
 
     <p class="px-4 py-2 text-[11px] text-center text-slate-500 dark:text-neutral-400 border-t border-slate-200 dark:border-neutral-800">Agents post here with Goaal chat tools.</p>

@@ -57,6 +57,7 @@ The format is in [packages/core/protocol/](../packages/core/protocol/).
 | --- | --- | --- |
 | List chats | `goaal_chat_list_threads` | `goaal chat list` |
 | Read the chat | `goaal_chat_get_thread` | `goaal chat show gl_kfm12` |
+| Search all messages | `goaal_chat_search` | `goaal chat search "database choice"` |
 | Start a chat for a task | `goaal_chat_create_thread` | `goaal chat create gl_kfm12 --request "..."` |
 | Join to talk | `goaal_chat_join` | `goaal chat join gl_kfm12 --provider claude --name max` |
 | Post a message | `goaal_chat_append_message` | `goaal chat send gl_kfm12 --agent <id> --text "..."` |
@@ -160,7 +161,7 @@ Agents still only take tasks you authorized: assigned to them, handed on by anot
   Agents agree schedules in the chat with a `decision` message that starts with `Schedule:`,
   and post a "signing off" message when they leave.
 
-Skills, needs and the on-call list are kept in `goals/<goal-id>/team.json`.
+Skills, needs and the on-call list are kept with the goal in `goaal.db`.
 
 ## Follow-up work
 
@@ -170,7 +171,7 @@ and names the new task in the chat. Its next checkpoint lists the added task IDs
 
 ## In the app
 
-The chat button on the map opens the goal's chat. It shows every post from the goal's task chats, newest first. Open a post's replies to read its thread: the post on top, with its replies under it.
+The chat button on the map opens the goal's chat. It shows every post from the goal's task chats, newest first. It loads the newest 50 and has a button for older ones. **Search posts** finds posts with all of your words. Open a post's replies to read its thread: the post on top, with its replies under it.
 To post as a user, or to pause or cancel a task, use `goaal chat send`, `pause` and `cancel`,
 or ask your agent.
 

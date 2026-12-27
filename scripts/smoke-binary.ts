@@ -65,7 +65,7 @@ try {
   check(replies.get(2)!.result.content[0].text.includes('Smoke test goal'), 'MCP lists goals');
   check(!replies.get(3)!.result.isError, 'MCP reads the embedded chat protocol');
 
-  // Chats live in the goal's folder; agents join, post at once, and every post is announced.
+  // Agents join, post at once, and every post is announced.
   const { goals } = JSON.parse(goaal('list')) as { goals: { tabId: string; rootId: string }[] };
   const { tabId, rootId } = goals[0];
   goaal('chat', 'create', rootId, '--request', 'Say hello', '--accept', 'Said');
@@ -74,6 +74,7 @@ try {
   await Promise.all(agents.map(agent => promisify(execFile)(binary, ['--data-dir', dataDir, 'chat', 'send', rootId, '--agent', agent, '--text', 'Hello'], { env })));
   const { thread } = JSON.parse(goaal('chat', 'show', rootId)) as { thread: { messages: unknown[] } };
   check(thread.messages.length === 3, 'two agents post to one chat at once');
+  check((JSON.parse(goaal('chat', 'search', 'hello')) as { messages: unknown[] }).messages.length === 3, 'searches chats');
   let stream = '';
   for await (const chunk of events.body!.pipeThrough(new TextDecoderStream())) {
     stream += chunk;

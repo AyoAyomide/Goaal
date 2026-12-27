@@ -7,7 +7,9 @@
 //   PUT  workspace               { revision, workspace, changes? } or { revision, restore: { goalId, version } }
 //                                  -> the saved workspace (409: someone saved first, with what is saved)
 //   GET  goal-history            ?goalId&version? -> the versions of a goal, or one of them
-//   GET  chats                   ?goalId -> the agent chats of a goal
+//   GET  chats                   ?goalId&limit&post&search -> the agent chats of a goal: all messages, or
+//                                  the newest `limit`, with `post` and its replies, or those with all
+//                                  the words of `search`
 //   POST chats                   { goalId, sendBack } -> { reopened }: a task went back from Review
 //   GET  work                    ?goalId -> { work }: who works on the goal's tasks now
 //   POST attachments             image bytes -> { sha256, size }

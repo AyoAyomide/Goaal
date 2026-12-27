@@ -1,20 +1,30 @@
-// Backs up the data folder before its goals move into the database (see goal-store.ts), and moves
-// the chats of Goaal 1.0 into one folder per goal. Runs once, with the workspace lock held.
-//   chats.json  ->  goals/<id>/task-status.json + messages.jsonl
-//                   (deleted/<id>/ when the goal no longer exists)
-// Each part writes the new files, then switches
-// over in one step, so stopping half-way leaves data the next start can finish moving.
-import { cp, mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
+// Moves what Goaal 1.x kept in files next to its goals into the database: chats, skills and on-call
+// lists, and earlier versions of goals. Goals go first (see goal-store.ts). Runs with the workspace
+// lock held, after a backup. Each goal is saved in one step before its files go, and what is in the
+// database already is left alone, so a move that stopped half-way goes on at the next start.
+import { cp, mkdir, readdir, readFile, rename, rm, rmdir, unlink } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
-import { exists, lockFile, lockGoalChats, writeAtomic } from './files.ts';
-import { MESSAGES_FILE, messageLine, readGoalChats, readMessages, writeStatus } from './chat-files.ts';
-import { parseOldDatabase, validateThreads } from './chat-schema.ts';
+import { isSafeId } from '../shared/short-ids.ts';
+import { exists, lockFile, lockGoalChats, moveFolder } from './files.ts';
+import { CHAT_FILES, readOldChats, readText, SHARED_FILE, TEAM_FILE } from './chat-files.ts';
+import { parseOldDatabase } from './chat-schema.ts';
 import type { ChatMessage, ChatThread } from './chat-schema.ts';
+import { oldStatusAt, parseShared } from './chat-shared.ts';
+import type { SharedChats } from './chat-shared.ts';
+import { parseTeam } from './chat-team.ts';
+import type { Team } from './chat-team.ts';
+import { KEPT_VERSIONS, readOldVersions, VERSIONS_FOLDER } from './goal-history.ts';
+import type { Tables } from './sqlite/tables.ts';
 
+// Every goal's chats, up to Goaal 1.0.
 export const OLD_CHATS_FILE = 'chats.json';
+export const GOAL_FILE = 'goal.json';
+export const GOALS_FOLDER = 'goals';
+export const DELETED_FOLDER = 'deleted';
 const NOT_BACKED_UP = new Set(['backups', 'locks', 'preview.json', 'preview.log']);
 
-export async function backupDataFolder(dataDirectory: string): Promise<string> {
+// `only` names what to copy; without it, everything.
+export async function backupDataFolder(dataDirectory: string, only?: string[]): Promise<string> {
   const backups = join(dataDirectory, 'backups');
   await mkdir(backups, { recursive: true, mode: 0o700 });
   const target = join(backups, `before-database-${new Date().toISOString().replace(/[:.]/g, '-')}`);
@@ -23,7 +33,7 @@ export async function backupDataFolder(dataDirectory: string): Promise<string> {
   try {
     // Copied entry by entry: cp refuses to copy a folder into itself.
     for (const name of await readdir(dataDirectory)) {
-      if (NOT_BACKED_UP.has(name) || name.endsWith('.lock') || name.endsWith('.tmp')) continue;
+      if (NOT_BACKED_UP.has(name) || name.endsWith('.lock') || name.endsWith('.tmp') || (only && !only.includes(name))) continue;
       await cp(join(dataDirectory, name), join(partial, name), {
         recursive: true, preserveTimestamps: true,
         filter: source => !relative(dataDirectory, source).split(sep).some(part => part.endsWith('.tmp')),
@@ -37,14 +47,31 @@ export async function backupDataFolder(dataDirectory: string): Promise<string> {
   return target;
 }
 
-export interface GoalFolders {
-  dataDirectory: string;
-  // The folder that holds a goal's chats: in goals/ for saved goals, in deleted/ for the rest.
-  folder(goalId: string): string;
+// Adds old chats to those of a goal. A task that has work or a chat there keeps it.
+function addChats(tables: Tables, goalId: string, threads: ChatThread[], messages: Map<string, ChatMessage[]>, team?: Team, shared?: SharedChats): void {
+  const chats = tables.chats.read(goalId);
+  const known = new Set(chats.threads.map(thread => thread.taskId));
+  const added = threads.filter(thread => !known.has(thread.taskId)).map((thread): ChatThread => {
+    const statusAt = thread.statusAt ?? oldStatusAt(thread.messages);
+    return { ...thread, ...(statusAt ? { statusAt } : {}) };
+  });
+  for (const thread of added) known.add(thread.taskId);
+  for (const [taskId, list] of messages) if (!known.has(taskId) && !chats.earlier.has(taskId)) chats.earlier.set(taskId, list);
+  // Nothing saved yet: also what the goal's team and members said.
+  const isNew = chats.saves === 0;
+  tables.chats.save({ ...chats, threads: [...chats.threads, ...added], team: isNew && team ? team : chats.team, shared: isNew && shared ? shared : chats.shared }, { intoDeleted: true });
 }
 
-// Callers hold the workspace lock. `backup` is called only when there is something to move.
-export async function moveOldChats({ dataDirectory, folder }: GoalFolders, backup: () => Promise<string>): Promise<void> {
+export interface OldFiles {
+  dataDirectory: string;
+  // The goals that are saved now. Any other goal was deleted.
+  saved: Set<string>;
+  tables: Tables;
+  // Called only when there is something to move, before any file goes. Returns the backup's folder.
+  backup: () => Promise<string>;
+}
+
+async function moveOldChats({ dataDirectory, saved, tables, backup }: OldFiles): Promise<void> {
   const file = join(dataDirectory, OLD_CHATS_FILE);
   if (!await exists(file)) return;
   // The same lock Goaal 1.0 takes, so a write it has started finishes first.
@@ -54,33 +81,69 @@ export async function moveOldChats({ dataDirectory, folder }: GoalFolders, backu
     let old: ReturnType<typeof parseOldDatabase>;
     try { old = parseOldDatabase(await readFile(file, 'utf8')); }
     catch (error) { throw new Error(`Could not read ${file}: ${(error as Error).message}. The file was not changed.`); }
-    const saved = await backup();
-    for (const goalId of new Set(old.map(thread => thread.goalId))) {
-      const threads = old.filter(thread => thread.goalId === goalId);
-      const target = folder(goalId);
-      await mkdir(target, { recursive: true, mode: 0o700 });
-      const releaseGoal = await lockGoalChats(dataDirectory, goalId);
-      try { await addThreads(target, goalId, threads.map(thread => ({
+    const folder = await backup();
+    for (const [goalId, threads] of Map.groupBy(old, thread => thread.goalId)) {
+      if (!isSafeId(goalId)) throw new Error(`Invalid goal ID in ${file}. The file was not changed.`);
+      if (!saved.has(goalId)) await mkdir(join(dataDirectory, DELETED_FOLDER, goalId), { recursive: true, mode: 0o700 });
+      addChats(tables, goalId, threads.map(thread => ({
         ...thread, revision: 1, agents: thread.lease ? [{ id: thread.lease.agentId, joinedAt: thread.lease.heartbeatAt }] : [],
-      }))); }
-      finally { await releaseGoal(); }
+      })), new Map());
     }
-    // From here on the goal folders are the only copy in use. The backup gets the final version.
-    await rename(file, join(saved, OLD_CHATS_FILE));
+    // From here on the database is the only copy in use. The backup gets the final version.
+    await rename(file, join(folder, OLD_CHATS_FILE));
   } finally { await release(); }
 }
 
-// Chats already in the folder are kept as they are, so running this twice changes nothing.
-async function addThreads(target: string, goalId: string, old: ChatThread[]): Promise<void> {
-  const current = (await readGoalChats(target))?.threads ?? [];
-  const added = old.filter(thread => !current.some(item => item.taskId === thread.taskId));
-  if (!added.length) return;
-  const messages = new Map<string, ChatMessage[]>(await readMessages(target));
-  for (const thread of added) messages.set(thread.taskId, thread.messages);
-  const threads = [...current, ...added];
-  validateThreads(threads);
-  const lines = [...messages].flatMap(([taskId, list]) => list.map(message => ({ taskId, message })))
-    .sort((a, b) => Date.parse(a.message.createdAt) - Date.parse(b.message.createdAt) || (a.taskId === b.taskId ? a.message.sequence - b.message.sequence : 0));
-  await writeAtomic(join(target, MESSAGES_FILE), lines.map(({ taskId, message }) => messageLine(taskId, message)).join(''));
-  await writeStatus(target, goalId, threads);
+async function moveGoalFiles(folder: string, name: string, { dataDirectory, tables, backup }: OldFiles): Promise<void> {
+  const files = [];
+  for (const file of [...CHAT_FILES, VERSIONS_FOLDER]) if (await exists(join(folder, file))) files.push(join(folder, file));
+  if (!files.length) return;
+  const release = await lockGoalChats(dataDirectory, name);
+  try {
+    const { goalId, threads, messages } = await readOldChats(folder, name);
+    const { versions, damaged } = await readOldVersions(folder, goalId);
+    await backup();
+    let team: Team | undefined;
+    const teamText = await readText(join(folder, TEAM_FILE));
+    // The backup keeps what can't be read.
+    try { if (teamText !== null) team = parseTeam(teamText); }
+    catch { damaged.push(join(folder, TEAM_FILE)); }
+    addChats(tables, goalId, threads, messages, team, parseShared(await readText(join(folder, SHARED_FILE)), goalId));
+    tables.together(() => { for (const version of versions) tables.versions.add(version, KEPT_VERSIONS); });
+    for (const file of damaged) console.error(`Could not read ${file}. It is only in the backups folder now.`);
+    for (const file of files) await rm(file, { recursive: true, force: true });
+  } finally { await release(); }
+}
+
+// Returns the goals whose chats could not be read. Their files stay where they are.
+export async function moveOldFiles(old: OldFiles): Promise<Map<string, Error>> {
+  const { dataDirectory, saved } = old;
+  await moveOldChats(old);
+  const goals = join(dataDirectory, GOALS_FOLDER);
+  const deleted = join(dataDirectory, DELETED_FOLDER);
+  const list = (folder: string) => readdir(folder, { withFileTypes: true }).catch(() => []);
+  for (const entry of await list(goals)) {
+    const path = join(goals, entry.name);
+    // The goals themselves are in the database.
+    if (entry.isFile() && entry.name.endsWith('.json')) await unlink(path);
+    if (!entry.isDirectory()) continue;
+    if (saved.has(entry.name)) await rm(join(path, GOAL_FILE), { force: true });
+    else if (isSafeId(entry.name)) {
+      await mkdir(deleted, { recursive: true, mode: 0o700 });
+      const target = join(deleted, entry.name);
+      await moveFolder(path, await exists(target) ? `${target}-${Date.now()}` : target);
+    }
+  }
+  const broken = new Map<string, Error>();
+  for (const parent of [goals, deleted]) {
+    for (const entry of await list(parent)) {
+      if (!entry.isDirectory()) continue;
+      const folder = join(parent, entry.name);
+      try { await moveGoalFiles(folder, entry.name, old); }
+      catch (error) { broken.set(entry.name, error as Error); }
+      if (parent === goals) await rmdir(folder).catch(() => {});
+    }
+  }
+  await rmdir(goals).catch(() => {});
+  return broken;
 }

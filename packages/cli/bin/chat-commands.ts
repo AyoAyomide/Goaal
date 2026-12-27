@@ -44,6 +44,10 @@ export function registerChatCommands(program: Command) {
   chat.command('protocol').description('Read the agent instructions and API guide as JSON').action(() => run('get_protocol'));
   chat.command('list').description('List task chats, each with its revision, status and owner')
     .option('--status <status>', 'Filter by task chat status').action((options: { status?: string }) => run('list_threads', { status: options.status }));
+  chat.command('search <words...>').description('Find messages with all of these words, newest first')
+    .option('--goal <id>', 'Search one goal only')
+    .option('--limit <number>', 'Most results, 1 to 50 (default 10)', count)
+    .action((words: string[], options: { goal?: string; limit?: number }) => run('search', { query: words.join(' '), goalId: options.goal, limit: options.limit }));
   chat.command('show <taskId>').description('Read messages, linked task, and a checkpointDraft to save or hand off')
     .option('--agent <id>', 'Show unanswered questions and mentions for this agent')
     .option('--limit <number>', 'Messages per page, 1 to 100 (default 20)', count)

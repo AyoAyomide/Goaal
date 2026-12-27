@@ -2,12 +2,13 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { once } from 'node:events';
+import { writeOldChats, writeOldGoals } from './old-goals.ts';
 import { createChatRepository } from '../src/models/chat-repository.ts';
 import { callChatTool } from '../src/tools/chat-tools.ts';
 import { callGoalTool } from '../src/tools/goal-tools.ts';
@@ -146,17 +147,24 @@ test('skills given on claim also update the on-call entry', async t => {
   assert.deepEqual(listed.onCall.find(entry => entry.agentId === bob.agentId)?.skills, ['code', 'vision']);
 });
 
-test('a broken team.json does not block posting or pausing', async t => {
+test('a broken team.json from Goaal 1.x does not block the chats, and stays in the backup', async t => {
   const f = await fixture(t);
   const taskId = await f.create('write the notes');
+  const threads = await f.repository.readGoal(f.tabId);
+  const tabs = (await f.repository.workspace.read()).workspace!.tabs;
+  f.repository.workspace.close();
+  await writeOldGoals(f.directory, tabs);
+  await writeOldChats(join(f.directory, 'goals', f.tabId), f.tabId, threads);
   await writeFile(join(f.directory, 'goals', f.tabId, 'team.json'), '{ broken');
+  const errors = t.mock.method(console, 'error', () => {});
   const state = await f.call('get_thread', { taskId });
-  const posted = await f.call<{ message: { body: string } }>('append_message', { taskId, authorKind: 'user', authorId: 'user', clientRequestId: 'r1', body: 'Still here?' });
-  assert.equal(posted.message.body, 'Still here?');
+  assert.match(String(errors.mock.calls[0].arguments[0]), /team\.json/);
+  await f.call('append_message', { taskId, authorKind: 'user', authorId: 'user', clientRequestId: 'r1', body: 'Still here?' });
   await f.call('pause_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Stop for now.' });
   assert.equal((await f.call('get_thread', { taskId })).thread.status, 'paused');
-  await assert.rejects(f.onCall('bob', ['code']), /team\.json/);
-  assert.equal(await readFile(join(f.directory, 'goals', f.tabId, 'team.json'), 'utf8'), '{ broken', 'the bad file is left as it is');
+  await f.onCall('bob', ['code']);
+  const [backup] = (await readdir(join(f.directory, 'backups'))).filter(name => name.startsWith('before-'));
+  assert.equal(await readFile(join(f.directory, 'backups', backup, 'goals', f.tabId, 'team.json'), 'utf8'), '{ broken');
 });
 
 test('two agents claim at once; only one wins', async t => {
@@ -215,7 +223,7 @@ test('schedules always end: minimum gap, stale agents, end time, and empty check
   f.clock.advance(1);
   const soon = await f.inbox(amy.agentId);
   assert.match(soon.note, /Checked too soon: wait at least 5 minutes/);
-  const team = JSON.parse(await readFile(join(f.repository.workspace.goalsDirectory, f.tabId, 'team.json'), 'utf8'));
+  const team = await f.repository.readGoalTeam(f.tabId);
   assert.equal(team.onCall[0].emptyChecks, 1, 'a check that came too soon is not counted');
 
   // Missing two intervals makes an agent stale, and it stops counting toward a task's skills.

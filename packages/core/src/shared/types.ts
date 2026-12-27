@@ -103,6 +103,8 @@ export interface ChatHistoryMessage {
   // An earlier message in the same chat that this one answers.
   replyTo: string | null;
   body: string;
+  // How many posts answer this one, also those that were not sent.
+  replies?: number;
   // Set when another member of a shared goal wrote it.
   member?: ChatMember;
 }
@@ -171,6 +173,11 @@ export interface TaskWorkState {
 export interface ChatHistory {
   revision: number;
   threads: ChatHistoryThread[];
-  // Older servers leave it out.
+  // The newest messages, for the list. The others are an open thread, chat requests, and posts that
+  // these ones answer.
+  // Older servers send every message, and none of these.
+  found?: string[];
+  // There are older messages.
+  more?: boolean;
   onCall?: ChatOnCall[];
 }

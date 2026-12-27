@@ -4,11 +4,13 @@ import { createRequire } from 'node:module';
 import { closeSync, openSync } from 'node:fs';
 
 export type SqlValue = string | number | null;
+// Bytes can be saved too. A query that reads them says so in its type.
+export type SqlInput = SqlValue | Uint8Array;
 export type SqlRow = Record<string, SqlValue>;
 
 export interface SqlDatabase {
   exec(sql: string): void;
-  run(sql: string, ...values: SqlValue[]): void;
+  run(sql: string, ...values: SqlInput[]): void;
   all<T = SqlRow>(sql: string, ...values: SqlValue[]): T[];
   // Runs all of `action` or none of it. It must not wait for anything. 'write' takes the write
   // lock at once, so what it reads can't change before it writes.
@@ -16,7 +18,7 @@ export interface SqlDatabase {
   close(): void;
 }
 
-interface Statement { run(...values: SqlValue[]): unknown; all(...values: SqlValue[]): unknown[]; finalize?(): void }
+interface Statement { run(...values: SqlInput[]): unknown; all(...values: SqlValue[]): unknown[]; finalize?(): void }
 interface Driver { exec(sql: string): unknown; prepare(sql: string): Statement; close(): void }
 type DriverClass = new (path: string) => Driver;
 

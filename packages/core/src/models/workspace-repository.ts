@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, unlink } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, rmdir, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
@@ -11,23 +11,22 @@ import { validAttachments, MAX_GOAL_BYTES } from '../shared/attachments.ts';
 import { validPeople } from '../shared/task-people.ts';
 import { validReview } from '../shared/task-state.ts';
 import { createAttachmentStore } from './attachment-store.ts';
-import { archiveGoal, readVersion, versionImages, versionList } from './goal-history.ts';
+import { KEPT_VERSIONS, newVersion, openVersion } from './goal-history.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
-import { errorCode, exists, lockFile, lockGoalChats, moveFolder, writeAtomic } from './files.ts';
-import { createGoalStore, GOAL_FILE, GOAL_FORMAT } from './goal-store.ts';
+import { errorCode, exists, lockFile, writeAtomic } from './files.ts';
+import { createGoalStore, GOAL_FORMAT } from './goal-store.ts';
 import type { StoredGoals } from './goal-store.ts';
 import type { GoalEntry, GoalIndex } from './sqlite/goal-tables.ts';
-import { backupDataFolder, moveOldChats, OLD_CHATS_FILE } from './layout-move.ts';
+import type { Tables } from './sqlite/tables.ts';
+import { backupDataFolder, DELETED_FOLDER, GOAL_FILE, GOALS_FOLDER, moveOldFiles, OLD_CHATS_FILE } from './layout-move.ts';
 import { fromRoot } from '../local/paths.ts';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 
 export const MAX_BYTES = MAX_GOAL_BYTES;
 export const KEPT_BACKUPS = 20;
-// Goals are in a database (see goal-store.ts). Each also has a folder, goals/<goal-id>/, for its
-// chats (see chat-files.ts) and earlier versions. A deleted goal is written to goal.json in its
-// folder, which moves to deleted/ and stays there until someone removes it.
-export const GOALS_FOLDER = 'goals';
-export const DELETED_FOLDER = 'deleted';
+// Goals, chats and earlier versions are in a database (see goal-store.ts). A deleted goal is also
+// written to deleted/<goal-id>/goal.json. Its chats and versions stay in the database until someone
+// removes that folder.
 const KEPT_DELETIONS = 1000;
 
 // Parsed JSON before it is checked: any property may hold anything.
@@ -203,53 +202,31 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     }
   }
 
-  // Moves the old chats.json into the goal folders. Needs the workspace lock.
-  const moveChats = (state: WorkspaceState, backup: () => Promise<string>): Promise<void> => {
-    const saved = new Set(state.workspace?.tabs.map(tab => tab.id));
-    return moveOldChats({ dataDirectory, folder: id => {
-      if (!isSafeId(id)) throw new Error(`Invalid goal ID in ${join(dataDirectory, OLD_CHATS_FILE)}.`);
-      return join(saved.has(id) ? goalsDirectory : deletedDirectory, id);
-    } }, backup);
-  };
-
-  // Leaves one folder per saved goal in goals/, and moves those of deleted goals to deleted/. Goal
-  // files of saved goals go: they are from before the move to the database, or from deleted/, and
-  // would look like the goals but never change. Needs the workspace lock.
-  async function tidyGoalFolders(workspace: Workspace): Promise<void> {
-    const keep = new Set(workspace.tabs.map(tab => tab.id));
-    const entries = await readdir(goalsDirectory, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (entry.isFile() && entry.name.endsWith('.json')) await unlink(join(goalsDirectory, entry.name)).catch(() => {});
-      if (keep.has(entry.name)) await unlink(join(goalsDirectory, entry.name, GOAL_FILE)).catch(() => {});
-      if (!entry.isDirectory() || keep.has(entry.name) || !isSafeId(entry.name)) continue;
-      const release = await lockGoalChats(dataDirectory, entry.name);
-      try {
-        await mkdir(deletedDirectory, { recursive: true, mode: 0o700 });
-        const target = join(deletedDirectory, entry.name);
-        await moveFolder(join(goalsDirectory, entry.name), await exists(target) ? `${target}-${Date.now()}` : target);
-      } catch (error) {
-        // The goal is already out of the index; the next save tries again.
-        console.error(`Could not move a deleted goal to ${deletedDirectory}: ${(error as Error).message}`);
-      } finally { await release(); }
-    }
+  // Moves chats and versions of Goaal 1.x into the database. Needs the workspace lock. Returns the
+  // goals whose chats could not be read.
+  async function moveFiles(state: WorkspaceState, backup: () => Promise<string>): Promise<Map<string, Error>> {
+    const tables = store.tables();
+    const broken = await moveOldFiles({ dataDirectory, saved: new Set(state.workspace?.tabs.map(tab => tab.id)), tables, backup });
+    if (!broken.size) tables.setFilesMoved();
+    return broken;
   }
 
-  // A goal that comes back (from a backup, or a shared goal joined again) gets its chats back.
-  async function makeGoalFolder(id: string): Promise<void> {
-    const folder = join(goalsDirectory, id);
-    if (await exists(folder)) return;
-    const deleted = join(deletedDirectory, id);
-    if (await exists(deleted)) {
-      const release = await lockGoalChats(dataDirectory, id);
-      try { return await moveFolder(deleted, folder); }
-      finally { await release(); }
+  // Keeps deleted/ in step with the goals. One that came back (from a backup, or a shared goal
+  // joined again) leaves it. One whose folder someone removed is forgotten, with its chats.
+  async function tidyDeleted(workspace: Workspace, tables: Tables): Promise<void> {
+    const saved = new Set(workspace.tabs.map(tab => tab.id));
+    const names: string[] = await readdir(deletedDirectory).catch(() => []);
+    for (const id of names.filter(name => saved.has(name))) {
+      await rm(join(deletedDirectory, id, GOAL_FILE), { force: true });
+      await rmdir(join(deletedDirectory, id)).catch(() => {});
     }
-    await mkdir(folder, { recursive: true, mode: 0o700 });
+    if (!tables.filesMoved()) return;
+    for (const goalId of tables.deletedGoalIds()) if (!names.includes(goalId)) tables.forgetGoal(goalId);
   }
 
   // Goals in deleted/, so their images are kept as long as they are.
   async function deletedGoals(): Promise<Tab[]> {
-    const names = await readdir(deletedDirectory).catch(() => []);
+    const names: string[] = await readdir(deletedDirectory).catch(() => []);
     const goals = await Promise.all(names.map(async name => {
       try { return JSON.parse(await readFile(join(deletedDirectory, name, GOAL_FILE), 'utf8')) as Tab; }
       catch { return null; }
@@ -258,21 +235,6 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
   }
 
   const goalJson = (tab: Tab): string => JSON.stringify({ format: GOAL_FORMAT, id: tab.id, tree: tab.tree }, null, 2) + '\n';
-
-  async function historicalImages(): Promise<Set<string>> {
-    const images = new Set<string>();
-    for (const folder of [goalsDirectory, deletedDirectory]) {
-      const entries = await readdir(folder, { withFileTypes: true }).catch(error => {
-        if (errorCode(error) === 'ENOENT') return [];
-        throw error;
-      });
-      for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-        for (const hash of await versionImages(join(folder, entry.name))) images.add(hash);
-      }
-    }
-    return images;
-  }
 
   // The goal without what is only a view of it: which branches are folded.
   const content = (json: string): string => JSON.stringify(JSON.parse(json), (key, value) => key === 'collapsed' ? undefined : value);
@@ -368,29 +330,33 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
       deleted: Object.fromEntries(recentDeletions),
     };
 
-    // Folders and history first, then all goals in one step. What a crash leaves behind is
-    // either not used yet or tidied by the next save.
-    await mkdir(goalsDirectory, { recursive: true, mode: 0o700 });
-    for (const { tab } of changed) await makeGoalFolder(tab.id);
-    for (const { tab, json } of changed) {
+    const versions = await Promise.all(changed.flatMap(({ tab, json }) => {
       const previous = before.goals.get(tab.id);
       const entry = meta.get(tab.id);
       // A single-file workspace is backed up as a whole before it is taken over.
-      if (!archive || !entry || !previous || content(previous) === content(json)) continue;
-      // History is an extra: a problem there must not stop the goal from being saved.
-      await archiveGoal(join(goalsDirectory, tab.id), entry.savedAt, previous).catch(error => console.error(`Could not add to the history of "${tab.tree.title.slice(0, 80)}":`, (error as Error).message));
+      return !archive || !entry || !previous || content(previous) === content(json) ? [] : [newVersion(tab.id, entry.savedAt, previous)];
+    }));
+    // First, so that a deleted goal is never without its file. If the save fails, the next one tidies it.
+    for (const id of before.order.filter(id => !order.includes(id))) {
+      await mkdir(join(deletedDirectory, id), { recursive: true, mode: 0o700 });
+      await writeAtomic(join(deletedDirectory, id, GOAL_FILE), before.goals.get(id)!);
     }
-    for (const id of before.order) {
-      if (!order.includes(id) && await exists(join(goalsDirectory, id))) await writeAtomic(join(goalsDirectory, id, GOAL_FILE), before.goals.get(id)!);
-    }
-    await store.save(before.stored, index, changed.map(({ tab }) => tab));
+    // The first save on a computer that never had Goaal 1.x: there is nothing to look for.
+    const isNew = !before.stored && !before.legacy && !await exists(goalsDirectory) && !await exists(join(dataDirectory, OLD_CHATS_FILE));
+    await store.save(before.stored, index, changed.map(({ tab }) => tab), tables => {
+      if (isNew) tables.setFilesMoved();
+      for (const version of versions) tables.versions.add(version, KEPT_VERSIONS);
+    });
     await cleanUp(saved.workspace);
   }
 
-  // Runs with every save, also one that changes nothing: folders no goal uses, then old images.
+  // Runs with every save, also one that changes nothing: what deleted goals left, then old images.
+  // While chats and versions of Goaal 1.x can't all be read, images they may show are kept.
   async function cleanUp(workspace: Workspace): Promise<void> {
-    await tidyGoalFolders(workspace);
-    await attachments.sweep(workspace, deletedGoals, historicalImages).catch(error => console.error('Attachment cleanup failed:', (error as Error).message));
+    const tables = store.tables();
+    await tidyDeleted(workspace, tables).catch(error => console.error('Could not tidy deleted goals:', (error as Error).message));
+    if (!tables.filesMoved()) return;
+    await attachments.sweep(workspace, deletedGoals, async () => tables.versions.images()).catch(error => console.error('Attachment cleanup failed:', (error as Error).message));
   }
 
   async function locked<T>(action: (state: WorkspaceState, before: Before) => Promise<T>): Promise<T> {
@@ -402,14 +368,9 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
       if (state.old) {
         let saved: Promise<string> | undefined;
         const backup = () => saved ??= backupDataFolder(dataDirectory);
-        const { workspace } = state;
-        await backup();
-        // Before the switch, so that every goal in the database has its folder.
-        for (const tab of workspace!.tabs) await makeGoalFolder(tab.id);
         await store.moveJson(state.old, backup);
         // Broken chats must not lock people out of their goals; opening the chats reports it.
-        await moveChats(state, backup).catch(error => console.error((error as Error).message));
-        await tidyGoalFolders(workspace!);
+        await moveFiles(state, backup).catch(error => console.error((error as Error).message));
         state = await readState();
       }
       const ids = await goalsToNumber(state);
@@ -444,7 +405,8 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
   }
 
   async function prepareVersion(workspace: Workspace, id: string, version: string): Promise<GoalNode | null> {
-    const archived = await readVersion(join(goalsDirectory, id), version);
+    const saved = store.tables().versions.read(id, version);
+    const archived = saved && await openVersion(saved);
     if (!archived || archived.id !== id) return null;
     const other = workspace.tabs.filter(tab => tab.id !== id);
     const restored = { tabs: [...other, archived] };
@@ -465,10 +427,12 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
   return {
     directory: dataDirectory,
     file,
-    goalsDirectory,
     deletedDirectory,
     attachments,
     read,
+    // Null until something is saved.
+    tables: store.existing,
+    close: store.close,
     async enableSharedIds(id: string) {
       return locked(async (state, before) => {
         const tab = state.workspace?.tabs.find(tab => tab.id === id);
@@ -480,8 +444,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     async goalHistory(id: string, version?: string) {
       return locked(async state => {
         if (!state.workspace?.tabs.some(tab => tab.id === id)) return null;
-        const folder = join(goalsDirectory, id);
-        if (!version) return { versions: await versionList(folder) };
+        if (!version) return { versions: store.tables().versions.list(id) };
         const tree = await prepareVersion(state.workspace, id, version);
         return tree ? { version, revision: state.revision, tree } : null;
       });
@@ -500,12 +463,15 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
         return saved;
       });
     },
-    // Called before every chat operation, so no move is left to start while a goal's chat lock
-    // is held (the workspace lock must come first). Does nothing once everything has moved.
-    async moveOldData(): Promise<void> {
+    // Called before every chat operation. Does nothing once everything of Goaal 1.x has moved.
+    // Returns the goals whose chats could not be read.
+    async moveOldData(): Promise<Map<string, Error>> {
       if (await store.isOld()) await read();
-      if (!await exists(join(dataDirectory, OLD_CHATS_FILE))) return;
-      await locked(state => moveChats(state, () => backupDataFolder(dataDirectory)));
+      const none = new Map<string, Error>();
+      const tables = store.existing();
+      if (tables ? tables.filesMoved() : !await exists(join(dataDirectory, OLD_CHATS_FILE))) return none;
+      let saved: Promise<string> | undefined;
+      return locked(async state => await moveFiles(state, () => saved ??= backupDataFolder(dataDirectory, [GOALS_FOLDER, DELETED_FOLDER, OLD_CHATS_FILE])));
     },
     async compareAndSwap(revision: number, workspace: Workspace, changes?: WorkspaceChanges | null): Promise<CompareAndSwapResult> {
       return locked(async (current, before): Promise<CompareAndSwapResult> => {

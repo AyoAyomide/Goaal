@@ -9,17 +9,17 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { openDatabase } from '../src/models/sqlite/database.ts';
-import { openGoalTables } from '../src/models/sqlite/goal-tables.ts';
+import { openTables } from '../src/models/sqlite/tables.ts';
 import type { GoalIndex, GoalTables } from '../src/models/sqlite/goal-tables.ts';
 import type { GoalNode, Tab } from '../src/shared/types.ts';
 
 const exec = promisify(execFile);
-const modulePath = fileURLToPath(new URL('../src/models/sqlite/goal-tables.ts', import.meta.url));
+const modulePath = fileURLToPath(new URL('../src/models/sqlite/tables.ts', import.meta.url));
 
 async function setup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-sqlite-'));
   const path = join(directory, 'goaal.db');
-  const tables = openGoalTables(path);
+  const tables = openTables(path);
   t.after(async () => { tables.close(); await rm(directory, { recursive: true, force: true }); });
   return { path, tables };
 }
@@ -60,7 +60,7 @@ test('a goal comes back exactly as it was saved', async t => {
   assert.equal(JSON.stringify(tables.read().tabs), JSON.stringify(tabs), 'also the order of the fields');
   assert.deepEqual(tables.read().deleted, { old: 1 });
   // Another process sees the same.
-  const other = openGoalTables(path);
+  const other = openTables(path);
   t.after(() => other.close());
   assert.deepEqual(other.read(), tables.read());
   if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600);
@@ -124,7 +124,7 @@ test('a save that fails or comes too late changes nothing', async t => {
 test('a save can not reuse a revision, so an old copy never replaces a newer edit', async t => {
   const { path, tables } = await setup(t);
   save(tables, [goal('one', [task('a')])]);
-  const other = openGoalTables(path);
+  const other = openTables(path);
   t.after(() => other.close());
   const old = other.read();
   assert.throws(() => tables.save(1, tables.read(), [goal('one', [task('edited')])]), /higher revision/);
@@ -139,7 +139,7 @@ test('goals saved by a newer Goaal are refused, and left alone', async t => {
   const database = openDatabase(path);
   t.after(() => database.close());
   database.exec('PRAGMA user_version = 99');
-  assert.throws(() => openGoalTables(path), /newer Goaal/);
+  assert.throws(() => openTables(path), /newer Goaal/);
   assert.equal(database.all('PRAGMA user_version')[0].user_version, 99);
 });
 
@@ -148,9 +148,9 @@ test('several processes can open a new file and save at once without losing anyt
   t.after(() => rm(directory, { recursive: true, force: true }));
   const path = join(directory, 'goaal.db');
   const script = `
-    import { openGoalTables } from ${JSON.stringify(new URL(`file://${modulePath}`).href)};
+    import { openTables } from ${JSON.stringify(new URL(`file://${modulePath}`).href)};
     const [path, name] = process.argv.slice(-2);
-    const tables = openGoalTables(path);
+    const tables = openTables(path);
     for (let saved = 0; saved < 20;) {
       const { revision, orderChanged, goals, deleted, tabs } = tables.read();
       const next = revision + 1;
@@ -162,7 +162,7 @@ test('several processes can open a new file and save at once without losing anyt
   const runs = await Promise.all(['a', 'b', 'c', 'd'].map(name => exec(process.execPath, ['--input-type=module', '-e', script, path, name])));
   // No warnings either: they would show up on every CLI command.
   assert.deepEqual(runs.map(run => run.stderr), ['', '', '', '']);
-  const tables = openGoalTables(path);
+  const tables = openTables(path);
   t.after(() => tables.close());
   assert.equal(tables.read().revision, 80);
   assert.equal(new Set(tables.read().tabs.map(tab => tab.id)).size, 80);

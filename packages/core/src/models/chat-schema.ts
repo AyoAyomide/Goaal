@@ -33,21 +33,21 @@ const threadFields = {
   checkpoint: z.object({ ...checkpointFields, throughMessageId: identifier.nullable(), updatedAt: timestamp }).strict(),
 };
 
-// goals/<goal-id>/task-status.json: the work on each task: who does it, and how far it is. If the
-// task also has a chat, its messages are in messages.jsonl next to it. `revision` counts changes to one task's state, not its messages.
-export const TASK_STATUS_FORMAT = 'goaal-task-status';
-const taskStatusSchema = z.object({
+// The work on one task: who does it, and how far it is. `revision` counts changes to its state, not
+// its messages.
+export const taskStatusSchema = z.object({
   ...threadFields,
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  // When the status last changed on this computer. Missing in records from before Goaal 1.5.
+  // When the status last changed on this computer. Missing when it never did.
   statusAt: timestamp.optional(),
   // Agents that may post: everyone who joined or claimed this chat.
   agents: z.array(z.object({ id: identifier, joinedAt: timestamp }).strict()),
 }).strict();
+// goals/<goal-id>/task-status.json of Goaal 1.x.
 export const statusFileSchema = z.object({
-  format: z.literal(TASK_STATUS_FORMAT), version: z.literal(1), goalId: identifier, tasks: z.array(taskStatusSchema),
+  format: z.literal('goaal-task-status'), version: z.literal(1), goalId: identifier, tasks: z.array(taskStatusSchema),
 }).strict();
-// One line of goals/<goal-id>/messages.jsonl.
+// One line of goals/<goal-id>/messages.jsonl of Goaal 1.x.
 export const messageLineSchema = messageSchema.extend({ taskId: identifier }).strict();
 
 // chats.json, which held every goal's chats up to Goaal 1.0. Only read to move it over.
@@ -60,7 +60,7 @@ export type TaskStatus = z.infer<typeof taskStatusSchema>;
 export type StatusFile = z.infer<typeof statusFileSchema>;
 export type MessageLine = z.infer<typeof messageLineSchema>;
 export type ChatMessage = z.infer<typeof messageSchema>;
-// One task's chat, put together from both files.
+// The work on one task, and its chat if it has one.
 export type ChatThread = TaskStatus & { goalId: string; updatedAt: string; messages: ChatMessage[] };
 export type ChatStatus = z.infer<typeof statusSchema>;
 export type ChatContext = z.infer<typeof contextSchema>;
@@ -72,7 +72,7 @@ export const hasChat = (thread: Pick<ChatThread, 'request'>): boolean => thread.
 
 export const isTerminal = (status: ChatStatus): boolean => status === 'done' || status === 'cancelled';
 
-// Cross-field checks also protect against a valid-looking but inconsistent edited file.
+// What must fit together. Checked before every save, and for the files of Goaal 1.x.
 export function validateThreads(threads: (ChatThread | OldThread)[]): void {
   const ids = new Set<string>();
   const tasks = new Set<string>();

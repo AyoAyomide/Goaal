@@ -1,18 +1,13 @@
-// goals/<goal-id>/team.json: who can do what, and who is on call, for one goal's chats.
-// It sits next to task-status.json and messages.jsonl, and is written under the same goal lock.
-// It is a separate file so that older Goaal versions, which read the chat files strictly, still work.
+// Who can do what, and who is on call, for one goal's chats. Saved with the chats of the goal (see
+// sqlite/chat-tables.ts), in the format of the team.json file of Goaal 1.x.
 //   agents   skills of agents that joined or claimed a chat (labels the agent gave itself)
 //   tasks    which skills a task's next step needs, and which agent should take it
 //   onCall   agents that check this goal on a schedule while the user is away
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { z } from 'zod';
-import { errorCode, writeAtomic } from './files.ts';
 import { identifier, isTerminal, timestamp } from './chat-schema.ts';
 import type { ChatThread } from './chat-schema.ts';
 import { AGENT_NAME_PATTERN, parseAgentId, PROVIDER_PATTERN } from '../shared/agent-identity.ts';
 
-export const TEAM_FILE = 'team.json';
 export const TEAM_FORMAT = 'goaal-team';
 
 // Standard skill names. Tasks can only need these; agents can also list free tags.
@@ -59,7 +54,7 @@ const onCallSchema = z.object({
 }).strict();
 export const teamFileSchema = z.object({
   format: z.literal(TEAM_FORMAT), version: z.literal(1), goalId: identifier,
-  // Counts writes of this file, so the web app knows when to refresh.
+  // Counts changes, so the web app knows when to refresh.
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   agents: z.array(profileSchema).max(MAX_PROFILES),
   tasks: z.array(taskSchema).max(MAX_TASKS),
@@ -73,30 +68,10 @@ export type TaskNeeds = z.infer<typeof taskSchema>;
 
 export const emptyTeam = (goalId: string): Team => ({ format: TEAM_FORMAT, version: 1, goalId, revision: 0, agents: [], tasks: [], onCall: [] });
 
-const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
+export const parseTeam = (text: string): Team => teamFileSchema.parse(JSON.parse(text));
 
-export async function readTeam(folder: string, goalId: string): Promise<Team> {
-  const path = join(folder, TEAM_FILE);
-  let text: string;
-  try { text = await readFile(path, 'utf8'); }
-  catch (error) { if (errorCode(error) === 'ENOENT') return emptyTeam(goalId); throw error; }
-  try { return teamFileSchema.parse(JSON.parse(text)); }
-  catch (error) { throw new Error(`Could not read ${path}: ${errorMessage(error)}. The file was not changed.`); }
-}
-
-// For readers: a team file that can't be read is treated as empty, so one bad file never
-// blocks a goal's chats. `error` says why, so writers can refuse to replace the file.
-export async function readTeamOrEmpty(folder: string, goalId: string): Promise<{ team: Team; error: Error | null }> {
-  try { return { team: await readTeam(folder, goalId), error: null }; }
-  catch (error) { return { team: emptyTeam(goalId), error: error instanceof Error ? error : new Error(String(error)) }; }
-}
-
-// The file's text without its revision, to see whether anything changed.
+// The team as text, without its revision, to see whether anything changed.
 export const teamContent = (team: Team): string => JSON.stringify({ ...team, revision: 0 });
-
-export async function writeTeam(folder: string, team: Team): Promise<void> {
-  await writeAtomic(join(folder, TEAM_FILE), JSON.stringify(teamFileSchema.parse(team), null, 2) + '\n');
-}
 
 // Splits what an agent says it can do into standard skills (used for matching) and free tags.
 export function splitSkills(values: string[]): { skills: Skill[]; tags: string[] } {

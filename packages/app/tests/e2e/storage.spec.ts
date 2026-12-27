@@ -1,14 +1,14 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';
-import { openGoalTables } from '../../../core/src/models/sqlite/goal-tables.ts';
+import { openTables } from '../../../core/src/models/sqlite/tables.ts';
 import { mergeWorkspace } from '../../../core/src/shared/merge.ts';
 import type { Workspace } from '../../../core/src/shared/types.ts';
 import { TEST_DATA } from './test-data.ts';
 
 // Reads the database itself, not through the app.
 function readDisk() {
-  const tables = openGoalTables(join(TEST_DATA, 'goaal.db'));
+  const tables = openTables(join(TEST_DATA, 'goaal.db'));
   try {
     const { revision, tabs } = tables.read();
     return { revision, workspace: { tabs } };

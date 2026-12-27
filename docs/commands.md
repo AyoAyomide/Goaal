@@ -101,8 +101,8 @@ See [sharing.md](sharing.md).
 
 ## Your data
 
-- Goals live in `~/.goaal/`: goals and tasks in the database `goaal.db`, chats and earlier versions in one
-  folder per goal, and images in `attachments/`. A backup goes to `backups/` before anything is deleted.
+- Goals live in `~/.goaal/`: goals, tasks, chats and earlier versions in the database `goaal.db`, and
+  images in `attachments/`. A deleted goal is kept in `deleted/`; remove its folder to remove its chats too. A backup goes to `backups/` before anything is deleted.
   To restore one, stop Goaal and copy it over `workspace.json`.
 - To copy the folder by hand, stop Goaal first, so that `goaal.db` is complete.
 - Use `--data-dir <folder>` or `GOAAL_DATA_DIR` for another folder.

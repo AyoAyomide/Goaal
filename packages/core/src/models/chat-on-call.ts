@@ -48,7 +48,7 @@ function tasks(workspace: Workspace | null): Map<string, GoalNode> {
   return found;
 }
 
-async function resolveGoal(repository: ChatRepository, value: string): Promise<string> {
+export async function resolveGoal(repository: ChatRepository, value: string): Promise<string> {
   const { workspace } = await repository.workspace.read();
   const goals = workspace ?? { tabs: [] };
   const goalId = withTaskHint(() => resolveTabId(goals, value));

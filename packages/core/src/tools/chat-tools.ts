@@ -14,7 +14,7 @@ import { addAgent, append, changeWork, claimStatus, CLAIM_SECONDS, findTask, fin
 import type { ToolNames, WorkAction, WorkResult } from '../models/task-work.ts';
 import { mentions, missingSkills, needsInput, ON_CALL_LIMITS, rememberSkills, setTaskNeeds, skillsInput, splitSkills, taskNeeds } from '../models/chat-team.ts';
 import type { Team } from '../models/chat-team.ts';
-import { inbox, onCall, setSkills } from '../models/chat-on-call.ts';
+import { inbox, onCall, resolveGoal, setSkills } from '../models/chat-on-call.ts';
 import { memberOf, startedByMember, statusView } from '../models/chat-shared.ts';
 import type { SharedChats } from '../models/chat-shared.ts';
 
@@ -42,6 +42,10 @@ export const CHAT_TOOLS = {
     ...reference, agentId: agentId.optional(),
     limit: z.number().int().min(1).max(100).optional().describe('Messages per page, default 20. Each page is in conversation order.'),
     beforeMessageId: identifier.optional().describe('Use nextBeforeMessageId from the previous page to read older messages.'),
+  }, true),
+  goaal_chat_search: definition('Find messages with all of the given words, newest first, in one goal or in all of them. Use it to find an earlier decision or answer before you ask again.', {
+    query: text.max(256), goalId: identifier.optional().describe('Search one goal only: its ID or short ID.'),
+    limit: z.number().int().min(1).max(50).default(10),
   }, true),
   goaal_chat_create_thread: definition('Create the chat for an existing task, from a request the user made. A task has at most one chat.', {
     ...reference, ...optionalRevision, userId: identifier, request: text, acceptanceCriteria: z.array(text).min(1),
@@ -273,11 +277,25 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
       messageCount: thread.messages.length, updatedAt: thread.updatedAt, ...(thread.fromMembers ? { shared: thread.fromMembers } : {}),
     })) };
   }
+  if (name === 'goaal_chat_search') {
+    const goalId = args.goalId && await resolveGoal(repository, args.goalId);
+    const found = await repository.search(args.query!, args.limit!, goalId || undefined);
+    // Long posts are cut around the first word, so that a page of results stays short.
+    const [word] = args.query!.toLowerCase().split(/\s+/);
+    const cut = (body: string): string => {
+      if (body.length <= 400) return body;
+      const start = Math.max(0, body.toLowerCase().indexOf(word) - 150);
+      return `${start ? '…' : ''}${body.slice(start, start + 400)}${start + 400 < body.length ? '…' : ''}`;
+    };
+    return { messages: found.map(({ goalId: inGoal, taskId, title, message }) => ({
+      messageId: message.id, goalId: inGoal, taskId, title, author: message.author, type: message.type, createdAt: message.createdAt, body: cut(message.body),
+    })) };
+  }
   if (name === 'goaal_chat_get_thread') {
     const place = await repository.find(args.taskId!);
     const thread = await repository.readThread(place);
     if (!hasChat(thread)) throw new Error('This task has no chat yet. Read its progress with get_task_work, or start a chat with goaal_chat_create_thread.');
-    return view(repository, thread, await repository.readPlaceTeam(place), await repository.readPlaceShared(place), args);
+    return view(repository, thread, await repository.readGoalTeam(place.goalId), await repository.readGoalShared(place.goalId), args);
   }
   if (name === 'goaal_chat_inbox') return inbox(repository, args);
   if (name === 'goaal_chat_on_call') return onCall(repository, args);
@@ -315,7 +333,7 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
   }
 
   const place = await repository.find(args.taskId!);
-  if (place.deleted) throw new Error('This goal was deleted. Its chats are kept in the deleted folder but can no longer be changed.');
+  if (place.deleted) throw new Error('This goal was deleted. Its chats are kept but can no longer be changed.');
   let changed: WorkResult | undefined;
   const result = await repository.change(place.goalId, async (threads, _earlier, team, shared): Promise<Record<string, unknown>> => {
     const thread = threads.find(item => item.taskId === place.taskId);

@@ -1,5 +1,5 @@
-// One folder per goal: several agents chatting at once, deleted goals, interrupted writes, and
-// the one-time move of data saved by Goaal 1.0.
+// Chats in the database: several agents chatting at once, deleted goals, and the one-time move of
+// data saved by Goaal 1.x.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,10 +10,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { chatRows, readJson, sql, writeOldChats, writeOldGoals } from './old-goals.ts';
 import { createChatRepository } from '../src/models/chat-repository.ts';
 import { callChatTool } from '../src/tools/chat-tools.ts';
 import { callGoalTool } from '../src/tools/goal-tools.ts';
-import { openGoalTables } from '../src/models/sqlite/goal-tables.ts';
+import { openTables } from '../src/models/sqlite/tables.ts';
 import { createWorkspaceRepository } from '../src/models/workspace-repository.ts';
 import { attachmentFormat, storedImage } from '../src/shared/attachments.ts';
 import type { ChatMessage, ChatThread } from '../src/models/chat-schema.ts';
@@ -38,17 +39,17 @@ async function fixture(t: TestContext) {
   const goal = async (title: string) => await callGoalTool(repository.workspace, 'create_goal', { title }) as { tabId: string; rootId: string };
   const chat = (taskId: string) => call('create_thread', { taskId, userId: 'sam', request: 'Work together.', acceptanceCriteria: ['Done'] });
   const join_ = (taskId: string, agentName: string, providerHandle = 'claude') => call('join', { taskId, providerHandle, agentName });
-  const goalFolder = (id: string) => join(repository.workspace.goalsDirectory, id);
-  return { directory, repository, call, cli, goal, chat, join: join_, goalFolder };
+  return { directory, repository, call, cli, goal, chat, join: join_ };
 }
 
 test('agents in separate processes post to one chat at once without losing or repeating a message', async t => {
   const f = await fixture(t);
-  const { tabId, rootId } = await f.goal('Busy');
+  const { rootId } = await f.goal('Busy');
   await f.chat(rootId);
   const agents = await Promise.all(['max', 'leo', 'ada', 'kim', 'zoe', 'sol'].map(name => f.join(rootId, name)));
   assert.equal(new Set(agents.map(agent => agent.agentId)).size, 6);
-  const status = await readFile(join(f.goalFolder(tabId), 'task-status.json'), 'utf8');
+  const work = () => sql(f.directory, 'SELECT * FROM work');
+  const before = work();
 
   // Each agent is its own process per message, as with real agents.
   await Promise.all(agents.map(async ({ agentId }) => {
@@ -66,8 +67,7 @@ test('agents in separate processes post to one chat at once without losing or re
     // Each agent's own messages keep their order.
     assert.deepEqual(thread.messages.filter(message => message.body.startsWith(`${agentId} says`)).map(message => message.body.at(-1)), ['0', '1', '2', '3', '4']);
   }
-  assert.equal(await readFile(join(f.goalFolder(tabId), 'task-status.json'), 'utf8'), status, 'posting never rewrites the task status');
-  assert.deepEqual((await readdir(f.goalFolder(tabId))).sort(), ['messages.jsonl', 'task-status.json']);
+  assert.deepEqual(work(), before, 'posting never rewrites the work on the task');
 });
 
 test('talking does not get in the way of the agent that owns the task, and a goal never waits for another', async t => {
@@ -113,29 +113,16 @@ test('an agent that joined first keeps its ID when it claims, and cannot claim a
   assert.equal(claimed.thread.agents.length, 1);
 });
 
-test('a message cut off by a crash is dropped, and earlier ones are kept', async t => {
-  const f = await fixture(t);
-  const { rootId, tabId } = await f.goal('Crash');
-  await f.chat(rootId);
-  const path = join(f.goalFolder(tabId), 'messages.jsonl');
-  const complete = await readFile(path, 'utf8');
-  await appendFile(path, '{"taskId":"' + rootId + '","id":"msg_cut');
-  assert.equal((await f.call('get_thread', { taskId: rootId })).thread.messages.length, 1);
-  await f.call('append_message', { taskId: rootId, authorKind: 'user', authorId: 'sam', clientRequestId: 'after', body: 'Still works' });
-  const text = await readFile(path, 'utf8');
-  assert.ok(text.startsWith(complete) && !text.includes('msg_cut'));
-  assert.equal(text.trim().split('\n').length, 2);
-});
-
-test('a deleted goal keeps its chat in deleted/, and gets it back if the goal returns', async t => {
+test('a deleted goal keeps its chat, gets it back if the goal returns, and loses it with its folder', async t => {
   const f = await fixture(t);
   const { rootId, tabId } = await f.goal('Going away');
   await f.goal('Staying');
   await f.chat(rootId);
+  await callGoalTool(f.repository.workspace, 'rename_goal', { tabId, title: 'Going away soon' });
   const before = (await f.repository.workspace.read()).workspace!;
+  const file = join(f.directory, 'deleted', tabId, 'goal.json');
   await callGoalTool(f.repository.workspace, 'close_goal', { tabId });
-  assert.ok(!existsSync(f.goalFolder(tabId)));
-  assert.deepEqual((await readdir(join(f.directory, 'deleted', tabId))).sort(), ['goal.json', 'messages.jsonl', 'task-status.json']);
+  assert.equal((await readJson<{ tree: GoalNode }>(file)).tree.title, 'Going away soon');
   const { threads } = await callChatTool(f.repository, 'goaal_chat_list_threads') as { threads: { deleted?: boolean; messageCount: number }[] };
   assert.deepEqual(threads.map(thread => [thread.deleted, thread.messageCount]), [[true, 1]]);
   assert.equal((await f.call('get_thread', { taskId: rootId })).thread.messages.length, 1);
@@ -143,8 +130,51 @@ test('a deleted goal keeps its chat in deleted/, and gets it back if the goal re
 
   await f.repository.workspace.update(workspace => { workspace.tabs = before.tabs; });
   assert.equal((await f.repository.readGoal(tabId))[0].messages.length, 1);
+  assert.equal((await f.repository.workspace.goalHistory(tabId))!.versions!.length, 1);
   assert.ok(!existsSync(join(f.directory, 'deleted', tabId)));
-  assert.ok(!existsSync(join(f.goalFolder(tabId), 'goal.json')), 'the database has it again');
+
+  // Removing the folder is how someone removes the goal for good.
+  await callGoalTool(f.repository.workspace, 'close_goal', { tabId });
+  await rm(join(f.directory, 'deleted', tabId), { recursive: true });
+  await f.repository.workspace.update(() => {});
+  for (const table of ['work', 'messages', 'goal_chats', 'versions']) assert.deepEqual(sql(f.directory, `SELECT * FROM ${table}`), [], table);
+});
+
+test('chats from Goaal 1.4 move over with claims, skills, members and deleted goals, and nothing is missing', async t => {
+  const f = await fixture(t);
+  const [kept, gone] = [await f.goal('Kept'), await f.goal('Gone')];
+  for (const { rootId } of [kept, gone]) await f.chat(rootId);
+  await f.call('claim_task', { taskId: kept.rootId, expectedRevision: 1, providerHandle: 'claude', agentName: 'max', skills: ['code'] });
+  await f.call('on_call', { action: 'start', goalId: kept.tabId, providerHandle: 'codex', agentName: 'neon', skills: ['vision'] });
+  await callGoalTool(f.repository.workspace, 'close_goal', { tabId: gone.tabId });
+  const read = async (repository = f.repository) => ({ all: await repository.readAll(), team: await repository.readGoalTeam(kept.tabId) });
+  const before = await read();
+  const { tabs } = (await f.repository.workspace.read()).workspace!;
+  const shared = { format: 'goaal-shared-chats', version: 1, goalId: kept.tabId, revision: 3, members: [{ id: 'ben', name: 'Ben' }], tasks: [] };
+
+  // The same data as files, as Goaal 1.4 had it.
+  const directory = await folder(t);
+  await writeOldGoals(directory, tabs);
+  const place = join(directory, 'goals', kept.tabId);
+  await writeOldChats(place, kept.tabId, before.all.filter(thread => thread.goalId === kept.tabId));
+  await writeFile(join(place, 'team.json'), JSON.stringify(before.team));
+  await writeFile(join(place, 'shared-chats.json'), JSON.stringify(shared));
+  // A message that was cut off by a crash.
+  await appendFile(join(place, 'messages.jsonl'), '{"taskId":"' + kept.rootId + '","id":"msg_cut');
+  await writeOldChats(join(directory, 'deleted', gone.tabId), gone.tabId, before.all.filter(thread => thread.goalId === gone.tabId));
+  await cp(join(f.directory, 'deleted', gone.tabId, 'goal.json'), join(directory, 'deleted', gone.tabId, 'goal.json'));
+
+  const moved = createChatRepository(directory);
+  const after = await read(moved);
+  assert.deepEqual(after.all.map(({ team: _team, shared: _shared, ...thread }) => thread), before.all.map(({ team: _team, shared: _shared, ...thread }) => thread));
+  const { revision: _revision, ...team } = after.team;
+  assert.deepEqual(team, (({ revision: _old, ...rest }) => rest)(before.team));
+  assert.deepEqual((await moved.readGoalShared(kept.tabId)).members, shared.members);
+  assert.ok(!existsSync(join(directory, 'goals')));
+  assert.deepEqual(await readdir(join(directory, 'deleted', gone.tabId)), ['goal.json']);
+  const saved = chatRows(directory);
+  await read(createChatRepository(directory));
+  assert.equal(chatRows(directory), saved, 'moved once');
 });
 
 // Data as Goaal 1.0 saved it: two goals, and chats for one of them and for a goal since deleted.
@@ -189,11 +219,11 @@ async function checkMoved(directory: string, { goals, chats }: Awaited<ReturnTyp
   checkGoals(after.workspace.workspace!.tabs, goals);
   assert.deepEqual(after.chats.map(chat => chat.messages), chats.threads.map(chat => chat.messages));
   assert.deepEqual(after.chats.map(chat => [chat.goalId, chat.deleted, chat.updatedAt]), [['tab_one', false, chats.threads[0].updatedAt], ['tab_gone', true, chats.threads[1].updatedAt]]);
-  assert.deepEqual((await readdir(join(directory, 'goals'))).sort(), ['tab_one', 'tab_two']);
+  assert.ok(!existsSync(join(directory, 'goals')));
   assert.ok(!existsSync(join(directory, 'chats.json')));
 }
 
-test('data from Goaal 1.0 moves into the database and goal folders once, after a full backup that restores it', async t => {
+test('data from Goaal 1.0 moves into the database once, after a full backup that restores it', async t => {
   const old = await oldData(t);
   const { directory } = old;
   await createWorkspaceRepository(directory).read();
@@ -227,26 +257,23 @@ test('the move finishes when several processes start at once, or after stopping 
   await checkMoved(old.directory, old);
 
   const moved = old.directory;
-  const copyDatabase = async (directory: string) => {
+  // `keep` is what was in the database when the move stopped.
+  const copyDatabase = async (directory: string, keep: 'goals' | 'one chat') => {
     for (const end of ['', '-wal']) if (existsSync(join(moved, `goaal.db${end}`))) await cp(join(moved, `goaal.db${end}`), join(directory, `goaal.db${end}`));
+    sql(directory, 'UPDATE workspace SET files_moved = 0');
+    for (const table of ['work', 'messages', 'goal_chats']) sql(directory, `DELETE FROM ${table} WHERE goal_id <> ?`, keep === 'goals' ? '' : 'tab_one');
   };
   // Each case is a state the folder can be in if the computer stops part-way.
   const cases: Record<string, (directory: string) => Promise<unknown>> = {
     'temporary database left': directory => writeFile(join(directory, 'goaal.db.1234.tmp'), 'half a database'),
-    'an empty database written, not switched to': directory => { openGoalTables(join(directory, 'goaal.db')).close(); return Promise.resolve(); },
-    'database written, not switched to': directory => copyDatabase(directory),
+    'an empty database written, not switched to': directory => { openTables(join(directory, 'goaal.db')).close(); return Promise.resolve(); },
+    'database written, not switched to': directory => copyDatabase(directory, 'goals'),
     'switched to the database, old files left': async directory => {
-      for (const id of ['tab_one', 'tab_two']) await mkdir(join(directory, 'goals', id));
-      await copyDatabase(directory);
+      await copyDatabase(directory, 'goals');
       await cp(join(moved, 'workspace.json'), join(directory, 'workspace.json'));
     },
-    'messages written without a status': async directory => {
-      await mkdir(join(directory, 'goals', 'tab_one'));
-      await cp(join(moved, 'goals', 'tab_one', 'messages.jsonl'), join(directory, 'goals', 'tab_one', 'messages.jsonl'));
-    },
     'one chat moved, chats.json left': async directory => {
-      await copyDatabase(directory);
-      await cp(join(moved, 'goals'), join(directory, 'goals'), { recursive: true });
+      await copyDatabase(directory, 'one chat');
       await cp(join(moved, 'workspace.json'), join(directory, 'workspace.json'));
     },
   };
@@ -254,13 +281,10 @@ test('the move finishes when several processes start at once, or after stopping 
     const directory = await folder(t);
     await cp(pristine, directory, { recursive: true });
     await prepare(directory);
-    await snapshot(directory);
-    // Old goal files left behind by an interrupted move go with the next save.
-    await createWorkspaceRepository(directory).update(() => {});
     const after = await snapshot(directory);
     checkGoals(after.workspace.workspace!.tabs, old.goals, name);
     assert.deepEqual(after.chats.map(chat => chat.messages), old.chats.threads.map(chat => chat.messages), name);
-    assert.deepEqual((await readdir(join(directory, 'goals'))).sort(), ['tab_one', 'tab_two'], name);
+    assert.ok(!existsSync(join(directory, 'goals')), name);
   }
 });
 

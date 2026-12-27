@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { chatRows, sql } from './old-goals.ts';
+import type { SqlValue } from '../src/models/sqlite/database.ts';
 import { createChatRepository } from '../src/models/chat-repository.ts';
 import { callChatTool } from '../src/tools/chat-tools.ts';
 import { fitChats, hasMore } from '../src/models/chat-shared.ts';
@@ -331,19 +333,23 @@ test('a hostile member cannot pass as you, reach other goals or break the chats'
   await assert.rejects(ada.chat('append_message', { taskId, authorKind: 'user', authorId: 'member/x/', clientRequestId: 'a', body: 'x' }), /belong to other members/);
 });
 
-test('broken chat files are reported, and the goal still syncs', async t => {
+test('chats that can\'t be read are reported, and the goal still syncs', async t => {
   const { ada, ben, tabId, benTab, taskId } = await pair(t);
-  const file = join(ada.directory, 'goals', tabId, 'messages.jsonl');
-  const good = await readFile(file, 'utf8');
-  await writeFile(file, 'broken\n');
+  const [{ checkpoint: good }] = sql(ada.directory, 'SELECT checkpoint FROM work WHERE goal_id = ?', tabId);
+  const setCheckpoint = (value: SqlValue) => {
+    sql(ada.directory, 'UPDATE work SET checkpoint = ? WHERE goal_id = ?', value, tabId);
+    sql(ada.directory, 'UPDATE goal_chats SET saves = saves + 1');
+  };
+  setCheckpoint('{broken');
+  const before = chatRows(ada.directory);
   await ada.goal('add_task', { tabId, title: 'Still syncs' });
   await ada.shares.sync();
-  assert.match((await ada.shares.status()).shares[0].error!, /messages\.jsonl/);
+  assert.match((await ada.shares.status()).shares[0].error!, /Could not read the work on/);
   await ben.sync();
   const tab = (await ben.chats.workspace.read()).workspace!.tabs.find(item => item.id === benTab)!;
   assert.ok(tab.tree.children!.some(node => node.title === 'Still syncs'));
-  assert.equal(await readFile(file, 'utf8'), 'broken\n', 'the file is left as it is');
-  await writeFile(file, good);
+  assert.equal(chatRows(ada.directory), before, 'nothing was changed');
+  setCheckpoint(good);
   await ada.say(taskId, 'Fixed');
   await ada.sync();
   await ben.sync();
@@ -415,26 +421,28 @@ test('chats stay off after a member edits the goal and another member comes back
 
 test('chats open again when their first save was interrupted', async t => {
   const { ada, ben, benTab, taskId } = await pair(t);
-  const folder = join(ben.directory, 'goals', benTab);
-  await rm(join(folder, 'task-status.json'));
+  sql(ben.directory, 'DELETE FROM work WHERE goal_id = ?', benTab);
   await ada.say(taskId, 'Next');
   await ada.sync();
   await ben.sync();
   assert.deepEqual(await ben.bodies(taskId), ['Please write the plan.', 'Next']);
-  assert.equal((await readFile(join(folder, 'messages.jsonl'), 'utf8')).trim().split('\n').length, 2);
+  assert.deepEqual(sql(ben.directory, 'SELECT count(*) AS count FROM messages'), [{ count: 2 }]);
 });
 
-test('a goal edit keeps the relay\'s chats while local chat files are damaged', async t => {
+test('a goal edit keeps the relay\'s chats while local chats are damaged', async t => {
   const { ada, tabId, taskId, code } = await pair(t);
-  const file = join(ada.directory, 'goals', tabId, 'messages.jsonl');
-  const good = await readFile(file, 'utf8');
-  await writeFile(file, 'broken\n');
+  const [{ checkpoint: good }] = sql(ada.directory, 'SELECT checkpoint FROM work WHERE goal_id = ?', tabId);
+  const setCheckpoint = (value: SqlValue) => {
+    sql(ada.directory, 'UPDATE work SET checkpoint = ? WHERE goal_id = ?', value, tabId);
+    sql(ada.directory, 'UPDATE goal_chats SET saves = saves + 1');
+  };
+  setCheckpoint('{broken');
   await ada.goal('add_task', { tabId, title: 'Edit' });
   await ada.shares.sync();
   const early = await computer(t, 'Cleo');
   await early.shares.join(code);
   assert.deepEqual(await early.bodies(taskId), ['Please write the plan.']);
-  await writeFile(file, good);
+  setCheckpoint(good);
   await ada.sync();
   const late = await computer(t, 'Dan');
   await late.shares.join(code);
@@ -461,13 +469,13 @@ test('a post that reads like a status change does not change the status', async 
   assert.equal(seen.claimable, true);
 });
 
-for (const [how, damage] of [['damaged', (file: string) => writeFile(file, '{bad')], ['missing', (file: string) => rm(file)]] as const) {
-  test(`a cancelled task stays cancelled when shared-chats.json is ${how}`, async t => {
+for (const [how, value] of [['damaged', '{bad'], ['missing', null]] as const) {
+  test(`a cancelled task stays cancelled when what members sent is ${how}`, async t => {
     const { ada, ben, benTab, taskId, code } = await pair(t);
     await ada.chat('cancel_task', { taskId, expectedRevision: 1, userId: 'ada', reason: 'Stop' });
     await ada.sync();
     await ben.sync();
-    await damage(join(ben.directory, 'goals', benTab, 'shared-chats.json'));
+    sql(ben.directory, 'UPDATE goal_chats SET shared = ? WHERE goal_id = ?', value, benTab);
     // A change here before the next sync must not hide the damage.
     await ben.say(taskId, 'Hello');
     await ben.sync();
@@ -477,9 +485,8 @@ for (const [how, damage] of [['damaged', (file: string) => writeFile(file, '{bad
     const cleo = await computer(t, 'Cleo');
     await cleo.shares.join(code);
     assert.equal((await cleo.chat('get_thread', { taskId })).shared!.status, 'cancelled');
-    const file = join(ben.directory, 'goals', benTab, 'shared-chats.json');
-    const saved = await readFile(file, 'utf8');
+    const saved = chatRows(ben.directory);
     await ben.sync();
-    assert.equal(await readFile(file, 'utf8'), saved, 'rebuilt once');
+    assert.equal(chatRows(ben.directory), saved, 'rebuilt once');
   });
 }

@@ -1,6 +1,7 @@
 // Types shared by the routes, their middleware and services.
 import type { createChatRepository } from '../models/chat-repository.ts';
 import type { WorkspaceRepository } from '../models/workspace-repository.ts';
+import type { HistoryPage } from '../models/chat-history.ts';
 import type { createShares } from '../local/share-sync.ts';
 import type { SettingsStore } from '../local/settings.ts';
 
@@ -28,6 +29,7 @@ export interface Caller {
 export interface Locals {
   goalId: string;
   version: string | undefined;
+  historyPage: HistoryPage;
   taskId: string;
   tabId: string;
   bytes: Uint8Array<ArrayBuffer>;

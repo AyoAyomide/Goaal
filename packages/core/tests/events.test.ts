@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rename, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,7 +74,7 @@ async function listen(t: TestContext, url: string, cursor?: string) {
   };
 }
 
-test('ticks reach multiple listeners for CLI saves, direct chat writes, replacement, and deletion', async t => {
+test('ticks reach multiple listeners for CLI saves, chat writes, claims, and deletion', async t => {
   const state = await fixture(t);
   const a = await listen(t, state.url);
   const b = await listen(t, state.url);
@@ -89,8 +89,7 @@ test('ticks reach multiple listeners for CLI saves, direct chat writes, replacem
 
   await exec(process.execPath, [cli, '--data-dir', state.directory, 'chat', 'create', goal.rootId,
     '--request', 'Verify chat events.', '--accept', 'A tick is emitted.']);
-  // The chat files sit in the goal's folder, and their ticks name the goal.
-  const status = join(state.directory, 'goals', goal.tabId, 'task-status.json');
+  // Ticks about chats name the goal.
   const created = await a.next('tick', 'task-status.json');
   assert.deepEqual([created.change, created.goalId], ['created', goal.tabId]);
   await exec(process.execPath, [cli, '--data-dir', state.directory, 'chat', 'send', goal.rootId, '--text', 'Hello']);
@@ -98,10 +97,10 @@ test('ticks reach multiple listeners for CLI saves, direct chat writes, replacem
   let said = await a.next('tick', 'messages.jsonl');
   if (said.change === 'created') said = await a.next('tick', 'messages.jsonl');
   assert.deepEqual([said.change, said.goalId], ['updated', goal.tabId]);
-  await writeFile(`${status}.tmp`, '{}');
-  await rename(`${status}.tmp`, status);
+  await exec(process.execPath, [cli, '--data-dir', state.directory, 'task', 'start', goal.rootId, '--provider', 'claude', '--name', 'max']);
   assert.equal((await a.next('tick', 'task-status.json')).change, 'updated');
-  await rm(status);
+  await exec(process.execPath, [cli, '--data-dir', state.directory, 'goal', 'create', 'Another goal']);
+  await exec(process.execPath, [cli, '--data-dir', state.directory, 'goal', 'close', goal.tabId]);
   assert.equal((await a.next('tick', 'task-status.json')).change, 'deleted');
 
   assert.equal((await fetch(`${state.url}/api/events`, { method: 'POST' })).status, 405);

@@ -58,7 +58,7 @@ test('a goal gets only its own chats, newest first, without lease IDs or local p
   assert.deepEqual(history.threads.map(thread => thread.taskId), [newer, older]);
   assert.equal(history.threads[0].status, 'in_progress');
   assert.deepEqual(Object.keys(history.threads[0]).sort(), ['agents', 'id', 'messages', 'missingSkills', 'needs', 'status', 'taskId', 'title', 'updatedAt']);
-  assert.deepEqual(Object.keys(history.threads[0].messages[0]).sort(), ['author', 'body', 'createdAt', 'id', 'replyTo', 'type']);
+  assert.deepEqual(Object.keys(history.threads[0].messages[0]).sort(), ['author', 'body', 'createdAt', 'id', 'replies', 'replyTo', 'type']);
   assert.equal(history.threads[0].messages[0].body, 'Please do Newer task');
   assert.equal(history.threads[0].messages[0].replyTo, null);
   assert.ok(!JSON.stringify(history).includes(f.directory));

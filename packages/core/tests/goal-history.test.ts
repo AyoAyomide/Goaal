@@ -1,9 +1,11 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { writeOldGoals } from './old-goals.ts';
+import { sql, writeOldGoals } from './old-goals.ts';
 import { createWorkspaceRepository, MAX_BYTES } from '../src/models/workspace-repository.ts';
 import { KEPT_VERSIONS } from '../src/models/goal-history.ts';
 import { goalChanges } from '../../app/src/app/goal-history.ts';
@@ -70,7 +72,7 @@ test('only the newest 100 saves remain, other goals do not get duplicate version
   assert.equal(entries.length, KEPT_VERSIONS);
   assert.equal(entries[0].title, 'Edit 100');
   assert.equal(entries.at(-1)!.title, 'Edit 1');
-  assert.equal((await readdir(join(repository.goalsDirectory, 'tab_one', 'versions'))).length, KEPT_VERSIONS + 1);
+  assert.deepEqual(sql(repository.directory, 'SELECT count(*) AS count FROM versions'), [{ count: KEPT_VERSIONS }], 'older ones are gone');
   assert.deepEqual((await repository.goalHistory('tab_two'))!.versions, []);
 });
 
@@ -88,23 +90,34 @@ test('the preview distinguishes moves, edits, deleted branches and inserted sibl
   assert.deepEqual(changes[0].details.map(c => c.label), ['Notes', 'Deadline']);
 });
 
-test('a damaged history index does not stop saves, and the versions come back', async t => {
-  const repository = await setup(t);
-  await repository.update(ws => { ws.tabs[0].tree.title = 'Second'; });
-  const index = join(repository.goalsDirectory, 'tab_one', 'versions', 'index.json');
-  for (const damaged of ['[{"id":"cut', '[null]', '{}']) {
-    await writeFile(index, damaged);
-    assert.ok((await repository.goalHistory('tab_one'))!.versions!.some(version => version.title === 'First'));
+test('versions from Goaal 1.x move over, also with a damaged list or a damaged version', async t => {
+  for (const damage of ['none', 'list', 'version']) {
+    const directory = await mkdtemp(join(tmpdir(), 'goaal-versions-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const goal = (title: string) => ({ id: 'tab_one', tree: { id: 'node_a', title, children: [{ id: 'node_x', title: 'Task' }] } });
+    await writeOldGoals(directory, [goal('Now')]);
+    const folder = join(directory, 'goals', 'tab_one', 'versions');
+    await mkdir(folder);
+    const titles = ['First', 'Second', 'Third'];
+    for (const [index, title] of titles.entries()) {
+      const file = join(folder, `version_${index}.json.gz`);
+      await writeFile(file, gzipSync(JSON.stringify(goal(title))));
+      await utimes(file, new Date(2026, 0, index + 1), new Date(2026, 0, index + 1));
+    }
+    const list = titles.map((title, index) => ({ id: `version_${index}`, title, savedAt: '2026-01-01T00:00:00.000Z', tasks: 1, images: [] })).reverse();
+    await writeFile(join(folder, 'index.json'), damage === 'list' ? '[{"id":"cut' : JSON.stringify(list));
+    if (damage === 'version') await writeFile(join(folder, 'version_1.json.gz'), 'broken');
+    const errors = t.mock.method(console, 'error', () => {});
+    const repository = createWorkspaceRepository(directory);
+    const { versions } = (await repository.goalHistory('tab_one'))!;
+    assert.deepEqual(versions!.map(version => version.title), damage === 'version' ? ['Third', 'First'] : ['Third', 'Second', 'First'], damage);
+    assert.equal(errors.mock.callCount(), damage === 'version' ? 1 : 0);
+    errors.mock.restore();
+    assert.equal((await repository.goalHistory('tab_one', 'version_0'))!.tree!.title, 'First');
+    const [backup] = (await readdir(join(directory, 'backups'))).filter(name => name.startsWith('before-'));
+    assert.equal((await readdir(join(directory, 'backups', backup, 'goals', 'tab_one', 'versions'))).length, 4, 'all files are in the backup');
+    assert.ok(!existsSync(join(directory, 'goals')));
   }
-  await repository.update(ws => { ws.tabs[0].tree.title = 'Third'; });
-  assert.equal((await repository.read()).workspace!.tabs[0].tree.title, 'Third');
-  assert.deepEqual((await repository.goalHistory('tab_one'))!.versions!.map(version => version.title).sort(), ['First', 'Second']);
-  // Even a history folder that can't be written does not stop a save.
-  await rm(index);
-  await mkdir(index);
-  t.mock.method(console, 'error', () => {});
-  await repository.update(ws => { ws.tabs[0].tree.title = 'Fourth'; });
-  assert.equal((await repository.read()).workspace!.tabs[0].tree.title, 'Fourth');
 });
 
 test('folding a branch is saved but adds no version', async t => {

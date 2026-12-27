@@ -3,7 +3,7 @@
 // with the same rules the browser uses. shares.json holds the share IDs and keys, so it is
 // readable only by you and never included in exports.
 import { randomUUID } from 'node:crypto';
-import { open, readFile, rename, stat, unlink, mkdir } from 'node:fs/promises';
+import { open, readFile, rename, unlink, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import lockfile from 'proper-lockfile';
 import { memberProfile } from '../shared/member-profile.ts';
@@ -18,8 +18,7 @@ import type { GoalNode, Workspace } from '../shared/types.ts';
 import type { EncryptedPayload } from './share-crypto.ts';
 import { createSettings } from './settings.ts';
 import { createChatRepository } from '../models/chat-repository.ts';
-import { MESSAGES_FILE, STATUS_FILE } from '../models/chat-files.ts';
-import { fitChats, hasMore, MAX_CHAT_BYTES, mergeWire, needsRebuild, parseWire, SHARED_FILE, toWire, wireDigest } from '../models/chat-shared.ts';
+import { fitChats, hasMore, MAX_CHAT_BYTES, mergeWire, needsRebuild, parseWire, toWire, wireDigest } from '../models/chat-shared.ts';
 import type { ChatMember, WireChats } from '../models/chat-shared.ts';
 import { decryptGoal, decryptMember, deriveRoomAuth, encryptGoal, encryptName, generateKey, generateMemberId, makeCode, parseInvite, relayUrl, roomVerifier } from './share-crypto.ts';
 
@@ -315,12 +314,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
       const wire: WireChats = { shared: false, members: [], list: [] };
       return { wire, digest: wireDigest(wire, self.id) };
     }
-    const folder = chatStore.goalFolder(entry.tabId);
-    const files = await Promise.all([STATUS_FILE, MESSAGES_FILE, SHARED_FILE].map(async name => {
-      const found = await stat(join(folder, name)).catch(() => null);
-      return found && [found.mtimeMs, found.size, found.ino];
-    }));
-    const stamp = JSON.stringify([files, self, entry.chatsSince]);
+    const stamp = JSON.stringify([await chatStore.readSaves(entry.tabId), self, entry.chatsSince]);
     const cached = chatCache.get(entry.shareId);
     if (cached?.stamp === stamp) return cached;
     const threads = await chatStore.readGoal(entry.tabId);

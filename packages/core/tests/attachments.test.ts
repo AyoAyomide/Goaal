@@ -9,6 +9,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { sql } from './old-goals.ts';
 import { createWorkspaceRepository, validWorkspace } from '../src/models/workspace-repository.ts';
 import { callAttachmentTool } from '../src/tools/attachment-tools.ts';
 import { callGoalTool } from '../src/tools/goal-tools.ts';
@@ -154,7 +155,7 @@ test('older inline images move to files on the next save, and unused files are c
   assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'), 'the earlier goal version still needs its image');
   // Once the history is gone, the normal cleanup rule applies.
   const tab = (await repository.read()).workspace!.tabs.find(tab => tab.tree.children?.some(n => n.id === task.id))!;
-  await rm(join(repository.goalsDirectory, tab.id, 'versions'), { recursive: true });
+  sql(directory, 'DELETE FROM versions WHERE goal_id = ?', tab.id);
   await writeFile(record, JSON.stringify({ [image.sha256!]: old.getTime() }));
   await repository.update(() => {});
   await assert.rejects(readFile(file), { code: 'ENOENT' });
