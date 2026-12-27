@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use goaal_base::Json;
-use goaal_store::{Repository, default_data_directory};
+use goaal_server::preview::{WORKER_FLAG, resolve_directory};
+use goaal_store::Repository;
 
 use command_line::{Call, Outcome};
 
@@ -30,8 +31,8 @@ struct App {
 
 impl App {
     fn new(directory: Option<&str>) -> Result<Self, Error> {
-        let directory = directory.filter(|directory| !directory.is_empty()).map_or_else(default_data_directory, PathBuf::from);
-        Ok(Self { directory: std::path::absolute(directory)?, repository: OnceCell::new() })
+        let directory = directory.filter(|directory| !directory.is_empty()).map(Path::new);
+        Ok(Self { directory: resolve_directory(directory)?, repository: OnceCell::new() })
     }
 
     fn directory(&self) -> &Path {
@@ -56,6 +57,10 @@ impl App {
 }
 
 pub fn run() -> ExitCode {
+    // `goaal start` runs this program again with this flag. That is the background app itself.
+    if std::env::args_os().nth(1).is_some_and(|flag| flag == WORKER_FLAG) {
+        return goaal_server::run_worker(VERSION);
+    }
     let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
     match start(&args) {
         Ok(code) => code.into(),
@@ -67,10 +72,8 @@ pub fn run() -> ExitCode {
 }
 
 fn start(args: &[String]) -> Result<u8, Error> {
-    match args {
-        [flag, config] if flag == parts::WORKER_FLAG => return parts::run_worker(config).map(|()| 0),
-        [name] if name == "self-check" => return runtime()?.block_on(self_check::run()).map(|()| 0),
-        _ => {}
+    if args == ["self-check"] {
+        return runtime()?.block_on(self_check::run()).map(|()| 0);
     }
     let width = terminal_size::terminal_size().map(|(width, _)| usize::from(width.0));
     let call = match command_line::read(args, VERSION, width) {
@@ -96,6 +99,7 @@ fn run_command(app: &App, call: &Call) -> Result<u8, Error> {
     install_commands::run(app, call)?.ok_or_else(|| format!("Goaal has no command {}.", call.path).into())
 }
 
+/// For the parts that wait for the network.
 fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread().enable_all().build()
 }

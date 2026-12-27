@@ -20,55 +20,6 @@ pub fn chat_tool(_directory: &Path, name: &str, _input: &Json) -> Result<Json, E
     missing(name)
 }
 
-pub struct Started {
-    pub already_running: bool,
-    /// An older Goaal was running, and this one took its place.
-    pub updated: bool,
-    pub url: String,
-}
-
-pub fn start_preview(_directory: &Path, _port: Option<u16>) -> Result<Started, Error> {
-    missing("starting the background app")
-}
-
-pub fn stop_preview(_directory: &Path) -> Result<Json, Error> {
-    missing("stopping the background app")
-}
-
-pub fn preview_status(_directory: &Path) -> Result<Json, Error> {
-    missing("the status of the background app")
-}
-
-pub fn open_browser(_url: &str) -> Result<(), Error> {
-    missing("opening a browser")
-}
-
-/// The background app itself, started by `start_preview` with this marker.
-pub const WORKER_FLAG: &str = "__goaal-preview-worker";
-pub fn run_worker(_config: &str) -> Result<(), Error> {
-    missing("the background app")
-}
-
-pub fn settings(_directory: &Path) -> Result<Json, Error> {
-    missing("settings")
-}
-
-pub fn change_settings(_directory: &Path, _change: &Json) -> Result<Json, Error> {
-    missing("settings")
-}
-
-pub fn pairing_code(_directory: &Path) -> Result<String, Error> {
-    missing("pairing")
-}
-
-pub fn unpair_all(_directory: &Path) -> Result<usize, Error> {
-    missing("pairing")
-}
-
-pub fn listen_events(_directory: &Path, _once: bool) -> Result<(), Error> {
-    missing("events")
-}
-
 pub enum Share<'a> {
     Create {
         goal: &'a str,

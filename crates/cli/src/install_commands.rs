@@ -3,12 +3,13 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use goaal_base::Json;
+use goaal_server::preview::stop;
 
 use crate::command_line::Call;
 use crate::connect::{AGENTS, McpCommand, Status, agents_named, connect, disconnect, this_program};
 use crate::goal_commands::confirm;
 use crate::output::print;
-use crate::{App, Error, parts};
+use crate::{App, Error, runtime};
 
 /// The installer (packages/app/public/install.sh) adds this line, then a PATH line.
 const PATH_MARKER: &str = "# Added by the Goaal installer";
@@ -61,7 +62,7 @@ fn uninstall(app: &App, command: &McpCommand, is_sure: bool, delete_data: bool) 
             return Ok(print("Nothing was removed. Pass --yes to skip this question.")?);
         }
     }
-    let _ = parts::stop_preview(data);
+    let _ = runtime()?.block_on(stop(Some(data)));
     for result in disconnect(&AGENTS, Some(command))? {
         print(&result.line())?;
     }

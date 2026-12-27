@@ -585,9 +585,18 @@ dependencies = [
 name = "goaal-server"
 version = "2.0.0-dev"
 dependencies = [
- "axum",
+ "base64 0.22.1",
+ "goaal-base",
+ "goaal-rules",
+ "goaal-store",
+ "hyper",
+ "hyper-util",
  "notify",
+ "rustix",
+ "sha2",
+ "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]

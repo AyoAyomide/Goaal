@@ -1,9 +1,11 @@
 //! The commands for the background app, its settings, and pairing with the hosted web app.
 use goaal_base::{Json, Object, Text};
+use goaal_server::preview::{Started, open_in_browser, start, status, stop};
+use goaal_server::{Pairing, Settings, listen_events};
 
 use crate::command_line::Call;
 use crate::output::{print, print_json};
-use crate::{App, Error, parts};
+use crate::{App, Error, VERSION, runtime};
 
 const SETTINGS: [(&str, &str); 3] = [("open", "open"), ("hosted-url", "hostedUrl"), ("name", "name")];
 
@@ -13,36 +15,44 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
     match call.path.as_str() {
         "" | "start" => launch(app, call)?,
         "pair" => {
-            let url = parts::start_preview(directory, port(call))?.url;
-            let (code, link) = pairing_link(app, &url)?;
+            let started = start_app(app, port(call))?;
+            let (code, link) = pairing_link(app, &started)?;
             print(&format!("Pairing code: {code} (works once, for 10 minutes)"))?;
             print(&format!("Or open: {link}"))?;
-            if is_on(&call.options, "open") && parts::open_browser(&link).is_err() {
+            if is_on(&call.options, "open") && runtime()?.block_on(open_in_browser(&link)).is_err() {
                 eprintln!("Could not open a browser.");
             }
         }
         "unpair" => {
-            let count = parts::unpair_all(directory)?;
+            let count = Pairing::new(directory).revoke_all()?;
             print(&format!("Unpaired {count} browser{}.", if count == 1 { "" } else { "s" }))?;
         }
         "config get" => match call.args[0].as_str().filter(|key| !key.is_empty()) {
-            None => print_json(&parts::settings(directory)?)?,
+            None => print_json(&settings(app)?)?,
             Some(key) => {
                 let name = setting(key)?;
-                print(&parts::settings(directory)?[name].as_text().map(Text::to_lossy).unwrap_or_default())?;
+                print(&settings(app)?[name].as_text().map(Text::to_lossy).unwrap_or_default())?;
             }
         },
         "config set" => {
             let mut change = Object::new();
             change.set(setting(call.args[0].as_str().unwrap_or_default())?, &call.args[1]);
-            print_json(&parts::change_settings(directory, &Json::Object(change))?)?;
+            print_json(&Settings::new(directory).write(change, &*app.repository()?.rules()?)?)?;
         }
-        "status" => print_json(&parts::preview_status(directory)?)?,
-        "stop" => print_json(&parts::stop_preview(directory)?)?,
-        "events" => parts::listen_events(directory, is_on(&call.options, "once"))?,
+        "status" => print_json(&runtime()?.block_on(status(Some(directory)))?.to_json())?,
+        "stop" => print_json(&runtime()?.block_on(stop(Some(directory)))?.to_json())?,
+        "events" => runtime()?.block_on(listen_events(Some(directory), is_on(&call.options, "once")))?,
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+fn settings(app: &App) -> Result<Json, Error> {
+    Ok(Settings::new(app.directory()).read(&*app.repository()?.rules()?)?)
+}
+
+pub fn start_app(app: &App, port: Option<u16>) -> Result<Started, Error> {
+    Ok(runtime()?.block_on(start(Some(app.directory()), port, VERSION))?)
 }
 
 fn setting(key: &str) -> Result<&'static str, Error> {
@@ -55,7 +65,7 @@ fn is_on(options: &Object, name: &str) -> bool {
 }
 
 /// `--port` can stand before or after the command.
-pub fn port(call: &Call) -> Option<u16> {
+fn port(call: &Call) -> Option<u16> {
     call.options.get("port").or(call.global.get("port")).and_then(Json::as_integer).and_then(|port| u16::try_from(port).ok())
 }
 
@@ -64,8 +74,9 @@ fn launch(app: &App, call: &Call) -> Result<(), Error> {
     if hosted && local {
         return Err("Use either --hosted or --local.".into());
     }
-    let state = parts::start_preview(app.directory(), port(call))?;
-    print(&format!("Goaal {} at {}", if state.already_running { "is already running" } else { "is running in the background" }, state.url))?;
+    let state = start_app(app, port(call))?;
+    let local_url = state.running.url();
+    print(&format!("Goaal {} at {local_url}", if state.already_running { "is already running" } else { "is running in the background" }))?;
     if state.updated {
         print("An older Goaal was still running. This version replaced it.")?;
     }
@@ -74,21 +85,20 @@ fn launch(app: &App, call: &Call) -> Result<(), Error> {
     if is_off(&call.options) || is_off(&call.global) {
         return Ok(());
     }
-    let settings = parts::settings(app.directory())?;
+    let settings = settings(app)?;
     let hosted = hosted || (!local && settings["open"] == *"hosted");
-    let url = if hosted { pairing_link(app, &state.url)?.1 } else { state.url.clone() };
-    if parts::open_browser(&url).is_err() {
-        let shown = if hosted { settings["hostedUrl"].as_str().unwrap_or_default() } else { &state.url };
+    let url = if hosted { pairing_link(app, &state)?.1 } else { local_url.clone() };
+    if runtime()?.block_on(open_in_browser(&url)).is_err() {
+        let shown = if hosted { settings["hostedUrl"].as_str().unwrap_or_default() } else { &local_url };
         eprintln!("Could not open a browser. Open {shown} yourself.");
     }
     Ok(())
 }
 
 /// The hosted site gets a one-time code after the #, which browsers never send to it.
-fn pairing_link(app: &App, local_url: &str) -> Result<(String, String), Error> {
-    let settings = parts::settings(app.directory())?;
-    let code = parts::pairing_code(app.directory())?;
-    let port = local_url.rsplit(':').next().unwrap_or_default().trim_end_matches('/');
-    let link = format!("{}#pair={code}&port={port}", settings["hostedUrl"].as_str().unwrap_or_default());
+fn pairing_link(app: &App, started: &Started) -> Result<(String, String), Error> {
+    let settings = settings(app)?;
+    let code = Pairing::new(app.directory()).create_code()?.code;
+    let link = format!("{}#pair={code}&port={}", settings["hostedUrl"].as_str().unwrap_or_default(), started.running.port);
     Ok((code, link))
 }

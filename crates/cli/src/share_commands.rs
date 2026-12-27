@@ -3,6 +3,7 @@ use std::path::Path;
 
 use goaal_base::{Json, Object, object};
 
+use crate::app_commands::start_app;
 use crate::command_line::Call;
 use crate::goal_commands::goal_id;
 use crate::output::print_json;
@@ -70,7 +71,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
 
 /// Shared goals sync in the background app, so keep it running.
 fn keep_syncing(app: &App) {
-    if let Err(error) = parts::start_preview(app.directory(), None) {
+    if let Err(error) = start_app(app, None) {
         eprintln!("Shared, but the background app could not start ({error}). Run goaal to keep it in sync.");
     }
 }

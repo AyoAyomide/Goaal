@@ -18,13 +18,13 @@ mod tree;
 mod version_tables;
 mod workspace;
 
-pub use attachments::AttachmentStore;
+pub use attachments::{AttachmentStore, image_mime};
 pub use database::{Access, Database};
 pub use error::{Error, Result};
 pub use files::{exists, make_folder, modified, private_file, touch, write_atomic};
 pub use goal_tables::{GoalEntry, GoalIndex};
 pub use lock::{Lock, LockOptions};
 pub use tables::Tables;
-pub use tree::{children, each_node, find_node, find_node_mut, tab, tab_mut, tabs, valid_workspace};
+pub use tree::{children, each_node, find_node, find_node_mut, is_safe_id, tab, tab_mut, tabs, valid_workspace};
 pub use version_tables::NewVersion;
 pub use workspace::{Changes, Repository, Saved, Snapshot, Swap, default_data_directory};
