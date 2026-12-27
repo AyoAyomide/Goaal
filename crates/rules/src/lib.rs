@@ -3,6 +3,7 @@
 //!
 //! Values cross over as JSON text. It keeps the order of fields, and half an emoji (a lone
 //! surrogate) stays an escape such as `\ud83d`, which a Rust string could not hold.
+use std::cell::OnceCell;
 use std::fmt::{self, Write as _};
 
 use base64::Engine as _;
@@ -29,32 +30,47 @@ impl fmt::Display for RuleError {
 
 impl std::error::Error for RuleError {}
 
-/// One JavaScript engine with the rules loaded. It stays on the thread that made it.
+/// One JavaScript engine with the rules loaded. It stays on the thread that made it, and starts when a
+/// rule is first asked: many calls need none.
 pub struct Rules {
-    context: Context,
+    context: OnceCell<Context>,
+}
+
+fn start() -> Result<Context, RuleError> {
+    let runtime = Runtime::new().map_err(|error| RuleError(error.to_string()))?;
+    runtime.set_max_stack_size(STACK_BYTES);
+    let context = Context::full(&runtime).map_err(|error| RuleError(error.to_string()))?;
+    context.with(|ctx| {
+        let globals = ctx.globals();
+        globals.set("goaalUtf8Encode", Func::from(utf8_encode)).catch(&ctx).map_err(message)?;
+        globals.set("goaalUtf8Decode", Func::from(utf8_decode)).catch(&ctx).map_err(message)?;
+        globals.set("atob", Func::from(atob)).catch(&ctx).map_err(message)?;
+        globals.set("goaalRandomBytes", Func::from(random_bytes)).catch(&ctx).map_err(message)?;
+        ctx.eval::<(), _>(HOST).catch(&ctx).map_err(message)
+    })?;
+    evaluate(&context, RULES)?;
+    Ok(context)
+}
+
+fn evaluate(context: &Context, script: &str) -> Result<(), RuleError> {
+    context.with(|ctx| ctx.eval::<(), _>(script).catch(&ctx).map_err(message))
 }
 
 impl Rules {
     pub fn new() -> Result<Self, RuleError> {
-        let runtime = Runtime::new().map_err(|error| RuleError(error.to_string()))?;
-        runtime.set_max_stack_size(STACK_BYTES);
-        let context = Context::full(&runtime).map_err(|error| RuleError(error.to_string()))?;
-        context.with(|ctx| {
-            let globals = ctx.globals();
-            globals.set("goaalUtf8Encode", Func::from(utf8_encode)).catch(&ctx).map_err(message)?;
-            globals.set("goaalUtf8Decode", Func::from(utf8_decode)).catch(&ctx).map_err(message)?;
-            globals.set("atob", Func::from(atob)).catch(&ctx).map_err(message)?;
-            globals.set("goaalRandomBytes", Func::from(random_bytes)).catch(&ctx).map_err(message)?;
-            ctx.eval::<(), _>(HOST).catch(&ctx).map_err(message)
-        })?;
-        let rules = Self { context };
-        rules.load(RULES)?;
-        Ok(rules)
+        Ok(Self { context: OnceCell::new() })
+    }
+
+    fn context(&self) -> Result<&Context, RuleError> {
+        if self.context.get().is_none() {
+            let _ = self.context.set(start()?);
+        }
+        Ok(self.context.get().expect("it was just set"))
     }
 
     /// Runs more JavaScript next to the rules. Never pass text from a goal here.
     pub fn load(&self, script: &str) -> Result<(), RuleError> {
-        self.context.with(|ctx| ctx.eval::<(), _>(script).catch(&ctx).map_err(message))
+        evaluate(self.context()?, script)
     }
 
     /// Asks a rule by its TypeScript name. No value (`undefined`) comes back as null.
@@ -91,7 +107,7 @@ impl Rules {
     where
         A: for<'js> rquickjs::function::IntoArgs<'js>,
     {
-        self.context.with(|ctx| {
+        self.context()?.with(|ctx| {
             let function: Function = ctx.globals().get(function).catch(&ctx).map_err(message)?;
             function.call::<_, String>(args).catch(&ctx).map_err(message)
         })

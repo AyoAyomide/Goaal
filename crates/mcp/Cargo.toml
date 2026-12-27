@@ -12,5 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-rmcp.workspace = true
-tokio.workspace = true
+goaal-base.workspace = true
+goaal-rules.workspace = true
+goaal-store.workspace = true
+goaal-tools.workspace = true

@@ -33,7 +33,6 @@ notify = "9.0.1"
 # One TLS setup (rustls with aws-lc-rs) for web requests and WebSockets. See crates/sharing/src/net.rs.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
 ryu-js = "1.0.4"
-rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-io"] }
 rquickjs = "0.15.0"
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
