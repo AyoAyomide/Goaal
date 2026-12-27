@@ -108,7 +108,10 @@ See [sharing.md](sharing.md).
 - The first save of each day also copies the whole database to `backups/goaal-<date>.db`. The newest seven stay. To go back to
   one, stop Goaal and your AI apps, delete `goaal.db-wal` and `goaal.db-shm`, and copy it over `goaal.db`.
 - To copy the folder by hand, stop Goaal first, so that `goaal.db` is complete.
-- Use `--data-dir <folder>` or `GOAAL_DATA_DIR` for another folder.
+- Use `--data-dir <folder>` or `GOAAL_DATA_DIR` for another folder. Use the same one for every agent: `goaal --data-dir <folder> connect`.
+  Keep it on this computer. A synced folder (iCloud, Dropbox) or a network drive can damage the database.
+- Goaal 1.4 and older kept goals in files. They are in `backups/before-database-<date>/`. To go back to such a version, stop Goaal and
+  your AI apps, move `goaal.db`, `goaal.db-wal` and `goaal.db-shm` away, and copy that folder's contents back. Later changes are not in it.
 - `goaal export > backup.json` prints a backup of all goals. `goaal import backup.json` adds them back
   (`--replace` replaces all goals).
 - Only this computer's copy of the app and paired browsers can use your goals. Other websites are refused.

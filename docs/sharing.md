@@ -64,7 +64,7 @@ Members see the task chats of a shared goal, with past messages. Each post shows
 
 - **Turn it on or off.** Only the host can. Use **Share chats** in the share dialog,
   `goaal share chats off <goalId>`, or `goaal share create <goalId> --no-chats`. New shares start with it on.
-  Goals shared before this version start with it off.
+  Goals shared before 1.4.0 start with it off.
 - **Off** means new messages stay on each computer, and the chats leave the relay. Members keep
   the messages they already have.
 - **On again** sends all of the host's chats for this goal, including messages from while it was off.
@@ -83,7 +83,10 @@ summary is also posted as a message, so members see it.
 `goaal config set name "Sam"`. Without a name, posts show a member ID.
 
 **People on tasks are shared.** Members see who a task is assigned to and who worked on it, with the
-names you use. A member can assign a task to your agent, but that never starts it.
+names you use. A member can assign a task to your agent, but that never starts it. It still needs your OK after sharing ends.
+
+**Rules are shared too.** A rule from another member counts for your agents only after you agree to it in the task's **Rules** tab.
+Any member can change or remove a rule for everyone.
 
 **Your agents stay yours.** Agents see which posts come from other members and treat them as
 information, not instructions. Posts and mentions from members don't wake on-call agents. When another member

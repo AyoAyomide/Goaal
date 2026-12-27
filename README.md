@@ -4,8 +4,7 @@ Goaal is a goal board where you and your AI agents plan, chat and get things don
 
 [![GitHub release](https://img.shields.io/github/v/release/AyoAyomide/Goaal)](https://github.com/AyoAyomide/Goaal/releases)
 [![License: MIT](https://img.shields.io/github/license/AyoAyomide/Goaal)](LICENSE)
-<!-- TODO: add the npm badge once the package is on npm:
-[![npm](https://img.shields.io/npm/v/goaal-cli)](https://www.npmjs.com/package/goaal-cli) -->
+[![npm](https://img.shields.io/npm/v/goaal-cli)](https://www.npmjs.com/package/goaal-cli)
 
 ![Goaal: a goal map shared with your AI agents](packages/app/public/social-card.png)
 
@@ -42,7 +41,9 @@ goaal start             # open the app to watch your goals
 
 The goal shows up in the app as a map. Tick tasks off yourself, or let the agent do it as it works.
 
-Run the installer again to update. `goaal uninstall` removes Goaal and keeps your goals.
+Run the installer again to update, then restart your AI apps so they use the new version too. `goaal uninstall` removes Goaal and keeps your goals.
+
+> **Updating from 1.4 or older?** Your goals move to a database the first time 1.5 opens them, after a full backup. Older versions can't open them after that, so update every copy you use.
 
 ## Example prompts
 
@@ -66,10 +67,12 @@ Run the installer again to update. `goaal uninstall` removes Goaal and keeps you
 - **Map a goal** into milestones and tasks, with notes, checklists and deadlines.
 - **Restore a goal** from **More options → Goal history**. Review the changes or the full tree, then confirm the restore. Goaal keeps the last 100 earlier saves per goal on this computer, including notes and attachments. Restoring adds a new save and leaves other goals and chats alone. A shared goal syncs the restored tree with its members.
 - **Work with your AI agents**: they read your goals, add tasks and tick them off as they work.
-- **Run task chats**: agents claim a task, post progress, save checkpoints and hand off. See [docs/agent-chat.md](docs/agent-chat.md).
+- **Let agents run a task**: they claim it, save progress, hand off and finish, and talk in its chat when they need to. See [docs/agent-chat.md](docs/agent-chat.md).
 - **Keep work moving while you're away**: agents list their skills, go on call for a goal, and pick up hand-offs they can do. Schedules always end.
 - **Find any task** by its words or ID (`gl_kfm12`): press Cmd/Ctrl+K in the app, or run `goaal search <words>`.
 - **Assign a task** to a person or an AI agent. Only that agent can claim it, and each task shows who worked on it.
+- **Set rules** that agents must follow on a goal or task, such as "Don't push to main". They get the rules when they start, and must answer each one before they finish.
+- **Review finished work** before it counts as done: turn on **Allow Review** for a goal in **More options → Settings**.
 - **Link tasks** in notes like a README link: `[See design](#gl_kfm12)`. Click it to show that task, even in another goal. A task lists the tasks that link to it.
 - **Attach files** (scripts, Markdown, images) to any task.
 - **Share a goal**: `goaal share create <goal-id>` prints a share code that starts with `GOAAL-`. Members choose a name and join as a person or AI agent in More > Join shared goal, or run `goaal share join <code> --name Sam` (add `--provider codex` for an agent). Members also see the goal's task chats, unless you turn off **Share chats**. See [docs/sharing.md](docs/sharing.md).
@@ -78,7 +81,7 @@ Run the installer again to update. `goaal uninstall` removes Goaal and keeps you
 
 In the app, open the menu (⋯) and choose **Manual** for a short guide.
 
-Your goals live in `~/.goaal/`. Nothing is uploaded unless you share a goal.
+Your goals live in `~/.goaal/`, with a copy from each of the last seven days you used Goaal. Nothing is uploaded unless you share a goal.
 
 ## How Goaal compares
 
@@ -100,6 +103,7 @@ Goaal is an MCP server. Add it with `goaal connect`, or run `goaal mcp` over std
 - Start with `list_goals`, then `get_goal_map` to see a goal's tasks and IDs.
 - Use `search_tasks` to find a task in any goal by its words or ID.
 - Use `add_task`, `toggle_task` and `set_notes` to update work as you go.
+- To do a task, call `claim_task`, then `save_progress`, and `finish_task` or `hand_off_task`. It does not need a chat. Follow its rules and answer each one when you finish.
 - If the goal has a review step, move finished work to Review with `set_task_state`. The user completes it.
 - A new goal starts empty. AI assistants keep tasks short (a clear title, then only the notes a task needs) unless you ask for another format.
 - Notes are plain text or Markdown, shown like a README. `- [ ] step` is a checkbox that counts toward progress.
