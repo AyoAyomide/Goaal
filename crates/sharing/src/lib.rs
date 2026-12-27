@@ -25,7 +25,7 @@ use goaal_store::{Error, Result};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::LocalSet;
 
-pub use chats::{Chats, NotPorted};
+pub use chats::{Chats, TaskChats};
 pub use shares::{DEFAULT_RELAY_URL, ShareOptions, Shares, SyncPlan};
 pub use state::{may_hold_others_tasks, shared_goals};
 pub use watcher::WatcherOptions;
@@ -53,7 +53,14 @@ pub struct Sharing {
 impl Sharing {
     /// With the usual relay and the chats of this data folder.
     pub fn open(directory: &Path) -> Result<Self> {
-        Self::start(directory, ShareOptions::default(), || Box::new(NotPorted))
+        Self::start_with(directory, ShareOptions::default())
+    }
+
+    /// With the chats of this data folder.
+    pub fn start_with(directory: &Path, options: ShareOptions) -> Result<Self> {
+        let folder = std::path::absolute(directory)?;
+        // Made on the thread of sharing: a database connection stays on one thread.
+        Self::start(directory, options, move || Box::new(TaskChats::new(&folder)))
     }
 
     /// `chats` is made on the thread of sharing, and stays there.

@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 
-use goaal_store::{Error, Repository, Result};
+use goaal_store::{Chats, Error, Repository, Result};
 use tokio::sync::oneshot;
 
-type Work = Box<dyn FnOnce(&Repository) + Send>;
+type Work = Box<dyn FnOnce(&Chats) + Send>;
 
 pub struct Storage {
     directory: PathBuf,
@@ -25,23 +25,28 @@ impl Storage {
     /// Runs `action` on the storage thread. It goes on when the one who asked stops waiting, such as
     /// a browser that was closed: a save is never left half-way.
     pub async fn run<T: Send + 'static>(&self, action: impl FnOnce(&Repository) -> Result<T> + Send + 'static) -> Result<T> {
+        self.run_chats(|chats| action(chats.workspace())).await
+    }
+
+    /// The same, for the chats and the work on tasks.
+    pub async fn run_chats<T: Send + 'static>(&self, action: impl FnOnce(&Chats) -> Result<T> + Send + 'static) -> Result<T> {
         let (sender, answer) = oneshot::channel();
-        self.send(Box::new(move |repository| drop(sender.send(action(repository)))))?;
+        self.send(Box::new(move |chats| drop(sender.send(action(chats)))))?;
         answer.await.unwrap_or_else(|_| Err(Error::new("The storage thread stopped.")))
     }
 
     fn send(&self, work: Work) -> Result<()> {
         let mut thread = self.thread.lock().expect("no thread panics with the lock");
         if thread.is_none() {
-            let repository = self.directory.clone();
+            let directory = self.directory.clone();
             let (sender, receiver) = mpsc::channel::<Work>();
             let started = thread::Builder::new().name("storage".into()).stack_size(8 * 1024 * 1024).spawn(move || {
-                let repository = match Repository::new(&repository) {
-                    Ok(repository) => repository,
+                let chats = match Chats::new(&directory) {
+                    Ok(chats) => chats,
                     Err(error) => return eprintln!("Goaal could not open its data folder: {error}"),
                 };
                 for work in receiver {
-                    work(&repository);
+                    work(&chats);
                 }
             })?;
             *thread = Some((sender, started));

@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use goaal_base::{Json, list, object, random_uuid};
-use goaal_sharing::chats::{Chats, MergeOptions, NotPorted};
+use goaal_sharing::chats::{Chats, MergeOptions};
 use goaal_sharing::relay::{RunningRelay, start_relay};
 use goaal_sharing::{ShareOptions, Sharing, SyncPlan, WatcherOptions, code, crypto, may_hold_others_tasks, shared_goals};
-use goaal_store::{Repository, Result, tab, tab_mut};
+use goaal_store::{Error, Repository, Result, tab, tab_mut};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
@@ -33,8 +33,15 @@ fn computer_with(default_relay: &str, chats: impl FnOnce() -> Box<dyn Chats> + S
     Computer { folder, sharing }
 }
 
+/// With the real chats of its folder.
+fn computer_on(default_relay: &str) -> Computer {
+    let folder = tempfile::tempdir().unwrap();
+    let sharing = Sharing::start_with(folder.path(), options(default_relay)).unwrap();
+    Computer { folder, sharing }
+}
+
 fn computer() -> Computer {
-    computer_with("", || Box::new(NotPorted))
+    computer_on("")
 }
 
 fn task(title: &str) -> Json {
@@ -138,7 +145,7 @@ async fn new_shares_use_the_default_relay_and_its_codes_leave_the_address_out() 
     assert_eq!(goaal_sharing::DEFAULT_RELAY_URL, "https://relay.goaal.app", "share codes depend on this address: never change it");
     assert_eq!(ShareOptions::default().default_relay, "https://relay.goaal.app");
     let (_relay, url, _folder) = relay().await;
-    let (ada, ben) = (computer_with(&url, || Box::new(NotPorted)), computer_with(&url, || Box::new(NotPorted)));
+    let (ada, ben) = (computer_on(&url), computer_on(&url));
     assert_eq!(ada.sharing.set_relay(Some(String::new())).await.unwrap(), object! { "relay": &url, "default": &url });
     let shared = ada.sharing.share(ada.create("On the default relay"), None, false).await.unwrap();
     assert_eq!(shared["relay"], *url);
@@ -561,25 +568,51 @@ async fn chats_go_both_ways_and_can_be_turned_off() {
     assert_eq!(count(&ben, &joined), 4);
 }
 
+/// A goal still syncs when its chats cannot be read, and the relay keeps the chats that it has.
 #[tokio::test]
 async fn a_goal_syncs_while_its_chats_cannot() {
     let (_relay, url, _folder) = relay().await;
-    let (ada, ben) = (computer_with("", || Box::new(FakeChats)), computer());
+    let (ada, ben) = (computer_with("", || Box::new(FakeChats)), computer_with("", || Box::new(BrokenChats)));
     let goal = ada.create("With chats");
     ada.create("Another");
     FakeChats::post(ada.path(), &goal, "from-ada", None);
-    let shared = ada.sharing.share(&goal, Some(url.clone()), true).await.unwrap();
+    let shared = ada.sharing.share(&goal, Some(url), true).await.unwrap();
     let joined = ben.sharing.join(text(&shared["code"]), None).await.unwrap();
-    assert!(text(&joined["error"]).contains("cannot share task chats yet"));
+    assert!(text(&joined["error"]).contains("The chats are damaged"));
     let joined = text(&joined["tabId"]);
     ben.add(&joined, "From Ben");
     ben.sharing.sync(None).await.unwrap();
     // Ben sent the goal with Ada's chats, or she would have to send them again.
     ada.sync().await;
-    let version = ben.state()["shares"][0]["version"].clone();
-    assert_eq!(ada.state()["shares"][0]["version"], version);
+    assert_eq!(ada.state()["shares"][0]["version"], ben.state()["shares"][0]["version"]);
     assert_eq!(ada.titles(&goal), ["From Ben"]);
-    assert!(message(ben.sharing.share(ben.create("Mine"), Some(url), true).await).contains("cannot share task chats yet"));
+}
+
+/// Chats that cannot be read or saved, as in a damaged database.
+struct BrokenChats;
+
+impl Chats for BrokenChats {
+    fn read_saves(&self, _: &Repository, _: &str) -> Result<i64> {
+        Err(Error::new("The chats are damaged"))
+    }
+    fn to_wire(&self, _: &Repository, _: &str, _: &Json, _: Option<&str>) -> Result<(Json, bool)> {
+        Err(Error::new("The chats are damaged"))
+    }
+    fn parse_wire(&self, value: &Json) -> Option<Json> {
+        FakeChats.parse_wire(value)
+    }
+    fn fit_chats(&self, wire: &Json, budget: i64) -> (Json, bool) {
+        FakeChats.fit_chats(wire, budget)
+    }
+    fn has_more(&self, mine: &Json, theirs: Option<&Json>, me: &str) -> bool {
+        FakeChats.has_more(mine, theirs, me)
+    }
+    fn wire_digest(&self, wire: &Json, me: &str) -> String {
+        FakeChats.wire_digest(wire, me)
+    }
+    fn merge_wire(&self, _: &Repository, _: &str, _: &Json, _: MergeOptions<'_>) -> Result<()> {
+        Err(Error::new("The chats are damaged"))
+    }
 }
 
 /// Passes everything on to a relay, says that it has sockets, and opens them for the test.

@@ -13,9 +13,9 @@ use crate::events::Events;
 use crate::files;
 use crate::http::{BodyError, Reply, drain, empty, header, json, read_body, reply, target};
 use crate::pairing::{Pairing, same_secret};
-use crate::parts::{Sharing, open_sharing};
 use crate::routes::{self, Caller};
 use crate::settings::Settings;
+use crate::sharing::{Sharing, open_sharing};
 use crate::storage::Storage;
 
 /// The longest body of /api/pair, in characters.
@@ -196,10 +196,14 @@ impl App {
 
     async fn pair(&self, body: &mut Incoming, origin: &str) -> Result<Reply> {
         // A character takes at most three bytes for each unit that JavaScript counts.
-        let bytes = read_body(body, MAX_PAIR_BODY * 3).await.map_err(|error| Error::new(error.to_string()))?;
+        let too_large = || refused(StatusCode::PAYLOAD_TOO_LARGE, "Request too large.");
+        let bytes = match read_body(body, MAX_PAIR_BODY * 3).await {
+            Err(BodyError::TooLarge) => return Ok(too_large()),
+            bytes => bytes.map_err(|error| Error::new(error.to_string()))?,
+        };
         let text = String::from_utf8_lossy(&bytes);
         if text.encode_utf16().count() > MAX_PAIR_BODY {
-            return Err(Error::new(BodyError::TooLarge.to_string()));
+            return Ok(too_large());
         }
         let body: Json = match if text.is_empty() { Ok(Json::Null) } else { text.parse() } {
             Ok(body) => body,

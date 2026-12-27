@@ -539,6 +539,7 @@ dependencies = [
  "goaal-rules",
  "goaal-sharing",
  "goaal-store",
+ "goaal-tools",
  "hyper",
  "hyper-util",
  "notify",

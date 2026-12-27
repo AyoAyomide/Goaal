@@ -70,11 +70,12 @@ pub(crate) async fn run(listeners: Vec<TcpListener>, app: Arc<App>) {
     }
     // First, so that another Goaal can take this port.
     accepting.shutdown().await;
-    app.sharing.stop();
+    let sharing = tokio::spawn(app.sharing.stop());
     app.events.close();
     // Let current answers finish, but do not let idle or stalled clients block the end.
     let _ = timeout(LAST_ANSWERS, async { while connections.join_next().await.is_some() {} }).await;
     connections.shutdown().await;
+    let _ = sharing.await;
     let _ = tokio::task::spawn_blocking(move || {
         app.storage.close();
         app.events.wait();

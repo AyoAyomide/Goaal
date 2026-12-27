@@ -1,0 +1,52 @@
+{
+  "format": "goaal-goal",
+  "id": "tab_9791e0fa-995c-47f9-bb6e-90dc894ed2d4",
+  "tree": {
+    "id": "node_57da5bc1-5355-4107-b3f5-4aea0d240d41",
+    "title": "Learn Spanish",
+    "completed": false,
+    "collapsed": false,
+    "deadline": null,
+    "children": [
+      {
+        "id": "node_b6ee307e-03f7-4c47-a4b5-fffcb2def221",
+        "title": "Core Foundations",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+          {
+            "id": "node_ecd922a9-4f52-4e16-b59b-732983bf6719",
+            "title": "Complete introductory guide",
+            "completed": false,
+            "collapsed": false,
+            "deadline": null,
+            "children": [],
+            "shortId": "id_7"
+          }
+        ],
+        "shortId": "id_6"
+      },
+      {
+        "id": "node_6ebe0857-5212-4acb-befc-b8852c4b0b72",
+        "title": "Deliberate Practice",
+        "completed": false,
+        "collapsed": false,
+        "deadline": null,
+        "children": [
+          {
+            "id": "node_47a7e5c0-176e-4d65-87f5-ca0f57dcda39",
+            "title": "Build two mini-projects",
+            "completed": false,
+            "collapsed": false,
+            "deadline": null,
+            "children": [],
+            "shortId": "id_9"
+          }
+        ],
+        "shortId": "id_8"
+      }
+    ],
+    "shortId": "id_5"
+  }
+}

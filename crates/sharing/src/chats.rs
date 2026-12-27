@@ -1,13 +1,12 @@
 //! What sharing needs from the task chats of a goal. The rules for them are in
 //! packages/core/src/models/chat-shared.ts, whose function names this trait keeps. `wire` is the
 //! `chats` field inside the encrypted goal: `{"shared", "members", "list"}`.
+use std::cell::OnceCell;
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use goaal_base::Json;
-use goaal_store::{Error, Repository, Result};
-use sha2::{Digest as _, Sha256};
-
-use crate::crypto::to_base64url;
+use goaal_store::{GoalChats, Repository, Result, chat_shared};
 
 /// The most chat text sent with one goal. Older messages stay on the computers that have them.
 pub const MAX_CHAT_BYTES: i64 = 4 * 1024 * 1024;
@@ -49,44 +48,71 @@ pub trait Chats {
     fn merge_wire(&self, repository: &Repository, goal_id: &str, wire: &Json, options: MergeOptions<'_>) -> Result<()>;
 }
 
-/// Stands in until the task chats are ported. It says so wherever chats would be read or saved.
-/// Sharing then treats them like chats that can't be read: the goal still syncs, the chats that
-/// the relay has are sent back as they are, and `goaal share status` shows the error.
-pub struct NotPorted;
-
-fn not_ported() -> Error {
-    Error::new("This version of Goaal cannot share task chats yet. The goal itself is shared.")
+/// The task chats of this data folder. They have a connection of their own to the database.
+pub struct TaskChats {
+    directory: PathBuf,
+    opened: OnceCell<goaal_store::Chats>,
 }
 
-impl Chats for NotPorted {
-    fn read_saves(&self, _: &Repository, _: &str) -> Result<i64> {
-        Err(not_ported())
+impl TaskChats {
+    pub fn new(directory: &Path) -> Self {
+        Self { directory: directory.to_owned(), opened: OnceCell::new() }
     }
 
-    fn to_wire(&self, _: &Repository, _: &str, _: &Json, _: Option<&str>) -> Result<(Json, bool)> {
-        Err(not_ported())
+    fn chats(&self) -> Result<&goaal_store::Chats> {
+        if let Some(chats) = self.opened.get() {
+            return Ok(chats);
+        }
+        let chats = goaal_store::Chats::new(&self.directory)?;
+        Ok(self.opened.get_or_init(|| chats))
+    }
+}
+
+impl Chats for TaskChats {
+    fn read_saves(&self, _: &Repository, goal_id: &str) -> Result<i64> {
+        self.chats()?.read_saves(goal_id)
     }
 
-    /// Unchanged, because it is only sent back.
+    fn to_wire(&self, _: &Repository, goal_id: &str, me: &Json, since: Option<&str>) -> Result<(Json, bool)> {
+        let chats = self.chats()?;
+        let (threads, shared) = (chats.read_goal(goal_id)?, chats.read_goal_shared(goal_id)?);
+        Ok((chat_shared::to_wire(&threads, &shared, me, since), chat_shared::needs_rebuild(&shared, &threads)))
+    }
+
     fn parse_wire(&self, value: &Json) -> Option<Json> {
-        value["shared"].as_bool().map(|_| value.clone())
+        chat_shared::parse_wire(value)
     }
 
-    fn fit_chats(&self, wire: &Json, _: i64) -> (Json, bool) {
-        (wire.clone(), false)
+    fn fit_chats(&self, wire: &Json, budget: i64) -> (Json, bool) {
+        chat_shared::fit_chats(wire, usize::try_from(budget).unwrap_or(0))
     }
 
-    /// Never asked: that needs chats that were read here.
-    fn has_more(&self, _: &Json, _: Option<&Json>, _: &str) -> bool {
-        false
+    fn has_more(&self, mine: &Json, theirs: Option<&Json>, me: &str) -> bool {
+        chat_shared::has_more(mine, theirs, me)
     }
 
-    /// Right for a goal whose chats are off, which is all that it is asked about.
-    fn wire_digest(&self, wire: &Json, _: &str) -> String {
-        to_base64url(Sha256::digest(format!("[{},[],[]]", wire["shared"])))
+    fn wire_digest(&self, wire: &Json, me: &str) -> String {
+        chat_shared::wire_digest(Some(wire), me)
     }
 
-    fn merge_wire(&self, _: &Repository, _: &str, _: &Json, _: MergeOptions<'_>) -> Result<()> {
-        Err(not_ported())
+    fn merge_wire(&self, _: &Repository, goal_id: &str, wire: &Json, options: MergeOptions<'_>) -> Result<()> {
+        let chats = self.chats()?;
+        chats.change(goal_id, |goal| {
+            let GoalChats { threads, earlier, shared, .. } = goal;
+            let earlier = |task: &Json| earlier.iter().find(|(id, _)| *task == **id).map(|(_, messages)| messages.clone()).unwrap_or_default();
+            let merge = chat_shared::MergeOptions {
+                goal_id,
+                data_directory: chats.directory(),
+                me: options.me,
+                now: options.now,
+                other_tasks: &options.other_tasks,
+                earlier: &earlier,
+            };
+            chat_shared::merge_wire(threads, shared, wire, &merge);
+            if options.rebuild {
+                shared.set("rebuild", false);
+            }
+            Ok(())
+        })
     }
 }

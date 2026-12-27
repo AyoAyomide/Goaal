@@ -11,11 +11,11 @@ mod files;
 mod http;
 mod listen;
 mod pairing;
-pub mod parts;
 pub mod preview;
 mod routes;
 mod serve;
 mod settings;
+mod sharing;
 mod storage;
 #[cfg(test)]
 mod tests;

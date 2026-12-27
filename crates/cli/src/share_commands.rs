@@ -27,6 +27,12 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
     };
     let sharing = Sharing::open(app.directory())?;
     let runtime = runtime()?;
+    runtime.spawn(async {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            goaal_store::release_held();
+            std::process::exit(130);
+        }
+    });
     let result = match name {
         "create" => {
             let chats = call.options.get("chats").is_none_or(Json::is_truthy);

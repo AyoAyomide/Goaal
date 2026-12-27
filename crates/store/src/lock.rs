@@ -36,11 +36,34 @@ impl LockOptions {
     };
 }
 
+/// The locks that this process holds, for [`release_held`].
+static HELD: Mutex<Vec<(PathBuf, Arc<Shared>)>> = Mutex::new(Vec::new());
+
+/// Releases every lock of this process. Only for a process that ends now without dropping them, such
+/// as after Ctrl+C: otherwise others would wait until the locks are stale.
+pub fn release_held() {
+    let held = std::mem::take(&mut *HELD.lock().expect("no thread panics with the lock"));
+    for (folder, state) in held {
+        release(&folder, &state);
+    }
+}
+
+fn release(folder: &Path, state: &Shared) {
+    let mut inside = state.0.lock().expect("no thread panics with the lock");
+    let was_released = std::mem::replace(&mut inside.released, true);
+    state.1.notify_all();
+    if !was_released && !inside.lost {
+        let _ = fs::remove_dir(folder);
+    }
+}
+
 /// Held until it is dropped.
 pub struct Lock {
     folder: PathBuf,
-    state: Arc<(Mutex<State>, Condvar)>,
+    state: Arc<Shared>,
 }
+
+type Shared = (Mutex<State>, Condvar);
 
 struct State {
     released: bool,
@@ -68,6 +91,7 @@ impl Lock {
         }
         let state = Arc::new((Mutex::new(State { released: false, lost: false }), Condvar::new()));
         refresh(folder.clone(), modified(&folder)?, options, Arc::clone(&state));
+        HELD.lock().expect("no thread panics with the lock").push((folder.clone(), Arc::clone(&state)));
         Ok(Self { folder, state })
     }
 
@@ -83,12 +107,8 @@ impl Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        let mut state = self.state.0.lock().expect("no thread panics with the lock");
-        state.released = true;
-        self.state.1.notify_all();
-        if !state.lost {
-            let _ = fs::remove_dir(&self.folder);
-        }
+        HELD.lock().expect("no thread panics with the lock").retain(|(_, state)| !Arc::ptr_eq(state, &self.state));
+        release(&self.folder, &self.state);
     }
 }
 
@@ -118,7 +138,7 @@ fn try_take(folder: &Path, options: LockOptions) -> Result<bool> {
     Ok(false)
 }
 
-fn refresh(folder: PathBuf, mut time: SystemTime, options: LockOptions, shared: Arc<(Mutex<State>, Condvar)>) {
+fn refresh(folder: PathBuf, mut time: SystemTime, options: LockOptions, shared: Arc<Shared>) {
     thread::spawn(move || {
         let mut refreshed = SystemTime::now();
         let mut wait = options.update;

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use goaal_base::Json;
 
+use crate::chat_tables::ChatTables;
 use crate::goal_tables::{GoalIndex, GoalTables};
 use crate::version_tables::VersionTables;
 use crate::{Access, Database, Error, Result};
@@ -39,6 +40,10 @@ impl Tables {
         GoalTables { database: &self.database, path: &self.path }
     }
 
+    pub fn chats(&self) -> ChatTables<'_> {
+        ChatTables(&self.database)
+    }
+
     pub fn versions(&self) -> VersionTables<'_> {
         VersionTables(&self.database)
     }
@@ -71,9 +76,7 @@ impl Tables {
 
     pub fn forget_goal(&self, goal_id: &str) -> Result<()> {
         self.database.transaction(Access::Write, || {
-            for table in ["work", "messages", "goal_chats"] {
-                self.database.run(&format!("DELETE FROM {table} WHERE goal_id = ?"), [goal_id])?;
-            }
+            self.chats().remove_goal(goal_id)?;
             self.versions().remove_goal(goal_id)
         })
     }

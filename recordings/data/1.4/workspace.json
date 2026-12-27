@@ -1,0 +1,21 @@
+{
+  "format": "goaal-workspace-index",
+  "version": 2,
+  "revision": 13,
+  "orderChanged": 13,
+  "goals": [
+    {
+      "id": "tab_738743d3-9e5e-461b-ba37-eb380e08e615",
+      "changed": 10,
+      "created": 1
+    },
+    {
+      "id": "tab_9791e0fa-995c-47f9-bb6e-90dc894ed2d4",
+      "changed": 11,
+      "created": 11
+    }
+  ],
+  "deleted": {
+    "tab_c4ca70df-c674-4dea-a9e1-e58fb3622c89": 13
+  }
+}

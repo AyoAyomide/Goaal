@@ -17,6 +17,7 @@ goaal-base.workspace = true
 goaal-rules.workspace = true
 goaal-sharing.workspace = true
 goaal-store.workspace = true
+goaal-tools.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 notify.workspace = true

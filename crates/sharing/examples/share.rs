@@ -7,7 +7,7 @@ use std::path::Path;
 use goaal_base::{Json, object};
 use goaal_rules::Rules;
 use goaal_sharing::relay::start_relay;
-use goaal_sharing::{NotPorted, ShareOptions, Sharing, WatcherOptions, code, crypto};
+use goaal_sharing::{ShareOptions, Sharing, WatcherOptions, code, crypto};
 use goaal_store::{Repository, Result, Swap};
 
 async fn answer(store: &Repository, sharing: &Sharing, rules: &Rules, request: &Json) -> Result<Json> {
@@ -74,7 +74,7 @@ async fn main() {
     let store = Repository::new(folder).expect("a store");
     // Never the real relay: a share without an address fails.
     let options = ShareOptions { default_relay: String::new(), relay: None };
-    let sharing = Sharing::start(folder, options, || Box::new(NotPorted)).expect("sharing");
+    let sharing = Sharing::start_with(folder, options).expect("sharing");
     let rules = Rules::new().expect("the rules");
     for line in stdin().lock().lines() {
         let request: Json = line.expect("a line").parse().expect("JSON");

@@ -30,6 +30,8 @@ const texts = () => ({ storedContent: contentNotice.STORED_CONTENT_NOTICE, sampl
 
 const template = (name: keyof typeof templates.TEMPLATES): GoalNode => templates.TEMPLATES[name];
 
+// The state of every task in a goal, by ID.
+const statesById = (root: GoalNode): Record<string, string> => Object.fromEntries(taskState.taskStates(root));
 // For a rule that takes a goal and one of its tasks: the task has to be the one inside the goal.
 const inGoal = (root: GoalNode, nodeId: string, name: string, ...args: unknown[]): unknown => {
   const find = (node: GoalNode): GoalNode | undefined => node.id === nodeId ? node : node.children?.map(find).find(Boolean);
@@ -56,6 +58,7 @@ const relinkImported = (workspace: Workspace, originals: unknown[], tabIds: stri
 
 const rules: Record<string, unknown> = {
   validDetails, limits, parseDate, texts, template, inGoal, standings, searchGoal, relinkImported,
+  statesById, contentNotice: () => contentNotice.STORED_CONTENT_NOTICE,
   ...agentIdentity, ...attachments, ...contentNotice, ...memberProfile, ...merge, ...search, ...shortIds,
   ...taskLinks, ...taskNotes, ...taskPeople, ...taskRules, ...taskState, ...templates,
 };

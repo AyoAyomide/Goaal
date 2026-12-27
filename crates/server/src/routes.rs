@@ -22,7 +22,9 @@
 //!
 //! Served by app.rs itself: events (a stream), pair, and the web app's files.
 use goaal_base::{Json, Object, Text, object};
+use goaal_store::chat_history::{HistoryPage, goal_work, read_chat_history};
 use goaal_store::{AttachmentStore, Changes, Error, Swap, image_mime, is_safe_id, tab, valid_workspace};
+use goaal_tools::chat_tools::reopen_chat;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, StatusCode};
@@ -31,8 +33,8 @@ use url::Url;
 use crate::app::{App, blocking};
 use crate::files::resolve;
 use crate::http::{self, BodyError, Reply, read_body};
-use crate::parts::{self, HistoryPage, NOT_PORTED, PartError, ShareAction};
 use crate::settings::API_VERSION;
+use crate::sharing::ShareAction;
 
 /// The largest body each kind of request may have.
 const MAX_SMALL_BODY: usize = 4096;
@@ -63,15 +65,6 @@ type Answer = Result<Reply, Stop>;
 impl From<Error> for Stop {
     fn from(error: Error) -> Self {
         Self::Failed(error.message)
-    }
-}
-
-impl From<PartError> for Stop {
-    fn from(error: PartError) -> Self {
-        match error {
-            PartError::NotPorted => Self::Say(StatusCode::NOT_IMPLEMENTED, NOT_PORTED.into()),
-            PartError::Failed(error) => error.into(),
-        }
     }
 }
 
@@ -324,14 +317,14 @@ impl Call<'_> {
 
     async fn chats(self) -> Answer {
         let (goal_id, page) = self.chats_query()?;
-        let history = self.app.storage.run(move |repository| Ok(parts::chat_history(repository, goal_id.as_deref(), &page).map(|history| history.to_string())));
-        Ok(answer_text(StatusCode::OK, history.await??))
+        let history = self.app.storage.run_chats(move |chats| Ok(read_chat_history(chats, goal_id.as_deref(), &page)?.to_string()));
+        Ok(answer_text(StatusCode::OK, history.await?))
     }
 
     async fn work(self) -> Answer {
         let (goal_id, _) = self.chats_query()?;
         let Some(goal_id) = goal_id else { return Ok(passed(&object! { "work": Json::List(Vec::new()) })) };
-        let work = self.app.storage.run(move |repository| Ok(parts::goal_work(repository, &goal_id))).await??;
+        let work = self.app.storage.run_chats(move |chats| goal_work(chats, &goal_id)).await?;
         Ok(passed(&object! { "work": work }))
     }
 
@@ -342,17 +335,17 @@ impl Call<'_> {
         self.require_json()?;
         let body = Json::Object(self.json(MAX_SMALL_BODY, "Request too large.").await?);
         let (Some(goal_id), Some(task_id)) = (id_of(&body["goalId"]), id_of(&body["sendBack"])) else { return Err(bad("Invalid ID.")) };
-        let reopened = self.app.storage.run(move |repository| {
-            let workspace = repository.read()?.workspace.unwrap_or_default();
+        let reopened = self.app.storage.run_chats(move |chats| {
+            let workspace = chats.workspace().read()?.workspace.unwrap_or_default();
             // `usesReview` of the shared rules.
             if !tab(&workspace, &goal_id).is_some_and(|tab| tab["tree"]["reviewStep"].as_bool() == Some(true)) {
                 return Ok(None);
             }
-            Ok(Some(parts::reopen_chat(repository, &goal_id, &task_id)))
+            reopen_chat(chats, &goal_id, &task_id.into(), None).map(Some).map_err(|error| Error::new(error.message))
         });
         match reopened.await? {
             None => Err(say(StatusCode::CONFLICT, "This goal has no review step.")),
-            Some(reopened) => Ok(passed(&object! { "reopened": reopened? })),
+            Some(reopened) => Ok(passed(&object! { "reopened": reopened })),
         }
     }
 
@@ -417,9 +410,6 @@ impl Call<'_> {
 
     /// Sharing says what went wrong, such as a code that is not valid.
     async fn share(&self, action: ShareAction) -> Answer {
-        self.app.sharing.ask(action).await.map(|done| passed(&done)).map_err(|error| match error {
-            PartError::NotPorted => error.into(),
-            PartError::Failed(error) => Stop::Say(StatusCode::BAD_REQUEST, error.message),
-        })
+        self.app.sharing.ask(action).await.map(|done| passed(&done)).map_err(|error| Stop::Say(StatusCode::BAD_REQUEST, error.message))
     }
 }

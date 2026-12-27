@@ -16,6 +16,7 @@ import { Scenario } from './scenario.ts';
 import type { Step } from './scenario.ts';
 import { checkCoverage } from './coverage.ts';
 import { SCENARIOS } from './scenarios/index.ts';
+import { asRecorded, isIntended, versionOf } from './intended.ts';
 
 export const RECORDINGS = fileURLToPath(new URL('../../recordings', import.meta.url));
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { check: { type: 'boolean' }, full: { type: 'boolean' }, only: { type: 'string' } } });
@@ -37,6 +38,7 @@ async function record(name: string): Promise<void> {
   } finally { await scenario.end(); }
 }
 
+const version = versionOf(program);
 const queue = [...names];
 await Promise.all(Array.from({ length: Math.max(1, Math.floor(availableParallelism() / 2)) }, async () => {
   for (let name; (name = queue.shift());) await record(name);
@@ -52,8 +54,10 @@ for (const [name, steps] of recorded) {
     continue;
   }
   const saved = JSON.parse(readFileSync(file(name), 'utf8')) as Step[];
-  const at = Array.from({ length: Math.max(saved.length, steps.length) }, (_, index) => index).filter(index => JSON.stringify(saved[index]) !== JSON.stringify(steps[index]));
-  if (!at.length) { console.log(`ok - ${name}: ${steps.length} steps`); continue; }
+  const differ = Array.from({ length: Math.max(saved.length, steps.length) }, (_, index) => index)
+    .filter(index => JSON.stringify(saved[index]) !== asRecorded(JSON.stringify(steps[index]), version));
+  const at = differ.filter(index => !isIntended(name, index + 1, JSON.stringify(steps[index])));
+  if (!at.length) { console.log(`ok - ${name}: ${steps.length} steps${differ.length ? `, ${differ.length} with an intended difference` : ''}`); continue; }
   failed.push(name);
   const answers = join(tmpdir(), `goaal-${name}.json`);
   writeFileSync(answers, text(steps));
