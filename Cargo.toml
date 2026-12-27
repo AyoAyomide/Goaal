@@ -13,6 +13,7 @@ repository = "https://github.com/AyoAyomide/Goaal"
 publish = false
 
 [workspace.dependencies]
+goaal-base = { path = "crates/base" }
 goaal-cli = { path = "crates/cli" }
 goaal-mcp = { path = "crates/mcp" }
 goaal-rules = { path = "crates/rules" }
@@ -24,14 +25,16 @@ aes-gcm = "0.11.1"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 clap = { version = "4.6.10", features = ["derive"] }
+flate2 = "1.1.11"
 getrandom = "0.4"
 hkdf = "0.13.0"
 notify = "9.0.1"
 # One TLS setup (rustls with aws-lc-rs) for web requests and WebSockets. See crates/sharing/src/net.rs.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+ryu-js = "1.0.4"
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-io"] }
 rquickjs = "0.15.0"
-rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-platform-verifier = "0.7.1"
 serde = { version = "1", features = ["derive"] }

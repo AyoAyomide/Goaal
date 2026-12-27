@@ -3,11 +3,12 @@
 //!
 //! Values cross over as JSON text. It keeps the order of fields, and half an emoji (a lone
 //! surrogate) stays an escape such as `\ud83d`, which a Rust string could not hold.
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use base64::Engine as _;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+use goaal_base::Json;
 use rquickjs::function::Func;
 use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Exception, Function, Runtime, TypedArray};
 
@@ -56,11 +57,33 @@ impl Rules {
         self.context.with(|ctx| ctx.eval::<(), _>(script).catch(&ctx).map_err(message))
     }
 
-    /// Calls a rule by its TypeScript name. `args` is a JSON array. The answer is
-    /// `{"value": …, "args": […]}`: many rules change the goal they are given.
+    /// Asks a rule by its TypeScript name. No value (`undefined`) comes back as null.
     /// An error holds the message that the rule throws, ready to show.
-    pub fn call(&self, name: &str, args: &str) -> Result<String, RuleError> {
-        self.run("goaalCall", (name, args))
+    pub fn ask(&self, name: &str, args: &[&Json]) -> Result<Json, RuleError> {
+        self.call(name, args, false)
+    }
+
+    /// The same for a rule that changes what it is given: `args` hold the changed values afterwards.
+    pub fn change(&self, name: &str, args: &mut [&mut Json]) -> Result<Json, RuleError> {
+        let given: Vec<&Json> = args.iter().map(|arg| &**arg).collect();
+        let Json::List(answer) = self.call(name, &given, true)? else { return Err(RuleError(format!("{name} gave no answer."))) };
+        let mut answer = answer.into_iter();
+        let value = answer.next().unwrap_or_default();
+        if let Some(Json::List(changed)) = answer.next() {
+            for (arg, changed) in args.iter_mut().zip(changed) {
+                **arg = changed;
+            }
+        }
+        Ok(value)
+    }
+
+    fn call(&self, name: &str, args: &[&Json], keep: bool) -> Result<Json, RuleError> {
+        let mut text = String::from("[");
+        for (index, arg) in args.iter().enumerate() {
+            let _ = write!(text, "{}{arg}", if index > 0 { "," } else { "" });
+        }
+        text.push(']');
+        self.run("goaalCall", (name, text, keep))?.parse().map_err(|error: goaal_base::ParseError| RuleError(error.to_string()))
     }
 
     /// Calls a global function that returns text.
