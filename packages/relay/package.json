@@ -5,11 +5,12 @@
   "description": "Goaal share relay on Cloudflare Workers: one Durable Object room per share, encrypted goals in R2, live changes over WebSockets.",
   "type": "module",
   "scripts": {
+    "start": "node scripts/start.mjs",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:goaal": "cd ../.. && GOAAL_WORKER_E2E=1 node --test packages/core/tests/cloudflare-relay.test.ts"
+    "test:goaal": "cd ../.. && npm run test:server"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",

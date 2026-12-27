@@ -1,0 +1,16 @@
+{
+  "format": "goaal-team",
+  "version": 1,
+  "goalId": "tab_738743d3-9e5e-461b-ba37-eb380e08e615",
+  "revision": 1,
+  "agents": [],
+  "tasks": [
+    {
+      "taskId": "node_de1f5605-6aeb-49a3-9087-41d46bfbf7a5",
+      "needs": [],
+      "nextAgent": null,
+      "updatedAt": "2026-12-27T12:14:57.728Z"
+    }
+  ],
+  "onCall": []
+}

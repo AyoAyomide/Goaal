@@ -292,6 +292,14 @@ describe('limits', () => {
     expect(full.body.data.errors).toMatch(/full/);
   });
 
+  it('refuses a share ID that is a path, and a body that is not JSON', async () => {
+    const proof = await roomProof(randomId(32), 'x');
+    const answer = await call('create', { shareId: '../../../../tmp/abcdef', memberId: randomId(), payload: payload(), verifier: await verifierOf(proof) });
+    expect(answer.status).toBe(400);
+    const broken = await SELF.fetch('https://relay.test/v2/share/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
+    expect(broken.status).toBe(400);
+  });
+
   it('refuses bodies over the size limit', async () => {
     const { shareId, proof, hostId } = await newShare();
     // MAX_BODY_MB is 1 in vitest.config.ts.

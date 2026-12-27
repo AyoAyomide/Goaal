@@ -1,14 +1,10 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { execFile, spawn } from 'node:child_process';
-import { promisify } from 'node:util';
 import { once } from 'node:events';
-import { startPreview, stopPreview } from '../src/local/preview.ts';
+import { goaal } from './program.ts';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 interface StreamEvent {
   type: string;
@@ -22,19 +18,9 @@ interface StreamEvent {
   content?: unknown;
 }
 
-const exec = promisify(execFile);
-const cli = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
-
 async function fixture(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'goaal-events-'));
-  const directory = join(root, 'data');
-  const distDirectory = join(root, 'dist');
-  await mkdir(distDirectory);
-  await writeFile(join(distDirectory, 'index.html'), '<h1>Events</h1>');
-  const options = { directory, distDirectory, port: 0 };
-  const state = await startPreview(options);
-  t.after(async () => { await stopPreview(options); await rm(root, { recursive: true, force: true }); });
-  return { ...options, ...state };
+  const one = goaal(t, { name: 'events' });
+  return { ...one, start: one.url, url: await one.url() };
 }
 
 async function listen(t: TestContext, url: string, cursor?: string) {
@@ -80,27 +66,27 @@ test('ticks reach multiple listeners for CLI saves, chat writes, claims, and del
   const b = await listen(t, state.url);
   assert.deepEqual((await a.next('ready')).files, ['workspace.json', 'task-status.json', 'messages.jsonl']);
   await b.next('ready');
-  const goal = JSON.parse((await exec(process.execPath, [cli, '--data-dir', state.directory, 'goal', 'create', 'Event goal'])).stdout);
+  const goal = await state.cli('goal', 'create', 'Event goal');
   const first = await a.next('tick', 'workspace.json');
   assert.equal(first.change, 'created');
   assert.equal((await b.next('tick', 'workspace.json')).id, first.id);
   assert.equal(first.token, undefined);
   assert.equal(first.content, undefined);
 
-  await exec(process.execPath, [cli, '--data-dir', state.directory, 'chat', 'create', goal.rootId,
-    '--request', 'Verify chat events.', '--accept', 'A tick is emitted.']);
+  await state.cli('chat', 'create', goal.rootId,
+    '--request', 'Verify chat events.', '--accept', 'A tick is emitted.');
   // Ticks about chats name the goal.
   const created = await a.next('tick', 'task-status.json');
   assert.deepEqual([created.change, created.goalId], ['created', goal.tabId]);
-  await exec(process.execPath, [cli, '--data-dir', state.directory, 'chat', 'send', goal.rootId, '--text', 'Hello']);
+  await state.cli('chat', 'send', goal.rootId, '--text', 'Hello');
   // The first message may still be announced as a new file.
   let said = await a.next('tick', 'messages.jsonl');
   if (said.change === 'created') said = await a.next('tick', 'messages.jsonl');
   assert.deepEqual([said.change, said.goalId], ['updated', goal.tabId]);
-  await exec(process.execPath, [cli, '--data-dir', state.directory, 'task', 'start', goal.rootId, '--provider', 'claude', '--name', 'max']);
+  await state.cli('task', 'start', goal.rootId, '--provider', 'claude', '--name', 'max');
   assert.equal((await a.next('tick', 'task-status.json')).change, 'updated');
-  await exec(process.execPath, [cli, '--data-dir', state.directory, 'goal', 'create', 'Another goal']);
-  await exec(process.execPath, [cli, '--data-dir', state.directory, 'goal', 'close', goal.tabId]);
+  await state.cli('goal', 'create', 'Another goal');
+  await state.cli('goal', 'close', goal.tabId);
   assert.equal((await a.next('tick', 'task-status.json')).change, 'deleted');
 
   assert.equal((await fetch(`${state.url}/api/events`, { method: 'POST' })).status, 405);
@@ -117,15 +103,15 @@ test('reconnection replays missed ticks and a restarted server asks listeners to
   assert.equal((await resumed.next('tick')).id, tick.id);
   a.close();
   resumed.close();
-  await stopPreview(state);
-  const restarted = await startPreview({ ...state, port: 0 });
-  const fresh = await listen(t, restarted.url, tick.id);
+  await state.stop();
+  const fresh = await listen(t, await state.start(), tick.id);
   assert.equal((await fresh.next('reset')).reason, 'history_unavailable');
 });
 
 test('goaal events --once prints JSON and exits on a file tick', async t => {
   const state = await fixture(t);
-  const child = spawn(process.execPath, [cli, '--data-dir', state.directory, 'events', '--once'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = state.spawn(['events', '--once']);
+  child.stdin.end();
   t.after(() => { if (child.exitCode === null) child.kill(); });
   let stdout = '';
   let stderr = '';
@@ -146,6 +132,6 @@ test('goaal events --once prints JSON and exits on a file tick', async t => {
   assert.equal(messages[0].type, 'ready');
   assert.equal(messages.at(-1)!.type, 'tick');
   assert.equal(messages.at(-1)!.file, 'workspace.json');
-  await stopPreview(state);
-  await assert.rejects(exec(process.execPath, [cli, '--data-dir', state.directory, 'events', '--once']), /not running/);
+  await state.stop();
+  await assert.rejects(state.cli('events', '--once'), /not running/);
 });

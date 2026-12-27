@@ -1,0 +1,71 @@
+# The Rust version of the goaal program. The plan is in docs/rust-migration.md.
+[workspace]
+members = ["crates/*"]
+exclude = ["crates/generated"]
+resolver = "3"
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.91"
+license = "MIT"
+repository = "https://github.com/AyoAyomide/Goaal"
+publish = false
+
+[workspace.dependencies]
+goaal-base = { path = "crates/base" }
+goaal-cli = { path = "crates/cli" }
+goaal-mcp = { path = "crates/mcp" }
+goaal-rules = { path = "crates/rules" }
+goaal-server = { path = "crates/server" }
+goaal-sharing = { path = "crates/sharing" }
+goaal-store = { path = "crates/store" }
+goaal-tools = { path = "crates/tools" }
+
+aes-gcm = "0.11.1"
+base64 = "0.22"
+flate2 = "1.1.11"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+getrandom = "0.4"
+hkdf = "0.13.0"
+# The local web server uses these directly: it needs time limits and a hard stop.
+hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+notify = "9.0.1"
+# One TLS setup (rustls with aws-lc-rs) for web requests and WebSockets. See crates/sharing/src/net.rs.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+ryu-js = "1.0.4"
+rquickjs = "0.15.0"
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustix = { version = "1.1.7", features = ["process"] }
+rustls-platform-verifier = "0.7.1"
+serde = { version = "1", features = ["derive"] }
+# Keeps the order of fields, because the web app compares goals as text.
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha2 = "0.11.3"
+subtle = "2.6"
+tempfile = "3"
+terminal_size = "0.4"
+tokio = { version = "1.55.0", features = ["macros", "net", "rt", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake", "__rustls-tls"] }
+# The same rules for addresses as JavaScript's URL. reqwest uses it too.
+url = "2.5"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+
+# Small first: the size of the file is why this version exists.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# SQLite and QuickJS do the heavy work, so tests are slow without this.
+[profile.dev.package."*"]
+opt-level = 1

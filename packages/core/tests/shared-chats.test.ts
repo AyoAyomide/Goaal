@@ -1,25 +1,17 @@
 // Task chats in shared goals: what is sent, how both sides merge, and what stays on each computer.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
+import { counting, goaal, relay, syncAll } from './program.ts';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chatRows, sql } from './old-goals.ts';
-import type { SqlValue } from '../src/models/sqlite/database.ts';
-import { createChatRepository } from '../src/models/chat-repository.ts';
-import { callChatTool } from '../src/tools/chat-tools.ts';
-import { fitChats, hasMore } from '../src/models/chat-shared.ts';
 import type { WireChats } from '../src/models/chat-shared.ts';
 import type { ChatCheckpoint, ChatThread } from '../src/models/chat-schema.ts';
-import { callGoalTool } from '../src/tools/goal-tools.ts';
-import { startRelay } from '../src/local/relay.ts';
-import { decryptGoal, encryptGoal, parseCode } from '../src/local/share-crypto.ts';
+import { decryptGoal, deriveRoomAuth, encryptGoal, parseCode } from '../src/local/share-crypto.ts';
 import type { EncryptedPayload } from '../src/local/share-crypto.ts';
-import { createShares } from '../src/local/share-sync.ts';
-import type { ShareState } from '../src/local/share-sync.ts';
 import type { GoalNode } from '../src/shared/types.ts';
 
 type Message = ChatThread['messages'][number] & { fromMember?: { id: string; name: string | null } };
@@ -36,21 +28,19 @@ interface View {
   message: Message;
   shared?: { status: string; needsUserOk: boolean; startedBy: { name: string | null } | null; note: string };
 }
+interface ShareFile { shares: { shareId: string; memberId: string; chats?: boolean; chatsSent?: unknown }[] }
 interface Payload { version: number; tree: GoalNode; chats?: WireChats }
 
+type Checkpoint = string | number | bigint | null | Uint8Array;
 const SECRET_PATH = '/Users/secret/project';
 
 async function computer(t: TestContext, name: string) {
-  const directory = await mkdtemp(join(tmpdir(), `goaal-chats-${name}-`));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const chats = createChatRepository(directory);
-  let updates = 0;
-  const counted: typeof fetch = (input, init) => { if (String(input).endsWith('/update')) updates++; return fetch(input, init); };
-  const shares = createShares(chats.workspace, { defaultRelay: '', name: async () => name, fetch: counted });
-  const chat = async <T = View>(tool: string, args: Record<string, unknown> = {}) => await callChatTool(chats, `goaal_chat_${tool}`, args) as unknown as T;
+  const one = goaal(t, { name: `chats-${name}` });
+  await one.cli('config', 'set', 'name', name);
+  const chat = <T = View>(tool: string, args: Record<string, unknown> = {}) => one.tool<T>(`goaal_chat_${tool}`, args);
   return {
-    directory, chats, shares, chat, updates: () => updates,
-    goal: (tool: string, args: Record<string, unknown>) => callGoalTool(chats.workspace, tool, args) as Promise<{ tabId: string; added: GoalNode }>,
+    ...one, chat,
+    goal: (tool: string, args: Record<string, unknown>) => one.tool<{ tabId: string; added: GoalNode }>(tool, args),
     say: (taskId: string, body: string, replyTo: string | null = null) => chat('append_message', { taskId, authorKind: 'user', authorId: `${name}-login`, clientRequestId: randomUUID(), body, replyTo }),
     bodies: async (taskId: string) => {
       const bodies: string[] = [];
@@ -62,21 +52,11 @@ async function computer(t: TestContext, name: string) {
       } while (beforeMessageId);
       return bodies;
     },
-    sync: async () => {
-      await shares.sync();
-      for (const share of (await shares.status()).shares) assert.equal(share.error, null);
-    },
+    sync: () => syncAll(one),
+    connection: (shareId: string) => (JSON.parse(readFileSync(one.shares.file, 'utf8')) as ShareFile).shares.find(item => item.shareId === shareId)!,
   };
 }
 type Computer = Awaited<ReturnType<typeof computer>>;
-
-async function relay(t: TestContext): Promise<string> {
-  if (process.env.GOAAL_TEST_RELAY_URL) return process.env.GOAAL_TEST_RELAY_URL;
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-relay-'));
-  const server = await startRelay({ port: 0, directory });
-  t.after(async () => { server.close(); await rm(directory, { recursive: true, force: true }); });
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-}
 
 const createChat = (who: Computer, taskId: string, request = 'Please write the plan.') => who.chat('create_thread', {
   taskId, userId: 'ada-login', request, acceptanceCriteria: ['Plan reviewed'],
@@ -85,20 +65,21 @@ const createChat = (who: Computer, taskId: string, request = 'Please write the p
 
 // Ada shares a goal with one task that has a chat; Ben joins.
 async function pair(t: TestContext, options: { chats?: boolean } = {}) {
-  const url = await relay(t);
+  const { url, updates } = await counting(t, (await relay(t)).url);
   const [ada, ben] = [await computer(t, 'Ada'), await computer(t, 'Ben')];
   const { tabId } = await ada.goal('create_goal', { title: 'Launch' });
   const { added: { id: taskId } } = await ada.goal('add_task', { tabId, title: 'Write plan' });
   const { thread } = await createChat(ada, taskId);
   const { code } = await ada.shares.share(tabId, url, options);
   const joined = await ben.shares.join(code);
-  return { ada, ben, tabId, benTab: joined.tabId, taskId, code, requestId: thread.request.messageId };
+  return { ada, ben, updates, tabId, benTab: joined.tabId, taskId, code, requestId: thread.request.messageId };
 }
 
 // Talks to the relay directly, as an older Goaal or a hostile member would.
 async function raw(who: Computer, code: string) {
   const { shareId, key, relay: address } = parseCode(code);
-  const { auth, memberId } = (await who.shares.connections()).find(item => item.shareId === shareId)!;
+  const auth = await deriveRoomAuth(key, shareId);
+  const { memberId } = who.connection(shareId);
   const post = async (action: string, body: object) => {
     const response = await fetch(`${address}/v2/share/${action}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${auth}` }, body: JSON.stringify({ shareId, memberId, ...body }),
@@ -120,7 +101,7 @@ async function raw(who: Computer, code: string) {
 }
 
 test('past messages reach a new member, and messages go both ways with the poster\'s name', async t => {
-  const { ada, ben, taskId, requestId } = await pair(t);
+  const { ada, ben, updates, taskId, requestId } = await pair(t);
   assert.deepEqual(await ben.bodies(taskId), ['Please write the plan.']);
 
   await ben.say(taskId, 'I can help.', requestId);
@@ -137,9 +118,9 @@ test('past messages reach a new member, and messages go both ways with the poste
 
   // Once both agree, nothing more is sent.
   await ben.sync();
-  const before = ada.updates() + ben.updates();
+  const before = updates();
   for (let round = 0; round < 3; round++) { await ada.sync(); await ben.sync(); }
-  assert.equal(ada.updates() + ben.updates(), before);
+  assert.equal(updates(), before);
 });
 
 test('both post at once, and both messages are kept once on each side', async t => {
@@ -268,7 +249,7 @@ test('a goal can be shared without chats, and goals shared before this version s
   // An entry written by an older version says nothing about chats.
   for (const { directory } of [ada, ben]) {
     const file = join(directory, 'shares.json');
-    const state = JSON.parse(await readFile(file, 'utf8')) as ShareState;
+    const state = JSON.parse(await readFile(file, 'utf8')) as ShareFile;
     delete state.shares[0].chats;
     delete state.shares[0].chatsSent;
     await writeFile(file, JSON.stringify(state));
@@ -291,7 +272,7 @@ test('an older Goaal in the share drops chats when it saves, and they come back'
   await old.write(value => { delete value.chats; value.version = 1; value.tree.title = 'Renamed by an older Goaal'; });
   await ada.sync();
   await ben.sync();
-  assert.equal((await ben.chats.workspace.read()).workspace!.tabs.find(tab => tab.id === benTab)!.tree.title, 'Renamed by an older Goaal');
+  assert.equal((await ben.read()).workspace.tabs.find(tab => tab.id === benTab)!.tree.title, 'Renamed by an older Goaal');
   assert.equal((await old.read()).value.chats!.list[0].messages.length, 1);
   assert.deepEqual(await ada.bodies(taskId), ['Please write the plan.']);
   assert.deepEqual(await ben.bodies(taskId), ['Please write the plan.']);
@@ -301,7 +282,7 @@ test('a hostile member cannot pass as you, reach other goals or break the chats'
   const { ada, ben, taskId, code, requestId } = await pair(t);
   const other = await ada.goal('create_goal', { title: 'Private' });
   const { added } = await ada.goal('add_task', { tabId: other.tabId, title: 'Private task' });
-  const adaId = (await ada.shares.connections())[0].memberId;
+  const adaId = ada.connection(parseCode(code).shareId).memberId;
   const at = new Date().toISOString();
   const message = (id: string, extra: object = {}) => ({ id, member: adaId, kind: 'user' as const, type: 'answer' as const, createdAt: at, replyTo: null, body: id, ...extra });
   await (await raw(ben, code)).write(value => {
@@ -336,7 +317,7 @@ test('a hostile member cannot pass as you, reach other goals or break the chats'
 test('chats that can\'t be read are reported, and the goal still syncs', async t => {
   const { ada, ben, tabId, benTab, taskId } = await pair(t);
   const [{ checkpoint: good }] = sql(ada.directory, 'SELECT checkpoint FROM work WHERE goal_id = ?', tabId);
-  const setCheckpoint = (value: SqlValue) => {
+  const setCheckpoint = (value: Checkpoint) => {
     sql(ada.directory, 'UPDATE work SET checkpoint = ? WHERE goal_id = ?', value, tabId);
     sql(ada.directory, 'UPDATE goal_chats SET saves = saves + 1');
   };
@@ -346,7 +327,7 @@ test('chats that can\'t be read are reported, and the goal still syncs', async t
   await ada.shares.sync();
   assert.match((await ada.shares.status()).shares[0].error!, /Could not read the work on/);
   await ben.sync();
-  const tab = (await ben.chats.workspace.read()).workspace!.tabs.find(item => item.id === benTab)!;
+  const tab = (await ben.read()).workspace.tabs.find(item => item.id === benTab)!;
   assert.ok(tab.tree.children!.some(node => node.title === 'Still syncs'));
   assert.equal(chatRows(ada.directory), before, 'nothing was changed');
   setCheckpoint(good);
@@ -357,14 +338,9 @@ test('chats that can\'t be read are reported, and the goal still syncs', async t
 });
 
 test('only the newest messages are sent when chats are too big, and both sides are told', async t => {
-  const { ada, ben, taskId, code } = await pair(t);
+  const { ada, ben, updates, taskId, code } = await pair(t);
   // 230 messages of 20,000 characters are more than the 4 MB that is sent.
-  await ada.chats.change((await ada.shares.status()).shares[0].tabId, async threads => {
-    for (let index = 0; index < 230; index++) threads[0].messages.push({
-      id: `big-${index}`, clientRequestId: `big-${index}`, sequence: threads[0].messages.length + 1, author: { kind: 'user', id: 'ada-login' },
-      type: 'answer', createdAt: new Date(Date.now() + index).toISOString(), replyTo: null, body: `${index} `.padEnd(20000, 'x'),
-    });
-  });
+  for (let index = 0; index < 230; index++) await ada.say(taskId, `${index} `.padEnd(20000, 'x'));
   await ada.sync();
   assert.equal((await ada.shares.status()).shares[0].chatsTrimmed, true);
   await ben.sync();
@@ -372,32 +348,18 @@ test('only the newest messages are sent when chats are too big, and both sides a
   assert.equal(bodies[0], 'Please write the plan.');
   assert.ok(bodies.at(-1)!.startsWith('229 ') && bodies.length < 231 && bodies.length > 150);
   assert.equal((await (await raw(ben, code)).read()).value.chats!.list[0].trimmed, true);
-  const before = ada.updates() + ben.updates();
+  const before = updates();
   await ben.sync();
   await ada.sync();
-  assert.equal(ada.updates() + ben.updates(), before);
+  assert.equal(updates(), before);
   await ben.say(taskId, 'Got it');
   await ben.sync();
   await ada.sync();
   assert.ok((await ada.bodies(taskId)).includes('Got it'));
   assert.equal((await ada.bodies(taskId)).length, 232, 'nothing is removed here');
-  const settled = ada.updates() + ben.updates();
+  const settled = updates();
   for (let round = 0; round < 2; round++) { await ada.sync(); await ben.sync(); }
-  assert.equal(ada.updates() + ben.updates(), settled);
-});
-
-test('two computers that keep a different number of old messages do not send back and forth', () => {
-  const message = (index: number) => ({ id: `m${index}`, member: 'a', kind: 'user' as const, type: 'answer' as const, createdAt: new Date(index * 1000).toISOString(), replyTo: null, body: 'x'.repeat(100) });
-  const all: WireChats = { shared: true, members: [], list: [{
-    taskId: 't', title: 'T', createdAt: message(0).createdAt, status: { value: 'ready', at: message(0).createdAt, member: 'a' },
-    request: { messageId: 'm0', acceptanceCriteria: ['x'], constraints: [] }, messages: Array.from({ length: 50 }, (_, index) => message(index)),
-  }] };
-  const more = fitChats(all, 6000).wire;
-  const fewer = fitChats(all, 3000).wire;
-  assert.ok(more.list[0].messages.length > fewer.list[0].messages.length);
-  assert.equal(hasMore(more, fewer, 'a'), true);
-  assert.equal(hasMore(fewer, more, 'b'), false);
-  assert.deepEqual(fitChats(all, 10).wire.list, []);
+  assert.equal(updates(), settled);
 });
 
 test('chats stay off after a member edits the goal and another member comes back online', async t => {
@@ -432,7 +394,7 @@ test('chats open again when their first save was interrupted', async t => {
 test('a goal edit keeps the relay\'s chats while local chats are damaged', async t => {
   const { ada, tabId, taskId, code } = await pair(t);
   const [{ checkpoint: good }] = sql(ada.directory, 'SELECT checkpoint FROM work WHERE goal_id = ?', tabId);
-  const setCheckpoint = (value: SqlValue) => {
+  const setCheckpoint = (value: Checkpoint) => {
     sql(ada.directory, 'UPDATE work SET checkpoint = ? WHERE goal_id = ?', value, tabId);
     sql(ada.directory, 'UPDATE goal_chats SET saves = saves + 1');
   };

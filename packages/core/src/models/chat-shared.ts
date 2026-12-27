@@ -26,12 +26,12 @@ export const CLAIMED = 'Claimed this task. Read the checkpoint and newer message
 export const RECOVERED = 'Recovered an expired claim. Review uncertain operations before repeating any actions.';
 
 const memberId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-const memberSchema = z.object({
+export const memberSchema = z.object({
   id: memberId, name: z.string().transform(cleanName).nullable(),
   kind: z.enum(['person', 'agent']).optional(), providerHandle: z.string().max(32).optional(),
 });
 const sharedStatus = z.object({ value: statusSchema, at: timestamp, member: memberId });
-const sharedFileSchema = z.object({
+export const sharedFileSchema = z.object({
   format: z.literal('goaal-shared-chats'), version: z.literal(1), goalId: identifier,
   revision: z.number().int().nonnegative(),
   members: z.array(memberSchema),
@@ -43,12 +43,12 @@ export type SharedChats = z.infer<typeof sharedFileSchema>;
 export type ChatMember = z.infer<typeof memberSchema>;
 
 // What travels inside the encrypted goal, as `chats`.
-const wireMessageSchema = z.object({
+export const wireMessageSchema = z.object({
   id: identifier, member: memberId, kind: z.enum(['user', 'agent', 'tool']),
   agent: z.string().max(120).refine(id => parseAgentId(id) !== null).optional(),
   type: messageSchema.shape.type, createdAt: timestamp, replyTo: identifier.nullable(), body: text,
 });
-const wireChatSchema = z.object({
+export const wireChatSchema = z.object({
   taskId: identifier.refine(isSafeId), title: text, createdAt: timestamp,
   request: z.object({ messageId: identifier, acceptanceCriteria: z.array(text).min(1), constraints: z.array(text) }),
   status: sharedStatus, trimmed: z.boolean().optional(),

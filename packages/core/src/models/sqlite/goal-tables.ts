@@ -142,11 +142,19 @@ function toAttachmentRow(taskId: string, position: number, attachment: Attachmen
   return row;
 }
 
-const toAttachment = (row: SqlRow): Attachment => ({
-  ...JSON.parse(row.details as string),
-  ...(row.sha256 === null ? {} : { sha256: row.sha256 }),
-  ...(row.content === null ? {} : { content: row.content }),
-});
+function toAttachment(row: SqlRow): Attachment {
+  const attachment: Attachment = {
+    ...JSON.parse(row.details as string),
+    ...(row.sha256 === null ? {} : { sha256: row.sha256 }),
+    ...(row.content === null ? {} : { content: row.content }),
+  };
+  // The Bun program of Goaal 1.5.0 dropped a byte order mark at the start of a text file, but saved
+  // the right size: exactly those 3 bytes are missing. The next save of the goal repairs the row.
+  if (attachment.encoding === 'utf8' && typeof attachment.content === 'string' && Buffer.byteLength(attachment.content) === attachment.size - 3) {
+    attachment.content = `\uFEFF${attachment.content}`;
+  }
+  return attachment;
+}
 
 const sameRow = (a: SqlRow, b: SqlRow, columns: readonly string[]): boolean => columns.every(column => a[column] === b[column]);
 const listOf = (columns: readonly string[]): string => columns.join(', ');

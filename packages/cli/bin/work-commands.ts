@@ -3,6 +3,7 @@ import { createChatRepository } from '../../core/src/models/chat-repository.ts';
 import { callWorkTool } from '../../core/src/tools/work-tools.ts';
 import type { WorkToolName } from '../../core/src/tools/work-tools.ts';
 import type { Command } from 'commander';
+import { printJson } from './print.ts';
 
 interface ClaimOptions { agent: string; claim: string }
 export interface AnswerOptions { followed?: string[]; broken?: string[]; brokenAccepted?: boolean }
@@ -41,7 +42,7 @@ export const answers = ({ followed, broken, brokenAccepted }: AnswerOptions) => 
 export function registerWorkCommands(program: Command, task: Command) {
   const run = async (tool: WorkToolName, args: Record<string, unknown>) => {
     const result = await callWorkTool(createChatRepository(program.opts<{ dataDir?: string }>().dataDir), tool, args);
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
   };
   const withClaim = (command: Command) => command
     .requiredOption('--agent <id>', 'Your agent ID from goaal task start').requiredOption('--claim <id>', 'Your claim ID from goaal task start');

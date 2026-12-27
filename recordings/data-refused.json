@@ -1,0 +1,400 @@
+[
+{
+ "do": "note",
+ "text": "a newer layout"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/a newer layout",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: These goals were saved by a newer Goaal. Update Goaal to open them.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/a newer layout",
+  "chat",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: These goals were saved by a newer Goaal. Update Goaal to open them.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/a newer layout",
+  "goal",
+  "create",
+  "Must not be saved over it"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: These goals were saved by a newer Goaal. Update Goaal to open them.\n"
+},
+{
+ "do": "files",
+ "on": "Ada",
+ "files": [
+  "workspace.json"
+ ]
+},
+{
+ "do": "file",
+ "on": "Ada",
+ "name": "workspace.json",
+ "text": {
+  "json": {
+   "format": "goaal-workspace-index",
+   "version": 9,
+   "database": "goaal.db"
+  }
+ }
+},
+{
+ "do": "note",
+ "text": "not JSON"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/not JSON",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Invalid workspace file: <Ada's home>/not JSON/workspace.json. Restore a valid backup from the backups folder before saving.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/not JSON",
+  "chat",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: JSON Parse error: Expected '}'\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/not JSON",
+  "goal",
+  "create",
+  "Must not be saved over it"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Invalid workspace file: <Ada's home>/not JSON/workspace.json. Restore a valid backup from the backups folder before saving.\n"
+},
+{
+ "do": "files",
+ "on": "Ada",
+ "files": [
+  "workspace.json"
+ ]
+},
+{
+ "do": "file",
+ "on": "Ada",
+ "name": "workspace.json",
+ "text": "{broken"
+},
+{
+ "do": "note",
+ "text": "another file"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/another file",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Invalid workspace file: <Ada's home>/another file/workspace.json. Restore a valid backup from the backups folder before saving.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/another file",
+  "chat",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Invalid workspace file: <Ada's home>/another file/workspace.json. Restore a valid backup from the backups folder before saving.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/another file",
+  "goal",
+  "create",
+  "Must not be saved over it"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Invalid workspace file: <Ada's home>/another file/workspace.json. Restore a valid backup from the backups folder before saving.\n"
+},
+{
+ "do": "files",
+ "on": "Ada",
+ "files": [
+  "workspace.json"
+ ]
+},
+{
+ "do": "file",
+ "on": "Ada",
+ "name": "workspace.json",
+ "text": {
+  "json": {
+   "hello": "there"
+  }
+ }
+},
+{
+ "do": "note",
+ "text": "a goal is missing"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/a goal is missing",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Missing goal file: <Ada's home>/a goal is missing/goals/tab_one/goal.json. Restore a backup from the backups folder before saving.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/a goal is missing",
+  "chat",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Missing goal file: <Ada's home>/a goal is missing/goals/tab_one/goal.json. Restore a backup from the backups folder before saving.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/a goal is missing",
+  "goal",
+  "create",
+  "Must not be saved over it"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Missing goal file: <Ada's home>/a goal is missing/goals/tab_one/goal.json. Restore a backup from the backups folder before saving.\n"
+},
+{
+ "do": "files",
+ "on": "Ada",
+ "files": [
+  "workspace.json"
+ ]
+},
+{
+ "do": "file",
+ "on": "Ada",
+ "name": "workspace.json",
+ "text": {
+  "json": {
+   "format": "goaal-workspace-index",
+   "version": 2,
+   "revision": 5,
+   "orderChanged": 1,
+   "deleted": {},
+   "goals": [
+    {
+     "id": "tab_one",
+     "changed": 3,
+     "created": 1
+    }
+   ]
+  }
+ }
+},
+{
+ "do": "note",
+ "text": "a broken database"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/a broken database",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: file is not a database\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/a broken database",
+  "chat",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: file is not a database\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/a broken database",
+  "goal",
+  "create",
+  "Must not be saved over it"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: file is not a database\n"
+},
+{
+ "do": "note",
+ "text": "no database"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/no database",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Missing database: <Ada's home>/no database/goaal.db. Restore a backup from the backups folder before saving.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/no database",
+  "chat",
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Missing database: <Ada's home>/no database/goaal.db. Restore a backup from the backups folder before saving.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--data-dir",
+  "<Ada's home>/no database",
+  "goal",
+  "create",
+  "Must not be saved over it"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Missing database: <Ada's home>/no database/goaal.db. Restore a backup from the backups folder before saving.\n"
+},
+{
+ "do": "files",
+ "on": "Ada",
+ "files": [
+  "workspace.json"
+ ]
+},
+{
+ "do": "file",
+ "on": "Ada",
+ "name": "workspace.json",
+ "text": {
+  "json": {
+   "format": "goaal-workspace-index",
+   "version": 3,
+   "database": "goaal.db"
+  }
+ }
+},
+{
+ "do": "note",
+ "text": "A database from a newer version"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "goal",
+  "create",
+  "From the future"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "tabId": "tab_<uuid 1>",
+   "rootId": "node_<uuid 2>",
+   "title": "From the future",
+   "deadline": null
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "list"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: These goals were saved by a newer Goaal. Update Goaal to open them.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "goal",
+  "create",
+  "Not saved"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: These goals were saved by a newer Goaal. Update Goaal to open them.\n"
+}
+]

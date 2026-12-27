@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "revision": 7,
+  "threads": [
+    {
+      "id": "chat_8e384aa3-d8e8-45ba-a677-cd4ea37ec169",
+      "goalId": "tab_49de2075-fac8-4906-8077-1cbe76e86460",
+      "taskId": "node_6406c125-1a40-4767-bbdd-14d048bd404d",
+      "title": "Find a place",
+      "status": "ready",
+      "createdAt": "2026-12-27T12:14:46.278Z",
+      "updatedAt": "2026-12-27T12:14:47.326Z",
+      "request": {
+        "messageId": "msg_e694237c-1517-425a-b20d-0104acf5726c",
+        "objective": "Find a place near work",
+        "acceptanceCriteria": [
+          "Two visits booked"
+        ],
+        "constraints": [
+          "Under 1000"
+        ]
+      },
+      "context": {
+        "projectRoot": null,
+        "dataDirectory": "/home/tester/.goaal",
+        "branch": null,
+        "baseCommit": null,
+        "workingTreeSummary": null,
+        "relatedFiles": []
+      },
+      "lease": null,
+      "checkpoint": {
+        "throughMessageId": "msg_c659a151-bfb6-4416-bb6f-800830ba28ae",
+        "summary": "Found four places",
+        "completedSteps": [
+          "Listed areas"
+        ],
+        "nextStep": "Book two visits",
+        "blockers": [],
+        "decisions": [],
+        "checks": [],
+        "artifacts": [],
+        "pendingOperations": [],
+        "updatedAt": "2026-12-27T12:14:47.326Z"
+      },
+      "messages": [
+        {
+          "id": "msg_e694237c-1517-425a-b20d-0104acf5726c",
+          "clientRequestId": "8d674b0f-bc4e-4a8f-a166-68ef8c332f6e",
+          "sequence": 1,
+          "author": {
+            "kind": "user",
+            "id": "user"
+          },
+          "type": "request",
+          "createdAt": "2026-12-27T12:14:46.278Z",
+          "replyTo": null,
+          "body": "Find a place near work"
+        },
+        {
+          "id": "msg_08bfbdeb-57bc-4dfe-8ff5-a4c31f6aa8c8",
+          "clientRequestId": "8856ab27-83c3-42af-b9dc-f413da3c2414",
+          "sequence": 2,
+          "author": {
+            "kind": "agent",
+            "id": "claude-788062739045"
+          },
+          "type": "progress",
+          "createdAt": "2026-12-27T12:14:46.576Z",
+          "replyTo": null,
+          "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+        },
+        {
+          "id": "msg_1be36a45-b1d5-41ad-9275-0cbb8f6d449a",
+          "clientRequestId": "26dd6321-a5f2-4803-a79e-9a99e5034e85",
+          "sequence": 3,
+          "author": {
+            "kind": "agent",
+            "id": "claude-788062739045"
+          },
+          "type": "progress",
+          "createdAt": "2026-12-27T12:14:46.877Z",
+          "replyTo": null,
+          "body": "Found four places. Pack — “boxes” & <b>tape</b> 🏠👩‍👩‍👧 ‮right to left‬ é é 日本語 \\ \"quoted\""
+        },
+        {
+          "id": "msg_c659a151-bfb6-4416-bb6f-800830ba28ae",
+          "clientRequestId": "8590541f-7f22-4629-a8ea-9beb2115434a",
+          "sequence": 4,
+          "author": {
+            "kind": "agent",
+            "id": "claude-788062739045"
+          },
+          "type": "handoff",
+          "createdAt": "2026-12-27T12:14:47.326Z",
+          "replyTo": null,
+          "body": "Found four places"
+        }
+      ]
+    },
+    {
+      "id": "chat_2c36e807-db56-4a0e-ad7b-26895b8f9e7c",
+      "goalId": "tab_49de2075-fac8-4906-8077-1cbe76e86460",
+      "taskId": "node_ee08d2a5-5fc1-4073-a447-2c03c3693ce5",
+      "title": "Call three agents",
+      "status": "paused",
+      "createdAt": "2026-12-27T12:14:47.624Z",
+      "updatedAt": "2026-12-27T12:14:47.934Z",
+      "request": {
+        "messageId": "msg_3533ab53-6091-4a33-a227-f769bc8da7dc",
+        "objective": "Call them",
+        "acceptanceCriteria": [
+          "Called"
+        ],
+        "constraints": []
+      },
+      "context": {
+        "projectRoot": null,
+        "dataDirectory": "/home/tester/.goaal",
+        "branch": null,
+        "baseCommit": null,
+        "workingTreeSummary": null,
+        "relatedFiles": []
+      },
+      "lease": null,
+      "checkpoint": {
+        "throughMessageId": "msg_3533ab53-6091-4a33-a227-f769bc8da7dc",
+        "summary": "Request recorded; work has not started.",
+        "completedSteps": [],
+        "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+        "blockers": [],
+        "decisions": [],
+        "checks": [],
+        "artifacts": [],
+        "pendingOperations": [],
+        "updatedAt": "2026-12-27T12:14:47.624Z"
+      },
+      "messages": [
+        {
+          "id": "msg_3533ab53-6091-4a33-a227-f769bc8da7dc",
+          "clientRequestId": "316d67b5-ecd2-4206-b742-d21115b6b28c",
+          "sequence": 1,
+          "author": {
+            "kind": "user",
+            "id": "user"
+          },
+          "type": "request",
+          "createdAt": "2026-12-27T12:14:47.624Z",
+          "replyTo": null,
+          "body": "Call them"
+        },
+        {
+          "id": "msg_7458d178-0caa-496f-8513-952f86507c37",
+          "clientRequestId": "7a5e4cd4-165b-42c3-8d16-f50f3dcfeeb7",
+          "sequence": 2,
+          "author": {
+            "kind": "user",
+            "id": "user"
+          },
+          "type": "decision",
+          "createdAt": "2026-12-27T12:14:47.934Z",
+          "replyTo": null,
+          "body": "paused: Not today"
+        }
+      ]
+    },
+    {
+      "id": "chat_694d98d9-c792-4192-a9b2-bfe958d0f737",
+      "goalId": "tab_a75583c4-03e3-4787-ae08-951947bbfdc6",
+      "taskId": "node_97e85e4e-463d-4430-8bbc-9e6ff1b54ff8",
+      "title": "A deleted goal",
+      "status": "ready",
+      "createdAt": "2026-12-27T12:14:48.398Z",
+      "updatedAt": "2026-12-27T12:14:48.398Z",
+      "request": {
+        "messageId": "msg_3babdefa-3dc1-4d61-a8e8-55edd3399913",
+        "objective": "This goal goes away",
+        "acceptanceCriteria": [
+          "Gone"
+        ],
+        "constraints": []
+      },
+      "context": {
+        "projectRoot": null,
+        "branch": null,
+        "baseCommit": null,
+        "workingTreeSummary": null,
+        "relatedFiles": [],
+        "dataDirectory": "/home/tester/.goaal"
+      },
+      "lease": null,
+      "messages": [
+        {
+          "id": "msg_3babdefa-3dc1-4d61-a8e8-55edd3399913",
+          "clientRequestId": "1ed38382-dc27-4417-b23a-293a0bb02e65",
+          "sequence": 1,
+          "author": {
+            "kind": "user",
+            "id": "user"
+          },
+          "type": "request",
+          "createdAt": "2026-12-27T12:14:48.398Z",
+          "replyTo": null,
+          "body": "This goal goes away"
+        }
+      ],
+      "checkpoint": {
+        "throughMessageId": "msg_3babdefa-3dc1-4d61-a8e8-55edd3399913",
+        "summary": "Request recorded; work has not started.",
+        "completedSteps": [],
+        "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+        "blockers": [],
+        "decisions": [],
+        "checks": [],
+        "artifacts": [],
+        "pendingOperations": [],
+        "updatedAt": "2026-12-27T12:14:48.398Z"
+      }
+    }
+  ]
+}

@@ -2,43 +2,26 @@
 // other site can read or write the workspace.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { once } from 'node:events';
-import { createAppHandler, type AppHandler } from '../src/local/app-server.ts';
-import { createPairing, CODE_TTL_MS } from '../src/local/pairing.ts';
-import { createSettings, DEFAULT_HOSTED_URL, validHostedUrl } from '../src/local/settings.ts';
+import { goaal } from './program.ts';
 
 const SITE = 'https://goals.example';
 
 interface CallInit extends RequestInit { origin?: string; token?: string }
 
 async function fixture(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'goaal hosted '));
-  const directory = join(root, 'data');
-  const distDirectory = join(root, 'dist');
-  await mkdir(distDirectory, { recursive: true });
-  await writeFile(join(distDirectory, 'index.html'), '<div id="app"></div>');
-  await createSettings(directory).write({ hostedUrl: `${SITE}/app/` });
-  let handler!: AppHandler;
-  const server = createServer((req, res) => handler(req, res));
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const { port } = server.address() as AddressInfo;
-  handler = createAppHandler({ directory, distDirectory, port });
-  t.after(async () => { server.closeAllConnections(); server.close(); await rm(root, { recursive: true, force: true }); });
-  const call = (path: string, { origin, token, ...init }: CallInit = {}) => fetch(`http://127.0.0.1:${port}${path}`, {
+  const one = goaal(t, { name: 'hosted' });
+  await one.cli('config', 'set', 'hosted-url', `${SITE}/app/`);
+  const url = await one.url();
+  const newCode = async () => /Pairing code: (\S+)/.exec(await one.cli('pair'))![1];
+  const call = (path: string, { origin, token, ...init }: CallInit = {}) => fetch(url + path, {
     ...init,
     headers: { ...(origin && { Origin: origin }), ...(token && { Authorization: `Bearer ${token}` }), ...(init.headers as Record<string, string> | undefined) },
   });
-  return { directory, port, call, pairing: createPairing(directory) };
+  return { ...one, page: url, call, newCode };
 }
 
 async function pair(f: Awaited<ReturnType<typeof fixture>>): Promise<string> {
-  const { code } = await f.pairing.createCode();
+  const code = await f.newCode();
   const response = await f.call('/api/pair', { origin: SITE, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
   assert.equal(response.status, 200);
   return (await response.json()).token;
@@ -67,12 +50,12 @@ test('the hosted site needs a pairing token for data, and other sites are refuse
   assert.equal((await f.call('/', { origin: SITE })).status, 403);
   // This computer's own pages are unchanged.
   assert.equal((await f.call('/api/workspace')).status, 200);
-  assert.equal((await f.call('/api/workspace', { origin: `http://127.0.0.1:${f.port}` })).status, 200);
+  assert.equal((await f.call('/api/workspace', { origin: f.page })).status, 200);
 });
 
 test('a pairing code works once; the token reads and writes until goaal unpair', async t => {
   const f = await fixture(t);
-  const { code } = await f.pairing.createCode();
+  const code = await f.newCode();
   const redeem = (value: string) => f.call('/api/pair', { origin: SITE, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: value }) });
   assert.equal((await redeem('WRONGCODE')).status, 403);
   const first = await redeem(code.toLowerCase().replace(/(.{4})/, '$1-'));
@@ -91,18 +74,8 @@ test('a pairing code works once; the token reads and writes until goaal unpair',
   assert.equal(image.status, 200, await image.clone().text());
   assert.equal((await f.call('/api/shares', { origin: SITE, token })).status, 200);
 
-  assert.equal(await f.pairing.revokeAll(), 1);
+  assert.match(await f.cli('unpair'), /Unpaired 1 browser\./);
   assert.equal((await f.call('/api/workspace', { origin: SITE, token })).status, 401);
-});
-
-test('pairing codes expire', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'goaal pairing '));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  let now = Date.now();
-  const pairing = createPairing(root, { now: () => now });
-  const { code } = await pairing.createCode();
-  now += CODE_TTL_MS + 1;
-  assert.equal(await pairing.redeem(code, SITE), null);
 });
 
 test('the open setting is shared with the web app, but the hosted address is not writable from it', async t => {
@@ -115,13 +88,15 @@ test('the open setting is shared with the web app, but the hosted address is not
   assert.equal((await put({ open: 'sideways' })).status, 400);
   const changed = await (await put({ open: 'local', hostedUrl: 'https://evil.example/' })).json();
   assert.equal(changed.hostedUrl, `${SITE}/app/`, 'web pages cannot move the trusted origin');
-  assert.equal((await createSettings(f.directory).read()).open, 'local');
+  assert.equal((await f.cli('config', 'get')).open, 'local');
 });
 
-test('hosted addresses must be https, except on localhost', () => {
-  assert.equal(validHostedUrl('https://goals.example/app'), 'https://goals.example/app/');
-  assert.equal(validHostedUrl('http://site.localhost:4396/Goaal/#x'), 'http://site.localhost:4396/Goaal/');
-  assert.throws(() => validHostedUrl('http://goals.example/'), /https/);
-  assert.throws(() => validHostedUrl('not a url'), /valid/);
-  assert.match(DEFAULT_HOSTED_URL, /^https:\/\/.+\/$/);
+test('a hosted address must be https, except on localhost', async t => {
+  const { cli } = goaal(t);
+  const set = async (url: string) => (await cli('config', 'set', 'hosted-url', url)).hostedUrl;
+  assert.match((await cli('config', 'get')).hostedUrl, /^https:\/\/.+\/$/);
+  assert.equal(await set('https://goals.example/app'), 'https://goals.example/app/');
+  assert.equal(await set('http://site.localhost:4396/Goaal/#x'), 'http://site.localhost:4396/Goaal/');
+  await assert.rejects(set('http://goals.example/'), /https/);
+  await assert.rejects(set('not a url'), /valid/);
 });

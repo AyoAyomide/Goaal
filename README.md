@@ -133,17 +133,17 @@ Read [.github/SECURITY.md](.github/SECURITY.md) before reporting a problem.
 
 ## Develop
 
+You need Node.js and [Rust](https://rustup.rs).
+
 ```sh
-npm ci && npm run check     # type check, tests, build
-npm start                   # run from source
+npm ci && npm run build:rust    # builds target/release/goaal, with the web app inside
+npm run check                   # type check and all tests
 ```
 
-The code is in `packages/`:
-
-- `app/`: the web app
-- `core/`: the Goaal server, its MCP tools, and the task rules the app shares (`src/shared/`)
-- `cli/`: the `goaal` command and the local MCP server
-- `relay/`: the sharing relay
+- `crates/`: the `goaal` program: storage, MCP tools, commands, the local server and sharing
+- `packages/app/`: the web app
+- `packages/core/`: the task rules that the program and the web app share
+- `packages/relay/`: the hosted sharing relay
 
 See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).
 

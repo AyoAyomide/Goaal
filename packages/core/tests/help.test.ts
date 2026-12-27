@@ -1,23 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { goaal as computer } from './program.ts';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { execFile } from 'node:child_process';
-
-const cliPath = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
 
 test('goaal help explains every command, and mistakes point to it', async t => {
-  const parent = await mkdtemp(join(tmpdir(), 'goaal-help-'));
-  t.after(() => rm(parent, { recursive: true, force: true }));
-  const directory = join(parent, 'data');
-  // An unusable port, so a command that wrongly starts the app fails instead.
-  const goaal = (...args: string[]) => new Promise<{ code: number; stdout: string; stderr: string }>(resolve => {
-    execFile(process.execPath, [cliPath, '--data-dir', directory, ...args], { env: { ...process.env, GOAAL_APP_PORT: '1' } }, (error, stdout, stderr) =>
-      resolve({ code: error ? Number(error.code) : 0, stdout, stderr }));
-  });
+  const one = computer(t, { name: 'help', env: { GOAAL_APP_PORT: '1' } });
+  // An unusable port, so a command that wrongly starts the app fails instead. The folder is not there yet.
+  const directory = join(one.home, 'new');
+  const goaal = async (...args: string[]) => {
+    const { code, out: stdout, err: stderr } = await one.run(['--data-dir', directory, ...args]);
+    return { code, stdout, stderr };
+  };
 
   const help = await goaal('help');
   assert.equal(help.code, 0);

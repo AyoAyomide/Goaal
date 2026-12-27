@@ -1,35 +1,34 @@
 #!/usr/bin/env node
-// Builds release/goaal.mcpb, a one-click Claude Desktop extension. The MCP server is
-// bundled into one JavaScript file that runs on the Node that ships with Claude Desktop
-// (macOS and Windows), so users need neither Node nor the goaal binary for it.
+// Builds release/goaal.mcpb, a one-click Claude Desktop extension with the goaal programs for macOS
+// and Windows from release/. `lipo` joins the two Mac programs into one file. On Linux that is llvm-lipo, from the package llvm.
 // It uses the same data folder as the installed app (~/.goaal) unless the user picks another.
 //
-//   node scripts/build-mcpb.ts
+//   node scripts/build-mcpb.ts [--here]     --here: only this Mac's program, for a test
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WORK = join(ROOT, '.mcpb');
-const OUT = join(ROOT, 'release', 'goaal.mcpb');
+const RELEASE = join(ROOT, 'release');
+const OUT = join(RELEASE, 'goaal.mcpb');
+const isHere = process.argv.includes('--here');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-
-// Tool names and descriptions, straight from the server's own definitions.
-const load = async (file: string) => import(pathToFileURL(join(ROOT, 'packages', 'core', 'src', 'tools', file)).href);
-const [{ GOAL_TOOLS }, { WORK_TOOLS }, { CHAT_TOOLS }, { ATTACHMENT_TOOLS }] = await Promise.all([load('goal-tools.ts'), load('work-tools.ts'), load('chat-tools.ts'), load('attachment-tools.ts')]);
-const tools = Object.entries({ ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS })
-  .map(([name, tool]) => ({ name, description: (tool as { description: string }).description }));
+const all = JSON.parse(readFileSync(join(ROOT, 'crates', 'tools', 'src', 'tools.json'), 'utf8')) as { name: string; description: string }[];
+const tools = all.map(({ name, description }) => ({ name, description }));
 
 rmSync(WORK, { recursive: true, force: true });
 mkdirSync(join(WORK, 'server'), { recursive: true });
-mkdirSync(join(WORK, 'packages', 'core', 'protocol'), { recursive: true });
-execFileSync('bun', ['build', join(ROOT, 'packages', 'cli', 'bin', 'mcp.ts'), '--target=node', '--format=esm', '--minify', '--outfile', join(WORK, 'server', 'index.js')], { cwd: ROOT, stdio: 'inherit' });
-// packages/core/src/local/paths.ts finds the package root by its package.json, and reads these files from it.
-writeFileSync(join(WORK, 'package.json'), JSON.stringify({ name: 'goaal', version: pkg.version, type: 'module', private: true }, null, 2) + '\n');
-copyFileSync(join(ROOT, 'packages', 'core', 'protocol', 'chat-protocol.json'), join(WORK, 'packages', 'core', 'protocol', 'chat-protocol.json'));
+const mac = join(WORK, 'server', 'goaal');
+const macPrograms = isHere ? [`goaal-darwin-${process.arch}`] : ['goaal-darwin-arm64', 'goaal-darwin-x64'];
+// Each half keeps its own signature.
+execFileSync(process.platform === 'darwin' ? 'lipo' : 'llvm-lipo', ['-create', ...macPrograms.map(name => join(RELEASE, name)), '-output', mac]);
+chmodSync(mac, 0o755);
+if (!isHere) copyFileSync(join(RELEASE, 'goaal-windows-x64.exe'), join(WORK, 'server', 'goaal.exe'));
 copyFileSync(join(ROOT, 'packages', 'app', 'public', 'icons', 'icon-512.png'), join(WORK, 'icon.png'));
 copyFileSync(join(ROOT, 'LICENSE'), join(WORK, 'LICENSE'));
+copyFileSync(join(ROOT, 'dist', 'third-party-notices.txt'), join(WORK, 'third-party-notices.txt'));
 
 const manifest = {
   manifest_version: '0.3',
@@ -46,12 +45,13 @@ const manifest = {
   keywords: ['goals', 'tasks', 'planner', 'todo'],
   icon: 'icon.png',
   server: {
-    type: 'node',
-    entry_point: 'server/index.js',
+    type: 'binary',
+    entry_point: 'server/goaal',
     mcp_config: {
-      command: 'node',
-      args: ['${__dirname}/server/index.js'],
+      command: '${__dirname}/server/goaal',
+      args: ['mcp'],
       env: { GOAAL_DATA_DIR: '${user_config.data_dir}' },
+      platform_overrides: { win32: { command: '${__dirname}/server/goaal.exe' } },
     },
   },
   user_config: {
@@ -64,12 +64,10 @@ const manifest = {
     },
   },
   tools,
-  // Goals are saved in SQLite, which is built into Node from 22.13 on.
-  compatibility: { platforms: ['darwin', 'win32'], runtimes: { node: '>=22.13.0' } },
+  compatibility: { platforms: ['darwin', 'win32'] },
 };
 writeFileSync(join(WORK, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
-mkdirSync(join(ROOT, 'release'), { recursive: true });
 const mcpb = ['-y', '@anthropic-ai/mcpb@2.1.2'];
 execFileSync('npx', [...mcpb, 'validate', join(WORK, 'manifest.json')], { stdio: 'inherit', shell: process.platform === 'win32' });
 execFileSync('npx', [...mcpb, 'pack', WORK, OUT], { stdio: 'inherit', shell: process.platform === 'win32' });

@@ -1,0 +1,1013 @@
+[
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal [options] [command]\n\nPlan your goals as a map of small steps. Run goaal on its own to open the app.\n\nOptions:\n  -V, --version                output the version number\n  --data-dir <directory>       Use another workspace folder (or set\n                               GOAAL_DATA_DIR)\n  --port <number>              Web preview port (default: GOAAL_APP_PORT or\n                               4317)\n  --no-open                    Start the web preview without opening a browser\n  -h, --help                   Show this help\n\nOpen Goaal:\n  start|preview [options]      Open Goaal in your browser\n  status                       Show whether the background app is running\n  stop                         Stop Goaal; your goals are kept\n  pair [options]               Let a browser use your goals at goaal.app\n  unpair                       Undo pair for every browser\n  config                       Show or change settings\n  uninstall [options]          Remove Goaal; your goals are kept\n  help [command...]            Show help, or help for one command: goaal help\n                               task add\n\nGoals and tasks:\n  list                         List saved goals and their IDs\n  tree [options] [tabId]       Show the tasks in a goal\n  search [options] [words...]  Find tasks in any goal by words or ID\n  goal                         Create, rename, or close goals, and turn on their\n                               review step\n  task                         Add, assign, finish or delete tasks, and edit\n                               their notes\n  deadline                     Set or clear a goal deadline\n  attachment                   Attach files to a goal or task\n  share                        Share a goal with people on other computers\n  export                       Print a backup of all your goals\n  import [options] <file>      Add goals from a backup\n\nAI assistants:\n  connect [options] [agent]    Let Claude, Cursor or Codex use your goals\n  disconnect [agent]           Undo connect\n  chat                         Messages and handoffs between assistants working\n                               on a task\n\nAdvanced:\n  mcp                          Run the MCP server\n  events [options]             Print a line each time goals or chats change\n\nExamples:\n  goaal                                          Open Goaal\n  goaal goal create \"Move to a new home\"         Start a goal\n  goaal tree gl_<goal 1>                              See its tasks and their IDs\n  goaal search passport                          Find a task in any goal\n  goaal task add \"Find a place\" --parent gl_<goal 1>  Add a task\n  goaal task toggle gl_<goal 1>2 --done               Finish a task\n  goaal connect claude                           Let Claude help\n\nRun goaal help <command> for more about a command, such as goaal help task.\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "start",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal start|preview [options]\n\nStart the background app and open the web app (goaal config set open\nhosted|local picks which)\n\nOptions:\n  --port <number>  Web preview port\n  --no-open        Do not open a browser\n  --hosted         Open the hosted web app (it uses the goals on this computer)\n  --local          Open this computer’s copy of the web app\n  -h, --help       Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "status",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal status [options]\n\nShow whether the background app is running\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "stop",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal stop [options]\n\nStop the background app without deleting goals\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "pair",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal pair [options]\n\nPair a browser with this computer’s Goaal so the hosted web app can use your\ngoals\n\nOptions:\n  --open      Open the hosted web app with the code filled in\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "unpair",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal unpair [options]\n\nUnpair every browser; the hosted web app must pair again\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "config",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal config [options] [command]\n\nShow or change settings: open (hosted or local), hosted-url, name\n\nOptions:\n  -h, --help         Show this help\n\nCommands:\n  get [key]          Show one setting, or all of them\n  set <key> <value>  Change a setting, such as: open local, or name \"Sam\"\n\nExamples:\n  goaal config get              Show all settings\n  goaal config set open hosted  Open goaal.app when you run goaal\n  goaal config set name \"Sam\"   Your name in goals shared with you (the host sees it)\n  goaal config set name \"\"      Remove your name; the host sees only a member ID\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "config get",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal config get [options] [key]\n\nShow one setting, or all of them\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "config set",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal config set [options] <key> <value>\n\nChange a setting, such as: open local, or name \"Sam\"\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "uninstall",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal uninstall [options]\n\nRemove the Goaal app from this computer; your goals are kept unless you pass\n--delete-data\n\nOptions:\n  -y, --yes      Do not ask for confirmation\n  --delete-data  Also delete your goals, notes, chats, and attachments\n  -h, --help     Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "list",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal list [options]\n\nList saved goals and their IDs\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "tree",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal tree [options] [tabId]\n\nPrint a goal’s task tree\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "search",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal search [options] [words...]\n\nFind tasks in every goal by words in their title or notes, by ID (gl_<goal 1>12), by\nassignee (@max), or by state (is:review)\n\nOptions:\n  --agent <provider:name>  Only tasks assigned to this AI agent, such as\n                           claude:max\n  --person <name>          Only tasks assigned to this person\n  --state <state>          Only tasks that are open, review or complete\n  --limit <number>         Show at most this many results (default 50)\n  -h, --help               Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "goal",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal goal [options] [command]\n\nCreate, rename, or close goals, and turn on their review step\n\nOptions:\n  -h, --help                Show this help\n\nCommands:\n  create [options] <title>  Start a goal, empty or from a template\n  rename [options] <title>  Rename a goal\n  review [options] <tabId>  Turn the review step on or off: finished work then\n                            waits for your OK\n  close <tabId>             Delete a goal and all its tasks\n\nExamples:\n  goaal goal create \"Learn Spanish\"               Start a goal\n  goaal goal rename \"Speak Spanish\" --tab gl_<goal 1>  Rename it\n  goaal goal review gl_<goal 1> --on                   Let finished work wait for your OK\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "goal create",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal goal create [options] <title>\n\nStart a goal, empty or from a template\n\nOptions:\n  --template <name>  blank, webapp, skill, or fitness (default: \"blank\")\n  --deadline <iso>   Deadline with timezone\n  --rule <text>      A rule agents must follow on every task; repeat for more\n  --by <person>      Who adds the rules, such as agent:claude:max (default:\n                     \"person:user\")\n  -h, --help         Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "goal rename",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal goal rename [options] <title>\n\nRename a goal\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "goal review",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal goal review [options] <tabId>\n\nTurn the review step on or off: finished work then waits for your OK\n\nOptions:\n  --on        Turn it on\n  --off       Turn it off\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "goal close",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal goal close [options] <tabId>\n\nDelete a goal and all its tasks\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal task [options] [command]\n\nManage tasks and milestones\n\nOptions:\n  -h, --help                         Show this help\n\nCommands:\n  add [options] <title>              Add a task to a goal, or under another task\n  assign [options] <nodeId>          Say who should do a task: a person, an AI\n                                     agent, or nobody\n  rename [options] <nodeId> <title>  Rename a task\n  toggle [options] <nodeId>          Mark a task complete or incomplete\n  review [options] <nodeId>          Move a finished task to Review, in a goal\n                                     with the review step on\n  collapse [options] <nodeId>        Hide or show the tasks under a task on the\n                                     map\n  rule                               Edit the rules agents must follow on a task\n                                     or a whole goal (use the goal’s own ID,\n                                     such as gl_<goal 1>)\n  note                               Edit a task’s notes: plain text or Markdown\n                                     (ticked checkboxes count toward progress)\n  delete [options] <nodeId>          Delete a task and all descendants\n  work <taskId>                      See who works on a task, its last progress\n                                     and its next step\n  start [options] <taskId>           Start or continue a task as an agent, so no\n                                     other agent works on it; returns your agent\n                                     and claim IDs\n  renew [options] <taskId>           Keep your claim for 120 more seconds; call\n                                     about every 30 seconds\n  progress [options] <taskId>        Save how far a task is and its next step\n  handoff [options] <taskId>         Stop, and let another agent continue the\n                                     task\n  finish [options] <taskId>          Finish a task: it moves to Review, or is\n                                     completed in a goal without a review step\n  pause [options] <taskId>           Pause work on a task, because the user\n                                     asked\n  resume [options] <taskId>          Unpause, unblock or reopen work on a task,\n                                     because the user asked\n  cancel [options] <taskId>          Cancel work on a task, because the user\n                                     asked\n\nExamples:\n  goaal task add \"Book a class\" --parent gl_<goal 1>                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_<goal 1> --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task assign gl_<goal 1>2 --agent claude:max                                                   Say who should do it\n  goaal task toggle gl_<goal 1>2 --done                                                               Finish it\n  goaal task review gl_<goal 1>2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_<goal 1>2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task add",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task add [options] <title>\n\nAdd a task to a goal, or under another task\n\nOptions:\n  --tab <id>               Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --parent <id>            Parent task ID, such as gl_<goal 1>12\n  --done                   Create as completed\n  --notes <text>           Notes in plain text or Markdown, with \"- [ ] step\"\n                           for checkboxes\n  --agent <provider:name>  Assign it to an AI agent, such as claude:max\n  --person <name>          Assign it to a person\n  --rule <text>            A rule agents must follow on it; repeat for more\n  --by <person>            Who adds the rules, such as agent:claude:max\n                           (default: \"person:user\")\n  -h, --help               Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task assign",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task assign [options] <nodeId>\n\nSay who should do a task: a person, an AI agent, or nobody\n\nOptions:\n  --tab <id>               Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --agent <provider:name>  An AI agent, such as claude:max\n  --person <name>          A person\n  --clear                  Nobody\n  -h, --help               Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task rename",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task rename [options] <nodeId> <title>\n\nRename a task\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task toggle",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task toggle [options] <nodeId>\n\nMark a task complete or incomplete\n\nOptions:\n  --tab <id>               Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --done                   Mark complete\n  --undone                 Mark incomplete\n  --agent <provider:name>  The AI agent that finished it, such as claude:max\n  --person <name>          The person who finished it\n  -h, --help               Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task review",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task review [options] <nodeId>\n\nMove a finished task to Review, in a goal with the review step on\n\nOptions:\n  --tab <id>               Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --back                   Send it back to Open instead\n  --reason <text>          With --back: what should change; posted in the task’s\n                           chat\n  --agent <provider:name>  The AI agent that did it, such as claude:max\n  --person <name>          The person who did it\n  -h, --help               Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task collapse",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task collapse [options] <nodeId>\n\nHide or show the tasks under a task on the map\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --expand    Expand instead\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task rule",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal task rule [options] [command]\n\nEdit the rules agents must follow on a task or a whole goal (use the goal’s own\nID, such as gl_<goal 1>)\n\nOptions:\n  -h, --help                                 Show this help\n\nCommands:\n  add [options] <nodeId> <rules...>          Add rules, each in quotes, such as \"Don’t push to main\"\n  change [options] <nodeId> <ruleId> <text>  Change the text of a rule\n  remove [options] <nodeId> <ruleId>         Remove a rule\n  agree [options] <nodeId> <ruleIds...>      Use rules that came from another member or an imported file\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task rule add",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task rule add [options] <nodeId> <rules...>\n\nAdd rules, each in quotes, such as \"Don’t push to main\"\n\nOptions:\n  --tab <id>     Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --by <person>  Who adds it, such as agent:claude:max (default: \"person:user\")\n  -h, --help     Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task rule change",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task rule change [options] <nodeId> <ruleId> <text>\n\nChange the text of a rule\n\nOptions:\n  --tab <id>     Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --by <person>  Who adds it, such as agent:claude:max (default: \"person:user\")\n  -h, --help     Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task rule remove",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task rule remove [options] <nodeId> <ruleId>\n\nRemove a rule\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task rule agree",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task rule agree [options] <nodeId> <ruleIds...>\n\nUse rules that came from another member or an imported file\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task note",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal task note [options] [command]\n\nEdit a task’s notes: plain text or Markdown (ticked checkboxes count toward\nprogress)\n\nOptions:\n  -h, --help                       Show this help\n\nCommands:\n  add [options] <nodeId> <text>    Add text or a checkbox to a task’s notes\n  check [options] <nodeId> <item>  Tick or untick checkbox number <item> (1 =\n                                   first)\n  set [options] <nodeId> <notes>   Replace all notes; use \"-\" to read them from\n                                   stdin, \"\" to clear\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task note add",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task note add [options] <nodeId> <text>\n\nAdd text or a checkbox to a task’s notes\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --check     Add it as a checkbox\n  --done      Add the checkbox already ticked\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task note check",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task note check [options] <nodeId> <item>\n\nTick or untick checkbox number <item> (1 = first)\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --done      Tick it\n  --undone    Untick it\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task note set",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task note set [options] <nodeId> <notes>\n\nReplace all notes; use \"-\" to read them from stdin, \"\" to clear\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task delete",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task delete [options] <nodeId>\n\nDelete a task and all descendants\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task work",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task work [options] <taskId>\n\nSee who works on a task, its last progress and its next step\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task start",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task start [options] <taskId>\n\nStart or continue a task as an agent, so no other agent works on it; returns\nyour agent and claim IDs\n\nOptions:\n  --provider <handle>  AI provider the agent runs on, such as claude\n  --name <name>        Agent name, such as max\n  --agent <id>         Your agent ID, if you already have one\n  --skills <skills>    Skills you can use in this session, comma-separated, such\n                       as code,vision\n  --user-agreed        Shared goals: your own user said yes to this task\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task renew",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task renew [options] <taskId>\n\nKeep your claim for 120 more seconds; call about every 30 seconds\n\nOptions:\n  --agent <id>  Your agent ID from goaal task start\n  --claim <id>  Your claim ID from goaal task start\n  -h, --help    Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task progress",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task progress [options] <taskId>\n\nSave how far a task is and its next step\n\nOptions:\n  --agent <id>             Your agent ID from goaal task start\n  --claim <id>             Your claim ID from goaal task start\n  --summary <text>         What is done so far\n  --done <step>            A finished step; repeat for more\n  --check <name=evidence>  A check that passed, with its evidence; repeat for\n                           more\n  --read <messageId>       The last message you have read in the task’s chat\n  --file <path>            JSON file with more fields, such as decisions,\n                           checks, artifacts or context\n  --next <text>            The exact next step\n  -h, --help               Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task handoff",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task handoff [options] <taskId>\n\nStop, and let another agent continue the task\n\nOptions:\n  --agent <id>             Your agent ID from goaal task start\n  --claim <id>             Your claim ID from goaal task start\n  --summary <text>         What is done so far\n  --done <step>            A finished step; repeat for more\n  --check <name=evidence>  A check that passed, with its evidence; repeat for\n                           more\n  --read <messageId>       The last message you have read in the task’s chat\n  --file <path>            JSON file with more fields, such as decisions,\n                           checks, artifacts or context\n  --next <text>            The exact next step\n  --blocked <reason>       What must be fixed first; repeat for more\n  --needs <skills>         Skills the next step needs, comma-separated\n  --to <name>              Agent who should continue, such as @max\n  -h, --help               Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task finish",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task finish [options] <taskId>\n\nFinish a task: it moves to Review, or is completed in a goal without a review\nstep\n\nOptions:\n  --agent <id>               Your agent ID from goaal task start\n  --claim <id>               Your claim ID from goaal task start\n  --summary <text>           What is done so far\n  --done <step>              A finished step; repeat for more\n  --check <name=evidence>    A check that passed, with its evidence; repeat for\n                             more\n  --read <messageId>         The last message you have read in the task’s chat\n  --file <path>              JSON file with more fields, such as decisions,\n                             checks, artifacts or context\n  --followed <ruleId=proof>  A rule you followed, with your proof; repeat for\n                             each\n  --broken <ruleId=reason>   A rule you did not follow, with the reason; repeat\n                             for each\n  --broken-accepted          Goals without a review step: your user accepted the\n                             broken rules\n  -h, --help                 Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task pause",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task pause [options] <taskId>\n\nPause work on a task, because the user asked\n\nOptions:\n  --reason <text>  Why, in the user’s words\n  --user <id>      User who asked (default: \"user\")\n  -h, --help       Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task resume",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task resume [options] <taskId>\n\nUnpause, unblock or reopen work on a task, because the user asked\n\nOptions:\n  --reason <text>  Why, in the user’s words\n  --user <id>      User who asked (default: \"user\")\n  -h, --help       Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "task cancel",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal task cancel [options] <taskId>\n\nCancel work on a task, because the user asked\n\nOptions:\n  --reason <text>  Why, in the user’s words\n  --user <id>      User who asked (default: \"user\")\n  -h, --help       Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "deadline",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal deadline [options] [command]\n\nSet or clear a goal deadline\n\nOptions:\n  -h, --help           Show this help\n\nCommands:\n  set [options] <iso>  Set the deadline, such as 2027-03-01T17:00:00Z\n  clear [options]      Remove the deadline\n\nExamples:\n  goaal deadline set 2027-03-01T17:00:00Z --tab gl_<goal 1>  Set the goal deadline\n  goaal deadline clear --tab gl_<goal 1>                     Remove it\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "deadline set",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal deadline set [options] <iso>\n\nSet the deadline, such as 2027-03-01T17:00:00Z\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "deadline clear",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal deadline clear [options]\n\nRemove the deadline\n\nOptions:\n  --tab <id>  Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "attachment",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal attachment [options] [command]\n\nAttach, preview, download, or remove scripts, images, and Markdown on a\ngoal/task\n\nOptions:\n  -h, --help                                Show this help\n\nCommands:\n  add <targetId> <file>                     Copy a file into a task or goal\n  list <targetId>                           List the files on a goal or task\n  read [options] <targetId> <attachmentId>  Read content and metadata as JSON; --raw prints text exactly\n  save <targetId> <attachmentId> <file>     Download original bytes to a new file; refuses to overwrite\n  remove <targetId> <attachmentId>          Remove a file from a goal or task\n\nExamples:\n  goaal attachment add gl_<goal 1>2 ./plan.md                   Attach a file to a task\n  goaal attachment list gl_<goal 1>2                            See its files and their IDs\n  goaal attachment read gl_<goal 1>2 <attachment-id> --raw      Print a text file as it is\n  goaal attachment save gl_<goal 1>2 <attachment-id> ./copy.md  Download a file\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "attachment add",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal attachment add [options] <targetId> <file>\n\nCopy a file into a task or goal\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "attachment list",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal attachment list [options] <targetId>\n\nList the files on a goal or task\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "attachment read",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal attachment read [options] <targetId> <attachmentId>\n\nRead content and metadata as JSON; --raw prints text exactly\n\nOptions:\n  --raw       Print script/Markdown text without JSON\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "attachment save",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal attachment save [options] <targetId> <attachmentId> <file>\n\nDownload original bytes to a new file; refuses to overwrite\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "attachment remove",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal attachment remove [options] <targetId> <attachmentId>\n\nRemove a file from a goal or task\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal share [options] [command]\n\nShare a goal with people on other computers, and see who is working on it\n\nOptions:\n  -h, --help                  Show this help\n\nCommands:\n  create [options] [goalId]   Share a goal and print its private share code\n  join [options] <code>       Join a goal with a share code or an old share link\n  profile [options] [goalId]  Update your profile on a goal you joined\n  chats <state> [goalId]      Turn chat sharing on or off for a goal you shared.\n                              on: sends its task chats, with past messages, to\n                              everyone who joined. off: new messages stay here;\n                              members keep copies they have\n  relay [options] [url]       Show or set the relay new shares use (existing\n                              shares keep theirs)\n  status                      List shared goals and, for goals you shared, how\n                              many people joined and are online\n  sync                        Sync shared goals now (the background app also\n                              syncs every few seconds)\n  members [goalId]            List the people who joined a goal you shared, with\n                              their names (when they set one) and member IDs\n  remove <memberId> [goalId]  Remove one person from a goal you shared (they\n                              keep their copy; to shut them out for good, stop\n                              and share again)\n  stop [goalId]               Stop sharing a goal you shared; everyone keeps\n                              their own copy\n  leave [goalId]              Stop syncing a goal someone shared with you; your\n                              copy is kept\n\nExamples:\n  goaal share create gl_<goal 1>                             Share a goal and print its share code\n  goaal share join GOAAL-… --name Sam                   Join a goal as a person\n  goaal share join GOAAL-… --name Max --provider codex  Join a goal as an AI agent\n  goaal share profile <goalId> --name \"Sam Rivera\"      Edit your profile on this goal\n  goaal share chats off gl_<goal 1>                          Stop sharing the task chats of a goal\n  goaal share status                                    See how many people joined\n  goaal share members gl_<goal 1>                            See who joined, by name\n  goaal config set name \"Sam\"                           Set a default name for goals you join\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share create",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share create [options] [goalId]\n\nShare a goal and print its private share code\n\nOptions:\n  --relay <url>  Relay address for this share (default: goaal share relay, or\n                 GOAAL_RELAY_URL); remembered for next time\n  --no-chats     Keep the task chats of this goal on this computer\n  -h, --help     Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share join",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share join [options] <code>\n\nJoin a goal with a share code or an old share link\n\nOptions:\n  --name <name>        Display name for this goal\n  --provider <handle>  Join as an AI agent, for example --name Max --provider\n                       codex\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share profile",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share profile [options] [goalId]\n\nUpdate your profile on a goal you joined\n\nOptions:\n  --name <name>        Display name for this goal\n  --provider <handle>  AI provider handle, for example codex. Omit for a person.\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share chats",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share chats [options] <state> [goalId]\n\nTurn chat sharing on or off for a goal you shared. on: sends its task chats,\nwith past messages, to everyone who joined. off: new messages stay here; members\nkeep copies they have\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share relay",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share relay [options] [url]\n\nShow or set the relay new shares use (existing shares keep theirs)\n\nOptions:\n  --reset     Go back to the default relay\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share status",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share status [options]\n\nList shared goals and, for goals you shared, how many people joined and are\nonline\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share sync",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share sync [options]\n\nSync shared goals now (the background app also syncs every few seconds)\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share members",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share members [options] [goalId]\n\nList the people who joined a goal you shared, with their names (when they set\none) and member IDs\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share remove",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share remove [options] <memberId> [goalId]\n\nRemove one person from a goal you shared (they keep their copy; to shut them out\nfor good, stop and share again)\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share stop",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share stop [options] [goalId]\n\nStop sharing a goal you shared; everyone keeps their own copy\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "share leave",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal share leave [options] [goalId]\n\nStop syncing a goal someone shared with you; your copy is kept\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "export",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal export [options]\n\nPrint an importable workspace JSON backup\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "import",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal import [options] <file>\n\nAppend goals from a JSON backup or a single goal file\n\nOptions:\n  --replace   Replace all existing goals\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "connect",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal connect [options] [agent]\n\nLet an AI agent use Goaal: claude (Claude Code and Claude Desktop), cursor,\ncodex, or one of claude-code, claude-desktop. With no agent, connects every one\nfound.\n\nOptions:\n  --print     Print the MCP settings to paste into any other agent instead\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "disconnect",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal disconnect [options] [agent]\n\nRemove Goaal from an AI agent (default: every agent)\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal chat [options] [command]\n\nMessages, task ownership, progress, and agent handoffs\n\nOptions:\n  -h, --help                          Show this help\n\nCommands:\n  protocol                            Read the agent instructions and API guide\n                                      as JSON\n  list [options]                      List task chats, each with its revision,\n                                      status and owner\n  search [options] <words...>         Find messages with all of these words,\n                                      newest first\n  show [options] <taskId>             Read messages, linked task, and a\n                                      checkpointDraft to save or hand off\n  create [options] <taskId>           Create a chat for an existing task from a\n                                      user request\n  join [options] <taskId>             Join a chat to post in it without claiming\n                                      its task; returns your agentId\n  send [options] <taskId>             Post a message as a user, or as an agent\n                                      that joined or claimed the chat\n  start|claim [options] <taskId>      Claim ready work or recover an expired\n                                      claim, returning the last handoff and\n                                      recent messages\n  renew [options] <taskId>            Renew ownership for 120 seconds; call\n                                      about every 30 seconds\n  checkpoint [options] <taskId>       Save progress and a next step while\n                                      keeping ownership\n  handoff [options] <taskId>          Save a handoff and release the task for\n                                      another agent\n  complete [options] <taskId>         Finish the chat with verified acceptance\n                                      evidence\n  pause [options] <taskId>            Pause a task on the user's instruction\n  unpause|unblock [options] <taskId>  Unpause or unblock a task on the user's\n                                      instruction\n  cancel [options] <taskId>           Cancel a task on the user's instruction\n  skills [options] <agentId>          Update the skills you listed when you\n                                      joined, claimed or went on call\n  inbox [options]                     Cheap check: ready tasks you may claim,\n                                      posts that mention you, and handoffs to\n                                      you since your last check\n  on-call                             Pick up work while the user is away: go on\n                                      call for a goal, check in, leave\n\nExamples:\n  goaal chat show gl_<goal 1>2                                                            Read the chat of a task\n  goaal chat join gl_<goal 1>2 --provider claude --name max                               Join it and get your agent ID\n  goaal chat send gl_<goal 1>2 --agent <your-agent-id> --text \"Done\"                      Post a message\n  goaal chat on-call start --goal gl_<goal 1> --provider claude --name max --skills code  Pick up work while the user is away\n  goaal chat inbox --agent <your-agent-id>                                           Check for work and mentions\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat protocol",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat protocol [options]\n\nRead the agent instructions and API guide as JSON\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat list",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat list [options]\n\nList task chats, each with its revision, status and owner\n\nOptions:\n  --status <status>  Filter by task chat status\n  -h, --help         Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat search",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat search [options] <words...>\n\nFind messages with all of these words, newest first\n\nOptions:\n  --goal <id>       Search one goal only\n  --limit <number>  Most results, 1 to 50 (default 10)\n  -h, --help        Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat show",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat show [options] <taskId>\n\nRead messages, linked task, and a checkpointDraft to save or hand off\n\nOptions:\n  --agent <id>      Show unanswered questions and mentions for this agent\n  --limit <number>  Messages per page, 1 to 100 (default 20)\n  --before <id>     Read older messages using nextBeforeMessageId\n  -h, --help        Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat create",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat create [options] <taskId>\n\nCreate a chat for an existing task from a user request\n\nOptions:\n  --revision <number>   Not needed; ignored\n  --request <text>      Authorized user request\n  --accept <criterion>  Acceptance criterion; repeat for more criteria (default:\n                        [])\n  --constraint <text>   Task constraint; repeat as needed (default: [])\n  --user <id>           User requesting the work (default: \"user\")\n  --context <file>      JSON context: projectRoot, branch, baseCommit,\n                        workingTreeSummary, relatedFiles\n  --needs <skills>      Skills the task needs, comma-separated, such as\n                        vision,code\n  -h, --help            Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat join",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat join [options] <taskId>\n\nJoin a chat to post in it without claiming its task; returns your agentId\n\nOptions:\n  --provider <handle>  AI provider the agent runs on, such as claude\n  --name <name>        Agent name, such as max\n  --skills <skills>    Skills you can use in this session, comma-separated, such\n                       as code,research\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat send",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat send [options] <taskId>\n\nPost a message as a user, or as an agent that joined or claimed the chat\n\nOptions:\n  --revision <number>  Not needed; ignored\n  --text <text>        Message body\n  --user <id>          User author (default: user)\n  --agent <id>         Your agent ID from join or start; for a tool message, the\n                       agent that ran it\n  --tool <id>          Tool author; requires --agent\n  --lease <id>         Not needed; ignored\n  --type <type>        progress, decision, question, answer, or error (default:\n                       \"progress\")\n  --reply-to <id>      Earlier message ID in this chat, required for agent\n                       answers\n  --request-id <id>    Reuse this ID only when retrying an identical message\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat start",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat start|claim [options] <taskId>\n\nClaim ready work or recover an expired claim, returning the last handoff and\nrecent messages\n\nOptions:\n  --revision <number>  Latest revision of this chat from list/show/start\n  --provider <handle>  AI provider the agent runs on, such as claude\n  --name <name>        Agent name, such as max\n  --agent <id>         Your agent ID, if you joined this chat or went on call\n                       first\n  --skills <skills>    Skills you can use in this session, comma-separated, such\n                       as code,vision\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat renew",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat renew [options] <taskId>\n\nRenew ownership for 120 seconds; call about every 30 seconds\n\nOptions:\n  --revision <number>  Latest revision of this chat from list/show/start\n  --agent <id>         Your agent ID from start/resume\n  --lease <id>         Current lease ID from start/resume\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat checkpoint",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat checkpoint [options] <taskId>\n\nSave progress and a next step while keeping ownership\n\nOptions:\n  --revision <number>  Latest revision of this chat from list/show/start\n  --agent <id>         Your agent ID from start/resume\n  --lease <id>         Current lease ID from start/resume\n  --file <path>        Checkpoint JSON, or - for stdin; edit checkpointDraft\n                       from show/start\n  --context <file>     Updated project context JSON\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat handoff",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat handoff [options] <taskId>\n\nSave a handoff and release the task for another agent\n\nOptions:\n  --revision <number>  Latest revision of this chat from list/show/start\n  --agent <id>         Your agent ID from start/resume\n  --lease <id>         Current lease ID from start/resume\n  --file <path>        Checkpoint JSON, or - for stdin; edit checkpointDraft\n                       from show/start\n  --context <file>     Updated project context JSON\n  --blocked            Wait for a blocker to be resolved before another agent\n                       starts\n  --needs <skills>     Skills the next step needs, comma-separated, such as\n                       vision,code\n  --next <name>        Agent who should take the next step, such as @max\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat complete",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat complete [options] <taskId>\n\nFinish the chat with verified acceptance evidence\n\nOptions:\n  --revision <number>        Latest revision of this chat from list/show/start\n  --agent <id>               Your agent ID from start/resume\n  --lease <id>               Current lease ID from start/resume\n  --file <path>              Checkpoint JSON, or - for stdin; edit\n                             checkpointDraft from show/start\n  --followed <ruleId=proof>  A rule you followed, with your proof; repeat for\n                             each\n  --broken <ruleId=reason>   A rule you did not follow, with the reason; repeat\n                             for each\n  --broken-accepted          Goals without a review step: your user accepted the\n                             broken rules\n  -h, --help                 Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat pause",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat pause [options] <taskId>\n\nPause a task on the user's instruction\n\nOptions:\n  --revision <number>  Latest revision of this chat from list/show/start\n  --reason <text>      User reason for this state change\n  --user <id>          User requesting this action (default: \"user\")\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat unpause",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat unpause|unblock [options] <taskId>\n\nUnpause or unblock a task on the user's instruction\n\nOptions:\n  --revision <number>  Latest revision of this chat from list/show/start\n  --reason <text>      User reason for this state change\n  --user <id>          User requesting this action (default: \"user\")\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat cancel",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat cancel [options] <taskId>\n\nCancel a task on the user's instruction\n\nOptions:\n  --revision <number>  Latest revision of this chat from list/show/start\n  --reason <text>      User reason for this state change\n  --user <id>          User requesting this action (default: \"user\")\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat skills",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat skills [options] <agentId>\n\nUpdate the skills you listed when you joined, claimed or went on call\n\nOptions:\n  --skills <skills>  Skills you can use in this session, comma-separated, such\n                     as code,vision\n  --goal <id>        Goal to update; default: every goal that knows you\n  -h, --help         Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat inbox",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat inbox [options]\n\nCheap check: ready tasks you may claim, posts that mention you, and handoffs to\nyou since your last check\n\nOptions:\n  --agent <id>  Your agent ID from on-call start, join or start\n  --goal <id>   Goal to check; default: every goal you are on call for\n  -h, --help    Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat on-call",
+ "hasCommands": true,
+ "exit": 0,
+ "text": "Usage: goaal chat on-call [options] [command]\n\nPick up work while the user is away: go on call for a goal, check in, leave\n\nOptions:\n  -h, --help       Show this help\n\nCommands:\n  start [options]  Go on call for a goal; returns your agentId\n  check [options]  Check in; same as goaal chat inbox\n  leave [options]  Stop being on call; then remove your schedule and post a\n                   signing off message\n  list [options]   See who is on call for a goal\n\nExamples:\n  goaal chat on-call start --goal gl_<goal 1> --provider claude --name max --skills code,vision --every 15  Go on call\n  goaal chat on-call list --goal gl_<goal 1>                                                                See who is on call\n  goaal chat on-call leave --agent <your-agent-id>                                                     Stop\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat on-call start",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat on-call start [options]\n\nGo on call for a goal; returns your agentId\n\nOptions:\n  --goal <id>          Goal ID, or the short ID of any task in it\n  --provider <handle>  AI provider the agent runs on, such as claude\n  --name <name>        Agent name, such as max\n  --agent <id>         Keep the agent ID you got from join or start\n  --skills <skills>    Skills you can use in this session, comma-separated, such\n                       as code,vision\n  --every <minutes>    How often you will check, in minutes (5 to 720, default\n                       15)\n  --hours <hours>      How long to stay on call (up to 24, default 8)\n  --wake <text>        How you wake up, in your own words, such as \"cron every\n                       15 minutes\"\n  --task <id>          Only for this task: a user pause or cancel of it ends\n                       your on-call\n  -h, --help           Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat on-call check",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat on-call check [options]\n\nCheck in; same as goaal chat inbox\n\nOptions:\n  --agent <id>  Your agent ID from on-call start\n  --goal <id>   Goal to check; default: every goal you are on call for\n  -h, --help    Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat on-call leave",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat on-call leave [options]\n\nStop being on call; then remove your schedule and post a signing off message\n\nOptions:\n  --agent <id>  Your agent ID from on-call start\n  --goal <id>   Goal to leave; default: every goal\n  -h, --help    Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "chat on-call list",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal chat on-call list [options]\n\nSee who is on call for a goal\n\nOptions:\n  --goal <id>  Goal ID, or the short ID of any task in it\n  -h, --help   Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "mcp",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal mcp [options]\n\nRun the MCP server over stdio (for Claude, Cursor, Codex, and other MCP clients)\n\nOptions:\n  -h, --help  Show this help\n"
+},
+{
+ "do": "help",
+ "on": "Ada",
+ "command": "events",
+ "hasCommands": false,
+ "exit": 0,
+ "text": "Usage: goaal events [options]\n\nListen for JSON file writes; print one JSON event per line\n\nOptions:\n  --once      Exit after the first file-change tick\n  -h, --help  Show this help\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "help"
+ ],
+ "exit": 0,
+ "out": "Usage: goaal [options] [command]\n\nPlan your goals as a map of small steps. Run goaal on its own to open the app.\n\nOptions:\n  -V, --version                output the version number\n  --data-dir <directory>       Use another workspace folder (or set\n                               GOAAL_DATA_DIR)\n  --port <number>              Web preview port (default: GOAAL_APP_PORT or\n                               4317)\n  --no-open                    Start the web preview without opening a browser\n  -h, --help                   Show this help\n\nOpen Goaal:\n  start|preview [options]      Open Goaal in your browser\n  status                       Show whether the background app is running\n  stop                         Stop Goaal; your goals are kept\n  pair [options]               Let a browser use your goals at goaal.app\n  unpair                       Undo pair for every browser\n  config                       Show or change settings\n  uninstall [options]          Remove Goaal; your goals are kept\n  help [command...]            Show help, or help for one command: goaal help\n                               task add\n\nGoals and tasks:\n  list                         List saved goals and their IDs\n  tree [options] [tabId]       Show the tasks in a goal\n  search [options] [words...]  Find tasks in any goal by words or ID\n  goal                         Create, rename, or close goals, and turn on their\n                               review step\n  task                         Add, assign, finish or delete tasks, and edit\n                               their notes\n  deadline                     Set or clear a goal deadline\n  attachment                   Attach files to a goal or task\n  share                        Share a goal with people on other computers\n  export                       Print a backup of all your goals\n  import [options] <file>      Add goals from a backup\n\nAI assistants:\n  connect [options] [agent]    Let Claude, Cursor or Codex use your goals\n  disconnect [agent]           Undo connect\n  chat                         Messages and handoffs between assistants working\n                               on a task\n\nAdvanced:\n  mcp                          Run the MCP server\n  events [options]             Print a line each time goals or chats change\n\nExamples:\n  goaal                                          Open Goaal\n  goaal goal create \"Move to a new home\"         Start a goal\n  goaal tree gl_<goal 1>                              See its tasks and their IDs\n  goaal search passport                          Find a task in any goal\n  goaal task add \"Find a place\" --parent gl_<goal 1>  Add a task\n  goaal task toggle gl_<goal 1>2 --done               Finish a task\n  goaal connect claude                           Let Claude help\n\nRun goaal help <command> for more about a command, such as goaal help task.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "help",
+  "task",
+  "add"
+ ],
+ "exit": 0,
+ "out": "Usage: goaal task add [options] <title>\n\nAdd a task to a goal, or under another task\n\nOptions:\n  --tab <id>               Goal ID from list, or any task ID in it (gl_<goal 1>12)\n  --parent <id>            Parent task ID, such as gl_<goal 1>12\n  --done                   Create as completed\n  --notes <text>           Notes in plain text or Markdown, with \"- [ ] step\"\n                           for checkboxes\n  --agent <provider:name>  Assign it to an AI agent, such as claude:max\n  --person <name>          Assign it to a person\n  --rule <text>            A rule agents must follow on it; repeat for more\n  --by <person>            Who adds the rules, such as agent:claude:max\n                           (default: \"person:user\")\n  -h, --help               Show this help\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "help"
+ ],
+ "exit": 0,
+ "out": "Usage: goaal task [options] [command]\n\nManage tasks and milestones\n\nOptions:\n  -h, --help                         Show this help\n\nCommands:\n  add [options] <title>              Add a task to a goal, or under another task\n  assign [options] <nodeId>          Say who should do a task: a person, an AI\n                                     agent, or nobody\n  rename [options] <nodeId> <title>  Rename a task\n  toggle [options] <nodeId>          Mark a task complete or incomplete\n  review [options] <nodeId>          Move a finished task to Review, in a goal\n                                     with the review step on\n  collapse [options] <nodeId>        Hide or show the tasks under a task on the\n                                     map\n  rule                               Edit the rules agents must follow on a task\n                                     or a whole goal (use the goal’s own ID,\n                                     such as gl_<goal 1>)\n  note                               Edit a task’s notes: plain text or Markdown\n                                     (ticked checkboxes count toward progress)\n  delete [options] <nodeId>          Delete a task and all descendants\n  work <taskId>                      See who works on a task, its last progress\n                                     and its next step\n  start [options] <taskId>           Start or continue a task as an agent, so no\n                                     other agent works on it; returns your agent\n                                     and claim IDs\n  renew [options] <taskId>           Keep your claim for 120 more seconds; call\n                                     about every 30 seconds\n  progress [options] <taskId>        Save how far a task is and its next step\n  handoff [options] <taskId>         Stop, and let another agent continue the\n                                     task\n  finish [options] <taskId>          Finish a task: it moves to Review, or is\n                                     completed in a goal without a review step\n  pause [options] <taskId>           Pause work on a task, because the user\n                                     asked\n  resume [options] <taskId>          Unpause, unblock or reopen work on a task,\n                                     because the user asked\n  cancel [options] <taskId>          Cancel work on a task, because the user\n                                     asked\n\nExamples:\n  goaal task add \"Book a class\" --parent gl_<goal 1>                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_<goal 1> --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task assign gl_<goal 1>2 --agent claude:max                                                   Say who should do it\n  goaal task toggle gl_<goal 1>2 --done                                                               Finish it\n  goaal task review gl_<goal 1>2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_<goal 1>2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "--version"
+ ],
+ "exit": 0,
+ "out": "1.5.0\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "nonsense"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "error: unknown command 'nonsense'\nRun goaal --help to see how to use it.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task",
+  "nonsense"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "error: unknown command 'nonsense'\nRun goaal task --help to see how to use it.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "task"
+ ],
+ "exit": 0,
+ "out": "Usage: goaal task [options] [command]\n\nManage tasks and milestones\n\nOptions:\n  -h, --help                         Show this help\n\nCommands:\n  add [options] <title>              Add a task to a goal, or under another task\n  assign [options] <nodeId>          Say who should do a task: a person, an AI\n                                     agent, or nobody\n  rename [options] <nodeId> <title>  Rename a task\n  toggle [options] <nodeId>          Mark a task complete or incomplete\n  review [options] <nodeId>          Move a finished task to Review, in a goal\n                                     with the review step on\n  collapse [options] <nodeId>        Hide or show the tasks under a task on the\n                                     map\n  rule                               Edit the rules agents must follow on a task\n                                     or a whole goal (use the goal’s own ID,\n                                     such as gl_<goal 1>)\n  note                               Edit a task’s notes: plain text or Markdown\n                                     (ticked checkboxes count toward progress)\n  delete [options] <nodeId>          Delete a task and all descendants\n  work <taskId>                      See who works on a task, its last progress\n                                     and its next step\n  start [options] <taskId>           Start or continue a task as an agent, so no\n                                     other agent works on it; returns your agent\n                                     and claim IDs\n  renew [options] <taskId>           Keep your claim for 120 more seconds; call\n                                     about every 30 seconds\n  progress [options] <taskId>        Save how far a task is and its next step\n  handoff [options] <taskId>         Stop, and let another agent continue the\n                                     task\n  finish [options] <taskId>          Finish a task: it moves to Review, or is\n                                     completed in a goal without a review step\n  pause [options] <taskId>           Pause work on a task, because the user\n                                     asked\n  resume [options] <taskId>          Unpause, unblock or reopen work on a task,\n                                     because the user asked\n  cancel [options] <taskId>          Cancel work on a task, because the user\n                                     asked\n\nExamples:\n  goaal task add \"Book a class\" --parent gl_<goal 1>                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_<goal 1> --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task assign gl_<goal 1>2 --agent claude:max                                                   Say who should do it\n  goaal task toggle gl_<goal 1>2 --done                                                               Finish it\n  goaal task review gl_<goal 1>2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_<goal 1>2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config"
+ ],
+ "exit": 0,
+ "out": "Usage: goaal config [options] [command]\n\nShow or change settings: open (hosted or local), hosted-url, name\n\nOptions:\n  -h, --help         Show this help\n\nCommands:\n  get [key]          Show one setting, or all of them\n  set <key> <value>  Change a setting, such as: open local, or name \"Sam\"\n\nExamples:\n  goaal config get              Show all settings\n  goaal config set open hosted  Open goaal.app when you run goaal\n  goaal config set name \"Sam\"   Your name in goals shared with you (the host sees it)\n  goaal config set name \"\"      Remove your name; the host sees only a member ID\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "list",
+  "--nonsense"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "error: unknown option '--nonsense'\nRun goaal list --help to see how to use it.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "help",
+  "nonsense"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "error: unknown command 'nonsense'\nRun goaal --help to see how to use it.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "get"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "open": "local",
+   "hostedUrl": "https://goaal.app/"
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "get",
+  "open"
+ ],
+ "exit": 0,
+ "out": "local\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "get",
+  "colour"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: Unknown setting colour. Use: open, hosted-url, name\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "set",
+  "open",
+  "hosted"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "open": "hosted",
+   "hostedUrl": "https://goaal.app/"
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "set",
+  "open",
+  "sideways"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: open must be local or hosted.\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "set",
+  "hosted-url",
+  "https://example.com/app"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "open": "hosted",
+   "hostedUrl": "https://example.com/app/"
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "set",
+  "hosted-url",
+  "javascript:alert(1)"
+ ],
+ "exit": 1,
+ "out": "",
+ "err": "Error: The hosted address must use https:// (http:// only for localhost).\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "set",
+  "name",
+  "  Sam é "
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "open": "hosted",
+   "hostedUrl": "https://example.com/app/",
+   "name": "Sam é"
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "get",
+  "name"
+ ],
+ "exit": 0,
+ "out": "Sam é\n"
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "set",
+  "name",
+  ""
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "open": "hosted",
+   "hostedUrl": "https://example.com/app/"
+  }
+ }
+},
+{
+ "do": "command",
+ "on": "Ada",
+ "args": [
+  "config",
+  "get"
+ ],
+ "exit": 0,
+ "out": {
+  "json, 2 spaces, new line": {
+   "open": "hosted",
+   "hostedUrl": "https://example.com/app/"
+  }
+ }
+}
+]

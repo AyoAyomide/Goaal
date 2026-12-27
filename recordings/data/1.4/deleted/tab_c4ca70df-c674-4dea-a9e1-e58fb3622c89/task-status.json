@@ -1,0 +1,45 @@
+{
+  "format": "goaal-task-status",
+  "version": 1,
+  "goalId": "tab_c4ca70df-c674-4dea-a9e1-e58fb3622c89",
+  "tasks": [
+    {
+      "id": "chat_e0271f08-deec-45f5-9b5b-c277b7eacfc5",
+      "taskId": "node_85c6a7bc-d241-4c86-a78a-852153398657",
+      "title": "A deleted goal",
+      "status": "ready",
+      "createdAt": "2026-12-27T12:14:58.598Z",
+      "request": {
+        "messageId": "msg_f7f371ca-5b1e-406c-89c8-e8351bcda78b",
+        "objective": "This goal goes away",
+        "acceptanceCriteria": [
+          "Gone"
+        ],
+        "constraints": []
+      },
+      "context": {
+        "projectRoot": null,
+        "dataDirectory": "/home/tester/.goaal",
+        "branch": null,
+        "baseCommit": null,
+        "workingTreeSummary": null,
+        "relatedFiles": []
+      },
+      "lease": null,
+      "checkpoint": {
+        "throughMessageId": "msg_f7f371ca-5b1e-406c-89c8-e8351bcda78b",
+        "summary": "Request recorded; work has not started.",
+        "completedSteps": [],
+        "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+        "blockers": [],
+        "decisions": [],
+        "checks": [],
+        "artifacts": [],
+        "pendingOperations": [],
+        "updatedAt": "2026-12-27T12:14:58.598Z"
+      },
+      "revision": 1,
+      "agents": []
+    }
+  ]
+}
