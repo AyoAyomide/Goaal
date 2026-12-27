@@ -45,7 +45,7 @@ pub fn find_node_mut<'a>(tree: &'a mut Json, id: &str) -> Option<&'a mut Json> {
     if tree["id"] == id { Some(tree) } else { tree.get_mut("children")?.as_list_mut()?.iter_mut().find_map(|child| find_node_mut(child, id)) }
 }
 
-pub(crate) fn is_safe_id(value: &Json) -> bool {
+pub fn is_safe_id(value: &Json) -> bool {
     value.as_str().is_some_and(is_safe_name)
 }
 

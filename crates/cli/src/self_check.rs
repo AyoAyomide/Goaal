@@ -17,7 +17,7 @@ pub async fn run() -> Result<(), Error> {
     check(answer == object! { "a": 2, "b": 3 }, "runs the shared rules")?;
 
     let (sender, changes) = mpsc::channel();
-    let watcher = goaal_server::watch(folder.path(), move || {
+    let watcher = goaal_server::watch(folder.path(), move |_| {
         let _ = sender.send(());
     })?;
     let database = Database::open(&folder.path().join("goaal.db"))?;
@@ -33,7 +33,10 @@ pub async fn run() -> Result<(), Error> {
 
     let listener = goaal_server::listen(0).await?;
     let address = listener.local_addr()?;
-    let server = tokio::spawn(goaal_server::serve(listener));
+    let server = {
+        let data = folder.path().join("data");
+        tokio::spawn(async move { goaal_server::serve(listener, &data, crate::VERSION).await })
+    };
     let net = Net::new()?;
     let page = net.http.get(format!("http://{address}/")).send().await?.error_for_status()?.text().await?;
     check(page.contains("<div id=\"app\""), "serves the web app")?;

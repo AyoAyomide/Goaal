@@ -42,7 +42,7 @@ fn is_image_id(name: &str) -> bool {
 }
 
 /// `imageMime` of the shared rules.
-pub(crate) fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+pub fn image_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") && &bytes[12..16] == b"IHDR" {
         Some("image/png")
     } else if bytes.len() >= 4 && bytes.starts_with(&[255, 216, 255]) {
@@ -70,7 +70,7 @@ fn stored_image(image: &Json, sha256: String) -> Json {
 }
 
 impl AttachmentStore {
-    pub(crate) fn new(data_directory: &Path) -> Self {
+    pub fn new(data_directory: &Path) -> Self {
         Self { directory: data_directory.join("attachments") }
     }
 
