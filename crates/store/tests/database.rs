@@ -1,11 +1,11 @@
-use goaal_store::open_database;
+use goaal_store::Database;
 
 #[test]
 fn opens_with_the_settings_of_the_typescript_version() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("goaal.db");
-    let database = open_database(&path).unwrap();
-    let text = |name: &str| database.query_row(&format!("PRAGMA {name}"), [], |row| row.get::<_, rusqlite::types::Value>(0)).unwrap();
+    let database = Database::open(&path).unwrap();
+    let text = |name: &str| database.first(&format!("PRAGMA {name}"), [], |row| row.get::<_, rusqlite::types::Value>(0)).unwrap().unwrap();
     assert_eq!(text("journal_mode"), "wal".to_owned().into());
     assert_eq!(text("synchronous"), 2.into());
     assert_eq!(text("foreign_keys"), 1.into());
@@ -24,11 +24,11 @@ fn many_can_open_a_new_database_at_once() {
     std::thread::scope(|scope| {
         for _ in 0..16 {
             scope.spawn(|| {
-                let database = open_database(&path).unwrap();
-                database.execute_batch("CREATE TABLE IF NOT EXISTS seen (n INTEGER); INSERT INTO seen VALUES (1);").unwrap();
+                let database = Database::open(&path).unwrap();
+                database.exec("CREATE TABLE IF NOT EXISTS seen (n INTEGER); INSERT INTO seen VALUES (1);").unwrap();
             });
         }
     });
-    let count: i64 = open_database(&path).unwrap().query_row("SELECT count(*) FROM seen", [], |row| row.get(0)).unwrap();
-    assert_eq!(count, 16);
+    let count = Database::open(&path).unwrap().first("SELECT count(*) FROM seen", [], |row| row.get::<_, i64>(0)).unwrap();
+    assert_eq!(count, Some(16));
 }

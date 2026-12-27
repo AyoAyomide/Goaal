@@ -188,7 +188,12 @@ impl GoalStore {
 
     fn mark(&self) -> Result<()> {
         let is_marked = fs::read(&self.file).is_ok_and(|bytes| bytes == MARKER.as_bytes());
-        Ok(if is_marked { touch(&self.file)? } else { write_atomic(&self.file, MARKER)? })
+        if is_marked {
+            touch(&self.file)?;
+        } else {
+            write_atomic(&self.file, MARKER)?;
+        }
+        Ok(())
     }
 
     /// Whether the goals are still in the JSON files of Goaal 1.4 or older.

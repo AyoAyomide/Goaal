@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+goaal-base.workspace = true
 goaal-mcp.workspace = true
 goaal-rules.workspace = true
 goaal-server.workspace = true

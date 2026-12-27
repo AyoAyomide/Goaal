@@ -24,7 +24,7 @@ use crate::tree::{assign_short_ids, each_node, is_safe_id, last_number, needs_id
 use crate::{Error, Lock, LockOptions, Result, Tables};
 
 /// MAX_GOAL_BYTES in shared/attachments.ts.
-const MAX_GOAL_BYTES: usize = 5 * 1024 * 1024;
+pub(crate) const MAX_GOAL_BYTES: usize = 5 * 1024 * 1024;
 const KEPT_BACKUPS: usize = 20;
 /// Daily copies of the database: goals, chats and history.
 const KEPT_DAYS: usize = 7;

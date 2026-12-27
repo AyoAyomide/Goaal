@@ -2,24 +2,27 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
+use goaal_base::object;
 use goaal_rules::Rules;
 use goaal_sharing::{crypto, net::Net};
+use goaal_store::Database;
 
 use crate::{Error, codex};
 
 pub async fn run() -> Result<(), Error> {
     let folder = tempfile::tempdir()?;
 
-    let answer = Rules::new()?.call("mergeWorkspace", r#"[{"a":1,"b":1},{"a":2,"b":1},{"a":1,"b":3}]"#)?;
-    check(answer.starts_with(r#"{"value":{"a":2,"b":3}"#), "runs the shared rules")?;
+    let (base, mine, theirs) = (object! { "a": 1, "b": 1 }, object! { "a": 2, "b": 1 }, object! { "a": 1, "b": 3 });
+    let answer = Rules::new()?.ask("mergeWorkspace", &[&base, &mine, &theirs])?;
+    check(answer == object! { "a": 2, "b": 3 }, "runs the shared rules")?;
 
     let (sender, changes) = mpsc::channel();
     let watcher = goaal_server::watch(folder.path(), move || {
         let _ = sender.send(());
     })?;
-    let database = goaal_store::open_database(&folder.path().join("goaal.db"))?;
-    database.execute_batch("CREATE TABLE goals (title TEXT); INSERT INTO goals VALUES ('Zoë 👍');")?;
-    let title: String = database.query_row("SELECT title FROM goals", [], |row| row.get(0))?;
+    let database = Database::open(&folder.path().join("goaal.db"))?;
+    database.exec("CREATE TABLE goals (title TEXT); INSERT INTO goals VALUES ('Zoë 👍');")?;
+    let title = database.first("SELECT title FROM goals", [], |row| row.get::<_, String>(0))?.unwrap_or_default();
     check(title == "Zoë 👍", "saves to a database")?;
     check(changes.recv_timeout(Duration::from_secs(10)).is_ok(), "notices a changed file")?;
     drop((watcher, database));

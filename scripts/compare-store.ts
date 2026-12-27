@@ -59,15 +59,15 @@ if (process.env.GOAAL_COMPARE_WRITER) {
   process.exit();
 }
 
-
 class Driver {
   readonly child: ChildProcess;
   private readonly waiting: ((line: string) => void)[] = [];
   constructor(command: string, args: string[], env: Record<string, string> = {}) {
-    this.child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ...env } });
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ...env } });
+    this.child = child;
     this.child.setMaxListeners(0);
     this.child.stdin!.on('error', () => {});
-    void (async () => { for await (const line of lines(this.child.stdout!)) this.waiting.shift()?.(line); })().catch(() => {});
+    void (async () => { for await (const line of lines(child.stdout!)) this.waiting.shift()?.(line); })().catch(() => {});
   }
   ask(request: Json): Promise<Json> {
     return new Promise((resolve, reject) => {

@@ -146,3 +146,53 @@ pub(crate) fn assign_short_ids(workspace: &mut Json, rules: &Rules) -> Result<bo
     }
     Ok(rules.change("assignShortIds", &mut [workspace])? == Json::Bool(true))
 }
+
+#[cfg(test)]
+mod tests {
+    use goaal_base::{list, object};
+
+    use super::*;
+
+    #[test]
+    fn has_the_limits_of_the_shared_rules() {
+        let limits = Rules::new().unwrap().ask("limits", &[]).unwrap();
+        assert_eq!(limits["notes"].as_integer(), Some(MAX_NOTES as i64));
+        assert_eq!(limits["goalBytes"].as_integer(), Some(crate::workspace::MAX_GOAL_BYTES as i64));
+        assert_eq!(limits["imageBytes"].as_integer(), Some(crate::attachments::MAX_IMAGE_BYTES as i64));
+    }
+
+    /// Every mix of missing, wrong, repeated and right values, against the rules that the fast paths replace.
+    #[test]
+    fn knows_when_the_shared_rules_have_nothing_to_do() {
+        let rules = Rules::new().unwrap();
+        let codes = [Json::Null, "kfm".into(), "KFM".into(), "abc".into(), "kfmmm".into()];
+        let numbers = [Json::Null, 1.into(), 2.into(), 0.into(), 1.5.into(), 1_000_000_000.into()];
+        let short_ids = [Json::Null, "gl_kfm1".into(), "gl_kfm2".into()];
+        let mut settled = 0;
+        for code in &codes {
+            for last in &numbers {
+                for one in &numbers {
+                    for two in &numbers {
+                        for short_id in &short_ids {
+                            let tree = object! { "id": "root", "title": "Goal", "code": code, "lastNumber": last, "shortId": "gl_kfm", "children": list![
+                                object! { "id": "one", "title": "One", "number": one, "shortId": "gl_kfm1" },
+                                object! { "id": "two", "title": "Two", "number": two, "shortId": short_id },
+                            ] };
+                            assert_eq!(Json::Bool(needs_ids(&tree)), rules.ask("needsIds", &[&tree]).unwrap(), "{tree}");
+                            let mut fast = object! { "tabs": list![object! { "id": "tab", "tree": tree }] };
+                            let mut slow = fast.clone();
+                            let changed = rules.change("assignShortIds", &mut [&mut slow]).unwrap();
+                            assert_eq!(Json::Bool(assign_short_ids(&mut fast, &rules).unwrap()), changed, "{slow}");
+                            // New letters are partly random.
+                            if is_code(code) {
+                                assert_eq!(fast, slow);
+                            }
+                            settled += usize::from(changed == Json::Bool(false));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(settled > 0);
+    }
+}

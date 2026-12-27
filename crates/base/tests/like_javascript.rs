@@ -47,7 +47,8 @@ fn text_counts_and_cuts_as_javascript_does() {
     joined.push_unit(text.utf16().nth(2).unwrap());
     assert_eq!(joined, "a👍");
     // By UTF-16 units, an emoji sorts before U+FFFD. By character it would come after.
-    assert!(Text::from("👍") < Text::from("\u{fffd}"));
+    let (thumb, other) = (Text::from("👍"), Text::from("\u{fffd}"));
+    assert!(thumb < other);
 }
 
 #[test]
