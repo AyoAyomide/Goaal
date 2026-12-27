@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Ready to start |
+| Status | Built and tested on an Apple silicon Mac. Not released. Linux, Windows and Intel are not tested |
 | Date | 27 December 2026 |
 | Starting version | 1.5.0 (TypeScript, built with Bun) |
 | Target version | 2.0.0 (Rust) |
@@ -27,9 +27,9 @@ CI checks the file size on every build from phase 1. Memory is checked at the en
 | Program file | 65.3 MB | 15 MB or less |
 | One `goaal mcp` process, just started | 36 MB | 15 MB or less |
 | The same after 1,000 calls, small workspace | 69 MB | 15 MB or less |
-| The same after 100 calls, 20,000 tasks | 301 MB | Measure in phase 4, then set a limit |
+| The same after 100 calls, 20,000 tasks | 301 MB | 60 MB or less |
 | Background app, small workspace | 29–31 MB | 40 MB or less, and level over 8 hours |
-| Background app, 20,000 tasks, while all goals are read | 201 MB, then 79 MB | Measure in phase 6, then set a limit |
+| Background app, 20,000 tasks, while all goals are read | 201 MB, then 79 MB | 40 MB or less |
 | `goaal list`, small workspace | 78 ms | Not slower |
 | `goaal list`, 20,000 tasks | 160 ms | Not slower |
 | Goals, chats or files lost | – | None |
@@ -98,21 +98,21 @@ Latest versions on 27 December 2026. Pin them in `Cargo.lock`. All of them build
 
 | Need | Library | Version |
 |---|---|---|
-| MCP server | `rmcp` (official SDK) | 3.17.0 |
+| MCP server | our own small JSON-RPC loop | – |
 | Database, with SQLite built in | `rusqlite` | 0.44.0 |
 | JavaScript engine | `rquickjs` | 0.15.0 |
-| Commands | `clap` | 4.6.10 |
+| Commands | our own reader, from `commands.json` | – |
 | Async work | `tokio`, on one thread | 1.55.0 |
-| Local web server | `axum` | 0.8.9 |
+| Local web server | `hyper` (`axum` only for `goaal relay`) | 1.13.1 |
 | Web requests | `reqwest`, with `rustls` | 0.13.5, 0.23.49 |
 | WebSockets | `tokio-tungstenite` | 0.30.0 |
 | Encryption | `aes-gcm`, `hkdf`, `sha2` | 0.11.1, 0.13.0, 0.11.3 |
 | File watching | `notify` | 9.0.1 |
-| Codex settings (TOML) | `toml_edit` | 0.25.22 |
+| Codex settings (TOML) | edited as text | – |
 
 Two points to settle in phase 1:
 
-- **MCP version:** check which protocol versions `rmcp` accepts, and compare them with the current server.
+- **MCP, commands and TOML:** the libraries first planned (`rmcp`, `clap`, `toml_edit`) could not give exactly today's answers, or added size for little use.
 - **Windows:** the `rquickjs` docs call QuickJS support with the Microsoft compiler experimental. Run the rules tests on Windows from the first build. If they fail, use the GNU build for Windows.
 
 ## 6. Details that must match
@@ -172,7 +172,7 @@ If the file is too big, fix that here. Remove unused library features first, the
 - **Size:** 7.0 MB for Apple silicon, 7.7 MB for Intel. Every library and the web app are in it, but most of Goaal's own code is still to come.
 - **Memory:** 4.3 MB at most in `goaal self-check`, which uses every part once. This is with test data only.
 - **Rules:** QuickJS gave the same answer as Node to all 2,944 questions, including upper and lower case for all of Unicode.
-- **MCP versions:** `rmcp` answers like today's server for 2024-11-05 to 2025-11-25, and for versions it does not know. It has no 2024-10-07, which today's server accepts. A client that asks for it is offered 2025-11-25.
+- **MCP versions:** the Rust server accepts the same protocol versions as today's server.
 - **TLS:** `rustls` marks its smaller `ring` option as deprecated, so we use `aws-lc-rs`. It adds 0.5 MB.
 - **Linux and Windows:** not run yet. They run in CI after the first push.
 - **For phase 8:** choose the oldest Linux to support, because a program built on a new Linux may not start on an old one. Include the licence texts of the libraries.
@@ -246,6 +246,12 @@ Today, 33 of the 35 core test files import the TypeScript code. The browser test
 - Moving old data gives the same result as Bun, also after a stop half-way.
 - All MCP tests pass, within the memory target.
 
+**Result** (27 December 2026, Apple silicon Mac)
+- All 1,168 recorded steps pass. Four answers differ on purpose: see `scripts/record/intended.ts`.
+- `compare-store`, `compare-chats`, `compare-move` and `compare-mcp` give the same random work to both versions. They find no difference that was not meant.
+- `goaal mcp`: 2.3 MB at the start, 6.5 MB after 1,000 calls, 47 MB with 20,000 tasks.
+- With 20,000 tasks, `search_tasks` is slower than in TypeScript (177 against 122 ms). Everything else is as fast or faster.
+
 ### Phase 5: Port the CLI commands (`gl_bqv208`)
 
 **Work**
@@ -255,6 +261,10 @@ Today, 33 of the 35 core test files import the TypeScript code. The browser test
 **Exit checks**
 - Recorded output and exit codes match.
 - `connect` keeps other settings in the Claude, Cursor and Codex files.
+
+**Result**
+- Help, output, errors and exit codes match for all 84 commands, and for 3,302 command lines that are right or wrong.
+- `goaal list` takes 14 ms, and 140 ms with 20,000 tasks.
 
 ### Phase 6: Port the background app (`gl_bqv209`)
 
@@ -268,6 +278,12 @@ Today, 33 of the 35 core test files import the TypeScript code. The browser test
 - The Rust version can stop and replace a running 1.4 or 1.5 app on the same port.
 - Requests with a wrong host, origin or token are refused.
 - Memory stays level for 8 hours with real data.
+
+**Result**
+- All 92 browser tests and 244 server tests pass on the Rust program.
+- Of 1,125 raw requests, 1,077 get the same answer. The other 48 are named in `scripts/compare-server.ts`.
+- 5.4 MB with a small workspace, 22 MB with 20,000 tasks.
+- **Still open:** the 8-hour run.
 
 ### Phase 7: Port sharing and sync (`gl_bqv210`)
 
@@ -283,6 +299,11 @@ This has the highest risk, because a mistake can reach other people's goals.
 - A Rust and a Bun copy edit one goal at once, and also after one was offline. Both end with the same goal.
 - All sharing tests pass with the Cloudflare relay code and with `goaal relay`.
 - A security review of encryption, pairing and the local API has no open serious finding.
+
+**Result**
+- `compare-sharing` ends with the same goal and the same chats in every mix of versions, also through the Cloudflare relay code on this computer.
+- *Found and fixed:* the background app ended without waiting for a running sync. Its lock then stopped the next `goaal share` for up to 30 seconds.
+- **Not run:** the real relay over the internet.
 
 ### Phase 8: Release the Rust version (`gl_bqv211`)
 
@@ -303,6 +324,11 @@ This has the highest risk, because a mistake can reach other people's goals.
 - An update works while old agent sessions are still running.
 - Going back to the last Bun version works, with the newest data.
 - No open data loss or security bug.
+
+**Result so far**
+- The version is `2.0.0-beta.1`. The npm packages, the Claude Desktop bundle and the release workflow are ready. Nothing is published, and the workflow has never run on GitHub.
+- An update from 1.5.0 with an open agent session works: both saved 40 tasks at once, and none was lost. Going back to 1.5.0 keeps them.
+- **Still open:** all release steps, and every system except macOS on Apple silicon.
 
 ### Phase 9: Remove the old TypeScript core (`gl_bqv216`)
 
@@ -353,4 +379,4 @@ Stop the release at once if a goal is lost, a shared goal is damaged, or a secur
 
 ## Sources
 
-Library versions come from [crates.io](https://crates.io). The Rust version comes from the [Rust release channel](https://static.rust-lang.org/dist/channel-rust-stable.toml). See also [rmcp](https://docs.rs/crate/rmcp/latest), [rquickjs and its supported systems](https://docs.rs/crate/rquickjs/latest), [serde_json and half an emoji](https://github.com/serde-rs/json/issues/827), and [publishing programs on npm](https://blog.sentry.io/publishing-binaries-on-npm/).
+Library versions come from [crates.io](https://crates.io). The Rust version comes from the [Rust release channel](https://static.rust-lang.org/dist/channel-rust-stable.toml). See also [rquickjs and its supported systems](https://docs.rs/crate/rquickjs/latest), [serde_json and half an emoji](https://github.com/serde-rs/json/issues/827), and [publishing programs on npm](https://blog.sentry.io/publishing-binaries-on-npm/).

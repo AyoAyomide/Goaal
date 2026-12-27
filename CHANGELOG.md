@@ -6,7 +6,22 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Goaal is now written in Rust. It does the same as 1.5, with the same goals, chats and share codes.
+
+### Changed
+
+- **Much smaller.** The program is about 8 MB. It was 65 MB.
+- **Much less memory.** On a Mac, each connected agent uses about 7 MB (it was 69 MB), and the background app about 5 MB (it was 30 MB).
+- **Faster.** Most commands take about 15 ms.
+- The npm package and the Claude Desktop extension now contain the same program. `goaal connect` points your agents straight at it,
+  so Node.js does not stay in memory.
+- You can go back to 1.5: both versions use the same data.
+
 ### Fixed
+
+- Stopping Goaal during a sync no longer makes the next `goaal share` command wait or fail.
+- A pairing request that is too large gets an answer. Before, the connection was cut.
+- A damaged date in an old version of a goal no longer keeps all goals from opening.
 
 - **Goals open again after attaching a text file that starts with a byte order mark**, as some Windows programs write.
   The downloaded program saved such a file without the mark, and then refused to open any goal. Goals that this locked

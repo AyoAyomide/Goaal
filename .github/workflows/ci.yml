@@ -59,6 +59,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:web
+      - run: npm run build:notices
       - run: npm run build:rules
       # rust-toolchain.toml names the version.
       - run: rustup target add ${{ matrix.target }}
@@ -84,7 +85,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run build:web && npm run build:rules
+      - run: npm run build:web && npm run build:notices && npm run build:rules
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo install --locked cargo-deny@0.22.3

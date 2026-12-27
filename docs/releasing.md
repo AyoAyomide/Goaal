@@ -5,7 +5,7 @@ A version with a dash, such as `2.1.0-beta.1`, is a beta. The installers skip be
 
 ## Before a release
 
-1. Set the version in the three files, then run `cargo check` and `npm install` so that the lock files follow.
+1. Set the version in the three files, then run `cargo check` and `npm install` so that the lock files follow. The root `package.json` is never published: `npm run build:npm` makes the npm packages.
 2. Move the notes in `CHANGELOG.md` from **Unreleased** to the new version.
 3. Run `npm run check`.
 4. Run the **Release** workflow by hand on GitHub. It builds and tests every program, and publishes nothing.
