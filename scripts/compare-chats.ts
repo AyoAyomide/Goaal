@@ -38,6 +38,8 @@ async function* lines(input: AsyncIterable<Buffer>): AsyncGenerator<string> {
 }
 
 // The same requests as crates/tools/examples/chats.rs.
+// Only once the goal tools are in the Rust version too.
+const WITH_GOALS = Boolean(process.env.GOAAL_COMPARE_GOALS);
 let clock = 0;
 async function typescript(chats: ReturnType<typeof createChatRepository>, request: Json): Promise<unknown> {
   if (request.now) clock = request.now;
@@ -120,7 +122,8 @@ class Names {
   private readonly folder: string;
   constructor(folder: string) { this.folder = folder; }
   hide(text: string): string {
-    return text.replaceAll(this.folder, '<folder>').replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}|(?<=:)[0-9a-f]{8}(?![0-9a-f-])/g, id => {
+    // The goal tools take the real time, which is long after the time of the chats here.
+    return text.replaceAll(this.folder, '<folder>').replace(/20(?!24)\d\d-\d\d-\d\dT[\d:.]{12}Z/g, '<now>').replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}|(?<=:)[0-9a-f]{8}(?![0-9a-f-])/g, id => {
       if (!this.known.has(id)) {
         const name = `ID${String(this.known.size + 1).padStart(id.length - 2, 'x')}`;
         this.known.set(id, name);
@@ -129,7 +132,7 @@ class Names {
       return this.known.get(id)!;
     });
   }
-  show(text: string): string { return text.replace(/IDx*\d+/g, name => this.real.get(name) ?? name); }
+  show(text: string): string { return text.replaceAll('<now>', '2025-06-07T08:09:10.111Z').replace(/IDx*\d+/g, name => this.real.get(name) ?? name); }
 }
 
 let state = seed;
@@ -260,6 +263,11 @@ function request(goals: Json[], read: (goalId: string) => Json): Json {
   if (choice < 88) return work('finish_task', { ...claimed, ...progress(true), rules: answers(goal, taskId), brokenRulesAccepted: some(() => true) });
   if (choice < 90) return work('set_work_status', { status: pick(['ready', 'paused', 'cancelled']), reason: 'Asked', userId: some(() => 'user') });
   if (choice < 92) return work('get_task_work', {});
+  if (WITH_GOALS && chance(0.3)) return { do: 'goal', ...pick([
+    { name: 'set_task_state', input: { nodeId: taskId, tabId: goal.id, state: pick(['open', 'complete', 'review']), reason: some(() => pick(TEXTS)), by: some(() => pick(['person:Sam', 'agent:claude:max'])) } },
+    { name: 'toggle_task', input: { nodeId: taskId, tabId: goal.id, completed: some(() => chance(0.5)), by: some(() => 'person:Sam') } },
+    { name: 'assign_task', input: { nodeId: taskId, tabId: goal.id, assignee: pick(['agent:claude:max', 'person:Sam']) } },
+  ]) };
   if (choice < 93) return { do: 'reopen', goalId: goal.id, taskId };
   if (choice < 95) return { do: 'history', goalId: chance(0.9) ? goal.id : undefined, page: { newest: some(() => 1 + below(6)), post: some(() => messages.length ? pick(messages).id : 'msg_none'), search: some(() => pick(['van', 'x', '%'])) } };
   if (choice < 98) return { do: 'merge', goalId: goal.id, me: ME.id, otherTasks: ['node_of_another_goal'], wire: wireFor(goal, threads) };
@@ -301,7 +309,7 @@ try {
     if (process.env.GOAAL_COMPARE_ERRORS && reply.error) console.log(`${request.name ?? request.do}: ${reply.error.slice(0, 160)}`);
     return reply;
   };
-  clock = Date.parse('2026-05-06T07:08:09.123Z');
+  clock = Date.parse('2024-05-06T07:08:09.123Z');
   await both({ do: 'save', workspace: { tabs: [newGoal(1), newGoal(2), newGoal(3), newGoal(4)] } });
   for (let round = 0; round < rounds; round++) {
     clock += pick([0, 1, 900, 5000, 9000, 20_000, ...(chance(0.4) ? [60_000, 130_000] : []), ...(chance(0.1) ? [3_700_000, 30 * 3_600_000] : [])]);
