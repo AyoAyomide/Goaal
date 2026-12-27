@@ -33,15 +33,20 @@
   },
   "license": "MIT",
   "type": "module",
+  "workspaces": [
+    "packages/app",
+    "packages/core",
+    "packages/cli"
+  ],
   "bin": {
     "goaal": "build/cli/bin/goaal.js",
     "goaal-cli": "build/cli/bin/goaal.js",
-    "goaal-mcp": "build/cli/server/mcp.js"
+    "goaal-mcp": "build/cli/bin/mcp.js"
   },
   "files": [
     "build/",
     "dist/",
-    "cli/protocol/",
+    "packages/core/protocol/",
     "LICENSE"
   ],
   "engines": {
@@ -51,19 +56,19 @@
     "access": "public"
   },
   "scripts": {
-    "start": "node cli/bin/goaal.ts",
-    "cli": "node cli/bin/goaal.ts",
-    "mcp": "node cli/server/mcp.ts",
-    "dev": "vite --config app/vite.config.ts",
-    "preview": "vite preview --config app/vite.config.ts",
+    "start": "node packages/cli/bin/goaal.ts",
+    "cli": "node packages/cli/bin/goaal.ts",
+    "mcp": "node packages/cli/bin/mcp.ts",
+    "dev": "vite --config packages/app/vite.config.ts",
+    "preview": "vite preview --config packages/app/vite.config.ts",
     "build": "npm run build:web && npm run build:node",
-    "build:web": "node cli/scripts/build-llms.ts && vite build --config app/vite.config.ts",
-    "build:node": "rm -rf build && tsc -p cli/tsconfig.build.json",
-    "build:binary": "npm run build:web && node cli/scripts/build-binary.ts",
-    "build:mcpb": "node cli/scripts/build-mcpb.ts",
-    "typecheck": "vue-tsc --noEmit -p cli/tsconfig.json && vue-tsc --noEmit -p app/tsconfig.json",
-    "test": "playwright test -c app/playwright.config.ts",
-    "test:server": "node --test cli/tests/server/*.test.ts",
+    "build:web": "node scripts/build-llms.ts && vite build --config packages/app/vite.config.ts",
+    "build:node": "rm -rf build && tsc -p tsconfig.build.json",
+    "build:binary": "npm run build:web && node scripts/build-binary.ts",
+    "build:mcpb": "node scripts/build-mcpb.ts",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p packages/app/tsconfig.json",
+    "test": "playwright test -c packages/app/playwright.config.ts",
+    "test:server": "node --test 'packages/{core,app}/tests/{,unit/}*.test.ts'",
     "check": "npm run typecheck && npm run test:server && npm run build && npm test",
     "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck && npm run test:server"

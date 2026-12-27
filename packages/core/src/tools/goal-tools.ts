@@ -1,0 +1,299 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
+import type { WorkspaceRepository } from '../models/workspace-repository.ts';
+import { dropSampleGoal, TEMPLATES } from '../shared/templates.ts';
+import { relinkCopies } from '../shared/task-links.ts';
+import { resolveIdArgs } from '../shared/short-ids.ts';
+import { editNotes, MAX_NOTES_LENGTH, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../shared/task-notes.ts';
+import type { NoteCheck } from '../shared/task-notes.ts';
+import { cloneAttachments } from '../shared/attachments.ts';
+import { keptWorkers, parsePerson, PERSON_FORMAT, readPerson, recordWorker } from '../shared/task-people.ts';
+import { markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
+import type { TaskStanding, TaskState } from '../shared/task-state.ts';
+import { SEARCH_LIMIT, searchTasks } from '../shared/search.ts';
+
+const id = z.string().min(1);
+const title = z.string().trim().min(1).max(10000);
+const tabId = id.optional().describe('Goal ID from list_goals: its tabId, or the short ID of any task in it. Required when several goals exist, except when a node ID identifies the goal.');
+const nodeRef = id.describe('Task ID: the short ID shown in the app (gl_kfm12) or the internal node ID.');
+const notes = z.string().max(MAX_NOTES_LENGTH).describe(NOTES_FORMAT);
+const person = z.string().min(1).max(300).transform((value, context) => {
+  try { return readPerson(value); }
+  catch (error) { context.addIssue({ code: 'custom', message: (error as Error).message }); return z.NEVER; }
+});
+const deadline = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Use a valid ISO date/time').nullable();
+// Errors say what to call next, for agents (MCP tool) and people (CLI command).
+const LIST_GOALS_HINT = 'Call list_goals (goaal list in the CLI) to see goal IDs.';
+export const FIND_TASK_HINT = 'Call search_tasks or get_goal_map (goaal search or goaal tree in the CLI) to find task IDs.';
+// Adds FIND_TASK_HINT to the "Task not found" error a short ID lookup throws.
+export function withTaskHint<T>(resolve: () => T): T {
+  try {
+    return resolve();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Task not found')) throw new Error(`${error.message}. ${FIND_TASK_HINT}`);
+    throw error;
+  }
+}
+const definition = <Shape extends z.ZodRawShape>(description: string, shape: Shape, readOnly = false, destructive = false) => ({
+  description, schema: z.object(shape).strict(), readOnly, destructive,
+});
+
+export const GOAL_TOOLS = {
+  list_goals: definition('List every goal with its ID (tabId), deadline and progress. Call this first.', {}, true),
+  get_goal_map: definition('Read one goal and its whole task tree: titles, short IDs, notes, state (open, review or complete) and progress. reviewStep: true means finished work waits in Review for the user.', { tabId }, true),
+  search_tasks: definition('Find tasks in every goal by words in their title or notes, or by short ID (gl_kfm12). Ignores case. Best matches first: the exact ID, then titles, then notes. Pass assignee to list the tasks of one person or agent, or state to list those in Review.', {
+    query: z.string().trim().min(1).max(500).optional().describe('Words to find, or a short ID such as gl_kfm12. @max finds tasks assigned to max. Needed unless you pass assignee or state.'),
+    assignee: person.optional().describe(`Only tasks assigned to this person or agent. ${PERSON_FORMAT}`),
+    state: z.enum(TASK_STATES).optional().describe('Only tasks in this state. review: finished, waiting for the user.'),
+    limit: z.number().int().min(1).max(200).default(SEARCH_LIMIT),
+  }, true),
+  create_goal: definition('Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.', {
+    title: title.optional(), template: z.enum(['blank', 'webapp', 'skill', 'fitness']).default('blank'), deadline: deadline.optional(),
+  }),
+  rename_goal: definition('Rename a saved goal.', { tabId, title }),
+  close_goal: definition('Delete a goal and all its tasks. The last goal cannot be deleted.', { tabId: id }, false, true),
+  set_deadline: definition('Set a goal deadline, or pass null to clear it.', { tabId, deadline }),
+  add_task: definition('Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).', { tabId, parentId: nodeRef.optional(), title: title.describe(TITLE_FORMAT), completed: z.boolean().default(false), notes: notes.optional(), assignee: person.optional().describe(`Who should do it. Set it only when your user asks. ${PERSON_FORMAT}`) }),
+  assign_task: definition('Say who should do a task: one person or agent, or nobody. Assign or reassign only when your user asks. Only the assigned agent can claim the task, so leave tasks assigned to someone else alone. Subtasks are not assigned with it, and it starts no work by itself.', {
+    tabId, nodeId: nodeRef, assignee: person.nullable().describe(`${PERSON_FORMAT} To name another member of a shared goal, copy the full text from get_goal_map. Pass null for nobody.`),
+  }),
+  set_notes: definition("Replace a task's notes (plain text or Markdown). Ticked checkboxes count toward progress. Pass an empty string to clear.", { tabId, nodeId: nodeRef, notes }),
+  add_note: definition('Add a paragraph of text or Markdown to the end of a task\'s notes, or a step to tick off with checkbox: true.', {
+    tabId, nodeId: nodeRef, text: z.string().trim().min(1).max(2000), checkbox: z.boolean().default(false), done: z.boolean().default(false),
+  }),
+  check_note: definition("Tick or untick a checkbox in a task's notes by its number (1 = first checkbox). Omitting done toggles it. In a goal with a review step, ticking the last one moves the task to Review.", {
+    tabId, nodeId: nodeRef, item: z.number().int().min(1), done: z.boolean().optional(),
+  }),
+  rename_node: definition('Rename a task by ID.', { tabId, nodeId: nodeRef, title }),
+  set_collapsed: definition('Collapse or expand a branch. Omitting collapsed toggles it.', { tabId, nodeId: nodeRef, collapsed: z.boolean().optional() }),
+  toggle_task: definition('Complete or reopen a task and all its children. Omitting completed toggles it. If the goal has a review step (reviewStep in get_goal_map), send finished work to Review with set_task_state instead, and complete a task only when your user asks.', { tabId, nodeId: nodeRef, completed: z.boolean().optional(), by: person.optional().describe('Who finished it: you, as agent:<provider>:<name>, such as agent:claude:max. Shown on the task. Not needed after goaal_chat_complete_task.') }),
+  set_task_state: definition('Move a task to open, review or complete. In a goal with a review step (reviewStep in get_goal_map), set review when you finish, and complete only when your user asks. open sends a task in Review back: its assignee, notes and checkboxes stay, and its finished chat can be claimed again. review and open are refused in goals without the step.', {
+    tabId, nodeId: nodeRef, state: z.enum(TASK_STATES),
+    by: person.optional().describe('For review and complete: who did the work, such as agent:claude:max. Shown on the task.'),
+    reason: z.string().trim().min(1).max(2000).optional().describe('For open: what the user wants changed. Posted in the task\'s chat.'),
+  }),
+  set_review_step: definition('Turn the review step of a goal on or off. Only when your user asks. On: finished work waits in Review until the user approves it. Off: tasks are only open or complete, and tasks in Review become complete if all their checkboxes and subtasks are done, else open.', { tabId, on: z.boolean() }),
+  delete_node: definition('Delete a task and its descendants. Cannot delete a goal root.', { tabId, nodeId: nodeRef }, false, true),
+  export_workspace: definition('Read the saved workspace as an importable JSON backup.', {}, true),
+  import_workspace: definition('Import an exported workspace, a single goal.json file from a goal folder, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).', {
+    data: z.record(z.string(), z.unknown()), mode: z.enum(['append_tab', 'replace']).default('append_tab'),
+  }, false, true),
+};
+
+export type GoalToolName = keyof typeof GOAL_TOOLS;
+type GoalToolInput<Name extends GoalToolName> = z.infer<(typeof GOAL_TOOLS)[Name]['schema']>;
+type AllKeys<U> = U extends unknown ? keyof U : never;
+type MergedArgs<U> = { [K in AllKeys<U>]?: U extends unknown ? (K extends keyof U ? U[K] : never) : never };
+// Every field any goal tool accepts; each tool's schema decides which are present.
+type GoalArgs = MergedArgs<Exclude<GoalToolInput<GoalToolName>, Record<string, never>>>;
+
+export type GoalSummary = Omit<GoalNode, 'children' | 'review'> & TaskStanding & {
+  // The checkboxes in its notes.
+  items?: NoteCheck[];
+  children: GoalSummary[];
+};
+
+interface Found {
+  node: GoalNode;
+  parent: GoalNode | null;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+export const isGoalToolName = (name: string): name is GoalToolName => Object.hasOwn(GOAL_TOOLS, name);
+
+const REVIEW_NOTE = 'This goal has a review step. When you finish a task, move it to Review with set_task_state (state review) and tell your user. Complete a task only when your user asks.';
+
+const progress = (root: GoalNode): TaskStanding => measure(root, usesReview(root));
+// One task of a goal. The root says whether Review counts.
+const standing = (root: GoalNode, node: GoalNode): TaskStanding => measure(node, usesReview(root));
+
+function find(root: GoalNode, nodeId: string | undefined, parent: GoalNode | null = null): Found | null {
+  if (root.id === nodeId) return { node: root, parent };
+  for (const child of root.children || []) {
+    const match = find(child, nodeId, root);
+    if (match) return match;
+  }
+  return null;
+}
+
+function selectGoal(workspace: Workspace, args: GoalArgs): Tab {
+  if (args.tabId) {
+    const goal = workspace.tabs.find(tab => tab.id === args.tabId);
+    if (!goal) throw new Error(`Goal not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
+    return goal;
+  }
+  const nodeId = args.nodeId || args.parentId;
+  if (nodeId) {
+    const goal = workspace.tabs.find(tab => find(tab.tree, nodeId));
+    if (!goal) throw new Error(`Task not found: ${nodeId}. ${FIND_TASK_HINT}`);
+    return goal;
+  }
+  if (workspace.tabs.length === 1) return workspace.tabs[0];
+  throw new Error(workspace.tabs.length ? `Several goals exist. Specify tabId (--tab in the CLI). ${LIST_GOALS_HINT}` : 'No goals yet. Call create_goal (goaal goal create in the CLI) first.');
+}
+
+function freshTree(node: unknown, depth = 0): GoalNode {
+  if (!isRecord(node) || depth > 100 || typeof node.title !== 'string' || !node.title.trim() ||
+      (node.children !== undefined && !Array.isArray(node.children))) throw new Error('Invalid imported task tree.');
+  return {
+    id: `node_${randomUUID()}`, title: title.parse(node.title), completed: Boolean(node.completed),
+    ...(node.notes ? { notes: notes.parse(String(node.notes)) } : {}),
+    ...(parsePerson(node.assignee) ? { assignee: String(node.assignee) } : {}),
+    ...keptWorkers(node.workers),
+    ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments) } : {}),
+    ...(node.review && validReview(node) ? { review: node.review as GoalNode['review'] } : {}), ...(node.reviewStep === true ? { reviewStep: true } : {}),
+    collapsed: Boolean(node.collapsed), deadline: node.deadline ? new Date(deadline.unwrap().parse(node.deadline)).toISOString() : null,
+    children: (Array.isArray(node.children) ? node.children : []).map(child => freshTree(child, depth + 1)),
+  };
+}
+
+function summary(node: GoalNode, standings: Map<string, TaskStanding>): GoalSummary {
+  const items = noteChecks(node.notes);
+  const { localId, formerIds, code, number, lastNumber, sharedIds, review, ...task } = node;
+  const standing = standings.get(node.id)!;
+  return { ...task, ...(standing.state === 'review' ? { completed: false } : {}), ...standing, ...(items.length ? { items } : {}), children: (node.children || []).map(child => summary(child, standings)) };
+}
+
+function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
+  const args: GoalArgs = withTaskHint(() => resolveIdArgs(workspace, input));
+  if (name === 'list_goals') {
+    return { goals: workspace.tabs.map(tab => ({ tabId: tab.id, shortId: tab.tree.shortId, rootId: tab.tree.id, title: tab.tree.title, deadline: tab.tree.deadline || null, ...(usesReview(tab.tree) ? { reviewStep: true } : {}), ...progress(tab.tree) })) };
+  }
+  if (name === 'search_tasks') {
+    if (!args.query && !args.assignee && !args.state) throw new Error('Pass query, assignee or state.');
+    const states = new Map(workspace.tabs.flatMap(tab => [...taskStates(tab.tree)]));
+    // The schema defaults limit.
+    const results = searchTasks(workspace, args.query ?? '', { limit: args.limit, ...(args.assignee ? { assignee: args.assignee } : {}), ...(args.state ? { state: args.state } : {}), stateOf: node => states.get(node.id) ?? 'open' })
+      .map(({ tabId, goal, shortId, nodeId, title, path, completed, state, match, assignee, snippet }) => ({ goal, tabId, shortId, nodeId, title, path, completed, state, match, ...(assignee ? { assignee } : {}), ...(snippet ? { snippet } : {}) }));
+    return { query: args.query ?? '', results };
+  }
+  if (name === 'create_goal') {
+    // The schema defaults template to blank.
+    const tree = freshTree(TEMPLATES[args.template!]);
+    if (args.title) tree.title = args.title;
+    tree.deadline = args.deadline ? new Date(args.deadline).toISOString() : null;
+    const tab = { id: `tab_${randomUUID()}`, tree };
+    dropSampleGoal(workspace);
+    workspace.tabs.push(tab);
+    return { tabId: tab.id, rootId: tree.id, title: tree.title, deadline: tree.deadline };
+  }
+  if (name === 'import_workspace') {
+    // The schema requires data.
+    const data = args.data!;
+    const found: unknown = data.workspace || data;
+    const source: Record<string, unknown> = isRecord(found) ? found : {};
+    // Accepts a workspace backup, a single goal.json file from a goal folder, or a bare task tree.
+    const tabs: unknown[] | null = Array.isArray(source.tabs) ? source.tabs : source.tree ? [{ tree: source.tree }] : source.title ? [{ tree: source }] : null;
+    if (!tabs?.length || tabs.length > 500) throw new Error('Expected a nonempty workspace or goal tree.');
+    const originals = tabs.map(tab => isRecord(tab) ? tab.tree : undefined);
+    const imported: Tab[] = originals.map(tree => ({ id: `tab_${randomUUID()}`, tree: freshTree(tree) }));
+    workspace.tabs = args.mode === 'replace' ? imported : [...workspace.tabs, ...imported];
+    relinkCopies(workspace, originals, imported.map(tab => tab.tree));
+    return { tabCount: workspace.tabs.length, importedTabIds: imported.map(tab => tab.id) };
+  }
+
+  const tab = selectGoal(workspace, args);
+  if (name === 'get_goal_map') {
+    const standings = new Map<string, TaskStanding>();
+    measure(tab.tree, usesReview(tab.tree), (node, standing) => standings.set(node.id, standing));
+    return { tabId: tab.id, ...(usesReview(tab.tree) ? { note: REVIEW_NOTE } : {}), tree: summary(tab.tree, standings) };
+  }
+  if (name === 'set_review_step') {
+    // The schema requires on.
+    const tasksInReview = setReviewStep(tab.tree, args.on!);
+    return { tabId: tab.id, title: tab.tree.title, reviewStep: usesReview(tab.tree), ...(args.on ? {} : { movedOutOfReview: tasksInReview }) };
+  }
+  if (name === 'rename_goal') {
+    // The schema requires title.
+    tab.tree.title = args.title!;
+    return { tabId: tab.id, title: tab.tree.title };
+  }
+  if (name === 'close_goal') {
+    if (workspace.tabs.length <= 1) throw new Error('Cannot close the last remaining goal.');
+    workspace.tabs = workspace.tabs.filter(item => item.id !== tab.id);
+    return { closedTabId: tab.id };
+  }
+  if (name === 'set_deadline') {
+    tab.tree.deadline = args.deadline ? new Date(args.deadline).toISOString() : null;
+    return { tabId: tab.id, deadline: tab.tree.deadline };
+  }
+  if (name === 'add_task') {
+    const found = find(tab.tree, args.parentId || tab.tree.id);
+    if (!found) throw new Error(`Parent task not found: ${args.parentId}. ${FIND_TASK_HINT}`);
+    const node = freshTree({ title: args.title, completed: args.completed, notes: args.notes, assignee: args.assignee });
+    found.node.children ??= [];
+    found.node.children.push(node);
+    found.node.collapsed = false;
+    return { tabId: tab.id, parentId: found.node.id, added: node };
+  }
+  const found = find(tab.tree, args.nodeId);
+  if (!found) throw new Error(`Task not found: ${args.nodeId}. ${FIND_TASK_HINT}`);
+  // The schema requires title.
+  if (name === 'rename_node') found.node.title = args.title!;
+  if (name === 'assign_task') {
+    if (args.assignee) found.node.assignee = args.assignee;
+    else delete found.node.assignee;
+    return { tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, assignee: found.node.assignee ?? null };
+  }
+  if (name === 'set_notes' || name === 'add_note' || name === 'check_note') {
+    const before = workLeft(tab.tree, found.node);
+    const items = editNotes(found.node, name, args);
+    reviewAfterEdit(tab.tree, found.node, before);
+    const { state, progress: taskProgress } = standing(tab.tree, found.node);
+    return {
+      tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, items,
+      state, taskProgress, goalProgress: progress(tab.tree).progress,
+    };
+  }
+  if (name === 'set_collapsed') found.node.collapsed = args.collapsed ?? !found.node.collapsed;
+  if (name === 'toggle_task') {
+    const { state } = standing(tab.tree, found.node);
+    const completed = args.completed ?? state !== 'complete';
+    // Reopening a task in Review sends it back, which keeps its checkboxes.
+    const sentBack = !completed && state === 'review';
+    if (sentBack) setTaskState(tab.tree, found.node, 'open');
+    else markSubtree(found.node, completed);
+    if (completed && args.by) recordWorker(found.node, args.by, new Date().toISOString(), true);
+    return { tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, completed, ...(sentBack ? { sentBack } : {}), goalProgress: progress(tab.tree).progress };
+  }
+  if (name === 'set_task_state') {
+    const before = standing(tab.tree, found.node).state;
+    // The schema requires state.
+    const wanted: TaskState = args.state!;
+    // Open again on an open task tries once more to reopen its chat, or says that Review is off.
+    if (before !== wanted || wanted === 'open') setTaskState(tab.tree, found.node, wanted);
+    if (wanted !== 'open' && args.by) recordWorker(found.node, args.by, new Date().toISOString(), true);
+    const { state, progress: taskProgress } = standing(tab.tree, found.node);
+    return {
+      tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, state,
+      ...(wanted === 'open' ? { sentBack: true } : {}), taskProgress, goalProgress: progress(tab.tree).progress,
+    };
+  }
+  if (name === 'delete_node') {
+    if (!found.parent) throw new Error('Cannot delete a goal root; use close_goal.');
+    const before = workLeft(tab.tree, found.parent);
+    found.parent.children = (found.parent.children || []).filter(child => child.id !== args.nodeId);
+    reviewAfterEdit(tab.tree, found.parent, before);
+    return { tabId: tab.id, deletedNodeId: args.nodeId, deletedShortId: found.node.shortId, parentId: found.parent.id };
+  }
+  return { tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, collapsed: found.node.collapsed };
+}
+
+export type GoalToolResult = ReturnType<typeof execute> | { version: number; exportedAt: string; workspace: Workspace };
+
+export async function callGoalTool(repository: WorkspaceRepository, name: 'get_goal_map', input?: unknown): Promise<{ tabId: string; tree: GoalSummary }>;
+export async function callGoalTool(repository: WorkspaceRepository, name: string, input?: unknown): Promise<GoalToolResult>;
+export async function callGoalTool(repository: WorkspaceRepository, name: string, input: unknown = {}): Promise<GoalToolResult> {
+  if (!isGoalToolName(name)) throw new Error(`Unknown tool: ${name}`);
+  const tool = GOAL_TOOLS[name];
+  const args: GoalArgs = tool.schema.parse(input);
+  // Backups carry image bytes inline so they can be imported on another machine.
+  if (name === 'export_workspace') return { version: 2, exportedAt: new Date().toISOString(), workspace: await repository.attachments.inlineWorkspace((await repository.read()).workspace || { tabs: [] }) };
+  if (tool.readOnly) return execute((await repository.read()).workspace || { tabs: [] }, name, args);
+  return repository.update(workspace => {
+    const result = execute(workspace, name, args);
+    workspace.tabs.forEach(tab => settleReview(tab.tree));
+    return result;
+  });
+}

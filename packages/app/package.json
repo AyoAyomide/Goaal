@@ -1,0 +1,6 @@
+{
+  "name": "@goaal/app",
+  "private": true,
+  "description": "The Goaal web app. Part of goaal-cli: dependencies and scripts are in the root package.json.",
+  "type": "module"
+}

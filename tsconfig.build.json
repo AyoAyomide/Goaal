@@ -1,0 +1,14 @@
+{
+  // Compiles packages/cli and packages/core to build/ for the npm package. The browser app is
+  // built by Vite into dist/.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "packages",
+    "outDir": "build",
+    "types": ["node"],
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["packages/cli/bin", "packages/core/src"]
+}

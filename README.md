@@ -7,7 +7,7 @@ Goaal is a goal board where you and your AI agents plan, chat and get things don
 <!-- TODO: add the npm badge once the package is on npm:
 [![npm](https://img.shields.io/npm/v/goaal-cli)](https://www.npmjs.com/package/goaal-cli) -->
 
-![Goaal: a goal map shared with your AI agents](app/public/social-card.png)
+![Goaal: a goal map shared with your AI agents](packages/app/public/social-card.png)
 
 <!-- TODO: add a short demo GIF here: plan a goal with an agent, then two agents hand off a task in its chat. -->
 
@@ -134,7 +134,13 @@ npm ci && npm run check     # type check, tests, build
 npm start                   # run from source
 ```
 
-`app/` is the web app, `cli/` the `goaal` command and MCP server, `relay/worker/` the sharing relay.
+The code is in `packages/`:
+
+- `app/`: the web app
+- `core/`: the Goaal server, its MCP tools, and the task rules the app shares (`src/shared/`)
+- `cli/`: the `goaal` command and the local MCP server
+- `relay/`: the sharing relay
+
 See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).
 
-[MIT](LICENSE). Dependencies keep their own licenses; see [app/public/licenses/](app/public/licenses/NOTICES.md).
+[MIT](LICENSE). Dependencies keep their own licenses; see [packages/app/public/licenses/](packages/app/public/licenses/NOTICES.md).

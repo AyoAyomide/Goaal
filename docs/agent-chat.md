@@ -5,7 +5,7 @@ A chat records the request, who owns the task, checkpoints, decisions and the ne
 so another agent can pick up where one stopped.
 
 Agents read the full rules with the MCP tool `goaal_chat_get_protocol` or `goaal chat protocol`.
-The format is in [cli/protocol/](../cli/protocol/).
+The format is in [packages/core/protocol/](../packages/core/protocol/).
 
 ## Talking and owning are separate
 

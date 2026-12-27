@@ -1,0 +1,33 @@
+<!-- The picture of one attachment tile: the image itself, or the first lines of a text file. -->
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { FileCode, FileText, Image } from '@lucide/vue';
+import { attachmentImageUrl, attachmentLoaded } from '../../app/attachments-view.ts';
+import type { Attachment } from '../../../../core/src/shared/types.ts';
+
+const props = defineProps<{ file: Attachment }>();
+
+const url = ref<string | null>(null);
+let release: (() => void) | null = null;
+
+// A sync can replace the record with an equal one, so watch what identifies the picture.
+watch(() => [props.file.id, props.file.sha256, attachmentLoaded(props.file)], () => {
+  release?.();
+  release = null;
+  url.value = null;
+  if (props.file.kind !== 'image' || !attachmentLoaded(props.file)) return;
+  const image = attachmentImageUrl(props.file);
+  url.value = image.url;
+  release = image.revoke;
+}, { immediate: true });
+onBeforeUnmount(() => release?.());
+
+const lines = computed(() => props.file.kind === 'image' ? '' : (props.file.content ?? '').slice(0, 600).trim());
+const icon = computed(() => props.file.kind === 'image' ? Image : props.file.kind === 'markdown' ? FileText : FileCode);
+</script>
+
+<template>
+  <img v-if="url" class="attachment-thumb-image" :src="url" alt="" loading="lazy" draggable="false" @error="url = null">
+  <span v-else-if="lines" class="attachment-thumb-text" aria-hidden="true">{{ lines }}</span>
+  <component :is="icon" v-else class="size-6 opacity-50" aria-hidden="true" />
+</template>

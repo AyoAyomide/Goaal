@@ -39,6 +39,6 @@ For security problems, follow [SECURITY.md](SECURITY.md). Everyone taking part f
 [Code of Conduct](../CODE_OF_CONDUCT.md): keep discussions respectful, focus feedback on the work,
 and do not post other people's private information.
 
-Chat storage uses strict schemas in `cli/server/chat-schema.ts`. After changing its
-shape, run `node cli/scripts/generate-chat-schema.ts` and update the protocol/examples.
+Chat storage uses strict schemas in `packages/core/src/models/chat-schema.ts`. After changing its
+shape, run `node scripts/generate-chat-schema.ts` and update the protocol/examples.
 Chat tests use temporary workspaces and never change live conversations.

@@ -20,20 +20,20 @@ goaal relay --host 0.0.0.0 --port 8787 --relay-dir /var/lib/goaal-relay
   The relay address goes inside the share code, so people who join need nothing else.
 - Supports the key proof and removing members. Syncs by polling every few seconds.
 
-## Option 2: Cloudflare relay (`relay/worker/`)
+## Option 2: Cloudflare relay (`packages/relay/`)
 
 The relay behind `https://relay.goaal.app`. It adds live updates over WebSockets, a key proof on
 every call and removing members. It runs on Cloudflare Workers with Durable Objects and R2.
 You can run your own copy on your Cloudflare account.
 
 ```sh
-cd relay/worker
+cd packages/relay
 npm install
 npm run dev                              # local, no Cloudflare login needed
 goaal share relay http://localhost:8787
 ```
 
-To deploy it, follow "Deploy" in [relay/worker/README.md](../relay/worker/README.md).
+To deploy it, follow "Deploy" in [packages/relay/README.md](../packages/relay/README.md).
 
 ## Safety
 
