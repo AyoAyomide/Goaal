@@ -1,0 +1,25 @@
+{
+  // Type-checks what runs on Node: packages/core, packages/cli, the scripts and the tests.
+  // packages/app/tsconfig.json checks the web app and its .vue components. Node 24 runs the
+  // .ts files directly by stripping types, so only erasable syntax is allowed (no enums,
+  // namespaces, or constructor parameter properties).
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023", "ES2024.Collection", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "strict": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["packages/core", "packages/cli", "scripts", "packages/app/tests", "packages/app/*.config.ts"]
+}

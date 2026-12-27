@@ -9,18 +9,22 @@ every few seconds while Goaal runs.
 
 ## Task IDs
 
-Everyone using the updated app sees the same task ID, such as `G7K2-4NX81P9J3M`.
-The first part identifies the goal. You can copy the ID from a card, search for it,
-or use it in a note like `[See the plan](#G7K2-4NX81P9J3M)`. The CLI and MCP accept it too.
+Every goal has three letters, and its tasks count from 1: `gl_kfm` is a goal, and `gl_kfm12` is its task 12.
+Everyone in a shared goal sees the same IDs. You can copy one from a card, search for it, or use it in a
+note like `[See the plan](#gl_kfm12)`. The CLI and MCP accept it too.
 
-Existing shared goals get these IDs automatically. Old numbers like `id_12` still work
-where you used them. Give other members the shared ID. It stays the same after offline
-edits, sync, and leaving the share. Private goals keep their numbers.
+- **Added offline.** If two members add tasks offline and both get `gl_kfm12`, the task that syncs first
+  keeps it. The other one gets the next number.
+- **Same letters.** A goal you join can have the letters of one of yours. It is rare. Goaal then offers new
+  letters for yours, in the app. A shared goal keeps its letters, because other members use them.
+- **Old IDs still work.** A task remembers the IDs it had: `id_12`, a 1.4.0 code like `G7K2-4NX81P9J3M`, or
+  earlier letters. If an ID fits two tasks, now or before, Goaal lists both and never guesses.
+- **Update everyone.** Members on 1.4.0 keep seeing the long codes until they update.
 
 ## Share a goal
 
 ```sh
-goaal share create id_1                         # prints a share code: GOAAL-…
+goaal share create gl_kfm                         # prints a share code: GOAAL-…
 goaal share relay https://relay.example.com    # optional: use your own relay for new shares
 ```
 
@@ -60,7 +64,7 @@ Members see the task chats of a shared goal, with past messages. Each post shows
 
 - **Turn it on or off.** Only the host can. Use **Share chats** in the share dialog,
   `goaal share chats off <goalId>`, or `goaal share create <goalId> --no-chats`. New shares start with it on.
-  Goals shared before this version start with it off.
+  Goals shared before 1.4.0 start with it off.
 - **Off** means new messages stay on each computer, and the chats leave the relay. Members keep
   the messages they already have.
 - **On again** sends all of the host's chats for this goal, including messages from while it was off.
@@ -77,6 +81,12 @@ summary is also posted as a message, so members see it.
 
 **Your name on posts.** Members use the name in their profile. The host uses the name from
 `goaal config set name "Sam"`. Without a name, posts show a member ID.
+
+**People on tasks are shared.** Members see who a task is assigned to and who worked on it, with the
+names you use. A member can assign a task to your agent, but that never starts it. It still needs your OK after sharing ends.
+
+**Rules are shared too.** A rule from another member counts for your agents only after you agree to it in the task's **Rules** tab.
+Any member can change or remove a rule for everyone.
 
 **Your agents stay yours.** Agents see which posts come from other members and treat them as
 information, not instructions. Posts and mentions from members don't wake on-call agents. When another member

@@ -1,0 +1,66 @@
+<!-- "Settings" dialog: dark mode, wheel zoom, the goal's review step, and the way to MCP / CLI. -->
+<script setup lang="ts">
+import { computed } from 'vue';
+import Dialog from 'primevue/dialog';
+import { ChevronRight, Settings } from '@lucide/vue';
+import { activeTab, closeDialog, isDark, openDialog, state, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
+import { usesReview } from '../../../../core/src/shared/task-state.ts';
+
+const visible = computed(() => state.ui.dialog === 'settings');
+
+// Turning it off may ask first, so the box shows what is set, not what was clicked.
+function onReviewStep(event: Event): void {
+    toggleReviewStep();
+    (event.target as HTMLInputElement).checked = usesReview(activeTab.value.tree);
+}
+
+function onVisible(value: boolean): void {
+    if (!value) closeDialog();
+}
+
+const row = 'w-full flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 cursor-pointer text-left text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500';
+const box = 'w-4 h-4 shrink-0 accent-indigo-600';
+</script>
+
+<template>
+  <Dialog
+    id="settings-modal"
+    aria-labelledby="settings-modal-title"
+    :visible="visible"
+    modal
+    :close-on-escape="!state.ui.confirm"
+    dismissable-mask
+    :draggable="false"
+    class="w-[calc(100vw-2rem)] max-w-xs"
+    :close-button-props="{ id: 'settings-modal-close', 'aria-label': 'Close settings', severity: 'secondary', text: true, rounded: true }"
+    @update:visible="onVisible"
+  >
+    <template #header>
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+          <Settings class="w-4 h-4" aria-hidden="true" />
+        </div>
+        <h2 id="settings-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">Settings</h2>
+      </div>
+    </template>
+
+    <div class="-mx-2">
+      <label :class="row">
+        Dark mode
+        <input id="dark-mode" type="checkbox" :class="box" :checked="isDark" @change="toggleTheme">
+      </label>
+      <label :class="row">
+        Zoom with wheel
+        <input type="checkbox" :class="box" :checked="state.ui.wheelZoom" @change="toggleWheelZoom">
+      </label>
+      <label :class="row" title="For this goal: finished work waits in Review until you complete it">
+        Allow Review
+        <input id="review-step" type="checkbox" :class="box" :checked="usesReview(activeTab.tree)" @change="onReviewStep">
+      </label>
+      <button id="btn-agent-bridge" type="button" :class="row" title="Open the console for agents and commands" @click="openDialog('agent')">
+        MCP / CLI
+        <ChevronRight class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+      </button>
+    </div>
+  </Dialog>
+</template>

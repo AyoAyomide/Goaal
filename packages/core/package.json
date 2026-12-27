@@ -1,0 +1,6 @@
+{
+  "name": "@goaal/core",
+  "private": true,
+  "description": "Goaal's server, and the task rules it shares with the web app. Part of goaal-cli: dependencies and scripts are in the root package.json.",
+  "type": "module"
+}

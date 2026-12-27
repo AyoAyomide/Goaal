@@ -6,6 +6,56 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-27
+
+### Added
+
+- **Assign tasks** to a person or an AI agent, from the task's card, with the `assign_task` tool or with
+  `goaal task assign`. Only the assigned agent can claim the task. An agent that is on call may start the tasks assigned to it.
+- **Agents work on the task itself.** An agent can start, hand off and finish a task that has no chat, with
+  `claim_task`, `save_progress`, `hand_off_task` and `finish_task`, or `goaal task start`, `progress`, `handoff`
+  and `finish`. The older chat tools still work and share the same claim.
+- **Rules.** Write what agents must follow on a goal or task, such as "Don't push to main", in the **Rules** tab of its card.
+  Agents can also write them for you while you plan together. They get the rules when they start and each time they save progress,
+  and must answer every rule before they finish. If one was not followed, you see it in Review, or the agent asks you first.
+  Rules from other members or imported files count only after you agree.
+- **Daily backup.** The first save of each day copies all goals, chats and history to the `backups/` folder. The newest seven copies stay.
+- **See who is working.** A task's card says when an agent is working on it, stopped, or is blocked.
+- **Search chats.** The chat has a search field, agents can use `goaal_chat_search`, and the CLI has `goaal chat search`.
+- **Worked on by.** Each task shows which agents and people worked on it. Agents are added when
+  they claim or finish a task.
+- Search for `@max` to find the tasks assigned to max. `search_tasks` and `goaal search` can also filter by assignee.
+- Members of a shared goal see who tasks are for and who worked on them.
+- **Review step**, optional and off by default. Turn on **Allow Review** for a goal in Settings, and finished work
+  waits in Review until you complete it or send it back. Agents use `set_task_state`; the CLI has
+  `goaal task review` and `goaal goal review`. Search for `is:review` to see what is waiting.
+
+### Changed
+
+- **Goals, chats and goal history are saved in a database**, `goaal.db`, in your data folder. Saving one task no longer rewrites its
+  whole goal. Your data moves by itself the first time you use this version, after a full backup to
+  the `backups/` folder. Older versions of Goaal can't open the goals after that: update every
+  copy you use, and restart your AI app. Attached images stay in the same files.
+- **Agents get smaller chat replies.** `goaal_chat_get_thread` and `goaal chat show` give the newest 20 posts and a way to load older ones, not the whole chat.
+- **An agent's answer must be a reply.** `goaal_chat_append_message` refuses an `answer` without `replyTo`, and lists the posts it may belong to.
+- A long chat opens faster. It loads the newest 50 posts, with a button for older ones.
+- goaal.app needs this version on your computer, and shows how to update when it finds an older one.
+- Goaal needs Node.js 22.13 or newer. The standalone download is not affected.
+- **New task IDs.** `gl_kfm` is a goal and `gl_kfm12` is its task 12, in private and shared goals, the same for
+  every member. Old IDs like `id_12` and the long codes from 1.4.0 still work. If an ID fits two tasks, Goaal
+  lists both and never guesses. All members of a shared goal should update to see the same IDs.
+- If a goal you join has the same letters as one of yours, a small message offers new letters for yours.
+- The ID on a card is plain text in capitals, such as `GL_KFM12`. Capitals make no difference when you type one. Point at it to see the copy icon, and click to copy.
+- **Attachments** are shown as tiles, with a thumbnail of each image and the first lines of each text file.
+  In the viewer, arrows or the Left and Right keys show the next or previous file.
+- **Settings** in More options now holds dark mode, **Zoom with wheel**, **Allow Review** and **MCP / CLI**.
+
+### Fixed
+
+- `goaal start` replaces an older Goaal that is still running after an update, instead of leaving it on.
+- Moving a goal's tab no longer gets lost when an agent or another device saves a change at the same time.
+- A task with 200 or more parts no longer counts as complete while one part is still open.
+
 ## [1.4.0] - 2026-12-23
 
 ### Added
@@ -158,7 +208,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - Shared goals, end-to-end encrypted, through a relay.
 - Live change events with `goaal events`.
 
-[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/AyoAyomide/Goaal/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AyoAyomide/Goaal/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/AyoAyomide/Goaal/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/AyoAyomide/Goaal/compare/v1.3.0...v1.3.1

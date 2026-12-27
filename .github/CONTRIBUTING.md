@@ -5,7 +5,7 @@ Bug reports, fixes, documentation, and small improvements are welcome.
 ## Get started
 
 1. Fork the project on GitHub and clone your fork.
-2. Use Node.js 24 for development (`nvm use` reads `.nvmrc`). Goaal itself runs on Node.js 22.12 or newer.
+2. Use Node.js 24 for development (`nvm use` reads `.nvmrc`). Goaal itself runs on Node.js 22.13 or newer.
 3. Run `npm ci`.
 4. Run `npm run build`, then `npm start` for the background app and web preview.
    Use `npm run dev` for live interface changes. Stop the background app with
@@ -39,6 +39,6 @@ For security problems, follow [SECURITY.md](SECURITY.md). Everyone taking part f
 [Code of Conduct](../CODE_OF_CONDUCT.md): keep discussions respectful, focus feedback on the work,
 and do not post other people's private information.
 
-Chat storage uses strict schemas in `cli/server/chat-schema.ts`. After changing its
-shape, run `node cli/scripts/generate-chat-schema.ts` and update the protocol/examples.
+Chat storage uses strict schemas in `packages/core/src/models/chat-schema.ts`. After changing its
+shape, update `packages/core/protocol/chat-protocol.json`.
 Chat tests use temporary workspaces and never change live conversations.

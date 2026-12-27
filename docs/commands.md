@@ -28,42 +28,50 @@ Safari blocks websites from reaching apps on your computer, so use the local cop
 
 ```sh
 goaal goal create "Move to a new home"            # start a goal (--template blank, webapp, skill or fitness)
-goaal goal rename "Move to Leeds" --tab id_1      # rename a goal
+goaal goal rename "Move to Leeds" --tab gl_kfm    # rename a goal
 goaal list                                        # goals and their IDs
-goaal tree id_1                                   # the tasks in a goal, with their IDs
+goaal tree gl_kfm                                 # the tasks in a goal, with their IDs
 goaal search passport                             # find tasks in any goal by words or ID
 goaal search passport --limit 5                   # show at most 5 results (default 50)
-goaal task add "Find a place" --parent id_1       # add a task (--notes "..." to add notes)
-goaal task toggle id_2 --done                     # finish a task
-goaal task note add id_2 "Bring ID" --check       # add a checkbox to its notes
-goaal task note check id_2 1 --done               # tick its first checkbox (--undone to untick)
-goaal task note set id_2 "New notes"              # replace all its notes ("" clears them)
-cat notes.md | goaal task note set id_2 -         # read the new notes from stdin
-goaal task collapse id_2                          # hide the tasks under it on the map (--expand to show)
-goaal task rename id_2 "Find a flat"
-goaal task delete id_2                            # deletes the task and everything under it
-goaal deadline set 2027-03-01T17:00:00Z --tab id_1
-goaal deadline clear --tab id_1                   # remove the deadline
-goaal goal close id_1                             # delete a goal
+goaal task rule add gl_kfm "Ask before paying"    # a rule agents must follow in the whole goal
+goaal task add "Find a place" --parent gl_kfm     # add a task (--notes "..." to add notes)
+goaal task assign gl_kfm2 --agent claude:max      # say who should do a task (or --person "Sam", --clear)
+goaal search --agent claude:max                   # list the tasks assigned to an agent
+goaal task toggle gl_kfm2 --done                  # finish a task
+goaal goal review gl_kfm --on                     # let finished work wait for your OK (--off to stop)
+goaal task review gl_kfm2                         # move a finished task to Review
+goaal task review gl_kfm2 --back --reason "Add a test"  # send it back
+goaal search --state review                       # list the tasks waiting for you
+goaal task note add gl_kfm2 "Bring ID" --check    # add a checkbox to its notes
+goaal task note check gl_kfm2 1 --done            # tick its first checkbox (--undone to untick)
+goaal task note set gl_kfm2 "New notes"           # replace all its notes ("" clears them)
+cat notes.md | goaal task note set gl_kfm2 -      # read the new notes from stdin
+goaal task collapse gl_kfm2                       # hide the tasks under it on the map (--expand to show)
+goaal task rename gl_kfm2 "Find a flat"
+goaal task delete gl_kfm2                         # deletes the task and everything under it
+goaal deadline set 2027-03-01T17:00:00Z --tab gl_kfm
+goaal deadline clear --tab gl_kfm                 # remove the deadline
+goaal goal close gl_kfm                           # delete a goal
 ```
 
-IDs come from `list`, `tree` or `search`. Use a private ID like `id_12` or a shared ID like `G7K2-4NX81P9J3M`.
+IDs come from `list`, `tree` or `search`. `gl_kfm` is a goal, and `gl_kfm12` is its task 12.
+IDs from before, such as `id_12`, still work: the command says what the ID is now. If an ID fits two tasks, it lists both.
 
 ## Notes and links
 
 Notes are plain text or Markdown, shown like a README.
 
 - `- [ ] step` is a checkbox. Ticked boxes count toward progress.
-- `[See design](#id_12)` links to another task, even in another goal. A task lists the tasks that link to it under "Linked from".
+- `[See design](#gl_kfm12)` links to another task, even in another goal. A task lists the tasks that link to it under "Linked from".
 
 ## Attachments
 
 ```sh
-goaal attachment add id_2 ./plan.md
-goaal attachment list id_2
-goaal attachment read id_2 <attachment-id> --raw
-goaal attachment save id_2 <attachment-id> ./copy.md
-goaal attachment remove id_2 <attachment-id>
+goaal attachment add gl_kfm2 ./plan.md
+goaal attachment list gl_kfm2
+goaal attachment read gl_kfm2 <attachment-id> --raw
+goaal attachment save gl_kfm2 <attachment-id> ./copy.md
+goaal attachment remove gl_kfm2 <attachment-id>
 ```
 
 Scripts, Markdown and images (PNG, JPEG, GIF, WebP). Scripts are shown as text and never run.
@@ -72,13 +80,13 @@ Limits: 256 KB per text file, 1 MB per image, 32 files per task.
 ## AI agents
 
 ```sh
-goaal connect              # every agent found on this computer
-goaal connect claude       # Claude Code and Claude Desktop
+goaal connect                                     # every agent found on this computer
+goaal connect claude                              # Claude Code and Claude Desktop
 goaal connect cursor
 goaal connect codex
-goaal connect --print      # settings to paste into any other MCP app
-goaal disconnect           # undo connect
-goaal mcp                  # run the MCP server over stdio
+goaal connect --print                             # settings to paste into any other MCP app
+goaal disconnect                                  # undo connect
+goaal mcp                                         # run the MCP server over stdio
 ```
 
 Restart the agent after connecting or upgrading. Claude Desktop can also install `goaal.mcpb`
@@ -94,9 +102,16 @@ See [sharing.md](sharing.md).
 
 ## Your data
 
-- Goals live in `~/.goaal/`, one folder per goal, with images in `attachments/`.
-  A backup goes to `backups/` before anything is deleted.
-- Use `--data-dir <folder>` or `GOAAL_DATA_DIR` for another folder.
+- Goals live in `~/.goaal/`: goals, tasks, chats and earlier versions in the database `goaal.db`, and
+  images in `attachments/`. A deleted goal is kept in `deleted/`; remove its folder to remove its chats too. A backup goes to `backups/` before anything is deleted.
+  To restore one, stop Goaal and copy it over `workspace.json`.
+- The first save of each day also copies the whole database to `backups/goaal-<date>.db`. The newest seven stay. To go back to
+  one, stop Goaal and your AI apps, delete `goaal.db-wal` and `goaal.db-shm`, and copy it over `goaal.db`.
+- To copy the folder by hand, stop Goaal first, so that `goaal.db` is complete.
+- Use `--data-dir <folder>` or `GOAAL_DATA_DIR` for another folder. Use the same one for every agent: `goaal --data-dir <folder> connect`.
+  Keep it on this computer. A synced folder (iCloud, Dropbox) or a network drive can damage the database.
+- Goaal 1.4 and older kept goals in files. They are in `backups/before-database-<date>/`. To go back to such a version, stop Goaal and
+  your AI apps, move `goaal.db`, `goaal.db-wal` and `goaal.db-shm` away, and copy that folder's contents back. Later changes are not in it.
 - `goaal export > backup.json` prints a backup of all goals. `goaal import backup.json` adds them back
   (`--replace` replaces all goals).
 - Only this computer's copy of the app and paired browsers can use your goals. Other websites are refused.
