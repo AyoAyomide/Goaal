@@ -64,7 +64,8 @@ fn starting_the_app_does_not_hold_the_output_open() {
         command.args(args).env("HOME", home.path()).env("GOAAL_DATA_DIR", home.path().join("data")).stdin(Stdio::null()).stderr(Stdio::piped());
         command
     };
-    let mut start = goaal(&["start", "--port", "0", "--no-open"]).stdout(Stdio::piped()).spawn().unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port().to_string();
+    let mut start = goaal(&["start", "--port", &port, "--no-open"]).stdout(Stdio::piped()).spawn().unwrap();
     let (sender, output) = std::sync::mpsc::channel();
     let mut pipes: (_, _) = (start.stdout.take().unwrap(), start.stderr.take().unwrap());
     std::thread::spawn(move || {
