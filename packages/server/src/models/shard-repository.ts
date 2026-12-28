@@ -73,6 +73,11 @@ export function createShardRepository({ goals, versions }: WorkspaceTables, limi
       const { revision, workspace } = readState();
       return { revision, workspace };
     }),
+    readSince: since => inOrder(() => {
+      const found = goals.readSince(since);
+      if (found?.changed.length && !validWorkspace({ tabs: found.changed })) throw new Error('The saved goals are damaged.');
+      return found;
+    }),
     update: mutator => change(async (current, before) => {
       const workspace: Workspace = current.workspace ?? { tabs: [] };
       const result = await mutator(workspace);

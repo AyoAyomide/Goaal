@@ -45,9 +45,35 @@ On Cloudflare each of them is a Durable Object.
 - `src/models/gateway.ts` asks the control database about every request: who this is, their role, and where the
   workspace is. Then it asks that shard. Never use a shard in another way.
 - Every question to a shard names the workspace.
-- To grow, raise `GOAAL_SHARDS`. New workspaces go to the shard with the fewest. Moving one is not built yet.
+- To grow, raise `GOAAL_SHARDS`. New workspaces go to the shard with the fewest. To make room in a full shard,
+  move a workspace: see below.
 - A deleted goal is hidden at once, and removed after 30 days. Only the newest 100 are kept.
 - The tables for files, chats and work are there, but nothing uses them yet.
+
+### Move a workspace to another shard
+
+`gateway.moveWorkspace(workspaceId, shardId)` does it (`src/models/move.ts`). No route can reach it. While it
+runs, everyone in that workspace gets a 503. Other workspaces go on.
+
+1. The control database and the old shard close the workspace.
+2. Every table with a `workspace_id` is copied, a few MB at a time. Then the count and a hash of the rows are
+   compared. If they differ, the copy is removed and people go on with the original.
+3. The control database points to the new shard, and the old shard removes its rows.
+
+It can stop anywhere. The `moves` table has every move that is not finished. Node.js finishes them when the server
+starts and once a day, and Cloudflare an hour after they began.
+
+On Node.js, stop the server and run this from the Goaal folder:
+
+```sh
+node packages/server/scripts/move-workspace.ts --data-dir <folder> --workspace <id> --to shard_1
+```
+
+On Cloudflare there is no command for it yet.
+
+A new shard table needs nothing for this, if it has a `workspace_id` and all its rows can be copied as they are. A
+table with one `INTEGER PRIMARY KEY` gets new numbers in the same order, so no other table may refer to them. The
+text search is made again from the goals.
 
 ## Routes with sign-in
 
@@ -57,6 +83,7 @@ Every route except `info` needs `Authorization: Bearer <token>`. Errors are `{ e
 | --- | --- |
 | `GET /api/info` | `{ app, apiVersion, signIn: true }` |
 | `GET /api/workspace` | `{ revision, workspace }` |
+| `GET /api/workspace?since=<revision>` | Only what changed after it: `{ revision, since, order, changed }`. `order` has the ID of every goal, so one that is missing was deleted. The full answer when the server can't tell |
 | `PUT /api/workspace` | The saved goals. 409: someone saved first, with what is saved |
 | `GET /api/goal-history?goalId&version?` | The earlier versions of a goal, or one of them |
 

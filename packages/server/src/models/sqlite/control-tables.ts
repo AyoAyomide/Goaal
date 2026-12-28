@@ -5,6 +5,8 @@ import { prepareSchema } from './schema.ts';
 
 const SCHEMA_VERSION = 1;
 
+// moves: the workspaces that are on their way to another shard, until the old shard has forgotten them. Each
+// try has a new number, higher than every one before.
 const CONTROL_SCHEMA = `
   CREATE TABLE users (
     id TEXT PRIMARY KEY,
@@ -43,6 +45,14 @@ const CONTROL_SCHEMA = `
     created_at INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX workspaces_shard ON workspaces (shard_id, status);
+
+  CREATE TABLE moves (
+    run INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id TEXT NOT NULL UNIQUE REFERENCES workspaces (id) ON DELETE CASCADE,
+    from_shard TEXT NOT NULL REFERENCES shards (id),
+    to_shard TEXT NOT NULL REFERENCES shards (id),
+    started_at INTEGER NOT NULL
+  ) STRICT;
 
   CREATE TABLE members (
     workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
@@ -104,6 +114,9 @@ export type Place =
   // new: this person was never here. moving: ask again soon.
   | { no: 'new' | 'gone' | 'moving' | 'not-found' };
 
+// copied: people use the copy already, and only the old shard must still forget the workspace.
+export interface Move { run: number; workspaceId: string; from: string; to: string; copied: boolean }
+
 export interface ControlTables {
   // Without a workspace ID: the person's own workspace.
   find(identity: Identity, workspaceId?: string): Place;
@@ -112,6 +125,14 @@ export interface ControlTables {
   // Adds a person with their own workspace, which must be in the shard already. False: they were added
   // a moment ago by another request, and nothing changed.
   add(identity: Identity, workspaceId: string, shardId: string): boolean;
+
+  // Starts to move a workspace, or tries again. Null: it is there already. Only models/move.ts uses these.
+  startMove(workspaceId: string, toShardId: string): Move | { no: string } | null;
+  // From now on people use the copy. False: a later try has taken over.
+  useCopy(run: number): boolean;
+  cancelMove(run: number): void;
+  endMove(run: number): void;
+  unfinishedMoves(startedBefore: number): { workspaceId: string; to: string }[];
 }
 
 // An ID is one word for the text search, so that looking in one workspace stays quick.
@@ -157,5 +178,32 @@ export function createControlTables(database: SqlDatabase, shardCount: number): 
       database.run("INSERT INTO members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", workspaceId, userId, now);
       return true;
     }),
+    startMove: (workspaceId, to) => database.transaction('write', () => {
+      const [workspace] = database.all<{ shardId: string; status: string }>('SELECT shard_id AS shardId, status FROM workspaces WHERE id = ?', workspaceId);
+      if (!workspace) return { no: 'Workspace not found.' };
+      if (!database.all('SELECT 1 FROM shards WHERE id = ?', to).length) return { no: `There is no ${to}. To add shards, raise GOAAL_SHARDS.` };
+      const [open] = database.all<{ from: string; to: string }>('SELECT from_shard AS "from", to_shard AS "to" FROM moves WHERE workspace_id = ?', workspaceId);
+      if (open && open.to !== to) return { no: `This workspace is still being moved to ${open.to}. Finish that first.` };
+      if (!open && workspace.shardId === to) return null;
+      if (!open && workspace.status !== 'active') return { no: 'This workspace is closed.' };
+      const from = open?.from ?? workspace.shardId;
+      database.run('DELETE FROM moves WHERE workspace_id = ?', workspaceId);
+      database.run('INSERT INTO moves (workspace_id, from_shard, to_shard, started_at) VALUES (?, ?, ?, ?)', workspaceId, from, to, Date.now());
+      const [{ run }] = database.all<{ run: number }>('SELECT run FROM moves WHERE workspace_id = ?', workspaceId);
+      const copied = workspace.shardId === to;
+      if (!copied) database.run("UPDATE workspaces SET status = 'moving' WHERE id = ?", workspaceId);
+      return { run, workspaceId, from, to, copied };
+    }),
+    useCopy: run => database.transaction('write', () => {
+      const [move] = database.all<{ id: string; to: string }>('SELECT workspace_id AS id, to_shard AS "to" FROM moves WHERE run = ?', run);
+      if (move) database.run("UPDATE workspaces SET shard_id = ?, status = 'active' WHERE id = ?", move.to, move.id);
+      return move !== undefined;
+    }),
+    cancelMove: run => database.transaction('write', () => {
+      database.run("UPDATE workspaces SET status = 'active' WHERE id = (SELECT workspace_id FROM moves WHERE run = ?)", run);
+      database.run('DELETE FROM moves WHERE run = ?', run);
+    }),
+    endMove: run => database.run('DELETE FROM moves WHERE run = ?', run),
+    unfinishedMoves: startedBefore => database.all('SELECT workspace_id AS workspaceId, to_shard AS "to" FROM moves WHERE started_at <= ? ORDER BY run', startedBefore),
   };
 }

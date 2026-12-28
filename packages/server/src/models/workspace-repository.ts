@@ -9,7 +9,7 @@ import { assignShortIds, isSafeId, needsIds } from '../shared/short-ids.ts';
 import { MAX_GOAL_BYTES } from '../shared/attachments.ts';
 import { createAttachmentStore } from './attachment-store.ts';
 import { acceptSave, goalJson, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
-import type { Before, CompareAndSwapResult, GoalState, SavedWorkspace, WorkspaceChanges, WorkspaceSnapshot } from './goal-rules.ts';
+import type { Before, CompareAndSwapResult, GoalState, SavedWorkspace, WorkspaceChanges, WorkspaceDelta, WorkspaceSnapshot } from './goal-rules.ts';
 import { KEPT_VERSIONS, openVersion } from './goal-versions.ts';
 import { errorCode, exists, lockFile, writeAtomic } from './files.ts';
 import { createGoalStore } from './goal-store.ts';
@@ -126,18 +126,31 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     return readState();
   }
 
-  async function read(): Promise<WorkspaceSnapshot> {
+  async function current(): Promise<WorkspaceState> {
     for (let attempt = 0; ; attempt++) {
       try {
         let state = await readState();
         if (state.old || (await goalsToNumber(state)).length) state = await locked(async current => current);
-        return { revision: state.revision, workspace: state.workspace };
+        return state;
       } catch (error) {
         // A goal deleted or moved between reading the index and its file: read both again.
         if (attempt >= 3 || !(error as Error).message.startsWith('Missing goal file')) throw error;
         await delay(50);
       }
     }
+  }
+
+  async function read(): Promise<WorkspaceSnapshot> {
+    const { revision, workspace } = await current();
+    return { revision, workspace };
+  }
+
+  async function readSince(since: number): Promise<WorkspaceDelta | null> {
+    const { revision, workspace, index, withoutIds } = await current();
+    // Goals whose task IDs could not be saved can look different each time.
+    if (!workspace || !index || withoutIds?.length || since < 1 || since > revision) return null;
+    const changed = new Set(index.goals.filter(goal => goal.changed > since).map(goal => goal.id));
+    return { revision, since, order: workspace.tabs.map(tab => tab.id), changed: workspace.tabs.filter(tab => changed.has(tab.id)) };
   }
 
   // Moves chats and versions of Goaal 1.4 or older into the database. Needs the workspace lock. Returns the
@@ -299,6 +312,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     deletedDirectory,
     attachments,
     read,
+    readSince,
     // Null until something is saved.
     tables: store.existing,
     close: store.close,

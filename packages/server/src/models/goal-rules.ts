@@ -31,6 +31,14 @@ export interface SavedWorkspace {
   workspace: Workspace;
 }
 
+// What changed after revision `since`. `order` names every goal, so one that is missing was deleted.
+export interface WorkspaceDelta {
+  revision: number;
+  since: number;
+  order: string[];
+  changed: Tab[];
+}
+
 // Optional hint sent with a save from an older revision: the goal IDs it changed and
 // whether it reordered goals. Checked before use.
 export interface WorkspaceChanges {
@@ -45,6 +53,8 @@ export type CompareAndSwapResult =
 // What the goal tools and the goal routes need from a place that stores goals.
 export interface GoalRepository {
   read(): Promise<WorkspaceSnapshot>;
+  // Null: read everything. `since` is too old, or not a revision of these goals.
+  readSince(since: number): Promise<WorkspaceDelta | null>;
   // Runs `mutator` on the saved workspace (an empty one if none) and saves the result.
   update<T>(mutator: (workspace: Workspace) => T | Promise<T>): Promise<T>;
   compareAndSwap(revision: number, workspace: Workspace, changes?: WorkspaceChanges | null): Promise<CompareAndSwapResult>;

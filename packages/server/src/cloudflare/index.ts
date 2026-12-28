@@ -9,10 +9,12 @@ import { createGateway } from '../models/gateway.ts';
 import { createShard } from '../models/shard.ts';
 import type { Shard, ToolAnswer } from '../models/shard.ts';
 import { createControlTables } from '../models/sqlite/control-tables.ts';
-import type { Access, ControlTables, Identity, Place } from '../models/sqlite/control-tables.ts';
+import type { Access, ControlTables, Identity, Move, Place } from '../models/sqlite/control-tables.ts';
+import type { PageCheck, PagePlace, RowPage } from '../models/sqlite/move-tables.ts';
 import { openDatabase } from './database.ts';
 
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 
 // The bindings and vars of wrangler.jsonc.
 export interface WorkerEnv extends Partial<Record<SettingName, string>> {
@@ -33,6 +35,24 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
   find(identity: Identity, workspaceId?: string): Place { return this.tables.find(identity, workspaceId); }
   shardForNew(): string { return this.tables.shardForNew(); }
   add(identity: Identity, workspaceId: string, shardId: string): boolean { return this.tables.add(identity, workspaceId, shardId); }
+
+  async startMove(workspaceId: string, toShardId: string): Promise<Move | { no: string } | null> {
+    // To finish it if it stops halfway.
+    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + HOUR);
+    return this.tables.startMove(workspaceId, toShardId);
+  }
+  useCopy(run: number): boolean { return this.tables.useCopy(run); }
+  cancelMove(run: number): void { this.tables.cancelMove(run); }
+  endMove(run: number): void { this.tables.endMove(run); }
+  unfinishedMoves(startedBefore: number): { workspaceId: string; to: string }[] { return this.tables.unfinishedMoves(startedBefore); }
+
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    if (!this.tables.unfinishedMoves(now).length) return;
+    await this.ctx.storage.setAlarm(now + HOUR);
+    // A move that began less than an hour ago may still be running.
+    await createGateway({ control: () => this, shard: shardOf(this.env) }).finishMoves(now - HOUR);
+  }
 }
 
 export class ShardDatabase extends DurableObject<WorkerEnv> {
@@ -51,6 +71,16 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
   answer(access: Access, request: Request): Promise<Response> { return this.shard.answer(access, request); }
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer> { return this.shard.callTool(access, name, args); }
 
+  // See models/sqlite/move-tables.ts.
+  holdWorkspace(workspaceId: string, run: number): boolean { return this.shard.holdWorkspace(workspaceId, run); }
+  receiveWorkspace(workspaceId: string, run: number): boolean { return this.shard.receiveWorkspace(workspaceId, run); }
+  writeRows(workspaceId: string, run: number, table: string, rows: RowPage['rows']): boolean { return this.shard.writeRows(workspaceId, run, table, rows); }
+  fillSearch(workspaceId: string, run: number, after: string): { next: string | null } | null { return this.shard.fillSearch(workspaceId, run, after); }
+  openWorkspace(workspaceId: string, run: number): boolean { return this.shard.openWorkspace(workspaceId, run); }
+  dropWorkspace(workspaceId: string, run: number): void { this.shard.dropWorkspace(workspaceId, run); }
+  readRows(workspaceId: string, from: PagePlace | null): RowPage { return this.shard.readRows(workspaceId, from); }
+  checkRows(workspaceId: string, from: PagePlace | null): PageCheck { return this.shard.checkRows(workspaceId, from); }
+
   override async alarm(): Promise<void> {
     // First, so that a cleaning that fails does not end the daily ones.
     await this.ctx.storage.setAlarm(Date.now() + DAY);
@@ -58,10 +88,12 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
   }
 }
 
+const shardOf = (env: WorkerEnv) => (shardId: string) => env.SHARDS.get(env.SHARDS.idFromName(shardId));
+
 // The MCP server will use it too.
 export const gatewayOf = (env: WorkerEnv) => createGateway({
   control: () => env.CONTROL.get(env.CONTROL.idFromName('control')),
-  shard: shardId => env.SHARDS.get(env.SHARDS.idFromName(shardId)),
+  shard: shardOf(env),
 });
 
 const passes = async (limiter: RateLimit | undefined, key: string): Promise<boolean> => !limiter || (await limiter.limit({ key })).success;

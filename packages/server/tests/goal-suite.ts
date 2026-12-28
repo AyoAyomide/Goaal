@@ -62,6 +62,29 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     assert.match(now.workspace.tabs[0]!.tree.children![0]!.shortId!, /^gl_[a-z]{3}1$/);
   },
 
+  async 'sends only what changed since a revision, and everything when that revision says nothing'(newPerson) {
+    const sam = await newPerson();
+    const since = async (revision: unknown) => (await sam.api('GET', `workspace?since=${revision}`)).body;
+    assert.deepEqual(await since(0), { revision: 0, workspace: null });
+    assert.deepEqual(await since(3), { revision: 0, workspace: null });
+    await save(sam, 0, { tabs: [goal('a'), goal('b'), goal('c')] });
+    const first = await read(sam);
+    assert.deepEqual(await since(1), { revision: 1, since: 1, order: ['tab_a', 'tab_b', 'tab_c'], changed: [] });
+
+    // One change, one new, one moved and one deleted goal.
+    const [a, , c] = structuredClone(first.workspace.tabs);
+    a!.tree.title = 'Changed';
+    await save(sam, 1, { tabs: [c, a, goal('d')] });
+    const now = await read(sam);
+    const changes = await since(1);
+    assert.deepEqual([changes.revision, changes.since, changes.order], [2, 1, ['tab_c', 'tab_a', 'tab_d']]);
+    const goals = new Map([...first.workspace.tabs, ...changes.changed].map(tab => [tab.id, tab]));
+    assert.equal(JSON.stringify(changes.order.map((id: string) => goals.get(id))), JSON.stringify(now.workspace.tabs));
+    assert.ok(!changes.changed.some((tab: { id: string }) => tab.id === 'tab_b'));
+
+    for (const wrong of [0, 3, -1, 1.5, '', 'x', '1x', '9'.repeat(30)]) assert.deepEqual(await since(wrong), now, String(wrong));
+  },
+
   async 'merges saves to different goals, and refuses the second save to the same goal'(newPerson) {
     const sam = await newPerson();
     const { body: { revision, workspace } } = await save(sam, 0, { tabs: [goal('a'), goal('b')] });

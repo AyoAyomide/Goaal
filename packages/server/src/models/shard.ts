@@ -11,12 +11,14 @@ import type { GoalRepository } from './goal-rules.ts';
 import { createShardRepository } from './shard-repository.ts';
 import type { Access } from './sqlite/control-tables.ts';
 import type { SqlDatabase } from './sqlite/database.ts';
+import { createMoveTables } from './sqlite/move-tables.ts';
+import type { MoveTables } from './sqlite/move-tables.ts';
 import { createShardTables } from './sqlite/shard-tables.ts';
 
 // `result` is JSON.
 export type ToolAnswer = { result: string; error?: undefined } | { result?: undefined; error: string };
 
-export interface Shard {
+export interface Shard extends MoveTables {
   addWorkspace(workspaceId: string): void;
   dropUnused(workspaceId: string): void;
   // Answers a goal route.
@@ -51,6 +53,7 @@ export function createShard(database: SqlDatabase, { limits, maxBodyBytes }: Set
   }
 
   return {
+    ...createMoveTables(database),
     addWorkspace: tables.addWorkspace,
     dropUnused: tables.dropUnused,
     answer: (access, request) => use(access, async repository =>

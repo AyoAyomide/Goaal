@@ -3,7 +3,8 @@
 //   GET  info                    { app, version, apiVersion, paired }
 //   GET  settings                { open, hostedUrl, name? }
 //   PUT  settings                { open }
-//   GET  workspace               { revision, workspace }
+//   GET  workspace               ?since -> { revision, workspace }, or what changed after revision `since`:
+//                                  { revision, since, order: [goal IDs], changed: [goals] }
 //   PUT  workspace               { revision, workspace, changes? } or { revision, restore: { goalId, version } }
 //                                  -> the saved workspace (409: someone saved first, with what is saved)
 //   GET  goal-history            ?goalId&version? -> the versions of a goal, or one of them
