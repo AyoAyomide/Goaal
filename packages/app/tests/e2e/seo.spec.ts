@@ -103,7 +103,7 @@ test('the privacy page says how to delete goals, and fits a phone', async ({ pag
   await expect(page.locator('#app')).toHaveCount(0);
   await expect(page.locator('h1')).toHaveText('Privacy');
   await expect(page.locator('main')).toContainText('Delete my goals now');
-  await expect(page.locator('main')).toContainText('we can read them');
+  await expect(page.locator('main')).toContainText('not end-to-end encrypted');
   expect(await page.locator('link[rel="canonical"]').getAttribute('href')).toBe('https://goaal.app/privacy/');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
