@@ -1,6 +1,6 @@
 // Types shared by the routes, their middleware and services.
 import type { Next } from 'hono';
-import type { createChatRepository } from '../models/chat-repository.ts';
+import type { ChatRepository } from '../models/chat-repository.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
 import type { WorkspaceRepository } from '../models/workspace-repository.ts';
 import type { HistoryPage } from '../models/chat-history.ts';
@@ -14,10 +14,12 @@ export interface GoalEnv {
   inOrder<T>(action: () => Promise<T>): Promise<T>;
 }
 
+// The same, for the chat routes.
+export interface ChatEnv extends GoalEnv { chats: ChatRepository }
+
 // What all routes on this computer work on: see node/api.ts.
-export interface Env extends GoalEnv {
+export interface Env extends ChatEnv {
   repository: WorkspaceRepository;
-  chats: ReturnType<typeof createChatRepository>;
   readonly shares: ReturnType<typeof createShares>;
   settings: SettingsStore;
   version: string;

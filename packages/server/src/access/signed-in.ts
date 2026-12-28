@@ -20,7 +20,7 @@ export interface Users {
   mayTry?(request: Request): boolean | Promise<boolean>;
 }
 
-const GOAL_PATHS = [routePath.workspace, routePath.goalHistory].map(path => ROUTE_PREFIX + path);
+const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.chats, routePath.work].map(path => ROUTE_PREFIX + path);
 const INFO_PATH = ROUTE_PREFIX + routePath.info;
 
 export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logRequests }: Settings, signIn: SignIn, users: Users): void {
@@ -36,7 +36,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
     if (origin && allowedOrigins.includes(origin)) {
       c.header('Access-Control-Allow-Origin', origin);
       if (method === 'OPTIONS') {
-        c.header('Access-Control-Allow-Methods', 'GET, PUT');
+        c.header('Access-Control-Allow-Methods', 'GET, PUT, POST');
         c.header('Access-Control-Allow-Headers', 'Authorization, Content-Type');
         c.header('Access-Control-Max-Age', '86400');
       }

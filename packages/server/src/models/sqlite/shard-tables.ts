@@ -1,9 +1,11 @@
 // A shard: the goals of many workspaces in one database. Every shard has the same tables. Only
 // models/shard.ts uses them, after the gateway has checked who asks, and every question here names the
 // workspace. All times are milliseconds since 1970.
+import type { ChatTables } from './chat-tables.ts';
 import type { SqlDatabase } from './database.ts';
 import type { GoalIndex, GoalTables } from './goal-tables.ts';
 import { prepareSchema } from './schema.ts';
+import { createShardChatTables } from './shard-chat-tables.ts';
 import type { VersionTables } from './version-tables.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import { taskStates } from '../../shared/task-state.ts';
@@ -162,6 +164,7 @@ const SHARD_SCHEMA = `
 export interface WorkspaceTables {
   goals: GoalTables;
   versions: Pick<VersionTables, 'list' | 'read' | 'add'>;
+  chats: ChatTables;
 }
 
 export interface ShardTables {
@@ -282,6 +285,7 @@ export function createShardTables(database: SqlDatabase): ShardTables {
 
     return {
       goals,
+      chats: createShardChatTables(database, workspaceId, current),
       versions: {
         list: goalId => database.all<Omit<GoalVersion, 'savedAt'> & { savedAt: number }>('SELECT id, title, saved_at AS savedAt, tasks FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC', workspaceId, goalId)
           .map(row => ({ ...row, savedAt: time(row.savedAt) })),

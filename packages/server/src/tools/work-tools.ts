@@ -10,7 +10,6 @@ import { personLabel } from '../shared/task-people.ts';
 import { rulesView } from '../shared/task-rules.ts';
 import { checklistStats } from '../shared/task-notes.ts';
 import type { GoalNode } from '../shared/types.ts';
-import { mayHoldOthersTasks } from '../node/share-sync.ts';
 import { brokenRulesAccepted, checkpointFields, contextSchema, hasChat, identifier, ruleAnswersInput, text } from '../models/chat-schema.ts';
 import type { ChatThread, CheckpointInput } from '../models/chat-schema.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
@@ -30,7 +29,7 @@ const claim = {
   ...taskId, agentId: identifier.describe('Your agent ID, returned by claim_task.'),
   claimId: identifier.describe('Your claim ID, returned by claim_task.'),
 };
-const context = contextSchema.omit({ dataDirectory: true }).partial().optional().describe('The project folder, branch and files you work on. Stays on this computer.');
+const context = contextSchema.omit({ dataDirectory: true }).partial().optional().describe('The project folder, branch and files you work on. Only for agents that continue this task: it is never sent to other members of a shared goal.');
 const progress = {
   summary: text.describe('What is done so far, in one or two sentences.'),
   completedSteps: checkpointFields.completedSteps.optional(), decisions: checkpointFields.decisions.optional(),
@@ -86,7 +85,7 @@ const ACTIONS: Partial<Record<WorkToolName, WorkAction>> = { claim_task: 'claim'
 const STATUS_ACTIONS: Record<string, WorkAction> = { ready: 'resume', paused: 'pause', cancelled: 'cancel' };
 
 // A task nobody has worked on yet.
-function newWork(goalId: string, node: GoalNode, dataDirectory: string, time: string): ChatThread {
+function newWork(goalId: string, node: GoalNode, dataDirectory: string | undefined, time: string): ChatThread {
   return {
     id: `work_${randomUUID()}`, goalId, taskId: node.id, title: node.title.trim().slice(0, 20000) || 'Untitled', status: 'ready', revision: 0,
     createdAt: time, updatedAt: time, agents: [], lease: null, messages: [],
@@ -161,7 +160,7 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
   const state = measure(node, usesReview(root)).state;
   if (action === 'claim') {
     if (state !== 'open') throw new Error(state === 'review' ? 'This task is in Review and waits for the user.' : 'This task is already complete. If your user wants more work on it, they need to reopen it first.');
-    const isShared = await mayHoldOthersTasks(repository.workspace.directory, { id: goalId, tree: root });
+    const isShared = await repository.mayHoldOthersTasks({ id: goalId, tree: root });
     const known = (await repository.readGoal(goalId)).some(item => item.taskId === node.id);
     if (isShared && !known && !args.userAgreed) throw new Error('This goal is or was shared, and another member may have added this task. Ask your own user first. If they agree, call claim_task again with userAgreed true.');
   }

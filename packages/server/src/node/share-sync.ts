@@ -18,7 +18,7 @@ import { checkArrivedRules, cleanWireRules } from '../shared/task-rules.ts';
 import type { GoalNode, Workspace } from '../shared/types.ts';
 import type { EncryptedPayload } from './share-crypto.ts';
 import { createSettings } from './settings.ts';
-import { createChatRepository } from '../models/chat-repository.ts';
+import { createChatRepository } from '../models/chat-store.ts';
 import { fitChats, hasMore, MAX_CHAT_BYTES, mergeWire, needsRebuild, parseWire, toWire, wireDigest } from '../models/chat-shared.ts';
 import type { ChatMember, WireChats } from '../models/chat-shared.ts';
 import { decryptGoal, decryptMember, deriveRoomAuth, encryptGoal, encryptName, generateKey, generateMemberId, makeCode, parseInvite, relayUrl, roomVerifier } from './share-crypto.ts';
@@ -189,23 +189,6 @@ function canonical(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
-
-// Whether another member may have written or assigned tasks in a goal, now or earlier: `sharedIds`
-// stays set after sharing ends, and so do their tasks. Unreadable sharing settings count as shared.
-export async function mayHoldOthersTasks(directory: string, goal: { id: string; tree?: { sharedIds?: boolean } }): Promise<boolean> {
-  return goal.tree?.sharedIds === true || await sharedGoals(directory).then(goals => goals.has(goal.id), () => true);
-}
-
-// The goals that are shared now.
-export async function sharedGoals(directory: string): Promise<Set<string>> {
-  try {
-    const { shares } = JSON.parse(await readFile(join(directory, 'shares.json'), 'utf8')) as Partial<ShareState>;
-    return new Set((shares ?? []).map(entry => entry.tabId));
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') return new Set();
-    throw error;
-  }
-}
 
 export function createShares(repository: ShareRepository, { fetch: request = globalThis.fetch, name: nameSetting, defaultRelay = DEFAULT_RELAY_URL }: ShareOptions = {}) {
   const file = join(repository.directory, 'shares.json');

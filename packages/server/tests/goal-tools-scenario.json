@@ -460,6 +460,10 @@
  },
  {
   "tool": "set_task_state",
+  "error": "This task has rules, and nobody has answered them. If you did the work, call claim_task, then finish_task with rules. If your user did it, or wants it complete anyway, pass by with their name, such as person:Sam."
+ },
+ {
+  "tool": "set_task_state",
   "error": "Review is off for this goal. Complete the task instead, or ask your user to turn on the review step."
  },
  {
@@ -492,7 +496,8 @@
    "state": "open",
    "sentBack": true,
    "taskProgress": 0,
-   "goalProgress": 75
+   "goalProgress": 75,
+   "chatReopened": false
   }
  },
  {

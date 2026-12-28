@@ -1,7 +1,7 @@
 // Runs the /api routes (routes/) on this computer: makes what they work on from the data folder,
 // and turns Node's requests and answers into the standard ones the routes use.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createChatRepository } from '../models/chat-repository.ts';
+import { createChatRepository } from '../models/chat-store.ts';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import errorHandler from '../errors/errorHandler.ts';
 import { bindings } from '../routes/router.ts';

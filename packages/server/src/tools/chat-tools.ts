@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import protocol from '../../protocol/chat-protocol.json' with { type: 'json' };
 import { STORED_CONTENT_NOTICE } from '../shared/content-notice.ts';
 import { resolveNodeId } from '../shared/short-ids.ts';
 import { hasRules, rulesView } from '../shared/task-rules.ts';
@@ -8,7 +8,6 @@ import { measure, usesReview } from '../shared/task-state.ts';
 import { callGoalTool, FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
 import type { GoalToolResult } from './goal-tools.ts';
 import { AGENT_NAME_PATTERN, MEMBER_PREFIX, parseAgentId, parseMemberAuthor, PROVIDER_PATTERN } from '../shared/agent-identity.ts';
-import { fromRoot } from '../node/paths.ts';
 import { hasChat, identifier, text, statusSchema, contextSchema, checkpointInput, ruleAnswersInput, brokenRulesAccepted } from '../models/chat-schema.ts';
 import type { ChatMessage, ChatThread } from '../models/chat-schema.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
@@ -113,7 +112,6 @@ type AllKeys<U> = U extends unknown ? keyof U : never;
 type MergedArgs<U> = { [K in AllKeys<U>]?: U extends unknown ? (K extends keyof U ? U[K] : never) : never };
 // Every field any chat tool accepts; each tool's schema decides which are present.
 type ChatArgs = MergedArgs<Exclude<ChatToolInput<ChatToolName>, Record<string, never>>>;
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 export const isChatToolName = (name: string): name is ChatToolName => Object.hasOwn(CHAT_TOOLS, name);
 
 // Marks messages that other members of a shared goal wrote.
@@ -136,7 +134,7 @@ function sharedView(thread: ChatThread, shared: SharedChats) {
 
 export const SENT_BACK = 'Sent back from Review. Read the task\'s notes for what to change.';
 
-// Reopens the work on a task the user sent back, if an agent of this computer finished it. Work
+// Reopens the work on a task the user sent back, if an agent here finished it. Work
 // that another member's agent finished stays as it is: only that member may start their agents.
 export async function reopenChat(repository: ChatRepository, goalId: string, taskId: string, reason = SENT_BACK): Promise<boolean> {
   return repository.change(goalId, async threads => {
@@ -280,11 +278,7 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
   if (!isChatToolName(name)) throw new Error(`Unknown chat tool: ${name}`);
   const tool = CHAT_TOOLS[name];
   const args: ChatArgs = tool.schema.parse(input);
-  if (name === 'goaal_chat_get_protocol') {
-    const protocol: unknown = JSON.parse(await readFile(fromRoot('packages', 'server', 'protocol', 'chat-protocol.json'), 'utf8'));
-    if (!isRecord(protocol)) throw new Error('Invalid chat protocol file.');
-    return protocol;
-  }
+  if (name === 'goaal_chat_get_protocol') return protocol;
   if (name === 'goaal_chat_list_threads') {
     const threads = await repository.readAll();
     const { workspace } = await repository.workspace.read();

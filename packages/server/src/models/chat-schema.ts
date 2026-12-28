@@ -7,7 +7,8 @@ export const statusSchema = z.enum(['ready', 'in_progress', 'blocked', 'paused',
 const strings = z.array(text);
 const artifact = z.object({ path: text, description: text }).strict();
 export const contextSchema = z.object({
-  projectRoot: text.nullable(), dataDirectory: text, branch: text.nullable(),
+  // dataDirectory: only for goals on a person's own computer.
+  projectRoot: text.nullable(), dataDirectory: text.optional(), branch: text.nullable(),
   baseCommit: text.nullable(), workingTreeSummary: text.nullable(), relatedFiles: z.array(artifact),
 }).strict();
 export const checkpointFields = {
