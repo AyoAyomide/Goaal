@@ -11,19 +11,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApi, createEnv } from '../../src/node/api.ts';
 import { createAppHandler } from '../../src/node/app-server.ts';
+import { openOwnGoals } from '../../src/node/own-goals.ts';
 import createRoutes, { boardRoutes } from '../../src/routes/routes.ts';
 import { bindings, createRouter, hasPath } from '../../src/routes/router.ts';
 import Echo from '../../src/helpers/@response.ts';
 
 async function setup(t: TestContext, trusted = false) {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-routes-'));
-  const env = createEnv(directory);
+  const goals = await openOwnGoals(directory);
+  const env = createEnv(goals);
   await env.repository.update(workspace => workspace.tabs.push({ id: 'tab_a', tree: { id: 'node_a', title: 'A' } }));
   const api = createApi(createRoutes(), env);
   const server = createServer((req, res) => { void api(req, res, { paired: true, trusted }); });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(async () => { server.closeAllConnections(); server.close(); await rm(directory, { recursive: true, force: true }); });
+  t.after(async () => { server.closeAllConnections(); server.close(); goals.close(); await rm(directory, { recursive: true, force: true }); });
   const { port } = server.address() as AddressInfo;
   const ask = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}/api${path}`, init);
   return { env, port, ask };
@@ -88,8 +90,9 @@ test('the app server checks the host and the site before any route, however the 
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;
-  server.on('request', createAppHandler({ directory, distDirectory: directory, port }));
-  t.after(async () => { server.closeAllConnections(); server.close(); await rm(directory, { recursive: true, force: true }); });
+  const goals = await openOwnGoals(directory);
+  server.on('request', createAppHandler({ goals, distDirectory: directory, port }));
+  t.after(async () => { server.closeAllConnections(); server.close(); goals.close(); await rm(directory, { recursive: true, force: true }); });
   // Sent as they are: fetch would tidy the address first.
   const status = (path: string, headers: Record<string, string> = {}) => new Promise<number>((resolve, reject) => {
     httpRequest({ port, host: '127.0.0.1', path, headers }, answer => { answer.resume(); resolve(answer.statusCode!); }).on('error', reject).end();

@@ -1,24 +1,34 @@
-// Reads and saves the goals of one workspace in a shard. It follows the same rules as the goals in
-// goaal.db (goal-rules.ts).
+// Reads and saves the goals of one workspace in a shard. The rules are in goal-rules.ts.
+import ChangedError from '../errors/changedError.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { acceptSave, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
 import type { Before, GoalRepository, GoalState, SavedWorkspace } from './goal-rules.ts';
 import { KEPT_VERSIONS, openVersion } from './goal-versions.ts';
 import type { WorkspaceTables } from './sqlite/shard-tables.ts';
 import type { WorkspaceFiles } from './workspace-files.ts';
-import type { GoalNode, Workspace } from '../shared/types.ts';
+import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 import type { GoalLimits } from '../config.ts';
 
 // Cloudflare stores at most 2 MB in one value. A goal is one value, and so is each version in
 // its history.
-const MAX_SHARD_GOAL_BYTES = 1.5 * 1024 * 1024;
+export const MAX_GOAL_BYTES = 1.5 * 1024 * 1024;
 
 export interface ShardRepository extends GoalRepository {
   // Removes the files that nothing used for a day. A file that could not be removed is tried again the next time.
   removeUnusedFiles(now: number): Promise<void>;
 }
 
-export function createShardRepository({ goals, versions }: Pick<WorkspaceTables, 'goals' | 'versions'>, files: WorkspaceFiles, limits: GoalLimits): ShardRepository {
+// Copies that the server makes around a save: see node/databases.ts.
+export interface Copies {
+  // Before a change to goals that are saved already.
+  beforeSave?(): Promise<void>;
+  // Before a change that removes goals or tasks. `tabs`: all goals as they are.
+  beforeRemoval?(revision: number, tabs: Tab[]): Promise<void>;
+}
+
+const MAX_TRIES = 20;
+
+export function createShardRepository({ goals, versions }: Pick<WorkspaceTables, 'goals' | 'versions'>, files: WorkspaceFiles, limits: GoalLimits, copies: Copies = {}): ShardRepository {
   function readState(): GoalState {
     const { tabs, ...index } = goals.read();
     if (!index.revision) return { revision: 0, workspace: null, index: null };
@@ -34,9 +44,13 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     queue = result.catch(() => {});
     return result;
   }
-  const change = <T>(action: (state: GoalState, before: Before) => T | Promise<T>): Promise<T> => inOrder(() => {
-    const state = readState();
-    return action(state, snapshot(state));
+  const change = <T>(action: (state: GoalState, before: Before) => T | Promise<T>): Promise<T> => inOrder(async () => {
+    for (let tries = 1; ; tries++) {
+      const state = readState();
+      try { return await action(state, snapshot(state)); }
+      // The queue is only for this process, and another one can use the same databases.
+      catch (error) { if (!(error instanceof ChangedError) || tries === MAX_TRIES) throw error; }
+    }
   });
 
   // Someone over a limit can still edit and delete, but not add.
@@ -47,20 +61,27 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     if (taskCount > limits.tasks && taskCount > before.ids.size - before.order.length) throw new RefusedError(413, `You can have ${limits.tasks} tasks here. Delete some to add more.`);
   }
 
-  async function write(saved: SavedWorkspace, before: Before): Promise<void> {
+  async function write(saved: SavedWorkspace, before: Before, history = true): Promise<void> {
     if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, and task trees.');
     checkLimits(saved.workspace, before);
     await files.externalize(saved.workspace);
     files.checkNew(saved.workspace, before);
-    const plan = planSave(saved.workspace, before, MAX_SHARD_GOAL_BYTES);
+    const plan = planSave(saved.workspace, before, MAX_GOAL_BYTES);
     if (plan.sameOrder && !plan.changed.length) {
       saved.revision = before.revision;
       return;
     }
+    if (before.revision) {
+      await copies.beforeSave?.();
+      const next = nodeIds(saved.workspace);
+      if (copies.beforeRemoval && [...before.ids].some(id => !next.has(id))) {
+        await copies.beforeRemoval(before.revision, before.order.map(id => ({ id, tree: (JSON.parse(before.goals.get(id)!) as Tab).tree })));
+      }
+    }
     const kept = new Set(plan.goals.map(({ tab }) => tab.id));
     const removed = before.order.filter(id => !kept.has(id));
     const index = nextIndex(saved.revision, plan, before, removed);
-    const added = await versionsBefore(plan, before);
+    const added = history ? await versionsBefore(plan, before) : [];
     goals.save(before.revision, index, plan.changed.map(({ tab }) => tab), () => {
       for (const version of added) versions.add(version, KEPT_VERSIONS);
     });
@@ -89,10 +110,10 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
       if (found?.changed.length && !validWorkspace({ tabs: found.changed })) throw new Error('The saved goals are damaged.');
       return found;
     }),
-    update: mutator => change(async (current, before) => {
+    update: (mutator, { history } = {}) => change(async (current, before) => {
       const workspace: Workspace = current.workspace ?? { tabs: [] };
       const result = await mutator(workspace);
-      await write({ revision: current.revision + 1, workspace }, before);
+      await write({ revision: current.revision + 1, workspace }, before, history);
       return result;
     }),
     compareAndSwap: (revision, workspace, changes) => change(async (current, before) => {

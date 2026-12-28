@@ -1,24 +1,21 @@
-// Runs the /api routes (routes/) on this computer: makes what they work on from the data folder,
-// and turns Node's requests and answers into the standard ones the routes use.
+// Runs the /api routes (routes/) on this computer: gives them what they work on, and turns Node's requests and answers into the standard ones the routes use.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createChatRepository } from '../models/chat-store.ts';
-import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import errorHandler from '../errors/errorHandler.ts';
 import { bindings } from '../routes/router.ts';
 import type { Routes } from '../routes/router.ts';
 import type { Caller, Env } from '../types/_interface.ts';
+import type { OwnGoals } from './own-goals.ts';
 import { API_VERSION, createSettings } from './settings.ts';
 import { createShares } from './share-sync.ts';
 import { VERSION } from './version.ts';
 
-export function createEnv(directory?: string): Env {
-  const repository = createWorkspaceRepository(directory);
+export function createEnv(goals: OwnGoals): Env {
+  const { repository, chats } = goals;
   let shares: Env['shares'] | undefined;
   let queue: Promise<unknown> = Promise.resolve();
   return {
-    repository,
-    chats: createChatRepository(repository.directory),
-    get shares() { return shares ??= createShares(repository); },
+    repository, chats,
+    get shares() { return shares ??= createShares(goals); },
     settings: createSettings(repository.directory),
     version: VERSION,
     apiVersion: API_VERSION,

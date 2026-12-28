@@ -10,6 +10,7 @@ import { prepareSchema } from './schema.ts';
 import { createShardChatTables } from './shard-chat-tables.ts';
 import type { VersionTables } from './version-tables.ts';
 import type { WorkspaceDelta } from '../goal-rules.ts';
+import ChangedError from '../../errors/changedError.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import { taskStates } from '../../shared/task-state.ts';
 import type { GoalNode, GoalVersion, Tab } from '../../shared/types.ts';
@@ -181,6 +182,8 @@ export interface WorkspaceTables {
   goals: GoalTables & {
     // Reads only the goals that changed after `since`. Null: too old to tell, or from the future.
     readSince(since: number): WorkspaceDelta | null;
+    // 0 until something is saved. Reads no goals.
+    revision(): number;
   };
   versions: Pick<VersionTables, 'list' | 'read' | 'add'>;
   files: Omit<FileTables, 'saveGoal'> & {
@@ -279,15 +282,17 @@ export function createShardTables(database: SqlDatabase): ShardTables {
           tabs: rows.map(({ id, data }) => ({ id, tree: JSON.parse(data) as GoalNode })),
         };
       }),
+      revision: () => current().seq,
       readSince: since => database.transaction('read', () => {
         const { seq: revision, oldest_seq: oldest } = current();
         if (since < Math.max(1, oldest) || since > revision) return null;
         const order = database.all<{ id: string }>('SELECT id FROM goals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY position', workspaceId).map(row => row.id);
-        const changed = since === revision ? [] : database.all<{ id: string; data: string }>('SELECT id, data FROM goals WHERE workspace_id = ? AND seq > ? AND deleted_at IS NULL ORDER BY position', workspaceId, since);
+        // A goal that only moved has a new `seq`, but `order` says enough about it.
+        const changed = since === revision ? [] : database.all<{ id: string; data: string }>('SELECT id, data FROM goals WHERE workspace_id = ? AND seq > ? AND revision > ? AND deleted_at IS NULL ORDER BY position', workspaceId, since, since);
         return { revision, since, order, changed: changed.map(({ id, data }) => ({ id, tree: JSON.parse(data) as GoalNode })) };
       }),
       save: (expected, index: GoalIndex, changed: Tab[], also) => database.transaction('write', () => {
-        if (current().seq !== expected) throw new Error('The goals were changed by another Goaal process. Read them again before saving.');
+        if (current().seq !== expected) throw new ChangedError();
         if (!(index.revision > expected)) throw new Error('A save needs a higher revision than the one before.');
         const saved = new Map(database.all<{ id: string; position: number; deleted: number }>('SELECT id, position, deleted_at IS NOT NULL AS deleted FROM goals WHERE workspace_id = ?', workspaceId).map(row => [row.id, row]));
         const trees = new Map(changed.map(({ id, tree }) => [id, tree]));

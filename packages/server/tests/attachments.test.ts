@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { goaal } from './program.ts';
-import { readFile, writeFile, rm, utimes } from 'node:fs/promises';
+import { readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sql } from './old-goals.ts';
 import { createAttachment, MAX_IMAGE_BYTES } from '../src/shared/attachments.ts';
@@ -18,6 +18,8 @@ async function fixture(t: TestContext) {
   const { added: task } = await cli<{ added: GoalNode }>('task', 'add', 'Attachment task');
   return { ...one, file: join(one.directory, 'workspace.json'), raw, goal, task };
 }
+
+const imagePath = (directory: string, sha256: string): string => join(directory, 'files', sql(directory, 'SELECT workspace_id FROM files WHERE sha256 = ?', sha256)[0]!.workspace_id as string, sha256);
 
 test('CLI attaches exact text and image bytes to goals/tasks; backups and downloads preserve files', async t => {
   const { directory, cli, raw, goal, task, file, saved: read } = await fixture(t);
@@ -50,7 +52,7 @@ test('CLI attaches exact text and image bytes to goals/tasks; backups and downlo
   assert.equal(stored.content, undefined);
   assert.match(stored.sha256!, /^[a-f0-9]{64}$/);
   assert.equal(saved.workspace.tabs[0].tree.children!.find(node => node.id === task.id)!.attachments![1].sha256, stored.sha256);
-  assert.deepEqual(await readFile(join(directory, 'attachments', stored.sha256!)), Buffer.from(png, 'base64'));
+  assert.deepEqual(await readFile(imagePath(directory, stored.sha256!)), Buffer.from(png, 'base64'));
   assert.ok(!(await readFile(file, 'utf8')).includes(png));
   assert.equal(backup.workspace.tabs[0].tree.children!.find(node => node.id === task.id)!.attachments![1].content, png);
   assert.notEqual(copiedTask.attachments![0].id, attachment.id);
@@ -105,7 +107,7 @@ test('parallel file attachments survive concurrent CLI processes', async t => {
 });
 
 test('older inline images move to files on the next save, and unused files are cleaned up after a day', async t => {
-  const { directory, goal, task, file: marker, tool, mcp, read, stop } = await fixture(t);
+  const { directory, goal, task, file: marker, tool, mcp, read, stop, wait } = await fixture(t);
   // Saves the goal without a change that is kept in its history.
   let folded = false;
   const save = async () => { folded = !folded; await tool('set_collapsed', { nodeId: goal.rootId, collapsed: folded }); };
@@ -123,7 +125,7 @@ test('older inline images move to files on the next save, and unused files are c
   await save();
   const [image] = (await tool<{ attachments: Attachment[] }>('list_attachments', { targetId: task.id })).attachments;
   assert.equal(image.id, inline.id);
-  const file = join(directory, 'attachments', image.sha256!);
+  const file = imagePath(directory, image.sha256!);
   assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'));
   const { sha256: _sha256, ...same } = await image64();
   assert.deepEqual(same, inline);
@@ -137,19 +139,18 @@ test('older inline images move to files on the next save, and unused files are c
 
   await tool('remove_attachment', { targetId: task.id, attachmentId: inline.id });
   assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'), 'recently used files are kept');
-  const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
-  await utimes(file, old, old);
-  await save();
-  assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'), 'an image is kept for a day after it stops being used');
-  const record = join(directory, 'attachments', 'unused.json');
-  const unused = JSON.parse(await readFile(record, 'utf8')) as Record<string, number>;
-  assert.ok(unused[image.sha256!], 'the time it became unused is recorded');
-  await writeFile(record, JSON.stringify({ [image.sha256!]: old.getTime() }));
-  await save();
+  // Cleaning happens at every start, and once a day.
+  const later = async () => {
+    await stop();
+    wait(25 * 60 * 60);
+    await tool('list_goals');
+    await new Promise(done => setTimeout(done, 300));
+  };
+  await later();
   assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'), 'the earlier goal version still needs its image');
-  // Once the history is gone, the normal cleanup rule applies.
+  // Once the history is gone, the image is kept for one more day.
   sql(directory, 'DELETE FROM versions WHERE goal_id = ?', goal.tabId);
-  await writeFile(record, JSON.stringify({ [image.sha256!]: old.getTime() }));
-  await save();
+  await later();
+  await later();
   await assert.rejects(readFile(file), { code: 'ENOENT' });
 });

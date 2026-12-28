@@ -10,9 +10,8 @@ import { mergeWorkspace } from '../src/shared/merge.ts';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
 
 // The names that the saved files use.
-const [DATABASE_FILE, GOAL_FORMAT, INDEX_FORMAT, LAYOUT_VERSION] = ['goaal.db', 'goaal-goal', 'goaal-workspace-index', 3];
+const [GOAL_FORMAT, INDEX_FORMAT, LAYOUT_VERSION] = ['goaal-goal', 'goaal-workspace-index', 4];
 
-type Created = { tabId: string };
 type GoalFile = { tree: GoalNode };
 
 async function setup(t: TestContext) {
@@ -25,37 +24,33 @@ async function setup(t: TestContext) {
 
 // Looks into the database itself.
 function stored(directory: string) {
-  const rows = (table: string, order: string) => sql(directory, `SELECT * FROM ${table} ORDER BY ${order}`);
-  const [{ revision }] = sql(directory, 'SELECT revision FROM workspace');
-  const tasks = rows('tasks', 'goal_id, parent_id, position');
-  return { revision: Number(revision), goals: rows('goals', 'position').map(goal => ({ ...goal, id: goal.id, tasks: tasks.filter(task => task.goal_id === goal.id) })) };
+  const [{ seq }] = sql(directory, 'SELECT seq FROM shard_workspaces');
+  const goals = sql(directory, 'SELECT * FROM goals WHERE deleted_at IS NULL ORDER BY position');
+  return { revision: Number(seq), goals: goals.map(goal => ({ ...goal, id: goal.id, tree: JSON.parse(goal.data as string) as GoalNode })) };
 }
-const top = (goal: { tasks: { parent_id?: unknown; title?: unknown }[] }) => goal.tasks.find(task => task.parent_id === null)!.title;
-const below = (goal: { tasks: { parent_id?: unknown; title?: unknown }[] }) => goal.tasks.filter(task => task.parent_id !== null).map(task => task.title);
+const below = (goal: { tree: GoalNode }) => goal.tree.children!.map(task => task.title);
 
-test('goals are in the database, and workspace.json only points at it', async t => {
+test('goals are in the databases, and workspace.json only points at them', async t => {
   const { directory, call, a, b } = await setup(t);
   const file = join(directory, 'workspace.json');
   const marker = JSON.parse(await readFile(file, 'utf8'));
-  assert.deepEqual(marker, { format: INDEX_FORMAT, version: LAYOUT_VERSION, database: DATABASE_FILE });
+  assert.deepEqual(marker, { format: INDEX_FORMAT, version: LAYOUT_VERSION, database: 'control.db' });
   const before = stored(directory);
   assert.deepEqual(before.goals.map(goal => goal.id), [a.tabId, b.tabId]);
-  assert.equal(top(before.goals[0]), 'Goal A');
-  if (process.platform !== 'win32') assert.equal((await stat(join(directory, DATABASE_FILE))).mode & 0o777, 0o600);
+  assert.equal(before.goals[0].tree.title, 'Goal A');
+  for (const name of process.platform === 'win32' ? [] : ['control.db', 'shard_0.db']) assert.equal((await stat(join(directory, name))).mode & 0o777, 0o600, name);
 
-  // Editing goal A leaves goal B as it was, and touches workspace.json so that listeners notice.
-  const touched = (await stat(file, { bigint: true })).mtimeNs;
+  // Editing goal A leaves goal B as it was.
   await call('add_task', { tabId: a.tabId, title: 'Only in A' });
   const after = stored(directory);
   assert.deepEqual(after.goals[1], before.goals[1]);
   assert.equal(below(after.goals[0]).at(-1), 'Only in A');
-  assert.notEqual((await stat(file, { bigint: true })).mtimeNs, touched);
 
-  // A closed goal leaves the list of goals. It is kept in a file.
+  // A closed goal leaves the list of goals. It is kept for a while.
   await call('close_goal', { tabId: b.tabId });
   assert.deepEqual(stored(directory).goals.map(goal => goal.id), [a.tabId]);
-  assert.ok(!existsSync(join(directory, 'goals')), 'goals have no folders');
-  assert.equal((JSON.parse(await readFile(join(directory, 'deleted', b.tabId, 'goal.json'), 'utf8')) as GoalFile).tree.title, 'Goal B');
+  const [closed] = sql(directory, 'SELECT id, data FROM goals WHERE deleted_at IS NOT NULL');
+  assert.deepEqual([closed.id, (JSON.parse(closed.data as string) as GoalNode).title], [b.tabId, 'Goal B']);
 });
 
 test('single-file workspaces move into the database, and copying a backup back restores it', async t => {
@@ -71,20 +66,20 @@ test('single-file workspaces move into the database, and copying a backup back r
   await tool('add_task', { tabId: 'tab_one', title: 'New task' });
   assert.equal(JSON.parse(await readFile(file, 'utf8')).format, INDEX_FORMAT);
   const saved = stored(directory);
-  assert.equal(saved.revision, 8);
+  assert.equal(saved.revision, 9, 'one for the new IDs, one for the new task');
   assert.deepEqual(below(saved.goals[0]), ['Old task', 'New task']);
-  const [backup] = (await readdir(join(directory, 'backups'))).filter(name => name.endsWith('.json'));
+  const [backup] = (await readdir(join(directory, 'backups'))).filter(name => name.startsWith('before-shards-'));
   assert.ok(backup, 'the single-file workspace is backed up before the move');
 
   // Copying a backup over workspace.json restores it.
-  await copyFile(join(directory, 'backups', backup), file);
+  await copyFile(join(directory, 'backups', backup, 'workspace.json'), file);
   const restored = await one.read();
   assert.deepEqual(restored.workspace.tabs[0].tree.children!.map(node => node.title), ['Old task']);
   await tool('rename_goal', { tabId: 'tab_one', title: 'Restored' });
   assert.equal(JSON.parse(await readFile(file, 'utf8')).format, INDEX_FORMAT);
   const after = stored(directory);
   assert.ok(after.revision > saved.revision, 'open pages notice the restored goals');
-  assert.deepEqual(after.goals.map(goal => [top(goal), below(goal).length]), [['Restored', 1]]);
+  assert.deepEqual(after.goals.map(goal => [goal.tree.title, below(goal).length]), [['Restored', 1]]);
   // The goals that the backup replaced are in a backup too.
   const texts = await Promise.all((await readdir(join(directory, 'backups'))).filter(name => name.endsWith('.json')).map(name => readFile(join(directory, 'backups', name), 'utf8')));
   assert.ok(texts.some(text => text.includes('New task')));
@@ -149,19 +144,19 @@ test('what a page saved comes back the same, so its next change of order is kept
   assert.deepEqual(merged.tabs[1].tree.children!.map(node => node.title), ['Two', 'One']);
 });
 
-test('the 5 MB limit applies to each goal, not the whole workspace', async t => {
+test('the 1.5 MB limit applies to each goal, not the whole workspace', async t => {
   const { read, update, a, b } = await setup(t);
-  const big = (prefix: string) => Array.from({ length: 330 }, (_, i) => ({ id: `${prefix}_${i}`, title: 'x'.repeat(10000) }));
+  const big = (prefix: string) => Array.from({ length: 100 }, (_, i) => ({ id: `${prefix}_${i}`, title: 'x'.repeat(10000) }));
   await update(workspace => {
     workspace.tabs[0].tree.children = big('a');
     workspace.tabs[1].tree.children = big('b');
   });
   const { workspace } = await read();
   const sizes = [a, b].map(goal => JSON.stringify(workspace.tabs.find(tab => tab.id === goal.tabId)).length);
-  assert.ok(sizes[0] + sizes[1] > 5 * 1024 * 1024, 'together the goals exceed the old 5 MB workspace limit');
+  assert.ok(sizes[0] + sizes[1] > 1.5 * 1024 * 1024, 'together the goals are over the limit of one');
   await assert.rejects(update(workspace => {
     workspace.tabs[0].tree.children = [...big('a'), ...big('c')];
-  }), /exceeds 5 MB/);
+  }), /exceeds 1\.5 MB/);
 });
 
 test('a missing or broken old goal file stops the move instead of losing the goal', async t => {
@@ -176,27 +171,33 @@ test('a missing or broken old goal file stops the move instead of losing the goa
   await unlink(path);
   await assert.rejects(read(), /Missing goal file/);
   assert.equal(await readFile(file, 'utf8'), index);
-  assert.ok(!existsSync(join(directory, DATABASE_FILE)));
+  assert.ok(!existsSync(join(directory, 'shard_0.db')));
   // With the file back, the move goes on.
   await writeFile(path, good);
   assert.deepEqual((await read()).workspace.tabs.map(tab => tab.tree.title), ['a', 'b']);
 });
 
-test('a missing or broken database stops saves instead of starting empty', async t => {
+for (const name of ['control.db', 'shard_0.db']) test(`a missing or broken ${name} stops saves instead of starting empty`, async t => {
   const one = await setup(t);
   const { directory, call, a } = one;
   await one.read();
-  for (const end of ['', '-wal', '-shm']) await rm(join(directory, DATABASE_FILE + end), { force: true });
+  const saved = await readFile(join(directory, name)).then(async () => { await one.stop(); return readFile(join(directory, name)); });
+  await one.read();
+  for (const end of ['', '-wal', '-shm']) await rm(join(directory, name + end), { force: true });
   // Also in a new process, where nothing is open yet.
   for (const restart of [false, true]) {
     if (restart) await one.stop();
     await assert.rejects(call('list_goals'), /Missing database/);
     await assert.rejects(call('add_task', { tabId: a.tabId, title: 'Blocked' }), /Missing database/);
   }
-  assert.ok(!existsSync(join(directory, DATABASE_FILE)), 'no empty database is made');
-  await writeFile(join(directory, DATABASE_FILE), 'not a database, '.repeat(400));
+  assert.ok(!existsSync(join(directory, name)), 'no empty database is made');
+  await writeFile(join(directory, name), 'not a database, '.repeat(400));
   await assert.rejects(call('add_task', { tabId: a.tabId, title: 'Blocked' }));
-  assert.match(await readFile(join(directory, DATABASE_FILE), 'utf8'), /^not a database/);
+  assert.match(await readFile(join(directory, name), 'utf8'), /^not a database/);
+  // With a good copy in its place, the same server goes on.
+  await rm(join(directory, name));
+  await writeFile(join(directory, name), saved);
+  assert.equal((await one.read()).workspace.tabs.length, 2);
 });
 
 test('one goal file can be imported as a new goal', async t => {

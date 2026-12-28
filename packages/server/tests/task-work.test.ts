@@ -65,7 +65,7 @@ test('the database refuses a second claim on a task, whatever the code around it
   const { sql, tabId, add, claim } = await setup(t);
   const taskId = await add('Only one');
   await claim(taskId);
-  assert.throws(() => sql("INSERT INTO claims VALUES (?, ?, 'other', 'codex:neon:1', 'now', 'later')", tabId, taskId), /UNIQUE/);
+  assert.throws(() => sql("INSERT INTO claims SELECT workspace_id, goal_id, task_id, 'other', 'codex:neon:1', heartbeat_at, expires_at FROM claims WHERE goal_id = ? AND task_id = ?", tabId, taskId), /UNIQUE/);
 });
 
 test('a claim ends after 120 seconds, and only then another agent takes over', async t => {

@@ -1,86 +1,137 @@
 // The control and shard databases on Node.js: control.db, shard_0.db and so on, in the data folder, and the
 // folder with files.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Users } from '../access/signed-in.ts';
 import type { Settings } from '../config.ts';
 import { createGateway } from '../models/gateway.ts';
 import type { Gateway } from '../models/gateway.ts';
 import { createShard } from '../models/shard.ts';
-import type { Shard } from '../models/shard.ts';
-import { createControlTables } from '../models/sqlite/control-tables.ts';
-import type { Identity } from '../models/sqlite/control-tables.ts';
+import type { LocalShard } from '../models/shard.ts';
+import { createControlTables, hasWorkspace, usesShard } from '../models/sqlite/control-tables.ts';
+import type { ControlTables, Identity } from '../models/sqlite/control-tables.ts';
 import { openDatabase } from '../models/sqlite/database.ts';
 import type { SqlDatabase } from '../models/sqlite/database.ts';
+import type { FileContents } from '../models/workspace-files.ts';
+import { backupDatabase, backupGoals } from './backups.ts';
 import { createFileFolder } from './file-folder.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 // The same as USER_LIMITER in wrangler.jsonc.
 export const REQUESTS_A_MINUTE = 300;
 
-interface OpenDatabases {
+export const missingDatabase = (path: string): Error => new Error(`Missing database: ${path}. Restore it from the backups folder first.`);
+
+interface Open<T> { database: SqlDatabase; identity: string; tables: T }
+
+export interface OpenDatabases {
   gateway: Gateway;
-  shards: Map<string, Shard>;
-  // Removes what a shard kept long enough.
-  cleanUp(shardId: string, shard: Shard): void;
+  control(): ControlTables;
+  shard(shardId: string): LocalShard;
+  // Whether the control database names this workspace.
+  isKnown(workspaceId: string): boolean;
+  // The database of a shard itself.
+  database(shardId: string): SqlDatabase;
+  contents: FileContents;
+  // Removes the contents of every file of a workspace.
+  removeFiles(workspaceId: string): Promise<void>;
+  // Now, and then once a day: finishes moves that stopped, and removes what was kept long enough.
+  tidyDaily(): void;
   close(): void;
 }
 
-// For the server below, and for scripts/move-workspace.ts.
+// For everyone who signs in (below), for the person who uses Goaal without it (own-goals.ts), and for
+// scripts/move-workspace.ts.
 export function openDatabases(directory: string, settings: Settings): OpenDatabases {
   const folder = resolve(directory);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   if (settings.files === 'r2') throw new Error('GOAAL_FILES=r2 works on Cloudflare only. Set it to a folder.');
-  const contents = createFileFolder(resolve(folder, settings.files ?? 'files'));
-  const opened: SqlDatabase[] = [];
-  const open = (name: string): SqlDatabase => {
-    const database = openDatabase(join(folder, `${name}.db`));
-    opened.push(database);
-    return database;
-  };
+  const filesFolder = resolve(folder, settings.files ?? 'files');
+  const contents = createFileFolder(filesFolder);
+
   let closed = false;
-  const close = (): void => {
-    closed = true;
-    for (const database of opened.splice(0)) database.close();
-  };
-  // A server that is stopped in between goes on the next time.
-  const cleanUp = (shardId: string, found: Shard): void => {
-    void found.cleanUp().catch(error => { if (!closed) console.error(`Could not remove everything old from ${shardId}:`, (error as Error).name); });
-  };
-
-  const shards = new Map<string, Shard>();
-  function shard(shardId: string): Shard {
-    let found = shards.get(shardId);
-    if (!found) {
-      shards.set(shardId, found = createShard(open(shardId), settings, contents));
-      cleanUp(shardId, found);
+  let daily: NodeJS.Timeout | undefined;
+  const opened = new Map<string, Open<unknown>>();
+  // Kept open, and opened again when someone put a backup in its place. A database that was used and is gone
+  // must not become an empty one.
+  function open<T>(name: string, isUsed: () => boolean, tablesOf: (database: SqlDatabase) => T): Open<T> {
+    if (closed) throw new Error('Goaal is stopping.');
+    const path = join(folder, `${name}.db`);
+    const info = statSync(path, { bigint: true, throwIfNoEntry: false });
+    const found = opened.get(name) as Open<T> | undefined;
+    if (!info && (found || isUsed())) throw missingDatabase(path);
+    if (info && found?.identity === `${info.dev}:${info.ino}:${info.birthtimeNs}`) return found;
+    found?.database.close();
+    opened.delete(name);
+    const database = openDatabase(path);
+    try {
+      const { dev, ino, birthtimeNs } = statSync(path, { bigint: true });
+      const next = { database, identity: `${dev}:${ino}:${birthtimeNs}`, tables: tablesOf(database) };
+      opened.set(name, next);
+      return next;
+    } catch (error) {
+      database.close();
+      throw error;
     }
-    return found;
   }
 
-  try {
-    const control = createControlTables(open('control'), settings.shards);
-    return { gateway: createGateway({ control: () => control, shard }), shards, cleanUp, close };
+  const control = (): Open<ControlTables> => open('control', () => readdirSync(folder).some(name => /^shard_\d+\.db$/.test(name)), database => createControlTables(database, settings.shards));
+  const openShard = (shardId: string): Open<LocalShard> => open(shardId, () => usesShard(control().database, shardId), database => {
+    const shard = createShard(database, settings, contents, {
+      // A full disk must not stop the save itself.
+      beforeSave: () => Promise.all([['control', control().database] as const, [shardId, database] as const].map(([name, one]) => backupDatabase(folder, name, one, settings.backupDays)))
+        .then(() => {}, error => console.error('Could not make the daily backup:', (error as Error).message)),
+      // One person's own computer. A server with sign-in must not write what someone deleted to a file.
+      ...(settings.signIn || !settings.backupDays ? {} : { beforeRemoval: (revision, tabs) => backupGoals(folder, revision, tabs) }),
+    });
+    cleanUp(shardId, shard);
+    return shard;
+  });
+  // A server that is stopped in between goes on the next time.
+  const cleanUp = (shardId: string, shard: LocalShard): void => {
+    void shard.cleanUp().catch(error => { if (!closed) console.error(`Could not remove everything old from ${shardId}:`, (error as Error).name); });
+  };
+
+  const shard = (shardId: string): LocalShard => openShard(shardId).tables;
+  const gateway = createGateway({ control: () => control().tables, shard });
+  function tidy(): void {
+    gateway.finishMoves().catch(error => { if (!closed) console.error('Could not finish moving workspaces:', (error as Error).name); });
+    for (const [name, { tables }] of opened) if (name !== 'control') cleanUp(name, tables as LocalShard);
   }
-  catch (error) { close(); throw error; }
+
+  // Says at once when it can't be opened.
+  control();
+  return {
+    gateway, shard, contents,
+    control: () => control().tables,
+    isKnown: workspaceId => hasWorkspace(control().database, workspaceId),
+    database: shardId => openShard(shardId).database,
+    removeFiles: workspaceId => rm(join(filesFolder, workspaceId), { recursive: true, force: true }),
+    tidyDaily() {
+      tidy();
+      daily ??= setInterval(tidy, DAY).unref();
+    },
+    close() {
+      closed = true;
+      clearInterval(daily);
+      for (const { database } of opened.values()) database.close();
+      opened.clear();
+    },
+  };
 }
 
 export interface NodeUsers extends Pick<Gateway, 'answer' | 'callTool'>, Pick<Users, 'mayAsk'> { close(): void }
 
 export function createUsers(directory: string, settings: Settings): NodeUsers {
-  const { gateway, shards, cleanUp, close } = openDatabases(directory, settings);
-  const finishMoves = (): void => { gateway.finishMoves().catch(error => console.error('Could not finish moving workspaces:', (error as Error).name)); };
-  finishMoves();
-
-  const daily = setInterval(() => {
-    finishMoves();
-    for (const [shardId, found] of shards) cleanUp(shardId, found);
-  }, DAY).unref();
+  const { gateway, tidyDaily, close } = openDatabases(directory, settings);
+  tidyDaily();
 
   let minute = 0;
   let asked = new Map<string, number>();
 
   return {
+    close,
     answer: gateway.answer,
     callTool: gateway.callTool,
     mayAsk({ provider, subject }: Identity) {
@@ -90,10 +141,6 @@ export function createUsers(directory: string, settings: Settings): NodeUsers {
       const count = (asked.get(key) ?? 0) + 1;
       asked.set(key, count);
       return count <= REQUESTS_A_MINUTE;
-    },
-    close() {
-      clearInterval(daily);
-      close();
     },
   };
 }

@@ -9,6 +9,7 @@ import { applyDelta, createWorkspaceSync, SYNC_KEY } from '../../src/workspace-s
 import { bindings } from '../../../server/src/routes/router.ts';
 import { boardRoutes } from '../../../server/src/routes/routes.ts';
 import { createEnv } from '../../../server/src/node/api.ts';
+import { openOwnGoals } from '../../../server/src/node/own-goals.ts';
 import type { GoalNode, Workspace } from '../../../server/src/shared/types.ts';
 
 const tab = (id: string, title = id, more: Partial<GoalNode> = {}) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, children: [], ...more } as GoalNode });
@@ -21,8 +22,9 @@ async function setUp(t: TestContext, { oldServer = false } = {}) {
   // The page also plans a sync by itself. Here each test says when.
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const directory = await mkdtemp(join(tmpdir(), 'goaal-sync-'));
-  const env = createEnv(directory);
-  t.after(async () => { env.repository.close(); await rm(directory, { recursive: true, force: true }); });
+  const goals = await openOwnGoals(directory);
+  const env = createEnv(goals);
+  t.after(async () => { goals.close(); await rm(directory, { recursive: true, force: true }); });
   const routes = boardRoutes();
   // Each read: what was asked, and which goals came back.
   const reads: { since: string | null; sent: string[] }[] = [];

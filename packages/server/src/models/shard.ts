@@ -14,7 +14,8 @@ import type { ChatRepository } from './chat-repository.ts';
 import type { GoalRepository } from './goal-rules.ts';
 import { createShardChats } from './shard-chats.ts';
 import { createShardRepository } from './shard-repository.ts';
-import type { ShardRepository } from './shard-repository.ts';
+import type { Copies, ShardRepository } from './shard-repository.ts';
+import type { ChatTables } from './sqlite/chat-tables.ts';
 import type { Access } from './sqlite/control-tables.ts';
 import type { SqlDatabase } from './sqlite/database.ts';
 import { createMoveTables } from './sqlite/move-tables.ts';
@@ -38,17 +39,27 @@ export interface Shard extends MoveTables {
   cleanUp(now?: number): Promise<void>;
 }
 
-// What a request works on.
-interface Place { repository: GoalRepository; chats: ChatRepository }
-interface ShardPlace extends Place { repository: ShardRepository }
-
-function readOnly({ repository, chats }: Place): Place {
-  const refuse = async (): Promise<never> => { throw new RefusedError(403, 'You can look at these goals, but not change them.'); };
-  const workspace = { ...repository, update: refuse, compareAndSwap: refuse, restoreGoal: refuse, attachments: { ...repository.attachments, save: refuse } };
-  return { repository: workspace, chats: { ...chats, workspace, change: refuse } };
+// What only a server that has the database itself can use: a function can't travel to another one.
+export interface LocalShard extends Shard {
+  use<T>(access: Access, action: (place: Place) => Promise<T>): Promise<T>;
 }
 
-export function createShard(database: SqlDatabase, { limits, maxBodyBytes }: Settings, contents: FileContents): Shard {
+// What a request works on.
+export interface Place {
+  repository: GoalRepository;
+  chats: ChatRepository;
+  // Numbers that rise with every save, for whoever waits for changes.
+  changes(): { revision: number; chats: ReturnType<ChatTables['changes']> };
+}
+interface ShardPlace extends Place { repository: ShardRepository }
+
+function readOnly({ repository, chats, changes }: Place): Place {
+  const refuse = async (): Promise<never> => { throw new RefusedError(403, 'You can look at these goals, but not change them.'); };
+  const workspace = { ...repository, update: refuse, compareAndSwap: refuse, restoreGoal: refuse, attachments: { ...repository.attachments, save: refuse } };
+  return { repository: workspace, chats: { ...chats, workspace, change: refuse }, changes };
+}
+
+export function createShard(database: SqlDatabase, { limits, maxBodyBytes }: Settings, contents: FileContents, copies: Copies = {}): LocalShard {
   const tables = createShardTables(database);
   const routes = createRouter<ChatEnv>();
   addGoalRoutes(routes as unknown as Routes<GoalEnv>, { maxBodyBytes, logger: privateLogger });
@@ -61,8 +72,8 @@ export function createShard(database: SqlDatabase, { limits, maxBodyBytes }: Set
 
   function open(workspaceId: string): ShardPlace {
     const { files, chats, ...goals } = tables.workspace(workspaceId);
-    const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits.fileBytes), limits);
-    return { repository, chats: createShardChats(repository, chats) };
+    const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits.fileBytes), limits, copies);
+    return { repository, chats: createShardChats(repository, chats), changes: () => ({ revision: goals.goals.revision(), chats: chats.changes() }) };
   }
 
   async function hold<T>(workspaceId: string, action: (place: ShardPlace) => Promise<T>): Promise<T> {
@@ -77,10 +88,11 @@ export function createShard(database: SqlDatabase, { limits, maxBodyBytes }: Set
 
   return {
     ...createMoveTables(database),
+    use,
     addWorkspace: tables.addWorkspace,
     dropUnused: tables.dropUnused,
-    answer: (access, request) => use(access, async place =>
-      routes.fetch(request, bindings<ChatEnv>({ ...place, inOrder: action => action() }, { paired: true, trusted: true }))),
+    answer: (access, request) => use(access, async ({ repository, chats }) =>
+      routes.fetch(request, bindings<ChatEnv>({ repository, chats, inOrder: action => action() }, { paired: true, trusted: true }))),
     callTool: (access, name, args = {}) => use(access, async place => {
       try {
         return { result: JSON.stringify(await runTool(place, name, args)) };

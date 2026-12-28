@@ -1,4 +1,4 @@
-// The tables of the work and chats, in goaal.db and in a shard: what no tool can cause by itself.
+// The tables of the work and chats: what no tool can cause by itself.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readSettings } from '../../src/config.ts';
 import type { ChatRepository } from '../../src/models/chat-repository.ts';
-import { createChatRepository } from '../../src/models/chat-store.ts';
 import { createShardChats } from '../../src/models/shard-chats.ts';
 import { createShardRepository } from '../../src/models/shard-repository.ts';
 import type { ChatTables } from '../../src/models/sqlite/chat-tables.ts';
@@ -25,11 +24,6 @@ async function folder(t: TestContext): Promise<string> {
   return directory;
 }
 const places: Record<string, (t: TestContext) => Promise<Place>> = {
-  async 'goaal.db'(t) {
-    const chats = createChatRepository(await folder(t));
-    t.after(() => chats.workspace.close());
-    return { chats, tables: () => chats.workspace.tables()!.chats };
-  },
   async 'a shard'(t) {
     const database = openDatabase(join(await folder(t), 'shard_0.db'));
     t.after(() => database.close());

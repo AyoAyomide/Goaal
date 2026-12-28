@@ -8,7 +8,7 @@ export const SETTING_NAMES = [
   'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS',
   'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
   'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
-  'GOAAL_HOSTED_URL', 'GOAAL_RELAY_URL', 'GOAAL_BACKGROUND_SYNC',
+  'GOAAL_BACKUPS', 'GOAAL_HOSTED_URL', 'GOAAL_RELAY_URL', 'GOAAL_BACKGROUND_SYNC',
 ] as const;
 export type SettingName = typeof SETTING_NAMES[number];
 const SIGN_IN_NAMES = SETTING_NAMES.filter(name => name.startsWith('GOAAL_AUTH_'));
@@ -29,17 +29,20 @@ export interface Settings {
   port: number;
   // Missing: no sign-in, one person, and this computer only.
   signIn?: SignIn;
-  // With sign-in: the web apps that may call this server, and what each user can keep.
+  // With sign-in: the web apps that may call this server.
   allowedOrigins: string[];
+  // What each user can keep. Without sign-in there is no limit, unless one is set.
   limits: GoalLimits;
-  // With sign-in: how many databases the goals are spread over.
+  // How many databases the goals are spread over.
   shards: number;
-  // With sign-in: where the contents of files are. A folder on Node.js, and r2 on Cloudflare. Each
+  // Where the contents of files are. A folder on Node.js, and r2 on Cloudflare. Each
   // checks that it can use it.
   files?: string;
   // The largest body of a save.
   maxBodyBytes: number;
   logRequests: boolean;
+  // On Node.js: for how many days with changes to keep a copy of each database. 0: none.
+  backupDays: number;
   // Off in tests, which say themselves when to sync.
   backgroundSync: boolean;
 }
@@ -94,6 +97,9 @@ export function readSettings(values: object): Settings {
     const unused = SIGN_IN_NAMES.find(text);
     if (unused) throw new Error(`${unused} is set, but sign-in is off. Set GOAAL_AUTH=openid, or remove ${unused}.`);
   }
+  const limit = (name: SettingName, withSignIn: number): number => number(name, auth === 'openid' ? withSignIn : Infinity);
+  const backupDays = Number(text('GOAAL_BACKUPS') ?? (auth === 'openid' ? 0 : 7));
+  if (!Number.isInteger(backupDays) || backupDays < 0) throw new Error('GOAAL_BACKUPS must be a whole number of days, or 0 for no copies.');
   const allowedOrigins = (text('GOAAL_ALLOWED_ORIGINS') ?? '').split(',').map(origin => origin.trim()).filter(Boolean);
   for (const origin of allowedOrigins) {
     if (!isUrl(origin) || new URL(origin).origin !== origin) throw new Error('GOAAL_ALLOWED_ORIGINS must be addresses such as https://goaal.app, without a path, separated by commas.');
@@ -103,11 +109,12 @@ export function readSettings(values: object): Settings {
     port: parsePort(text('GOAAL_APP_PORT') ?? DEFAULT_APP_PORT),
     ...(auth === 'openid' ? { signIn: signIn() } : {}),
     allowedOrigins,
-    limits: { goals: number('GOAAL_MAX_GOALS', 100), tasks: number('GOAAL_MAX_TASKS', 5000), fileBytes: number('GOAAL_MAX_FILES_MB', 100) * MB },
+    limits: { goals: limit('GOAAL_MAX_GOALS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB },
     shards,
     files: text('GOAAL_FILES'),
     maxBodyBytes: number('GOAAL_MAX_BODY_MB', auth === 'openid' ? 8 : MAX_WORKSPACE_BYTES / MB) * MB,
     logRequests: text('GOAAL_LOG_REQUESTS') === '1',
+    backupDays,
     backgroundSync: text('GOAAL_BACKGROUND_SYNC') !== '0',
   };
 }

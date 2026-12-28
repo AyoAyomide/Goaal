@@ -3,7 +3,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { goaal } from './program.ts';
-import { writeFile } from 'node:fs/promises';
+import { copyFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 interface StreamEvent {
@@ -97,7 +97,7 @@ test('reconnection replays missed ticks and a restarted server asks listeners to
   const state = await fixture(t);
   const a = await listen(t, state.url);
   const cursor = (await a.next('ready')).id;
-  await writeFile(join(state.directory, 'workspace.json'), '{}');
+  await state.tool('create_goal', { title: 'A change' });
   const tick = await a.next('tick', 'workspace.json');
   const resumed = await listen(t, state.url, cursor);
   assert.equal((await resumed.next('tick')).id, tick.id);
@@ -125,7 +125,7 @@ test('goaal events --once prints JSON and exits on a file tick', async t => {
     });
     child.once('error', reject);
   });
-  await writeFile(join(state.directory, 'workspace.json'), '{}');
+  await state.tool('create_goal', { title: 'A change' });
   const [code] = await exited;
   assert.equal(code, 0, stderr);
   const messages = stdout.trim().split('\n').map(line => JSON.parse(line) as StreamEvent);
@@ -134,4 +134,24 @@ test('goaal events --once prints JSON and exits on a file tick', async t => {
   assert.equal(messages.at(-1)!.file, 'workspace.json');
   await state.stop();
   await assert.rejects(state.cli('events', '--once'), /not running/);
+});
+
+test('a backup that is copied back while Goaal runs reaches listeners, without another question', async t => {
+  const state = await fixture(t);
+  const goal = await state.tool('create_goal', { title: 'As it was' });
+  await state.tool('create_goal', { title: 'Another' });
+  const saved = await state.read();
+  await state.tool('close_goal', { tabId: goal.tabId });
+  // The goals as they were are in a backup, because something was deleted.
+  const folder = join(state.directory, 'backups');
+  const backup = (await readdir(folder)).find(name => name.endsWith('.json'))!;
+  const listener = await listen(t, state.url);
+  await listener.next('ready');
+  await copyFile(join(folder, backup), join(state.directory, 'workspace.json'));
+  await listener.next('tick', 'workspace.json');
+  assert.deepEqual((await state.read()).workspace, saved.workspace);
+  // One that can't be read is reported, and changes nothing.
+  await writeFile(join(state.directory, 'workspace.json'), '{}');
+  assert.equal((await listener.next('reset')).reason, 'file_unreadable');
+  await assert.rejects(state.tool('list_goals'), /Invalid workspace file/);
 });

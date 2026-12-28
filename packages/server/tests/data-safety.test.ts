@@ -5,7 +5,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { folder, goaal } from './program.ts';
 import type { ChatThread } from '../src/models/chat-schema.ts';
-import { chmod, cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { sql, writeOldChats, writeOldGoals } from './old-goals.ts';
@@ -33,43 +33,32 @@ test('restoring an older backup keeps the goals, chats and history that are not 
   await writeFile(join(f.directory, 'workspace.json'), JSON.stringify(saved));
   await f.goal('After the restore');
   assert.equal((await f.read()).workspace.tabs.length, 2);
-  const kept = JSON.parse(await readFile(join(f.directory, 'deleted', newer.tabId, 'goal.json'), 'utf8'));
-  assert.equal(kept.tree.title, 'Newer still');
+  const [kept] = f.sql('SELECT data FROM goals WHERE id = ? AND deleted_at IS NOT NULL', newer.tabId);
+  assert.equal(JSON.parse(kept.data as string).title, 'Newer still');
   assert.equal(f.messages(newer.tabId), 1);
   assert.equal(versions(), 1);
 });
 
-test('the first save of a day copies the whole database, and only the newest seven copies stay', async t => {
+test('the first save of a day copies the databases, and only the newest seven copies stay', async t => {
   const f = await fixture(t);
   const { tabId, rootId } = await f.goal('Before');
   await f.chat(rootId);
   const backups = join(f.directory, 'backups');
   await mkdir(backups, { recursive: true });
-  for (let day = 1; day <= 8; day++) await writeFile(join(backups, `goaal-2020-01-0${day}.db`), 'old');
+  for (let day = 1; day <= 8; day++) for (const name of ['control', 'shard_0']) await writeFile(join(backups, `${name}-2020-01-0${day}.db`), 'old');
   await f.tool('rename_goal', { tabId, title: 'After' });
   await f.tool('rename_goal', { tabId, title: 'Later' });
   const copies = (await readdir(backups)).filter(name => name.endsWith('.db')).sort();
-  assert.equal(copies.length, 7);
+  assert.equal(copies.length, 2 * 7);
+  const newest = ['control', 'shard_0'].map(name => copies.findLast(copy => copy.startsWith(`${name}-`))!);
   assert.ok(!(await readdir(backups)).some(name => name.endsWith('.tmp')));
-  // The copy opens on its own, with the goals and chats from before the save.
+  // The copies open on their own, with the goals and chats from before the save.
   const restored = folder(t, 'restored');
-  await cp(join(backups, copies.at(-1)!), join(restored, 'goaal.db'));
+  for (const [index, name] of ['control', 'shard_0'].entries()) await cp(join(backups, newest[index]!), join(restored, `${name}.db`));
   const copy = goaal(t, { directory: restored });
   assert.equal((await copy.read()).workspace.tabs[0].tree.title, 'Before');
   assert.equal((await copy.tool<{ thread: ChatThread }>('goaal_chat_get_thread', { taskId: rootId })).thread.messages.length, 1);
-  if (process.platform !== 'win32') assert.equal((await stat(join(backups, copies.at(-1)!))).mode & 0o077, 0);
-});
-
-test('a folder that cannot be read is not taken for an empty one', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {
-  const f = await fixture(t);
-  const { tabId, rootId } = await f.goal('Deleted');
-  await f.goal('Kept');
-  await f.chat(rootId);
-  await f.tool('close_goal', { tabId });
-  await chmod(join(f.directory, 'deleted'), 0o000);
-  await f.goal('Another');
-  await chmod(join(f.directory, 'deleted'), 0o700);
-  assert.equal(f.messages(tabId), 1);
+  if (process.platform !== 'win32') for (const name of newest) assert.equal((await stat(join(backups, name))).mode & 0o077, 0);
 });
 
 test('goal files of Goaal 1.4 or older are backed up before they go, also after a restored backup', async t => {
@@ -80,7 +69,7 @@ test('goal files of Goaal 1.4 or older are backed up before they go, also after 
   await f.tool('rename_goal', { tabId: 'tab_a', title: 'Restored' });
   await f.tool('goaal_chat_list_threads');
   assert.ok(!existsSync(join(f.directory, 'goals')));
-  const folders = (await readdir(join(f.directory, 'backups'))).filter(name => name.startsWith('before-database-'));
+  const folders = (await readdir(join(f.directory, 'backups'))).filter(name => name.startsWith('before-shards-'));
   assert.equal(folders.length, 1);
   assert.match(await readFile(join(f.directory, 'backups', folders[0], 'goals', 'tab_a', 'goal.json'), 'utf8'), /Newest text/);
 });
@@ -106,15 +95,16 @@ test('a damaged old chat file only stops the chat of its own goal', async t => {
   await read(good.rootId);
   assert.equal((await f.tool<{ messages: unknown[] }>('goaal_chat_search', { query: 'work' })).messages.length, 1);
   assert.deepEqual(f.sql('SELECT goal_id FROM goal_chats'), [{ goal_id: good.tabId }]);
-  await assert.rejects(read(bad.rootId), /messages\.jsonl/);
-  assert.match(await readFile(file, 'utf8'), /broken/);
+  await assert.rejects(read(bad.rootId), /Chat not found/);
+  const [backup] = (await readdir(join(f.directory, 'backups'))).filter(name => name.startsWith('before-shards-'));
+  assert.match(await readFile(join(f.directory, 'backups', backup!, 'goals', bad.tabId, 'messages.jsonl'), 'utf8'), /broken/);
 });
 
 test('a move that keeps failing does not fill the disk with backups', async t => {
   const f = await oldGoals(t);
   await mkdir(join(f.directory, 'goaal.db', 'in-the-way'), { recursive: true });
   for (let attempt = 0; attempt < 3; attempt++) await assert.rejects(f.read());
-  assert.deepEqual((await readdir(join(f.directory, 'backups'))).filter(name => name.startsWith('before-database-')), []);
+  assert.deepEqual((await readdir(join(f.directory, 'backups'))).filter(name => name.startsWith('before-shards-')), []);
   await rm(join(f.directory, 'goaal.db'), { recursive: true });
   assert.equal((await f.read()).workspace.tabs.length, 2);
   assert.equal(f.messages(f.goals[0].tabId), 1);

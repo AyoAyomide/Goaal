@@ -15,8 +15,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parsePort } from '../config.ts';
-import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { loadEnvFile } from './env-file.ts';
+import { dataFolder } from './paths.ts';
 import { startPreview, stopPreview } from './preview.ts';
 
 // Apps such as Claude Desktop start `goaal mcp` without the user's PATH. This tells it where Node.js and
@@ -36,11 +36,12 @@ try {
     await stopPreview({ directory });
     console.log('Goaal is stopped.');
   } else {
-    await loadEnvFile(createWorkspaceRepository(directory).directory);
+    await loadEnvFile(dataFolder(directory));
     const started = await startPreview({ directory, anyPort: values['any-port'], ...(values.port === undefined ? {} : { port: parsePort(values.port) }) });
     await rememberPlace().catch(() => {});
     if (values.json) console.log(JSON.stringify(started));
-    else console.log(`Goaal ${started.alreadyRunning ? 'is already running' : 'is running in the background'} at ${started.url}`);
+    else for (const note of started.notes ?? []) console.error(note);
+    if (!values.json) console.log(`Goaal ${started.alreadyRunning ? 'is already running' : 'is running in the background'} at ${started.url}`);
   }
 } catch (error) {
   console.error(`Error: ${(error as Error).message}`);

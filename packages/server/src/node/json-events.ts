@@ -2,17 +2,12 @@ import { EventEmitter } from 'node:events';
 import { watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { mkdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { MESSAGES_FILE, STATUS_FILE } from '../models/chat-files.ts';
-import { DATABASE_FILE } from '../models/goal-store.ts';
-import { openTables } from '../models/sqlite/tables.ts';
-import type { Tables } from '../models/sqlite/tables.ts';
+import type { OwnGoals } from './own-goals.ts';
 
-// workspace.json is touched with every goal edit (see goal-store.ts). The other two were files in
-// Goaal 1.4 or older. They are now the work and the messages of one goal in the database, and their ticks name
-// the goal. The names stay, because agents listen for them.
+// Files of Goaal 1.4 or older. They are now all goals, and the work and the messages of one goal, in the
+// database. The ticks of the last two name the goal. The names stay, because agents listen for them.
 export const WATCHED_JSON_FILES = ['workspace.json', STATUS_FILE, MESSAGES_FILE];
 const HISTORY_LIMIT = 128;
 
@@ -31,9 +26,8 @@ export interface JsonEvents extends EventEmitter {
   close(): void;
 }
 
-// Watch the directory, not the file inode: saves replace workspace.json and add to the database's log.
-export async function createJsonEvents(directory: string): Promise<JsonEvents> {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
+// Every save adds to a database's log in this folder, also one of another Goaal process.
+export async function createJsonEvents(goals: Pick<OwnGoals, 'directory' | 'changes'>): Promise<JsonEvents> {
   // handle and close are added below.
   const events = new EventEmitter() as JsonEvents;
   const bootId = randomUUID();
@@ -47,36 +41,16 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
   let unreadable = false;
   let watcher: FSWatcher | undefined;
 
-  let open: { tables: Tables; identity: string } | undefined;
   // What there is to watch now, each with a text that changes whenever it does.
   async function current(): Promise<Map<string, string>> {
     const found = new Map<string, string>();
-    const workspace = await signature('workspace.json');
-    if (workspace) found.set('workspace.json', workspace);
-    const info = await stat(join(directory, DATABASE_FILE), { bigint: true }).catch(() => null);
-    const identity = info && `${info.dev}:${info.ino}`;
-    if (open && open.identity !== identity) {
-      open.tables.close();
-      open = undefined;
-    }
-    // Opening a missing database would make an empty one.
-    if (!identity || closed) return found;
-    open ??= { tables: openTables(join(directory, DATABASE_FILE)), identity };
-    for (const { goalId, work, messages } of open.tables.chats.changes()) {
+    const { revision, chats } = await goals.changes();
+    if (revision) found.set('workspace.json', String(revision));
+    for (const { goalId, work, messages } of chats) {
       if (work) found.set(`${goalId}/${STATUS_FILE}`, String(work));
       if (messages) found.set(`${goalId}/${MESSAGES_FILE}`, String(messages));
     }
     return found;
-  }
-
-  async function signature(file: string): Promise<string | null> {
-    try {
-      const info = await stat(join(directory, file), { bigint: true });
-      return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw error;
-    }
   }
 
   function send(res: ServerResponse, event: JsonEvent): void {
@@ -126,7 +100,7 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
   try { for (const [key, value] of await current()) signatures.set(key, value); }
   catch { /* The first look reports it. */ }
   try {
-    watcher = watch(directory, { persistent: false }, schedule);
+    watcher = watch(goals.directory, { persistent: false }, schedule);
     watcher.on('error', () => {
       watcher!.close();
       publish('reset', { reason: 'watcher_unavailable' });
@@ -170,7 +144,6 @@ export async function createJsonEvents(directory: string): Promise<JsonEvents> {
     clearInterval(poll);
     clearInterval(heartbeat);
     clearTimeout(timer);
-    void running.then(() => open?.tables.close());
     for (const client of clients) client.end();
     clients.clear();
     events.removeAllListeners();

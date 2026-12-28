@@ -1,10 +1,9 @@
 // The first start after an update: what Goaal 2.0 or older saved moves into the control and shard databases. All of
 // it is there afterwards, and a move that fails or stops changes nothing.
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { folder, goaal, sql } from './program.ts';
@@ -105,15 +104,18 @@ test('the move finishes when several commands start at once, or after stopping a
 
   const copy = (directory: string, ...names: string[]) => Promise.all(names.map(name => cp(join(moved, name), join(directory, name), { recursive: true })));
   const change = (directory: string, name: string, text: string) => { const database = new DatabaseSync(join(directory, name)); try { database.exec(text); } finally { database.close(); } };
+  // What a move writes down before it copies anything.
+  const noted = async (directory: string) => writeFile(join(directory, 'moving.json'), JSON.stringify({ workspaceId: (await readdir(join(directory, 'files')))[0], shardId: 'shard_0' }));
   // Each case is a state the folder can be in if the computer stops part-way.
   const cases: Record<string, (directory: string) => Promise<unknown>> = {
     'a backup half made': directory => mkdir(join(directory, 'backups', 'before-shards-2026.partial'), { recursive: true }),
-    'images copied, and nothing else': directory => copy(directory, 'files'),
+    'images copied, and nothing else': async directory => { await copy(directory, 'files'); await noted(directory); },
     'in the shard, not switched to': async directory => {
       await copy(directory, 'files', 'control.db', 'shard_0.db');
       change(directory, 'control.db', 'PRAGMA foreign_keys = ON; DELETE FROM members; DELETE FROM workspaces; DELETE FROM sign_ins; DELETE FROM users');
+      await noted(directory);
     },
-    'switched to, old files left': directory => copy(directory, 'files', 'control.db', 'shard_0.db'),
+    'switched to, old files left': async directory => { await copy(directory, 'files', 'control.db', 'shard_0.db'); await noted(directory); },
     'marked, old files left': directory => copy(directory, 'files', 'control.db', 'shard_0.db', 'workspace.json'),
   };
   for (const [name, prepare] of Object.entries(cases)) {
@@ -124,6 +126,7 @@ test('the move finishes when several commands start at once, or after stopping a
     checkClean(directory, name);
     assert.deepEqual(sql(directory, 'SELECT count(*) AS count FROM shard_workspaces'), [{ count: 1 }], name);
     assert.equal((await readdir(join(directory, 'files'))).length, 1, name);
+    assert.ok(!existsSync(join(directory, 'moving.json')), name);
   }
 });
 

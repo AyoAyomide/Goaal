@@ -14,10 +14,10 @@ import { promisify } from 'node:util';
 import { exportJWK, generateKeyPair } from 'jose';
 import { readSettings } from '../../src/config.ts';
 import { openDatabase } from '../../src/models/sqlite/database.ts';
-import { createChatRepository } from '../../src/models/chat-store.ts';
 import { createAppHandler } from '../../src/node/app-server.ts';
 import type { AppHandlerOptions } from '../../src/node/app-server.ts';
 import { createUsers, REQUESTS_A_MINUTE } from '../../src/node/databases.ts';
+import { openOwnGoals } from '../../src/node/own-goals.ts';
 import { runTool } from '../../src/tools/run-tool.ts';
 import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
@@ -51,13 +51,13 @@ function sqlOn(path: string, text: string): any[] {
 
 async function withoutSignIn(t: TestContext): Promise<Person> {
   const directory = await folder(t);
-  const url = await listen(t, { directory });
-  const chats = createChatRepository(directory);
-  t.after(() => chats.workspace.close());
+  const goals = await openOwnGoals(directory);
+  t.after(() => goals.close());
+  const url = await listen(t, { goals });
   return {
     api: (method, path, body, headers) => request(fetch, url, null, method, path, body, headers),
-    tool: (name, args = {}) => runTool({ repository: chats.workspace, chats }, name, args),
-    sql: async text => sqlOn(join(directory, 'goaal.db'), text),
+    tool: (name, args = {}) => runTool(goals, name, args),
+    sql: async text => sqlOn(join(directory, 'shard_0.db'), text),
   };
 }
 
@@ -66,7 +66,7 @@ async function withSignIn(t: TestContext, shards = 2): Promise<SignInServer & { 
   const settings = readSettings({ ...SIGN_IN, GOAAL_SHARDS: String(shards) });
   const users = createUsers(directory, settings);
   t.after(() => users.close());
-  const url = await listen(t, { directory, settings, users });
+  const url = await listen(t, { settings, users });
   return {
     keys, directory, url,
     call: (...parts) => request(fetch, url, ...parts),

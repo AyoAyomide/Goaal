@@ -144,7 +144,7 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
     // All goals, as `goaal export` gives them.
     async read(): Promise<{ revision: number; workspace: Workspace }> {
       const { workspace } = await tool<{ workspace: Workspace }>('export_workspace');
-      const saved = existsSync(join(data, 'goaal.db')) ? query('SELECT revision FROM workspace') : [];
+      const saved = existsSync(join(data, 'shard_0.db')) ? query('SELECT seq AS revision FROM shard_workspaces') : [];
       return { revision: Number(saved[0]?.revision ?? 0), workspace };
     },
     // All goals as the web app gets them: images by their SHA-256.
@@ -215,7 +215,7 @@ export async function counting(t: TestContext, to: string): Promise<{ url: strin
 
 // Opening a database that is not there would make an empty one.
 function open(directory: string): DatabaseSync {
-  const path = join(directory, 'goaal.db');
+  const path = join(directory, 'shard_0.db');
   assert.ok(existsSync(path), `there is a database in ${directory}`);
   return new DatabaseSync(path);
 }
@@ -236,8 +236,11 @@ function age(directory: string, ms: number): void {
     database.exec('PRAGMA busy_timeout = 10000; BEGIN IMMEDIATE');
     const tables = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all() as { name: string }[];
     for (const { name } of tables) {
-      const columns = (database.prepare(`PRAGMA table_info(${name})`).all() as { name: string; type: string }[]).filter(column => /TEXT/i.test(column.type)).map(column => column.name);
-      for (const column of columns) {
+      // The text search has tables of its own.
+      if (name.startsWith('task_search')) continue;
+      const columns = database.prepare(`PRAGMA table_info(${name})`).all() as { name: string; type: string }[];
+      for (const { name: column } of columns.filter(({ name, type }) => type === 'INTEGER' && /_(at|since)$/.test(name))) database.exec(`UPDATE ${name} SET ${column} = ${column} - ${Math.round(ms)}`);
+      for (const { name: column } of columns.filter(({ type }) => type === 'TEXT')) {
         const change = database.prepare(`UPDATE ${name} SET ${column} = ? WHERE rowid = ?`);
         for (const row of database.prepare(`SELECT rowid AS id, ${column} AS text FROM ${name} WHERE ${column} LIKE '%T__:__:__.___Z%'`).all() as { id: number; text: string }[]) {
           change.run(row.text.replace(TIME, time => new Date(Date.parse(time) - ms).toISOString()), row.id);

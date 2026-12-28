@@ -6,21 +6,22 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorkspaceRepository } from '../../src/models/workspace-repository.ts';
-import type { WorkspaceRepository } from '../../src/models/workspace-repository.ts';
+import type { GoalRepository } from '../../src/models/goal-rules.ts';
 import { callGoalTool } from '../../src/tools/goal-tools.ts';
+import { openOwnGoals } from '../../src/node/own-goals.ts';
 import { createShares, DEFAULT_RELAY_URL, startShareWatcher } from '../../src/node/share-sync.ts';
 import { relay } from '../program.ts';
 import { makeCode, parseCode } from '../../src/node/share-crypto.ts';
 
 async function computer(t: TestContext, name: string, defaultRelay = '') {
   const directory = await mkdtemp(join(tmpdir(), `goaal-${name}-`));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const repository = createWorkspaceRepository(directory);
-  return { directory, repository, shares: createShares(repository, { defaultRelay }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
+  const goals = await openOwnGoals(directory);
+  t.after(async () => { goals.close(); await rm(directory, { recursive: true, force: true }); });
+  const { repository } = goals;
+  return { directory, repository, shares: createShares(goals, { defaultRelay }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
 }
 
-const titles = async (repository: WorkspaceRepository, tabId: string) => {
+const titles = async (repository: GoalRepository, tabId: string) => {
   const tab = (await repository.read()).workspace!.tabs.find(item => item.id === tabId);
   // New goals start with template milestones; compare only the tasks the tests add.
   return tab ? (tab.tree.children ?? []).map(node => node.title).filter(title => !title.startsWith('Milestone')).sort() : null;

@@ -1,9 +1,11 @@
 // Private detached worker. preview.ts starts this process and saves its control token.
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import type { AppHandler } from './app-server.ts';
+import type { Env } from '../types/_interface.ts';
 import type { JsonEvents } from './json-events.ts';
 import { statePath } from './preview.ts';
 import type { PreviewState, WorkerConfig, WorkerMessage } from './preview.ts';
@@ -15,25 +17,38 @@ import { readSettings } from '../config.ts';
 import { createUsers } from './databases.ts';
 import { createAppHandler } from './app-server.ts';
 import { createJsonEvents } from './json-events.ts';
-import { createWorkspaceRepository } from '../models/workspace-repository.ts';
+import { createOwnGoals } from './own-goals.ts';
+import type { OwnGoals } from './own-goals.ts';
 import { createShares, startShareWatcher } from './share-sync.ts';
 import { VERSION } from './version.ts';
 
 // The first message of startPreview in preview.ts. Not an argument: other users of this computer can read those.
 const { directory, port, anyPort, distDirectory, token } = await new Promise<WorkerConfig>(resolve => { process.once('message', message => resolve(message as WorkerConfig)); });
 const settings = readSettings(process.env);
-const env = createEnv(directory);
 // With sign-in, each person has their own goals. The ones of this computer are left alone.
 const users = settings.signIn && createUsers(directory, settings);
+let goals: OwnGoals | undefined;
+let env: Env | undefined;
 const NEEDS_SIGN_IN = 'This Goaal server needs sign-in. The goaal command can\'t sign in yet.';
 let committed = false;
 let handler: AppHandler | undefined;
 let state: Omit<PreviewState, 'token'> | undefined;
 let stopping = false;
+let answering = 0;
 let events: JsonEvents | undefined;
 let shareWatcher: ReturnType<typeof startShareWatcher> | undefined;
 const server = createServer((req, res) => {
   const path = req.url?.split('?')[0];
+  const isControl = path === '/api/goaal/status' || path === '/api/goaal/stop';
+  if (stopping && !isControl) {
+    res.writeHead(503, { 'Content-Type': 'application/json', Connection: 'close' }).end(JSON.stringify({ error: 'Goaal is stopping.' }));
+    return;
+  }
+  // Listeners stay connected for as long as they like.
+  if (!isControl && path !== '/api/events') {
+    answering++;
+    res.once('close', () => { answering--; });
+  }
   if (path?.startsWith('/api/goaal/')) {
     // Requests arrive only after listening, when state is set.
     if (req.headers.host !== `127.0.0.1:${state!.port}` || req.headers.origin ||
@@ -52,23 +67,34 @@ const server = createServer((req, res) => {
     } else if (users && path === '/api/goaal/mcp') {
       res.writeHead(403).end(JSON.stringify({ error: { message: NEEDS_SIGN_IN } }));
     } else if (path === '/api/goaal/call' && req.method === 'POST') {
-      void answerNode(req, res, request => answerCommand(env, request));
+      void answerNode(req, res, request => answerCommand(env!, request));
     } else if (path === '/api/goaal/mcp' && req.method === 'POST') {
-      void answerNode(req, res, request => answerMcp(env, request));
+      void answerNode(req, res, request => answerMcp(env!, request));
     } else res.writeHead(404).end();
     return;
   }
   handler!(req, res);
 });
 
+// Whoever stops Goaal waits until it no longer answers, and may then copy the data folder. So it stops
+// answering last, after the databases are closed.
+async function finish(): Promise<void> {
+  events?.close();
+  // A sync that runs may still save.
+  await shareWatcher?.stop();
+  // Let current writes finish, but do not let idle or stalled clients block shutdown.
+  for (const end = Date.now() + 2000; answering && Date.now() < end;) await delay(20);
+  users?.close();
+  goals?.close();
+}
 function shutdown() {
   if (stopping) return;
   stopping = true;
-  void shareWatcher?.stop();
-  events?.close();
-  server.close(() => users?.close());
-  // Let current writes finish, but do not let idle or stalled clients block shutdown.
-  setTimeout(() => server.closeAllConnections(), 2000).unref();
+  void finish().catch(error => console.error('Could not stop cleanly:', (error as Error).message)).finally(() => {
+    server.close();
+    // Its last answers are short.
+    setTimeout(() => server.closeAllConnections(), 500).unref();
+  });
 }
 
 // Without its preview.json nobody can find or stop this server: the data folder was removed, or another
@@ -90,7 +116,20 @@ process.on('message', message => {
 process.on('disconnect', () => { if (!committed) shutdown(); });
 
 try {
-  if (!users) events = await createJsonEvents(directory);
+  const notes: string[] = [];
+  if (!users) {
+    // Later ones go to whoever asked: see commands.ts.
+    const say = (message: string): void => { notes.push(message); console.error(message); };
+    goals = createOwnGoals(directory, {
+      settings, say,
+      // A move that failed is tried again later. Then nobody waits for the start anymore.
+      onMove() { if (process.connected) process.send!({ type: 'moving' } satisfies WorkerMessage); },
+    });
+    // Goaal starts anyway: then every question about the goals is answered with what is wrong.
+    await goals.open().catch(error => say((error as Error).message));
+    env = createEnv(goals);
+    events = await createJsonEvents(goals);
+  }
   const listen = async (wanted: number): Promise<void> => {
     // On a Mac, 0.0.0.0 can take a port that another program has on 127.0.0.1. That one would then answer
     // this computer's requests. So first see if the port is free there.
@@ -107,18 +146,19 @@ try {
     return listen(0);
   });
   state = { pid: process.pid, port: (server.address() as AddressInfo).port, directory, startedAt: new Date().toISOString() };
-  handler = createAppHandler({ settings, users, directory, port: state.port, distDirectory, events });
+  handler = createAppHandler({ settings, users, goals, port: state.port, distDirectory, events });
   // Started with an IPC channel by startPreview.
-  process.send!({ type: 'ready', state } satisfies WorkerMessage);
+  process.send!({ type: 'ready', state, notes } satisfies WorkerMessage);
   // Keep shared goals in sync with the relay while the app runs: over a WebSocket per share
   // when the relay supports it, otherwise by polling every few seconds.
-  if (settings.backgroundSync && !users) shareWatcher = startShareWatcher(createShares(createWorkspaceRepository(directory)), {
+  if (settings.backgroundSync && goals) shareWatcher = startShareWatcher(createShares(goals), {
     onError: message => console.error('Shared goal sync failed:', message),
   });
   // Push local edits to socket relays right away instead of waiting for the next check.
   events?.on('tick', () => { void shareWatcher?.localChange(); });
 } catch (error) {
   events?.close();
+  goals?.close();
   const message = (error as NodeJS.ErrnoException).code === 'EADDRINUSE'
     ? `Port ${port} is already in use. Try goaal start --port ${port < 65535 ? port + 1 : 4317}.`
     : (error as Error).message;

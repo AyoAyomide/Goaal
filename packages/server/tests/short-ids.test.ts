@@ -71,8 +71,11 @@ test('existing shares upgrade offline, keeping local links, chats, CLI commands 
   await one.update(ws => { ws.tabs[0].tree.children![0].title = 'Rename'; });
   const versions = async () => (await one.api<{ versions: { id: string }[] }>('GET', 'goal-history?goalId=tab_team')).body.versions;
   const version = (await versions())[0].id;
-  await writeFile(join(one.directory, 'shares.json'), JSON.stringify({ shares: [{ tabId: 'tab_team' }] }));
+  // Goals from before sharing had IDs of its own, such as in a backup.
+  const before = await one.read();
   await one.stop();
+  await writeFile(join(one.directory, 'shares.json'), JSON.stringify({ shares: [{ tabId: 'tab_team' }] }));
+  await writeFile(join(one.directory, 'workspace.json'), JSON.stringify(before));
   const { workspace, revision } = await one.read();
   const child = workspace!.tabs[0].tree.children![0];
   const id = child.shortId!;
@@ -80,7 +83,7 @@ test('existing shares upgrade offline, keeping local links, chats, CLI commands 
   assert.equal(id, `gl_${team.code}1`);
   assert.equal(team.sharedIds, true);
   assert.equal((await one.read()).revision, revision);
-  assert.equal((await versions()).length, 1);
+  assert.deepEqual((await versions()).at(-1)!.id, version, 'the history from before is still there');
   const restored = (await one.api<{ workspace: Workspace }>('PUT', 'workspace', { revision, restore: { goalId: 'tab_team', version } })).body.workspace.tabs[0].tree;
   assert.equal(restored.children![0].shortId, id);
   assert.equal(resolveTaskLink({ tabs: [{ id: 'tab_team', tree: restored }] }, 'id_2') ?? null, null);
@@ -105,7 +108,7 @@ test('goals shared by Goaal 1.4.0 get numbers once, and their codes still work',
   const { workspace, revision } = await one.read();
   const team = workspace!.tabs[0].tree;
   assert.deepEqual(team.children!.map(node => node.shortId), [`gl_${team.code}1`, `gl_${team.code}2`]);
-  assert.equal(one.sql("SELECT number FROM tasks WHERE id = 'node_new'")[0].number, 2, 'saved, so that later changes cannot alter it');
+  assert.equal(JSON.parse(one.sql("SELECT data FROM goals WHERE id = 'tab_team'")[0].data as string).children[1].number, 2, 'saved, so that later changes cannot alter it');
   assert.equal(resolveIdArgs(workspace!, { nodeId: 'id_9' }).nodeId, 'node_plan');
   assert.equal((await one.read()).revision, revision);
   assert.equal(resolveIdArgs(workspace!, { nodeId: code.toLowerCase() }).nodeId, 'node_plan');

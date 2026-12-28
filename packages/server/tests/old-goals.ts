@@ -10,10 +10,10 @@ import type { GoalNode, Tab } from '../src/shared/types.ts';
 // Only what a task in a file of Goaal 1.4 may hold.
 const OLD_FIELDS = ['id', 'taskId', 'title', 'status', 'createdAt', 'request', 'context', 'lease', 'checkpoint', 'revision', 'statusAt', 'agents'];
 
-// Goaal 1.1 to 1.4: an index in workspace.json and one goal.json per goal. Replaces a database that
-// is there.
+// Goaal 1.1 to 1.4: an index in workspace.json and one goal.json per goal. Replaces databases that
+// are there.
 export async function writeOldGoals(directory: string, tabs: { id: string; tree: Partial<GoalNode> }[] | Tab[], revision = 5): Promise<void> {
-  for (const end of ['', '-wal', '-shm']) await rm(join(directory, `goaal.db${end}`), { force: true });
+  for (const name of ['goaal', 'control', 'shard_0']) for (const end of ['', '-wal', '-shm']) await rm(join(directory, `${name}.db${end}`), { force: true });
   for (const { id, tree } of tabs) {
     await mkdir(join(directory, 'goals', id), { recursive: true });
     await writeFile(join(directory, 'goals', id, 'goal.json'), JSON.stringify({ format: 'goaal-goal', id, tree }));

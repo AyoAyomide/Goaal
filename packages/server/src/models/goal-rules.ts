@@ -1,6 +1,4 @@
-// What a save of goals must do, wherever they are stored: on this computer
-// (workspace-repository.ts) or in a shard (shard-repository.ts). Nothing here
-// reads or writes anything.
+// What a save of goals must do (see shard-repository.ts). Nothing here reads or writes anything.
 import { isDeepStrictEqual } from 'node:util';
 import RefusedError from '../errors/refusedError.ts';
 import { validAttachments } from '../shared/attachments.ts';
@@ -57,7 +55,8 @@ export interface GoalRepository {
   // Null: read everything. `since` is too old, or not a revision of these goals.
   readSince(since: number): Promise<WorkspaceDelta | null>;
   // Runs `mutator` on the saved workspace (an empty one if none) and saves the result.
-  update<T>(mutator: (workspace: Workspace) => T | Promise<T>): Promise<T>;
+  // It can run again, when another process saved first. `history: false`: the goals as they were are not kept.
+  update<T>(mutator: (workspace: Workspace) => T | Promise<T>, options?: { history?: boolean }): Promise<T>;
   compareAndSwap(revision: number, workspace: Workspace, changes?: WorkspaceChanges | null): Promise<CompareAndSwapResult>;
   goalHistory(id: string, version?: string): Promise<{ versions: GoalVersion[] } | { version: string; revision: number; tree: GoalNode } | null>;
   restoreGoal(id: string, version: string, revision: number): Promise<SavedWorkspace | null>;
@@ -110,6 +109,9 @@ export function validWorkspace(value: unknown): value is Workspace {
 
 export const goalJson = (tab: Tab): string => JSON.stringify({ format: GOAL_FORMAT, id: tab.id, tree: tab.tree }, null, 2) + '\n';
 
+// What a goal takes in the database.
+export const goalBytes = (tree: GoalNode): number => Buffer.byteLength(JSON.stringify(tree));
+
 // The goal without what is only a view of it: which branches are folded.
 const content = (json: string): string => JSON.stringify(JSON.parse(json), (key, value) => key === 'collapsed' ? undefined : value);
 
@@ -134,8 +136,8 @@ export interface SavePlan {
   sameOrder: boolean;
 }
 
-// Gives new tasks their IDs, and finds which goals a save changes. `force`: goals to save anyway.
-export function planSave(workspace: Workspace, before: Before, maxGoalBytes: number, force = new Set<string>()): SavePlan {
+// Gives new tasks their IDs, and finds which goals a save changes.
+export function planSave(workspace: Workspace, before: Before, maxGoalBytes: number): SavePlan {
   for (const { id, tree } of workspace.tabs) {
     // A stale browser save or undo must not make a shared goal private, or lose its IDs.
     if (before.shared.has(id)) tree.sharedIds = true;
@@ -148,11 +150,14 @@ export function planSave(workspace: Workspace, before: Before, maxGoalBytes: num
   // Older pages can list the same fields in another order.
   const isSame = (id: string, json: string): boolean => {
     const old = before.goals.get(id);
-    return !force.has(id) && old !== undefined && (old === json || isDeepStrictEqual(JSON.parse(old), JSON.parse(json)));
+    return old !== undefined && (old === json || isDeepStrictEqual(JSON.parse(old), JSON.parse(json)));
   };
   const changed = goals.filter(({ tab, json }) => !before.index || !isSame(tab.id, json));
-  for (const { tab, json } of changed) {
-    if (Buffer.byteLength(json) > maxGoalBytes) {
+  for (const { tab } of changed) {
+    const size = goalBytes(tab.tree);
+    const old = size > maxGoalBytes ? before.goals.get(tab.id) : undefined;
+    // One that was too big already, from before the limit, may get smaller step by step.
+    if (size > maxGoalBytes && !(old && size < goalBytes((JSON.parse(old) as Tab).tree))) {
       throw new RefusedError(413, `Goal "${tab.tree.title.slice(0, 80)}" exceeds ${maxGoalBytes / 1024 / 1024} MB. Remove an attachment or split the goal.`);
     }
   }

@@ -6,10 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import lockfile from 'proper-lockfile';
-import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { DIST_DIRECTORY } from './app-server.ts';
 import { parsePort, readSettings } from '../config.ts';
-import { SCRIPT_EXTENSION } from './paths.ts';
+import { dataFolder, SCRIPT_EXTENSION } from './paths.ts';
 import { VERSION } from './version.ts';
 import { COMMANDS_VERSION } from '../constants/index.ts';
 
@@ -37,15 +36,21 @@ export interface StoppedPreview {
 
 export type PreviewStatus = RunningPreview | StoppedPreview;
 // updated: an older Goaal was running, and this version took its place.
-export type StartedPreview = RunningPreview & { alreadyRunning: boolean; updated: boolean };
+// notes: what a person should know, such as a goal that is too big now.
+export type StartedPreview = RunningPreview & { alreadyRunning: boolean; updated: boolean; notes?: string[] };
 
 // Sent first, to the worker.
 export interface WorkerConfig { directory: string; port: number; anyPort: boolean; distDirectory: string; token: string }
 // Messages between this process and preview-worker over IPC.
 export type WorkerMessage =
-  | { type: 'ready'; state: Omit<PreviewState, 'token'> }
+  // Moves the goals of an older Goaal first, which can take longer than a start.
+  | { type: 'moving' }
+  | { type: 'ready'; state: Omit<PreviewState, 'token'>; notes: string[] }
   | { type: 'error'; error: string }
   | { type: 'commit' };
+
+const START_SECONDS = 15;
+const MOVE_SECONDS = 10 * 60;
 
 const isInteger = (value: unknown): value is number => Number.isInteger(value);
 
@@ -120,7 +125,7 @@ async function locked<T>(directory: string, action: () => Promise<T>): Promise<T
 }
 
 export async function previewStatus({ directory }: { directory?: string } = {}): Promise<PreviewStatus> {
-  directory = createWorkspaceRepository(directory).directory;
+  directory = dataFolder(directory);
   const state = await readState(directory);
   // isRunning is false for a missing state.
   return await isRunning(state) ? publicState(state!) : { running: false, directory };
@@ -128,7 +133,7 @@ export async function previewStatus({ directory }: { directory?: string } = {}):
 
 // `anyPort`: take another port when this one is in use, such as by the server of another data folder.
 export async function startPreview({ directory, port, anyPort = false, distDirectory = DIST_DIRECTORY }: { directory?: string; port?: number; anyPort?: boolean; distDirectory?: string } = {}): Promise<StartedPreview> {
-  directory = createWorkspaceRepository(directory).directory;
+  directory = dataFolder(directory);
   // The worker reads the same settings. Here, wrong ones are refused before anything starts.
   const settings = readSettings(process.env);
   // Port zero is reserved for tests that ask the OS for a free port.
@@ -163,13 +168,22 @@ export async function startPreview({ directory, port, anyPort = false, distDirec
         detached: true, windowsHide: true, cwd: directory,
         stdio: ['ignore', log.fd, log.fd, 'ipc'],
       });
+      let notes: string[] = [];
       const state = await new Promise<PreviewState>((resolve, reject) => {
-        const timer = setTimeout(() => finish(new Error('Goaal did not start within 15 seconds. Check preview.log in your data folder.')), 15000);
+        const waitFor = (seconds: number) => setTimeout(() => finish(new Error(`Goaal did not start within ${seconds} seconds. Check preview.log in your data folder.`)), seconds * 1000);
+        let timer = waitFor(START_SECONDS);
         const onError = (error: Error) => finish(error);
         const onExit = (code: number | null) => finish(new Error(`Goaal exited during startup (${code}). Check preview.log in your data folder.`));
         const onMessage = (value: unknown) => {
           const message = value as WorkerMessage;
-          if (message.type === 'ready') finish(null, { ...message.state, token });
+          if (message.type === 'moving') {
+            clearTimeout(timer);
+            timer = waitFor(MOVE_SECONDS);
+          }
+          if (message.type === 'ready') {
+            notes = message.notes;
+            finish(null, { ...message.state, token });
+          }
           if (message.type === 'error') finish(new Error(message.error));
         };
         // child is set above, before this promise is created.
@@ -192,7 +206,7 @@ export async function startPreview({ directory, port, anyPort = false, distDirec
       await new Promise<void>((resolve, reject) => child!.send({ type: 'commit' }, error => error ? reject(error) : resolve()));
       child.disconnect();
       child.unref();
-      return { ...publicState(state), alreadyRunning: false, updated };
+      return { ...publicState(state), alreadyRunning: false, updated, ...(notes.length ? { notes } : {}) };
     } catch (error) {
       // This is our newly spawned child, never a PID recovered from a stale file.
       child?.kill();
@@ -205,7 +219,7 @@ export async function startPreview({ directory, port, anyPort = false, distDirec
 }
 
 export async function stopPreview({ directory }: { directory?: string } = {}): Promise<StoppedPreview> {
-  directory = createWorkspaceRepository(directory).directory;
+  directory = dataFolder(directory);
   return locked(directory, async (): Promise<StoppedPreview> => {
     const state = await readState(directory);
     if (await isRunning(state)) await stopWorker(state!);

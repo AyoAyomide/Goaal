@@ -2,8 +2,8 @@
 import type { Next } from 'hono';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
-import type { WorkspaceRepository } from '../models/workspace-repository.ts';
 import type { HistoryPage } from '../models/chat-history.ts';
+import type { OwnRepository } from '../node/own-goals.ts';
 import type { createShares } from '../node/share-sync.ts';
 import type { SettingsStore } from '../node/settings.ts';
 
@@ -19,7 +19,7 @@ export interface ChatEnv extends GoalEnv { chats: ChatRepository }
 
 // What all routes on this computer work on: see node/api.ts.
 export interface Env extends ChatEnv {
-  repository: WorkspaceRepository;
+  repository: OwnRepository;
   readonly shares: ReturnType<typeof createShares>;
   settings: SettingsStore;
   version: string;

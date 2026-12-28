@@ -138,6 +138,12 @@ export interface ControlTables {
 // An ID is one word for the text search, so that looking in one workspace stays quick.
 export const newId = (letter: 'u' | 'w' | 's'): string => letter + crypto.randomUUID().replaceAll('-', '');
 
+// Whether the goals of anyone are in this shard. Then its database must be there.
+export const usesShard = (database: SqlDatabase, shardId: string): boolean => database.all('SELECT 1 FROM workspaces WHERE shard_id = ? LIMIT 1', shardId).length > 0;
+
+// Also one that is closed or being moved.
+export const hasWorkspace = (database: SqlDatabase, workspaceId: string): boolean => database.all('SELECT 1 FROM workspaces WHERE id = ?', workspaceId).length > 0;
+
 export function createControlTables(database: SqlDatabase, shardCount: number): ControlTables {
   prepareSchema(database, SCHEMA_VERSION, CONTROL_SCHEMA);
   database.transaction('write', () => {

@@ -5,24 +5,25 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorkspaceRepository } from '../../src/models/workspace-repository.ts';
-import type { WorkspaceRepository } from '../../src/models/workspace-repository.ts';
+import type { GoalRepository } from '../../src/models/goal-rules.ts';
 import { callGoalTool } from '../../src/tools/goal-tools.ts';
+import { openOwnGoals } from '../../src/node/own-goals.ts';
 import { createShares, startShareWatcher } from '../../src/node/share-sync.ts';
 import { createSettings } from '../../src/node/settings.ts';
 import { relay } from '../program.ts';
 
 async function computer(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `goaal-${name}-`));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const repository = createWorkspaceRepository(directory);
+  const goals = await openOwnGoals(directory);
+  t.after(async () => { goals.close(); await rm(directory, { recursive: true, force: true }); });
+  const { repository } = goals;
   // Counts calls to the relay, to show that nothing polls.
   const calls: string[] = [];
   const counted: typeof fetch = (input, init) => { calls.push(new URL(String(input)).pathname.split('/').slice(2).join('/')); return fetch(input, init); };
-  return { directory, repository, calls, shares: createShares(repository, { fetch: counted, defaultRelay: '' }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
+  return { directory, repository, calls, shares: createShares(goals, { fetch: counted, defaultRelay: '' }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
 }
 
-const titles = async (repository: WorkspaceRepository, tabId: string): Promise<string[]> => {
+const titles = async (repository: GoalRepository, tabId: string): Promise<string[]> => {
   const tab = (await repository.read()).workspace!.tabs.find(item => item.id === tabId);
   return (tab?.tree.children ?? []).map(node => node.title);
 };

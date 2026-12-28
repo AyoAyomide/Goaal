@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use std::{env, fs, io};
 
-use goaal_base::{Json, object};
+use goaal_base::{Json, Text, object};
 use hyper::Method;
 use hyper::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use tokio::time::{sleep, timeout};
@@ -189,6 +189,10 @@ pub async fn start(directory: &Path, port: Port) -> Result<Started, Error> {
         });
     }
     let answer: Json = String::from_utf8_lossy(&output.stdout).parse().unwrap_or_default();
+    // What a person should know, such as a goal that an update left too big.
+    for note in answer["notes"].items() {
+        eprintln!("{}", note.as_text().map(Text::to_lossy).unwrap_or_default());
+    }
     match find(directory).await? {
         Some((server, checked)) if is_enough(&checked) => {
             Ok(Started { server, already_running: answer["alreadyRunning"].is_truthy(), updated: answer["updated"].is_truthy() })

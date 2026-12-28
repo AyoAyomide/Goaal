@@ -67,6 +67,7 @@ export async function readOldFiles(directory: string): Promise<OldFiles> {
         let team = emptyTeam(goalId);
         if (teamText !== null) await attempt(`${parent}/${name}/${TEAM_FILE}`, async () => { team = parseTeam(teamText); });
         if (threads.length || messages.size || teamText !== null || shared !== null) {
+          for (const { taskId } of threads) messages.delete(taskId);
           found.chats.push({ goalId, threads: threads.map(withStatusTime), earlier: messages, team, shared: parseShared(shared, goalId) });
         }
       });

@@ -3,7 +3,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { goaal } from './program.ts';
 import { chatRows } from './old-goals.ts';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChatCheckpoint, ChatMessage, ChatThread } from '../src/models/chat-schema.ts';
 import { parseAgentId } from '../src/shared/agent-identity.ts';
@@ -140,8 +140,8 @@ test('expired claims recover safely and user pause, unblock, and cancellation re
   await assert.rejects(call('claim_task', { taskId, expectedRevision: state.revision, providerHandle: 'claude', agentName: 'agent-e' }), /cannot be claimed/);
 });
 
-test('invalid checkpoints, missing tasks, and corrupt old chat files cannot erase history', async t => {
-  const { call, create, taskId, tool, sql, directory, goalId } = await fixture(t);
+test('invalid checkpoints and missing tasks cannot erase history', async t => {
+  const { call, create, taskId, tool, directory } = await fixture(t);
   let state = await create();
   state = await call('claim_task', { taskId, expectedRevision: state.revision, providerHandle: 'claude', agentName: 'agent-a' });
   const before = chatRows(directory);
@@ -155,21 +155,6 @@ test('invalid checkpoints, missing tasks, and corrupt old chat files cannot eras
   state = await call('release_task', { ...owner(state), checkpoint: { ...state.checkpointDraft, summary: 'Task was removed.', blockers: ['Task no longer exists.'], nextStep: 'Ask the user how to proceed.' }, status: 'blocked' });
   state = await call('resume_task', { taskId, expectedRevision: state.revision, userId: 'user', reason: 'Attempting recovery.' });
   await assert.rejects(call('claim_task', { taskId, expectedRevision: state.revision, providerHandle: 'claude', agentName: 'agent-b' }), /task was deleted/);
-  // Files of Goaal 1.4 or older that can't be read stay as they are, and are reported until they can.
-  sql('UPDATE workspace SET files_moved = 0');
-  const folder = join(directory, 'goals', goalId);
-  await mkdir(folder, { recursive: true });
-  const file = join(folder, 'task-status.json');
-  for (const damaged of ['{broken', JSON.stringify({ format: 'goaal-task-status', version: 999, goalId, tasks: [] })]) {
-    await writeFile(file, damaged);
-    const saved = chatRows(directory);
-    await assert.rejects(call('list_threads'), /file was not changed/);
-    await assert.rejects(call('append_message', { taskId, authorId: 'user', authorKind: 'user', clientRequestId: 'no-overwrite', body: 'Keep the file.' }), /file was not changed/);
-    assert.equal(await readFile(file, 'utf8'), damaged);
-    assert.equal(chatRows(directory), saved);
-  }
-  await rm(file);
-  assert.equal((await call('list_threads') as unknown as { threads: unknown[] }).threads.length, 1);
 });
 
 test('every agent must claim with a provider handle and a name, which sign all its messages', async t => {

@@ -16,10 +16,12 @@ import { exists, lockFile, moveFolder, writeAtomic } from '../models/files.ts';
 import { copyGoaalDatabase } from '../models/old-data/goaal-db.ts';
 import { DATABASE_FILE, INDEX_FORMAT, LAYOUT_VERSION, layoutOf, OLD_ENTRIES, readOldData, WORKSPACE_FILE } from '../models/old-data/read-old-data.ts';
 import type { OldData } from '../models/old-data/read-old-data.ts';
+import { goalBytes } from '../models/goal-rules.ts';
 import { attachmentLists, storedImages } from '../models/stored-images.ts';
 import { attachmentBytes, isStoredImage, SHA256_PATTERN, storedImage } from '../shared/attachments.ts';
 import type { FileContents } from '../models/workspace-files.ts';
 import type { StoredFile } from '../models/sqlite/load-workspace.ts';
+import type { Tab } from '../shared/types.ts';
 import { BACKUPS_FOLDER } from './backups.ts';
 
 const IMAGES_FOLDER = 'attachments';
@@ -28,17 +30,22 @@ const MARKER = JSON.stringify({ format: INDEX_FORMAT, version: LAYOUT_VERSION, d
 export interface NewHome {
   // Whether this computer's goals are in the new databases already.
   isMoved(): boolean;
-  // Removes what a move that stopped half-way left.
+  // Removes what a move that stopped half-way left. Changes nothing after a move that worked.
   clear(): Promise<void>;
-  newWorkspaceId(): string;
+  // The ID for the workspace to move to. It is noted first, so that clear() knows it.
+  begin(): Promise<string>;
   contents: FileContents;
   load(workspaceId: string, data: OldData, files: StoredFile[]): void;
   // From here on, the new databases are the goals.
   switchTo(workspaceId: string): void;
+  // Nothing was saved before: starts empty.
+  startEmpty(): Promise<unknown>;
+  // Puts goals from a backup in place of the ones there are.
+  restore(tabs: Tab[]): Promise<void>;
 }
 
 // A goal over this can still be opened, but it only saves changes that make it smaller.
-export interface MoveOptions { maxGoalBytes: number; say(message: string): void }
+export interface MoveOptions { maxGoalBytes: number; say(message: string): void; onStart?(): void }
 
 async function backUp(directory: string): Promise<string> {
   const target = join(directory, BACKUPS_FOLDER, `before-shards-${new Date().toISOString().replace(/[:.]/g, '-')}`);
@@ -88,7 +95,7 @@ async function moveImages(from: string, workspaceId: string, { tabs, deleted, ve
   return [...files.values()];
 }
 
-export async function markMoved(directory: string): Promise<void> {
+async function markMoved(directory: string): Promise<void> {
   await writeAtomic(join(directory, WORKSPACE_FILE), MARKER);
 }
 
@@ -116,41 +123,43 @@ const hasOldFiles = async (directory: string): Promise<boolean> => {
   return OLD_FILES.some(name => names.includes(name));
 };
 
-// Goals from a backup that someone copied over workspace.json, after the move. Null: there are none.
-export type Restored = Pick<OldData, 'tabs'> | null;
-
-export async function moveOldData(directory: string, home: NewHome, { maxGoalBytes, say }: MoveOptions): Promise<Restored> {
+// Also puts back goals from a backup that someone copied over workspace.json, after the move.
+export async function moveOldData(directory: string, home: NewHome, { maxGoalBytes, say, onStart }: MoveOptions): Promise<void> {
   const file = join(directory, WORKSPACE_FILE);
-  if (home.isMoved() && await layoutOf(directory) === 'moved' && !await hasOldFiles(directory)) return null;
+  if (home.isMoved() && await layoutOf(directory) === 'moved' && !await hasOldFiles(directory)) return;
   // Every version of Goaal that writes to this folder takes the same lock.
   const release = await lockFile(file);
   try {
     const layout = await layoutOf(directory);
     if (home.isMoved()) {
-      if (layout === 'single') return await readOldData(directory);
+      if (layout === 'single') await home.restore((await readOldData(directory))!.tabs);
       if (await hasOldFiles(directory)) await setAside(directory, say);
       else await markMoved(directory);
-      return null;
+      return await home.clear();
     }
     if (layout === 'moved') throw new Error(`The goals of this folder are missing: control.db has none. Restore control.db and shard_0.db from the ${BACKUPS_FOLDER} folder first.`);
     await home.clear();
-    if (layout === 'none' && !await hasOldFiles(directory)) return null;
+    if (layout === 'none' && !await hasOldFiles(directory)) {
+      await home.startEmpty();
+      return await markMoved(directory);
+    }
+    onStart?.();
 
     const backup = await backUp(directory);
     let moved = false;
     try {
       const data = await readOldData(backup, directory);
       if (data) {
-        const workspaceId = home.newWorkspaceId();
+        const workspaceId = await home.begin();
         const files = await moveImages(backup, workspaceId, data, home.contents);
         home.load(workspaceId, data, files);
         home.switchTo(workspaceId);
         for (const problem of data.problems) say(`Could not read ${problem}. What is left of it is only in ${backup} now.`);
         for (const { tree } of data.tabs) {
-          const size = Buffer.byteLength(JSON.stringify(tree));
+          const size = goalBytes(tree);
           if (size > maxGoalBytes) say(`The goal "${tree.title.slice(0, 80)}" is ${(size / 1024 / 1024).toFixed(1)} MB. The most is ${maxGoalBytes / 1024 / 1024} MB now. You can open it, but to change it, first make it smaller: move tasks or files to another goal.`);
         }
-      }
+      } else await home.startEmpty();
       moved = true;
     } catch (error) {
       await home.clear().catch(() => {});
@@ -160,6 +169,6 @@ export async function moveOldData(directory: string, home: NewHome, { maxGoalByt
       if (!moved) await rm(backup, { recursive: true, force: true });
     }
     await removeOld(directory);
-    return null;
+    await home.clear();
   } finally { await release(); }
 }

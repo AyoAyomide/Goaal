@@ -4,7 +4,7 @@
 import RefusedError from '../errors/refusedError.ts';
 import { createMover } from './move.ts';
 import { newId } from './sqlite/control-tables.ts';
-import type { ControlTables, Identity, Place } from './sqlite/control-tables.ts';
+import type { Access, ControlTables, Identity, Place } from './sqlite/control-tables.ts';
 import type { Shard, ToolAnswer } from './shard.ts';
 
 // On Cloudflare each database is somewhere else, so every answer may take a moment.
@@ -17,6 +17,8 @@ export interface Databases {
 }
 
 export interface Gateway {
+  // Where someone's goals are. Someone new gets a workspace.
+  find(identity: Identity, workspaceId?: string): Promise<{ access: Access; shardId: string }>;
   // Without a workspace ID: the person's own workspace. The identity must come from access/token.ts.
   answer(identity: Identity, request: Request, workspaceId?: string): Promise<Response>;
   callTool(identity: Identity, name: string, args?: Record<string, unknown>, workspaceId?: string): Promise<ToolAnswer>;
@@ -57,6 +59,7 @@ export function createGateway(databases: Databases): Gateway {
   }
 
   return {
+    find,
     async answer(identity, request, workspaceId) {
       const { access, shardId } = await find(identity, workspaceId);
       return shard(shardId).answer(access, request);

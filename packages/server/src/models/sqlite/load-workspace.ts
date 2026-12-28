@@ -15,8 +15,12 @@ const DATE = /^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/;
 // Dates are numbers in a shard, so the same moment can be written in another way.
 const asText = (value: unknown): string => JSON.stringify(value, (_key, item) => typeof item === 'string' && DATE.test(item) ? Date.parse(item) : item);
 
+// Old files have the same fields in another order.
+const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1).map(([key, item]) => [key, sorted(item)])) : value;
+
 function check(what: string, expected: unknown, found: unknown): void {
-  if (asText(expected) !== asText(found)) throw new Error(`the copy of ${what} is not the same`);
+  if (asText(sorted(expected)) !== asText(sorted(found))) throw new Error(`the copy of ${what} is not the same`);
 }
 
 const count = (node: GoalNode): number => (node.children ?? []).reduce((sum, child) => sum + count(child), 1);

@@ -10,7 +10,6 @@ import { memberProfile } from '../shared/member-profile.ts';
 import type { MemberProfile } from '../shared/member-profile.ts';
 import { mergeWorkspace } from '../shared/merge.ts';
 import { validWorkspace } from '../models/goal-rules.ts';
-import type { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { adoptIds, assignShortIds, cleanWireIds, rememberIds } from '../shared/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
 import { cleanWirePeople, peopleFromWire, peopleToWire } from '../shared/task-people.ts';
@@ -18,7 +17,8 @@ import { checkArrivedRules, cleanWireRules } from '../shared/task-rules.ts';
 import type { GoalNode, Workspace } from '../shared/types.ts';
 import type { EncryptedPayload } from './share-crypto.ts';
 import { createSettings } from './settings.ts';
-import { createChatRepository } from '../models/chat-store.ts';
+import { createImageRecords } from '../models/stored-images.ts';
+import type { OwnGoals } from './own-goals.ts';
 import { fitChats, hasMore, MAX_CHAT_BYTES, mergeWire, needsRebuild, parseWire, toWire, wireDigest } from '../models/chat-shared.ts';
 import type { ChatMember, WireChats } from '../models/chat-shared.ts';
 import { decryptGoal, decryptMember, deriveRoomAuth, encryptGoal, encryptName, generateKey, generateMemberId, makeCode, parseInvite, relayUrl, roomVerifier } from './share-crypto.ts';
@@ -32,8 +32,6 @@ export const DEFAULT_RELAY_URL = 'https://relay.goaal.app';
 // Relays accept 30 MB requests; keep room for the envelope.
 const MAX_RELAY_BYTES = 30 * 1024 * 1024 - 64 * 1024;
 const NO_CHANGE = Symbol('no change');
-
-export type ShareRepository = ReturnType<typeof createWorkspaceRepository>;
 
 // One shared goal in shares.json. `base` is the tree as last agreed with the relay.
 export interface ShareEntry {
@@ -190,9 +188,8 @@ function canonical(value: unknown): string {
 }
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
-export function createShares(repository: ShareRepository, { fetch: request = globalThis.fetch, name: nameSetting, defaultRelay = DEFAULT_RELAY_URL }: ShareOptions = {}) {
+export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'repository' | 'chats'>, { fetch: request = globalThis.fetch, name: nameSetting, defaultRelay = DEFAULT_RELAY_URL }: ShareOptions = {}) {
   const file = join(repository.directory, 'shares.json');
-  const chatStore = createChatRepository(repository.directory);
   const settings = createSettings(repository.directory);
   const myName = async (): Promise<string> => {
     try { return await (nameSetting ?? settings.name)(); } catch { return ''; }
@@ -355,7 +352,7 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
     const workspace: unknown = { tabs: [{ id: 'shared', tree }] };
     if (shared?.format !== 'goaal-shared-goal' || !validWorkspace(workspace)) throw new Error('The shared goal from the relay is not valid.');
     cleanWireIds(workspace.tabs[0].tree);
-    await repository.attachments.externalize(workspace);
+    await createImageRecords(repository.attachments).externalize(workspace);
     return { tree: workspace.tabs[0].tree, chats: parseWire(shared.chats) };
   }
 
@@ -517,7 +514,10 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
         return summary(entry, tab.tree.title);
       });
       // Save the share key first so a failed local write can be retried.
-      await repository.enableSharedIds(tabId);
+      await repository.update(workspace => {
+        const tab = workspace.tabs.find(item => item.id === tabId);
+        if (tab) tab.tree.sharedIds = true;
+      }, { history: false });
       return shared;
     },
 
