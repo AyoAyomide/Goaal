@@ -81,7 +81,7 @@ goaal (one Rust program)
         └── the same source is used by the web app and the Cloudflare relay
 ```
 
-The code goes in `crates/`, with one crate for each part above and one small program crate.
+The code goes in `packages/cli/`, with one crate for each part above and one small program crate.
 
 ### Main decisions
 
@@ -156,7 +156,7 @@ Phases 1 to 3 can overlap. Phases 4 to 9 go in order.
 This is the start of the real program, not a test version. All of it is kept.
 
 **Work**
-- Install Rust, and add `crates/` with formatting, lint and licence checks.
+- Install Rust, and add `packages/cli/` with formatting, lint and licence checks.
 - Build for macOS and Linux (arm64 and x64) and Windows x64 in CI.
 - Link every library in section 5, and build in the web app, so the size is real from day one.
 - Compile the shared rules and run them in QuickJS.

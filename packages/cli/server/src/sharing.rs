@@ -1,5 +1,5 @@
 //! Sharing for the server: what `/api/shares` asks, and keeping shared goals in sync. Sharing itself
-//! (crates/sharing) has a thread of its own.
+//! (packages/cli/sharing) has a thread of its own.
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;

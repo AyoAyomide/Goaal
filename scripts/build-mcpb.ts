@@ -15,7 +15,7 @@ const RELEASE = join(ROOT, 'release');
 const OUT = join(RELEASE, 'goaal.mcpb');
 const isHere = process.argv.includes('--here');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-const all = JSON.parse(readFileSync(join(ROOT, 'crates', 'tools', 'src', 'tools.json'), 'utf8')) as { name: string; description: string }[];
+const all = JSON.parse(readFileSync(join(ROOT, 'packages', 'cli', 'tools', 'src', 'tools.json'), 'utf8')) as { name: string; description: string }[];
 const tools = all.map(({ name, description }) => ({ name, description }));
 
 rmSync(WORK, { recursive: true, force: true });

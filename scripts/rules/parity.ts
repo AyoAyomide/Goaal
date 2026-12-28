@@ -1,4 +1,4 @@
-// The same questions, asked in Node and in QuickJS. crates/rules/tests/parity.rs compares the
+// The same questions, asked in Node and in QuickJS. packages/cli/rules/tests/parity.rs compares the
 // answers, so a difference between the two engines can't change a goal unnoticed.
 // Everything here is made up from a fixed seed. It reads no clock and no files.
 import { agentSessionId, parseAgentId, parseMemberAuthor } from '../../packages/server/src/shared/agent-identity.ts';
@@ -187,7 +187,7 @@ export function parity(): Answer[] {
     ask('createAttachment bad image', () => createAttachment({ ...image, content }));
     ask('attachmentBytes base64', () => [...attachmentBytes({ encoding: 'base64', content })]);
   }
-  // Straight to the browser features that crates/rules supplies, past the checks in the rules.
+  // Straight to the browser features that packages/cli/rules supplies, past the checks in the rules.
   for (const text of ['a=b', 'QQ=A', 'Q===', '====', '=', 'Q', 'QQ', 'QQ=', 'QQ==', 'QR==', 'QUI=', 'QUI', ' Q Q\n=\t= ', 'QQ==QQ==', 'QQ-_', '/+8=', 'é', '\u00a0QQ==', '']) {
     ask('atob', () => { try { return [...atob(text)].map(character => character.charCodeAt(0)); } catch { return 'refused'; } });
   }

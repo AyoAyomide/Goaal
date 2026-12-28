@@ -1,5 +1,5 @@
 // What the Rust program runs in QuickJS: every shared rule, called by name with JSON.
-// scripts/build-rules.ts bundles this file, and crates/rules builds the bundle into the program.
+// scripts/build-rules.ts bundles this file, and packages/cli/rules builds the bundle into the program.
 import * as agentIdentity from '../../packages/server/src/shared/agent-identity.ts';
 import * as attachments from '../../packages/server/src/shared/attachments.ts';
 import * as contentNotice from '../../packages/server/src/shared/content-notice.ts';
@@ -15,14 +15,14 @@ import * as taskState from '../../packages/server/src/shared/task-state.ts';
 import * as templates from '../../packages/server/src/shared/templates.ts';
 import type { GoalNode, Tab, Workspace } from '../../packages/server/src/shared/types.ts';
 
-// The parts of tasks that crates/store does not check itself.
+// The parts of tasks that packages/cli/store does not check itself.
 type Details = Parameters<typeof taskPeople.validPeople>[0] & Parameters<typeof taskState.validReview>[0] & { rules?: unknown; attachments?: unknown };
 const validDetails = (tasks: Details[]): boolean => tasks.every(task =>
   taskPeople.validPeople(task) && taskState.validReview(task) && taskRules.validRules(task) && (task.attachments === undefined || attachments.validAttachments(task.attachments)));
 // Limits that the Rust program checks itself. A test there compares them.
 const limits = () => ({ notes: taskNotes.MAX_NOTES_LENGTH, goalBytes: attachments.MAX_GOAL_BYTES, imageBytes: attachments.MAX_IMAGE_BYTES, textBytes: attachments.MAX_TEXT_BYTES, attachments: attachments.MAX_ATTACHMENTS });
 
-// Dates that people type, such as "5 May 2026" or a time without a zone. crates/base reads plain ISO dates itself.
+// Dates that people type, such as "5 May 2026" or a time without a zone. packages/cli/base reads plain ISO dates itself.
 const parseDate = (text: string): number | null => { const time = Date.parse(text); return Number.isFinite(time) ? time : null; };
 
 // Texts that the Rust program has a copy of. A test there compares them.

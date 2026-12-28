@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Writes crates/tools/src/tools.json from the TypeScript tools: what agents see, and how the Rust program
+// Writes packages/cli/tools/src/tools.json from the TypeScript tools: what agents see, and how the Rust program
 // checks what they send. JSON Schema can't say everything, so "goaal" on a value adds:
 //   trim: true       cut spaces at both ends first
 //   check: "person"  readPerson of the shared rules; "date": any date that JavaScript reads
 //          "name"    cleanName; "agent": parseAgentId finds one; "safe": isSafeId
 //   limits           every upper limit, when zod names more than the schema shows
 //   message          what to say when `pattern` doesn't match
-// crates/store/src/chat-schemas.json says the same about saved chats, and about chats from other members.
-// Also writes made-up input with zod's answers to crates/generated/, for the tests.
+// packages/cli/store/src/chat-schemas.json says the same about saved chats, and about chats from other members.
+// Also writes made-up input with zod's answers to packages/cli/generated/, for the tests.
 //
 //   node scripts/build-tools.ts [--check]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,9 +30,9 @@ const STORED: Record<string, z.ZodType> = {
   // From other members of a shared goal.
   member: memberSchema, wireMessage: wireMessageSchema, wireChat: wireChatSchema,
 };
-const FILE = fileURLToPath(new URL('../crates/tools/src/tools.json', import.meta.url));
-const STORED_FILE = fileURLToPath(new URL('../crates/store/src/chat-schemas.json', import.meta.url));
-const GENERATED = fileURLToPath(new URL('../crates/generated/', import.meta.url));
+const FILE = fileURLToPath(new URL('../packages/cli/tools/src/tools.json', import.meta.url));
+const STORED_FILE = fileURLToPath(new URL('../packages/cli/store/src/chat-schemas.json', import.meta.url));
+const GENERATED = fileURLToPath(new URL('../packages/cli/generated/', import.meta.url));
 
 // zod writes a nullable text as one value with two types, but not when it holds "goaal".
 function joinTypes(value: unknown): unknown {
@@ -87,7 +87,7 @@ const tools = Object.entries(TOOLS).map(([name, tool]) => ({
 const stored = Object.entries(STORED).map(([name, schema]) => ({ name, schema: describe(schema) }));
 const files = [[FILE, `${JSON.stringify(tools, null, 2)}\n`], [STORED_FILE, `${JSON.stringify(Object.fromEntries(stored.map(({ name, schema }) => [name, schema])), null, 2)}\n`]];
 if (process.argv.includes('--check')) {
-  if (files.some(([file, text]) => readFileSync(file, 'utf8') !== text)) { console.error('crates/tools/src/tools.json or crates/store/src/chat-schemas.json is old. Run: npm run build:tools'); process.exit(1); }
+  if (files.some(([file, text]) => readFileSync(file, 'utf8') !== text)) { console.error('packages/cli/tools/src/tools.json or packages/cli/store/src/chat-schemas.json is old. Run: npm run build:tools'); process.exit(1); }
 } else for (const [file, text] of files) writeFileSync(file, text);
 
 // Every field of every tool gets each odd value once, then random mixes.

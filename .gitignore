@@ -51,4 +51,4 @@ release/
 
 # Rust builds, and what scripts/build-rules.ts makes for them
 /target/
-crates/generated/
+packages/cli/generated/

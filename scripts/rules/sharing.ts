@@ -1,5 +1,5 @@
 // What the TypeScript version answers to many share codes, links, relay addresses and names, most of
-// them odd. scripts/build-rules.ts saves it, and crates/sharing/tests/code.rs asks the Rust version the same.
+// them odd. scripts/build-rules.ts saves it, and packages/cli/sharing/tests/code.rs asks the Rust version the same.
 import { decryptMember, encryptName, generateKey, generateMemberId, makeCode, makeLink, parseInvite, relayUrl } from '../../packages/server/src/local/share-crypto.ts';
 
 type Answer = { value: unknown } | { error: string };

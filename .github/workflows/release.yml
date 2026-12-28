@@ -51,7 +51,7 @@ jobs:
           name: prepared
           path: |
             dist/
-            crates/generated/
+            packages/cli/generated/
           if-no-files-found: error
 
   build:

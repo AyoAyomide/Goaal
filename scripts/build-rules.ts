@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prepares what the Rust program builds in, in crates/generated/ (not saved in git):
+// Prepares what the Rust program builds in, in packages/cli/generated/ (not saved in git):
 //   rules.js     the shared rules (packages/server/src/shared) as one file for QuickJS
 //   parity.js    the questions in scripts/rules/parity.ts, for the tests
 //   parity.json  Node's answers to them
@@ -15,7 +15,7 @@ import { parity } from './rules/parity.ts';
 import { sharing } from './rules/sharing.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const out = fileURLToPath(new URL('../crates/generated/', import.meta.url));
+const out = fileURLToPath(new URL('../packages/cli/generated/', import.meta.url));
 mkdirSync(out, { recursive: true });
 
 for (const [name, entry] of [['rules', 'entry'], ['parity', 'parity']]) {

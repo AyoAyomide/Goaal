@@ -15,7 +15,7 @@ const OUTPUT = fileURLToPath(new URL('../packages/app/public/llms-full.txt', imp
 interface Option { flags: string; long?: string; description: string }
 interface Argument { name: string; required: boolean; variadic?: boolean }
 interface Command { name: string; aliases?: string[]; description: string; arguments?: Argument[]; options?: Option[]; commands?: Command[] }
-const program = JSON.parse(readFileSync(new URL('../crates/cli/src/commands.json', import.meta.url), 'utf8')) as Command;
+const program = JSON.parse(readFileSync(new URL('../packages/cli/cli/src/commands.json', import.meta.url), 'utf8')) as Command;
 
 function commandLines(command: Command, prefix: string): string[] {
   const lines: string[] = [];

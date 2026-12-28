@@ -33,7 +33,7 @@ async function* lines(input: AsyncIterable<Buffer>): AsyncGenerator<string> {
 const [rounds = 300, seed = 1, seconds = 20] = process.argv.slice(2).map(Number);
 const RUST = fileURLToPath(new URL(`../target/release/examples/store${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
 
-// The same requests as crates/store/examples/store.rs.
+// The same requests as packages/cli/store/examples/store.rs.
 async function typescript(store: ReturnType<typeof createWorkspaceRepository>, request: Json): Promise<unknown> {
   switch (request.do) {
     case 'read': return store.read();

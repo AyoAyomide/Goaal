@@ -1,5 +1,5 @@
 //! Checks what an agent or a command sends to a tool, and brings it into its saved form: spaces cut,
-//! defaults filled in, fields in the order of the tool. tools.json (in crates/tools) says what each tool
+//! defaults filled in, fields in the order of the tool. tools.json (in packages/cli/tools) says what each tool
 //! takes, and chat-schemas.json what a saved chat holds. Both come from scripts/build-tools.ts. The
 //! errors are word for word those of zod, which the TypeScript version uses.
 use std::fmt;

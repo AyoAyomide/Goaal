@@ -37,7 +37,7 @@ async function* lines(input: AsyncIterable<Buffer>): AsyncGenerator<string> {
   }
 }
 
-// The same requests as crates/tools/examples/chats.rs.
+// The same requests as packages/cli/tools/examples/chats.rs.
 // Only once the goal tools are in the Rust version too.
 const WITH_GOALS = Boolean(process.env.GOAAL_COMPARE_GOALS);
 let clock = 0;

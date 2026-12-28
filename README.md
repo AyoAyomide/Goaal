@@ -140,7 +140,7 @@ npm ci && npm run build:rust    # builds target/release/goaal, with the web app 
 npm run check                   # type check and all tests
 ```
 
-- `crates/`: the `goaal` program: storage, MCP tools, commands, the local server and sharing
+- `packages/cli/`: the `goaal` program: storage, MCP tools, commands, the local server and sharing
 - `packages/app/`: the web app
 - `packages/server/`: the server in TypeScript, the task rules that the program and the web app share, and the [hosted server](packages/server/src/hosted/README.md) (not live yet)
 - `packages/relay/`: the hosted sharing relay
