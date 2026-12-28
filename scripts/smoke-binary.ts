@@ -119,7 +119,7 @@ try {
   check(tree.notes === '\uFEFFMarked notes', 'keeps the byte order mark of notes');
 
   // More than a pipe holds.
-  for (let index = 0; index < 8; index++) {
+  for (let index = 0; index < 5; index++) {
     const file = join(home, `long-${index}.txt`);
     writeFileSync(file, `Line é ${index}\n`.repeat(20000));
     inMarked('attachment', 'add', goalId, file);

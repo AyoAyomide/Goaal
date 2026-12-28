@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Moves the goals of one person or team to another shard, on a Node.js server with sign-in. Stop the server first.
+// Moves the goals of one person or team to another shard, on a Node.js server. Stop the server first.
 //
 //   node packages/server/scripts/move-workspace.ts --data-dir <folder> --workspace <id> --to shard_1
 //

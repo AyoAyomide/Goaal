@@ -80,7 +80,7 @@ function newHome(directory: string, databases: OpenDatabases, say: (message: str
     },
     contents: databases.contents,
     load(workspaceId, data, files) { loadWorkspace(databases.database(target), workspaceId, data, files); },
-    switchTo(workspaceId) { databases.control().add(OWNER, workspaceId, target); },
+    switchTo(workspaceId) { if (!databases.control().add(OWNER, workspaceId, target)) throw new Error('other goals are there already'); },
     startEmpty: () => databases.gateway.find(OWNER),
     restore: tabs => onOwn(databases, async ({ repository }) => {
       await dropMissingImages(repository, tabs, say);
