@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { relativeTime, ago, orList, replyCounts, onCallDetail } from '../../src/chat-posts.ts';
-import type { ChatHistoryThread, ChatOnCall } from '../../../core/src/shared/types.ts';
+import type { ChatHistoryThread, ChatOnCall } from '../../../server/src/shared/types.ts';
 
 const now = Date.parse('2026-06-15T12:00:00Z');
 const before = (seconds: number): string => new Date(now - seconds * 1000).toISOString();

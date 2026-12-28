@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { createChatRepository } from '../../core/src/models/chat-repository.ts';
-import { callChatTool } from '../../core/src/tools/chat-tools.ts';
+import { createChatRepository } from '../../server/src/models/chat-repository.ts';
+import { callChatTool } from '../../server/src/tools/chat-tools.ts';
 import type { Command } from 'commander';
 import { printJson } from './print.ts';
 import { answers, withAnswers } from './work-commands.ts';

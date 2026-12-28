@@ -3,8 +3,8 @@
 // image bytes for backups, downloads, size labels, and SAFE HTML for previews:
 // Safe preview HTML comes from rich-text.ts, which loads only when a preview opens.
 import { apiFetch, apiUrl } from '../local-api.ts';
-import { attachmentFormat, attachmentBytes, createAttachment, imagePath, inlineImage, isStoredImage, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, storedImage, validAttachments, attachmentLoaded, ATTACHMENT_ACCEPT } from '../../../core/src/shared/attachments.ts';
-import type { Attachment, GoalNode, Workspace } from '../../../core/src/shared/types.ts';
+import { attachmentFormat, attachmentBytes, createAttachment, imagePath, inlineImage, isStoredImage, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, storedImage, validAttachments, attachmentLoaded, ATTACHMENT_ACCEPT } from '../../../server/src/shared/attachments.ts';
+import type { Attachment, GoalNode, Workspace } from '../../../server/src/shared/types.ts';
 
 export { ATTACHMENT_ACCEPT, MAX_ATTACHMENTS, attachmentLoaded, validAttachments, isStoredImage, imagePath };
 

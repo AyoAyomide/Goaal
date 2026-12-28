@@ -1,20 +1,20 @@
 // The same questions, asked in Node and in QuickJS. crates/rules/tests/parity.rs compares the
 // answers, so a difference between the two engines can't change a goal unnoticed.
 // Everything here is made up from a fixed seed. It reads no clock and no files.
-import { agentSessionId, parseAgentId, parseMemberAuthor } from '../../packages/core/src/shared/agent-identity.ts';
-import { attachmentBytes, attachmentFormat, cloneAttachments, createAttachment, imageMime, validAttachments, validateTreeAttachments } from '../../packages/core/src/shared/attachments.ts';
-import { returnsStoredContent } from '../../packages/core/src/shared/content-notice.ts';
-import { cleanName, memberProfile } from '../../packages/core/src/shared/member-profile.ts';
-import { mergeWorkspace } from '../../packages/core/src/shared/merge.ts';
-import { searchTasks, searchWords } from '../../packages/core/src/shared/search.ts';
-import { adoptIds, assignShortIds, cleanWireIds, findClash, giveNewCode, hashPart, isShortId, movedIdNotes, needsIds, rememberIds, resolveNodeId, resolveTabId, settleSavedIds } from '../../packages/core/src/shared/short-ids.ts';
-import { changeGoalCode, findBacklinks, linksToInternalIds, linksToShortIds, parseTaskLinks, relinkCopies, resolveTaskLink, rewriteTaskLinks } from '../../packages/core/src/shared/task-links.ts';
-import { checklistStats, combinedProgress, editNotes, noteChecks, setAllChecks, setCheck } from '../../packages/core/src/shared/task-notes.ts';
-import { cleanWirePeople, keptWorkers, parsePerson, peopleFromWire, peopleToWire, personLabel, readPerson, recordWorker, samePerson, validPeople } from '../../packages/core/src/shared/task-people.ts';
-import { addRules, agreeToRule, answerRules, changeRule, checkArrivedRules, cleanRule, cleanWireRules, rulesView, validRules } from '../../packages/core/src/shared/task-rules.ts';
-import { markSubtree, setReviewStep, setTaskState, settleReview, taskStates, workLeft } from '../../packages/core/src/shared/task-state.ts';
-import { TEMPLATES, dropSampleGoal } from '../../packages/core/src/shared/templates.ts';
-import type { GoalNode, Workspace } from '../../packages/core/src/shared/types.ts';
+import { agentSessionId, parseAgentId, parseMemberAuthor } from '../../packages/server/src/shared/agent-identity.ts';
+import { attachmentBytes, attachmentFormat, cloneAttachments, createAttachment, imageMime, validAttachments, validateTreeAttachments } from '../../packages/server/src/shared/attachments.ts';
+import { returnsStoredContent } from '../../packages/server/src/shared/content-notice.ts';
+import { cleanName, memberProfile } from '../../packages/server/src/shared/member-profile.ts';
+import { mergeWorkspace } from '../../packages/server/src/shared/merge.ts';
+import { searchTasks, searchWords } from '../../packages/server/src/shared/search.ts';
+import { adoptIds, assignShortIds, cleanWireIds, findClash, giveNewCode, hashPart, isShortId, movedIdNotes, needsIds, rememberIds, resolveNodeId, resolveTabId, settleSavedIds } from '../../packages/server/src/shared/short-ids.ts';
+import { changeGoalCode, findBacklinks, linksToInternalIds, linksToShortIds, parseTaskLinks, relinkCopies, resolveTaskLink, rewriteTaskLinks } from '../../packages/server/src/shared/task-links.ts';
+import { checklistStats, combinedProgress, editNotes, noteChecks, setAllChecks, setCheck } from '../../packages/server/src/shared/task-notes.ts';
+import { cleanWirePeople, keptWorkers, parsePerson, peopleFromWire, peopleToWire, personLabel, readPerson, recordWorker, samePerson, validPeople } from '../../packages/server/src/shared/task-people.ts';
+import { addRules, agreeToRule, answerRules, changeRule, checkArrivedRules, cleanRule, cleanWireRules, rulesView, validRules } from '../../packages/server/src/shared/task-rules.ts';
+import { markSubtree, setReviewStep, setTaskState, settleReview, taskStates, workLeft } from '../../packages/server/src/shared/task-state.ts';
+import { TEMPLATES, dropSampleGoal } from '../../packages/server/src/shared/templates.ts';
+import type { GoalNode, Workspace } from '../../packages/server/src/shared/types.ts';
 
 const AT = '2026-01-02T03:04:05.678Z';
 // Random parts of new IDs: a whole UUID, or the 12 characters that new rules take from one.

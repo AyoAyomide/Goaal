@@ -1,4 +1,4 @@
-//! The tools for files on a task or goal. The TypeScript form is packages/core/src/tools/attachment-tools.ts.
+//! The tools for files on a task or goal. The TypeScript form is packages/server/src/tools/attachment-tools.ts.
 use goaal_base::{Json, object};
 use goaal_store::{Repository, find_node, find_node_mut, tab, tabs};
 

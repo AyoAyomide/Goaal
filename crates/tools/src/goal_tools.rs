@@ -1,4 +1,4 @@
-//! The tools for goals and tasks. The TypeScript form is packages/core/src/tools/goal-tools.ts.
+//! The tools for goals and tasks. The TypeScript form is packages/server/src/tools/goal-tools.ts.
 //!
 //! The shared rules get one goal at a time, and only the fields they read: all goals at once would take
 //! many times their size in memory.

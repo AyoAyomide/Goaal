@@ -12,7 +12,7 @@
 import { APP_OFFLINE } from './connection-problem.ts';
 import { reactive, watch } from 'vue';
 import { apiFetch } from '../local-api.ts';
-import type { ChatHistory, ChatHistoryThread, ChatOnCall } from '../../../core/src/shared/types.ts';
+import type { ChatHistory, ChatHistoryThread, ChatOnCall } from '../../../server/src/shared/types.ts';
 import { activeTab } from './store.ts';
 
 // /api/events does not serve the hosted site, so the open panel polls, like the goals do.

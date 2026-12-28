@@ -1,10 +1,10 @@
 // The goaal program that the browser tests run on: the source, or the file in GOAAL_TEST_PROGRAM.
-// It serves the web app and saves the goals. See packages/core/tests/program.ts.
+// It serves the web app and saves the goals. See packages/server/tests/program.ts.
 import type { TestContext } from 'node:test';
 import { resolve } from 'node:path';
 import { test } from '@playwright/test';
-import { goaal } from '../../../core/tests/program.ts';
-import type { Goaal } from '../../../core/tests/program.ts';
+import { goaal } from '../../../server/tests/program.ts';
+import type { Goaal } from '../../../server/tests/program.ts';
 import { BASE_URL, TEST_DATA } from './test-data.ts';
 
 // What the helper wants to do after a test, done by `end`.

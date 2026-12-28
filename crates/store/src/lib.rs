@@ -1,5 +1,5 @@
 //! Goals, chats, files and earlier versions on this computer. It is the Rust form of
-//! packages/core/src/models, and uses the same files, locks and database, so both versions of
+//! packages/server/src/models, and uses the same files, locks and database, so both versions of
 //! Goaal can use one folder at the same time.
 //!
 //! Everything here waits for the disk, and for other Goaal processes. Keep it off a thread that

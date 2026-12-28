@@ -5,11 +5,11 @@ import { readdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs
 import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline/promises';
-import { AGENTS, configSnippet, connectAgents, disconnectAgents, goaalCommand, resolveAgents } from '../../core/src/local/agent-connect.ts';
-import type { ConnectResult } from '../../core/src/local/agent-connect.ts';
-import { BINARY_ROOT } from '../../core/src/local/paths.ts';
-import { stopPreview } from '../../core/src/local/preview.ts';
-import { createWorkspaceRepository } from '../../core/src/models/workspace-repository.ts';
+import { AGENTS, configSnippet, connectAgents, disconnectAgents, goaalCommand, resolveAgents } from '../../server/src/local/agent-connect.ts';
+import type { ConnectResult } from '../../server/src/local/agent-connect.ts';
+import { BINARY_ROOT } from '../../server/src/local/paths.ts';
+import { stopPreview } from '../../server/src/local/preview.ts';
+import { createWorkspaceRepository } from '../../server/src/models/workspace-repository.ts';
 import { print } from './print.ts';
 
 // Must match MARKER in public/install.sh: the installer adds this line, then a PATH line.

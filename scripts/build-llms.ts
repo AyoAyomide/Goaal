@@ -6,10 +6,10 @@ import { Command } from 'commander';
 import type { Option } from 'commander';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { GOAL_TOOLS } from '../packages/core/src/tools/goal-tools.ts';
-import { WORK_TOOLS } from '../packages/core/src/tools/work-tools.ts';
-import { CHAT_TOOLS } from '../packages/core/src/tools/chat-tools.ts';
-import { ATTACHMENT_TOOLS } from '../packages/core/src/tools/attachment-tools.ts';
+import { GOAL_TOOLS } from '../packages/server/src/tools/goal-tools.ts';
+import { WORK_TOOLS } from '../packages/server/src/tools/work-tools.ts';
+import { CHAT_TOOLS } from '../packages/server/src/tools/chat-tools.ts';
+import { ATTACHMENT_TOOLS } from '../packages/server/src/tools/attachment-tools.ts';
 
 const OUTPUT = fileURLToPath(new URL('../packages/app/public/llms-full.txt', import.meta.url));
 

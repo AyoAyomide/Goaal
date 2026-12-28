@@ -1,8 +1,8 @@
 import { apiFetch } from './local-api.ts';
 import { isTimeout } from './app/connection-problem.ts';
-import { mergeWorkspace } from '../../core/src/shared/merge.ts';
-import { settleSavedIds } from '../../core/src/shared/short-ids.ts';
-import type { GoalPreview, Workspace } from '../../core/src/shared/types.ts';
+import { mergeWorkspace } from '../../server/src/shared/merge.ts';
+import { settleSavedIds } from '../../server/src/shared/short-ids.ts';
+import type { GoalPreview, Workspace } from '../../server/src/shared/types.ts';
 
 export const SYNC_KEY = 'goal_organogram_file_sync_v1';
 const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

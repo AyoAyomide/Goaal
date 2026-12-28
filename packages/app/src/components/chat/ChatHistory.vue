@@ -20,7 +20,7 @@ import { ArrowLeft, BellRing, TriangleAlert, X } from '@lucide/vue';
 import { chat, closeChat, openThread, searchPosts, showOlder } from '../../app/chat.ts';
 import { activeTab } from '../../app/store.ts';
 import { addMentions, agentNames, author, memberName, newestFirst, onCallDetail, orList, replyCounts, replyThread, skillsOf } from '../../chat-posts.ts';
-import type { ChatHistoryMessage, ChatHistoryThread } from '../../../../core/src/shared/types.ts';
+import type { ChatHistoryMessage, ChatHistoryThread } from '../../../../server/src/shared/types.ts';
 import ChatPost from './ChatPost.vue';
 import '../../styles/attachments.css';
 

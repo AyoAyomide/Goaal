@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { createChatRepository } from '../../core/src/models/chat-repository.ts';
-import { callWorkTool } from '../../core/src/tools/work-tools.ts';
-import type { WorkToolName } from '../../core/src/tools/work-tools.ts';
+import { createChatRepository } from '../../server/src/models/chat-repository.ts';
+import { callWorkTool } from '../../server/src/tools/work-tools.ts';
+import type { WorkToolName } from '../../server/src/tools/work-tools.ts';
 import type { Command } from 'commander';
 import { printJson } from './print.ts';
 

@@ -13,13 +13,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { ATTACHMENT_TOOLS } from '../packages/core/src/tools/attachment-tools.ts';
-import { CHAT_TOOLS } from '../packages/core/src/tools/chat-tools.ts';
-import { GOAL_TOOLS } from '../packages/core/src/tools/goal-tools.ts';
-import { WORK_TOOLS } from '../packages/core/src/tools/work-tools.ts';
-import { messageLineSchema, messageSchema, oldDatabaseSchema, statusFileSchema, taskStatusSchema } from '../packages/core/src/models/chat-schema.ts';
-import { memberSchema, sharedFileSchema, wireChatSchema, wireMessageSchema } from '../packages/core/src/models/chat-shared.ts';
-import { teamFileSchema } from '../packages/core/src/models/chat-team.ts';
+import { ATTACHMENT_TOOLS } from '../packages/server/src/tools/attachment-tools.ts';
+import { CHAT_TOOLS } from '../packages/server/src/tools/chat-tools.ts';
+import { GOAL_TOOLS } from '../packages/server/src/tools/goal-tools.ts';
+import { WORK_TOOLS } from '../packages/server/src/tools/work-tools.ts';
+import { messageLineSchema, messageSchema, oldDatabaseSchema, statusFileSchema, taskStatusSchema } from '../packages/server/src/models/chat-schema.ts';
+import { memberSchema, sharedFileSchema, wireChatSchema, wireMessageSchema } from '../packages/server/src/models/chat-shared.ts';
+import { teamFileSchema } from '../packages/server/src/models/chat-team.ts';
 
 type Json = Record<string, any>;
 const TOOLS = { ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS };

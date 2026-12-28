@@ -140,16 +140,16 @@
  * ============================================================================
  */
 import { computed, reactive, toRaw } from 'vue';
-import { changeGoalCode, relinkCopies } from '../../../core/src/shared/task-links.ts';
-import { assignShortIds, keepLastNumber, lastNumberOf } from '../../../core/src/shared/short-ids.ts';
-import { MAX_NOTES_LENGTH, setCheck } from '../../../core/src/shared/task-notes.ts';
-import { recordWorker } from '../../../core/src/shared/task-people.ts';
+import { changeGoalCode, relinkCopies } from '../../../server/src/shared/task-links.ts';
+import { assignShortIds, keepLastNumber, lastNumberOf } from '../../../server/src/shared/short-ids.ts';
+import { MAX_NOTES_LENGTH, setCheck } from '../../../server/src/shared/task-notes.ts';
+import { recordWorker } from '../../../server/src/shared/task-people.ts';
 import { apiFetch } from '../local-api.ts';
-import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../core/src/shared/task-state.ts';
-import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../core/src/shared/attachments.ts';
+import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
+import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../server/src/shared/attachments.ts';
 import { sharedWorkspace } from '../workspace-sync.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
-import type { Attachment, GoalPreview, Workspace } from '../../../core/src/shared/types.ts';
+import type { Attachment, GoalPreview, Workspace } from '../../../server/src/shared/types.ts';
 import {
     TEMPLATE_TREES, NODE_HEIGHT, NODE_WIDTH, TOP_OFFSET, MIN_SCALE, MAX_SCALE, ZOOM_STEP,
     cloneWithFreshIds, computeProgress, countDescendants, createTabObject, describeNode, findNodeAndParent,

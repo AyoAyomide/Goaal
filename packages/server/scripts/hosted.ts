@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Runs the hosted Goaal core on this computer, without a Cloudflare account:
+// Runs the hosted Goaal server on this computer, without a Cloudflare account:
 //
-//   npm run hosted -w @goaal/core -- [--host 127.0.0.1] [--port 8790] [--data ./data/hosted]
-//   npm run hosted -w @goaal/core -- --token sam       prints a sign-in for the test user "sam"
+//   npm run hosted -w @goaal/server -- [--host 127.0.0.1] [--port 8790] [--data ./data/hosted]
+//   npm run hosted -w @goaal/server -- --token sam       prints a sign-in for the test user "sam"
 //
 // It is the same code as on Cloudflare, in Cloudflare's own runtime (workerd, through wrangler). The
 // server has no way around the sign-in: this script makes its own signing key, kept in the data
@@ -66,5 +66,5 @@ child.on('exit', code => process.exit(code ?? 0));
 
 const url = `http://${values.host === '0.0.0.0' ? '127.0.0.1' : values.host}:${values.port}`;
 while (!await fetch(`${url}/api/info`).then(answer => answer.ok, () => false)) await new Promise(done => setTimeout(done, 200));
-console.log(`The hosted Goaal core runs at ${url}. Its data is in ${data}.`);
+console.log(`The hosted Goaal server runs at ${url}. Its data is in ${data}.`);
 if (isLocalSignIn) console.log('It accepts test users only. For a sign-in, add: -- --token <name>');

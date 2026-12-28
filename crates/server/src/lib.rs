@@ -1,6 +1,6 @@
 //! The background app: a web server for this computer only. It serves the web app, the local API and
 //! live events, and is started and stopped by `goaal start` and `goaal stop`. It is the Rust form of
-//! packages/core/src/local and packages/core/src/routes.
+//! packages/server/src/local and packages/server/src/routes.
 //!
 //! One thread does all the network work. Another owns the goals (storage.rs), and a third watches for
 //! changes (events.rs), so a save that has to wait never holds up another page.

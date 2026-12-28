@@ -13,10 +13,10 @@
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
-import { mapChecks } from '../../../core/src/shared/task-notes.ts';
+import { mapChecks } from '../../../server/src/shared/task-notes.ts';
 import { escapeHtml } from './attachments-view.ts';
-import { taskLinkTarget } from '../../../core/src/shared/task-links.ts';
-import type { LinkedTask } from '../../../core/src/shared/task-links.ts';
+import { taskLinkTarget } from '../../../server/src/shared/task-links.ts';
+import type { LinkedTask } from '../../../server/src/shared/task-links.ts';
 
 const markdown = new Marked({
   gfm: true,

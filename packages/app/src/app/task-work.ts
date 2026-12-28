@@ -4,7 +4,7 @@
 //   ruleAnswer(taskId, ruleId)  how the agent that finished it answered a rule
 //   startTaskWork()       keeps it up to date while the page is visible
 import { reactive, watch } from 'vue';
-import type { RuleAnswer, TaskWorkState } from '../../../core/src/shared/types.ts';
+import type { RuleAnswer, TaskWorkState } from '../../../server/src/shared/types.ts';
 import { apiFetch } from '../local-api.ts';
 import { activeTab } from './store.ts';
 

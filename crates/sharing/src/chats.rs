@@ -1,5 +1,5 @@
 //! What sharing needs from the task chats of a goal. The rules for them are in
-//! packages/core/src/models/chat-shared.ts, whose function names this trait keeps. `wire` is the
+//! packages/server/src/models/chat-shared.ts, whose function names this trait keeps. `wire` is the
 //! `chats` field inside the encrypted goal: `{"shared", "members", "list"}`.
 use std::cell::OnceCell;
 use std::collections::HashSet;

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import type { GoalNode, Workspace } from '../../../core/src/shared/types.ts';
+import type { GoalNode, Workspace } from '../../../server/src/shared/types.ts';
 
 async function openTask(page: Page, title: string) {
   await page.goto('/');

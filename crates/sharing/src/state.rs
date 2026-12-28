@@ -15,7 +15,7 @@ const KEPT_NOTICES: usize = 20;
 const KEPT_MEMBERSHIPS: usize = 200;
 
 /// One shared goal. `base` is the tree as last agreed with the relay. The other fields are
-/// described at `ShareEntry` in packages/core/src/local/share-sync.ts. No `Debug`: it holds the key.
+/// described at `ShareEntry` in packages/server/src/local/share-sync.ts. No `Debug`: it holds the key.
 #[derive(Clone)]
 pub(crate) struct Entry(pub Object);
 

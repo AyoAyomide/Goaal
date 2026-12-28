@@ -1,4 +1,4 @@
-//! Finds tasks by their short ID, as packages/core/src/shared/short-ids.ts does. Nearly every call
+//! Finds tasks by their short ID, as packages/server/src/shared/short-ids.ts does. Nearly every call
 //! looks through all goals for one, and handing 20,000 tasks to the shared rules each time is slow and
 //! takes much memory. A test compares this copy with the original.
 use std::collections::HashSet;

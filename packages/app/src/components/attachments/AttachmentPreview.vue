@@ -12,7 +12,7 @@ import { ChevronLeft, ChevronRight, Copy, Download, X } from '@lucide/vue';
 import { attachmentImageUrl, attachmentPreview, downloadAttachment, IMAGE_DECODE_ERROR } from '../../app/attachments-view.ts';
 import type { AttachmentPreview } from '../../app/attachments-view.ts';
 import { copyText, showToast } from '../../app/store.ts';
-import type { Attachment } from '../../../../core/src/shared/types.ts';
+import type { Attachment } from '../../../../server/src/shared/types.ts';
 
 const props = defineProps<{ file: Attachment | null; files: Attachment[] }>();
 const emit = defineEmits<{ close: []; show: [file: Attachment] }>();

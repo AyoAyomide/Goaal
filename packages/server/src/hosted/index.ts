@@ -1,4 +1,4 @@
-// The hosted Goaal core on Cloudflare Workers, for people who install nothing. This Worker checks
+// The hosted Goaal server on Cloudflare Workers, for people who install nothing. This Worker checks
 // each request and who it is from, then passes it to that user's own Durable Object.
 // Logs hold only the route, status and duration: no user IDs, tokens, addresses or goal text.
 import { API_VERSION } from '../constants/index.ts';

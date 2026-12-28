@@ -1,5 +1,5 @@
 // The task search box (Cmd/Ctrl+K, or the header's search button). The matching itself lives in
-// packages/core/src/shared/search.ts, shared with the CLI and MCP server; picking a result calls revealNode().
+// packages/server/src/shared/search.ts, shared with the CLI and MCP server; picking a result calls revealNode().
 import { reactive } from 'vue';
 import { connection } from './local-connect.ts';
 import { state } from './store.ts';

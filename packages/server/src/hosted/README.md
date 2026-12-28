@@ -1,6 +1,6 @@
 ## About
 
-The hosted Goaal core, for people who install nothing. It runs on Cloudflare Workers and keeps the goals of
+The hosted Goaal server, for people who install nothing. It runs on Cloudflare Workers and keeps the goals of
 each signed-in user. It follows the same goal rules as Goaal on a computer (`../models/goal-rules.ts`) and
 answers the same `/api` addresses.
 
@@ -54,18 +54,18 @@ A goal can be 1.5 MB, because Cloudflare stores at most 2 MB in one value. A use
 From the Goaal folder, after `npm ci`. It needs no Cloudflare login:
 
 ```sh
-npm run hosted -w @goaal/core                          # http://127.0.0.1:8790
-npm run --silent hosted -w @goaal/core -- --token sam   # a sign-in for the test user "sam", for one day
+npm run hosted -w @goaal/server                          # http://127.0.0.1:8790
+npm run --silent hosted -w @goaal/server -- --token sam   # a sign-in for the test user "sam", for one day
 ```
 
 ## Tests
 
 ```sh
-npm run hosted:typecheck -w @goaal/core
-npm run hosted:test -w @goaal/core
+npm run hosted:typecheck -w @goaal/server
+npm run hosted:test -w @goaal/server
 ```
 
-`tests/goal-tools-scenario.ts` calls every goal tool. Goaal on a computer and the hosted core must both give the
+`tests/goal-tools-scenario.ts` calls every goal tool. Goaal on a computer and the hosted server must both give the
 answers in `tests/goal-tools-scenario.json`.
 
 ## Deleted goals

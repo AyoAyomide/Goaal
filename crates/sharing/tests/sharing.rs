@@ -1,5 +1,5 @@
 //! Sharing between computers through a relay on this one. Also
-//! packages/core/tests/source/sharing.test.ts in Rust. Nothing goes over the internet.
+//! packages/server/tests/source/sharing.test.ts in Rust. Nothing goes over the internet.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

@@ -1,7 +1,7 @@
-// The hosted Goaal core on Cloudflare Workers. See src/hosted/README.md for local runs and settings.
+// The hosted Goaal server on Cloudflare Workers. See src/hosted/README.md for local runs and settings.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "goaal-core",
+  "name": "goaal-server",
   "main": "src/hosted/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],

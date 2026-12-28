@@ -51,7 +51,7 @@ if (!existsSync(join(ROOT, 'dist', 'index.html'))) throw new Error('dist/ is mis
 const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
 // Everything the binary needs from the package folder at run time.
-const assets = [...filesIn(join(ROOT, 'dist')), join(ROOT, 'packages', 'core', 'protocol', 'chat-protocol.json')]
+const assets = [...filesIn(join(ROOT, 'dist')), join(ROOT, 'packages', 'server', 'protocol', 'chat-protocol.json')]
   .map(path => relative(ROOT, path).split(sep).join('/'))
   .sort();
 const hash = createHash('sha256').update(version);
@@ -74,7 +74,7 @@ ${table}
 ];
 const BUILD_ID = ${JSON.stringify(buildId)};
 const PACKAGE_JSON = ${JSON.stringify(JSON.stringify({ name: 'goaal', version, type: 'module' }))};
-// Same marker as WORKER_FLAG in packages/core/src/local/preview.ts.
+// Same marker as WORKER_FLAG in packages/server/src/local/preview.ts.
 const WORKER_FLAG = '__goaal-preview-worker';
 
 function cacheFolder(): string {
@@ -107,8 +107,8 @@ function unpack(): string {
 }
 
 process.env.GOAAL_BINARY_ROOT = unpack();
-// Load the app only after GOAAL_BINARY_ROOT is set: packages/core/src/local/paths.ts reads it on load.
-if (process.argv.includes(WORKER_FLAG)) await import('../packages/core/src/local/preview-worker.ts');
+// Load the app only after GOAAL_BINARY_ROOT is set: packages/server/src/local/paths.ts reads it on load.
+if (process.argv.includes(WORKER_FLAG)) await import('../packages/server/src/local/preview-worker.ts');
 else await import('../packages/cli/bin/goaal.ts');
 `);
 

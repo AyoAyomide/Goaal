@@ -1,25 +1,25 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
 import { readFile } from 'node:fs/promises';
-import { createWorkspaceRepository } from '../../core/src/models/workspace-repository.ts';
-import { personLabel } from '../../core/src/shared/task-people.ts';
-import { RULE_USER } from '../../core/src/shared/task-rules.ts';
-import { callGoalTool } from '../../core/src/tools/goal-tools.ts';
-import { createChatRepository } from '../../core/src/models/chat-repository.ts';
-import { callGoalToolWithChats } from '../../core/src/tools/chat-tools.ts';
-import { startPreview, stopPreview, previewStatus, openPreview, parsePort } from '../../core/src/local/preview.ts';
-import { listenEvents } from '../../core/src/local/listen-events.ts';
+import { createWorkspaceRepository } from '../../server/src/models/workspace-repository.ts';
+import { personLabel } from '../../server/src/shared/task-people.ts';
+import { RULE_USER } from '../../server/src/shared/task-rules.ts';
+import { callGoalTool } from '../../server/src/tools/goal-tools.ts';
+import { createChatRepository } from '../../server/src/models/chat-repository.ts';
+import { callGoalToolWithChats } from '../../server/src/tools/chat-tools.ts';
+import { startPreview, stopPreview, previewStatus, openPreview, parsePort } from '../../server/src/local/preview.ts';
+import { listenEvents } from '../../server/src/local/listen-events.ts';
 import { registerChatCommands } from './chat-commands.ts';
 import { registerWorkCommands } from './work-commands.ts';
 import { registerAttachmentCommands } from './attachment-commands.ts';
 import { registerShareCommands } from './share-commands.ts';
 import { registerInstallCommands } from './install-commands.ts';
 import { registerHelp, unknownCommand } from './help.ts';
-import { VERSION } from '../../core/src/local/version.ts';
-import { isShortId, movedIdNotes } from '../../core/src/shared/short-ids.ts';
-import { createPairing } from '../../core/src/local/pairing.ts';
-import { createSettings } from '../../core/src/local/settings.ts';
-import type { GoalSummary } from '../../core/src/tools/goal-tools.ts';
+import { VERSION } from '../../server/src/local/version.ts';
+import { isShortId, movedIdNotes } from '../../server/src/shared/short-ids.ts';
+import { createPairing } from '../../server/src/local/pairing.ts';
+import { createSettings } from '../../server/src/local/settings.ts';
+import type { GoalSummary } from '../../server/src/tools/goal-tools.ts';
 import { markMemberId, wholeNumber, userFile } from './parse.ts';
 import { print, printJson, write } from './print.ts';
 

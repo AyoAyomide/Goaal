@@ -19,8 +19,8 @@
 //   copyInvite(text, message) -> bool  copies; false means the UI should select the link input.
 // Helpers: ago(iso), relayHost(url), memberLabel(member), shortMemberId(id),
 //   SHARE_TEXT (static copy used by the dialog).
-import { memberProfile } from '../../../core/src/shared/member-profile.ts';
-import type { MemberProfile } from '../../../core/src/shared/member-profile.ts';
+import { memberProfile } from '../../../server/src/shared/member-profile.ts';
+import type { MemberProfile } from '../../../server/src/shared/member-profile.ts';
 import { apiFetch } from '../local-api.ts';
 import { computed, reactive } from 'vue';
 import { APP_OFFLINE, isConnectionProblem, isTimeout, TOO_SLOW } from './connection-problem.ts';

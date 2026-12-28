@@ -1,4 +1,4 @@
-//! Marks what agents read as data, as packages/core/src/shared/content-notice.ts does. Every answer is
+//! Marks what agents read as data, as packages/server/src/shared/content-notice.ts does. Every answer is
 //! checked, and an answer can be all goals, so this is a copy. A test compares it with the original.
 use goaal_base::Json;
 

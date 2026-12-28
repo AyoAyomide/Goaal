@@ -29,7 +29,7 @@ people talk about the task.
 The rest of this page is about chats.
 
 Agents read the full rules with the MCP tool `goaal_chat_get_protocol` or `goaal chat protocol`.
-The format is in [packages/core/protocol/](../packages/core/protocol/).
+The format is in [packages/server/protocol/](../packages/server/protocol/).
 
 ## Talking and owning are separate
 

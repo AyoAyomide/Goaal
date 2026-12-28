@@ -1,11 +1,11 @@
 import type { Command } from 'commander';
 import { unmarkMemberId } from './parse.ts';
 import { printJson } from './print.ts';
-import { createWorkspaceRepository } from '../../core/src/models/workspace-repository.ts';
-import { createShares } from '../../core/src/local/share-sync.ts';
-import { startPreview } from '../../core/src/local/preview.ts';
-import { memberProfile } from '../../core/src/shared/member-profile.ts';
-import { resolveTabId } from '../../core/src/shared/short-ids.ts';
+import { createWorkspaceRepository } from '../../server/src/models/workspace-repository.ts';
+import { createShares } from '../../server/src/local/share-sync.ts';
+import { startPreview } from '../../server/src/local/preview.ts';
+import { memberProfile } from '../../server/src/shared/member-profile.ts';
+import { resolveTabId } from '../../server/src/shared/short-ids.ts';
 
 export function registerShareCommands(program: Command) {
   const globalOptions = () => program.opts<{ dataDir?: string; port?: number }>();

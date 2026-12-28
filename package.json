@@ -36,7 +36,7 @@
   "type": "module",
   "workspaces": [
     "packages/app",
-    "packages/core",
+    "packages/server",
     "packages/cli"
   ],
   "engines": {
@@ -63,7 +63,7 @@
     "build:mcpb": "node scripts/build-mcpb.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p packages/app/tsconfig.json",
     "test": "playwright test -c packages/app/playwright.config.ts",
-    "test:server": "node scripts/with-relay.ts node --test 'packages/{core,app}/tests/{,unit/,source/}*.test.ts'",
+    "test:server": "node scripts/with-relay.ts node --test 'packages/{server,app}/tests/{,unit/,source/}*.test.ts'",
     "test:rust": "node scripts/with-relay.ts cargo test --workspace --locked",
     "check": "npm run typecheck && npm run build && npm run test:server && npm test"
   },

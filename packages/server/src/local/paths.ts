@@ -3,8 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The folder of the whole goaal package: the nearest one above this file with a package.json,
-// other than those of the parts in packages/. Source runs from packages/core/src/local/, the npm
-// package from build/core/src/local/, the .mcpb bundle from server/.
+// other than those of the parts in packages/. Source runs from packages/server/src/local/, the npm
+// package from build/server/src/local/, the .mcpb bundle from server/.
 // The single-file binary unpacks its web app and data files to a cache folder and
 // names it in GOAAL_BINARY_ROOT before loading this module (scripts/build-binary.ts).
 function packageRoot(): string {

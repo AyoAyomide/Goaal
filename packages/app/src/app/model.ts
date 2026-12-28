@@ -3,16 +3,16 @@
 // API (agent.ts) and Vue components all build on these. Moved unchanged from the legacy
 // src/main.ts, except that the layout no longer writes `_subtreeWidth` onto nodes (it keeps
 // the widths in a local map so it can run inside a Vue `computed`).
-import { MAX_NOTES_LENGTH } from '../../../core/src/shared/task-notes.ts';
-import type { NoteCheck } from '../../../core/src/shared/task-notes.ts';
-import { keptWorkers, parsePerson, personLabel, validPeople } from '../../../core/src/shared/task-people.ts';
-import { importedRules, ruleApplies, validRules } from '../../../core/src/shared/task-rules.ts';
-import { STATE_LABELS, measure, settleMark, usesReview, validReview } from '../../../core/src/shared/task-state.ts';
-import type { TaskState } from '../../../core/src/shared/task-state.ts';
-import { cloneAttachments } from '../../../core/src/shared/attachments.ts';
-import { isSafeId } from '../../../core/src/shared/short-ids.ts';
-import { TEMPLATES } from '../../../core/src/shared/templates.ts';
-import type { Attachment, GoalNode, Tab, Viewport, Workspace } from '../../../core/src/shared/types.ts';
+import { MAX_NOTES_LENGTH } from '../../../server/src/shared/task-notes.ts';
+import type { NoteCheck } from '../../../server/src/shared/task-notes.ts';
+import { keptWorkers, parsePerson, personLabel, validPeople } from '../../../server/src/shared/task-people.ts';
+import { importedRules, ruleApplies, validRules } from '../../../server/src/shared/task-rules.ts';
+import { STATE_LABELS, measure, settleMark, usesReview, validReview } from '../../../server/src/shared/task-state.ts';
+import type { TaskState } from '../../../server/src/shared/task-state.ts';
+import { cloneAttachments } from '../../../server/src/shared/attachments.ts';
+import { isSafeId } from '../../../server/src/shared/short-ids.ts';
+import { TEMPLATES } from '../../../server/src/shared/templates.ts';
+import type { Attachment, GoalNode, Tab, Viewport, Workspace } from '../../../server/src/shared/types.ts';
 
 export type { NoteCheck };
 

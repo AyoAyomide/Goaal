@@ -1,5 +1,5 @@
 //! Who wrote a message or worked on a task, as text. These are copies of small rules in
-//! packages/core/src/shared (agent-identity.ts, member-profile.ts), because they run for every message.
+//! packages/server/src/shared (agent-identity.ts, member-profile.ts), because they run for every message.
 //! A test compares them with the shared ones.
 use goaal_base::Text;
 

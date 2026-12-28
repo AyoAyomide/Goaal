@@ -6,11 +6,11 @@
 // beyond the view state read once at start-up.
 import { createWorkspaceSync, readSyncCache, sharedWorkspace, SYNC_KEY } from '../workspace-sync.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
-import { assignShortIds } from '../../../core/src/shared/short-ids.ts';
-import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../../../core/src/shared/templates.ts';
+import { assignShortIds } from '../../../server/src/shared/short-ids.ts';
+import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../../../server/src/shared/templates.ts';
 import { cloneWithFreshIds, createTabObject, normalizeDeadline } from './model.ts';
 import type { AppNode, AppViewport, AppWorkspace } from './model.ts';
-import type { Workspace } from '../../../core/src/shared/types.ts';
+import type { Workspace } from '../../../server/src/shared/types.ts';
 
 // Older builds cached the whole workspace here; it is read once, then removed.
 export const WORKSPACE_STORAGE_KEY = 'goal_organogram_workspace_v2';

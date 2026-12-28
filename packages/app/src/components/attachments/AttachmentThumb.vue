@@ -3,7 +3,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { FileCode, FileText, Image } from '@lucide/vue';
 import { attachmentImageUrl, attachmentLoaded } from '../../app/attachments-view.ts';
-import type { Attachment } from '../../../../core/src/shared/types.ts';
+import type { Attachment } from '../../../../server/src/shared/types.ts';
 
 const props = defineProps<{ file: Attachment }>();
 

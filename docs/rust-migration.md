@@ -52,7 +52,7 @@ Measured on an Apple silicon Mac on 27 December 2026, with `npm run measure` and
 
 - `packages/app`: the web app
 - `packages/relay`: the Cloudflare relay
-- `packages/core/src/shared`: the rules for merging, IDs, links, people, reviews and search
+- `packages/server/src/shared`: the rules for merging, IDs, links, people, reviews and search
 
 **Not part of this work:** new features, a new database format, a new share protocol, or changes to how the web app looks.
 
@@ -74,7 +74,7 @@ goaal (one Rust program)
 ├── server       web app files, local API, live events, pairing
 ├── sharing      encryption, sync, WebSockets, own relay
 ├── store        SQLite, locks, backups, old data
-└── rules        QuickJS running packages/core/src/shared
+└── rules        QuickJS running packages/server/src/shared
         ▲
         └── the same source is used by the web app and the Cloudflare relay
 ```
@@ -220,11 +220,11 @@ Today, 33 of the 35 core test files import the TypeScript code. The browser test
 
 **How to use it**
 - `npm run test:server` and `npm test` run the source. `GOAAL_TEST_PROGRAM=release/goaal-darwin-arm64` in front runs them on that file instead.
-- `packages/core/tests/program.ts` starts `goaal` with its own home folder and data. It uses the CLI, the MCP server and the local API, and looks into the saved database. To let time pass, it makes the saved times older.
+- `packages/server/tests/program.ts` starts `goaal` with its own home folder and data. It uses the CLI, the MCP server and the local API, and looks into the saved database. To let time pass, it makes the saved times older.
 - `packages/app/tests/e2e/program.ts` does the same for the browser tests. The pages that only goaal.app has (`seo.spec.ts`) still run on Vite, because the program does not serve them.
 
 **What still runs only on the source**
-- `packages/core/tests/source/`: parts that can't be reached from outside. These are the table code, API route list, share code parts, chat trimming, pairing code expiry, connect details, preview failures, the default relay, and a save made from an older read. The phase that ports each part must add a Rust unit test for it.
+- `packages/server/tests/source/`: parts that can't be reached from outside. These are the table code, API route list, share code parts, chat trimming, pairing code expiry, connect details, preview failures, the default relay, and a save made from an older read. The phase that ports each part must add a Rust unit test for it.
 - Tests of the shared rules (`merge`, `task-notes`, `follow-up-rule`). The rules stay in TypeScript, and `scripts/rules/parity.ts` compares both engines.
 
 **Found in phase 3** (Apple silicon Mac, 27 December 2026)
@@ -342,7 +342,7 @@ Start this one month after 2.0.0, if no serious bug is open.
 
 **Exit checks**
 - A new checkout builds and passes all tests without Bun.
-- Only the shared rules are left in `packages/core`.
+- Only the shared rules are left in `packages/server`.
 
 ## 8. Risks
 

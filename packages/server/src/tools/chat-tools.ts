@@ -281,7 +281,7 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
   const tool = CHAT_TOOLS[name];
   const args: ChatArgs = tool.schema.parse(input);
   if (name === 'goaal_chat_get_protocol') {
-    const protocol: unknown = JSON.parse(await readFile(fromRoot('packages', 'core', 'protocol', 'chat-protocol.json'), 'utf8'));
+    const protocol: unknown = JSON.parse(await readFile(fromRoot('packages', 'server', 'protocol', 'chat-protocol.json'), 'utf8'));
     if (!isRecord(protocol)) throw new Error('Invalid chat protocol file.');
     return protocol;
   }

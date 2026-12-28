@@ -1,6 +1,6 @@
 //! Shares single goals with people on other computers through a relay. Each computer keeps its own
 //! copy; changes are encrypted, sent to the relay, and merged by task ID with the same rules that
-//! the web app uses. The Rust form of packages/core/src/local/share-sync.ts.
+//! the web app uses. The Rust form of packages/server/src/local/share-sync.ts.
 //!
 //! Storage blocks, and a `Repository` stays on its thread. Use [`crate::Sharing`] from elsewhere.
 use std::cell::{OnceCell, RefCell};

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prepares what the Rust program builds in, in crates/generated/ (not saved in git):
-//   rules.js     the shared rules (packages/core/src/shared) as one file for QuickJS
+//   rules.js     the shared rules (packages/server/src/shared) as one file for QuickJS
 //   parity.js    the questions in scripts/rules/parity.ts, for the tests
 //   parity.json  Node's answers to them
 //   crypto.json  goals and names encrypted by the TypeScript version, for the tests
@@ -10,7 +10,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
-import { deriveRoomAuth, encryptGoal, generateKey, roomVerifier } from '../packages/core/src/local/share-crypto.ts';
+import { deriveRoomAuth, encryptGoal, generateKey, roomVerifier } from '../packages/server/src/local/share-crypto.ts';
 import { parity } from './rules/parity.ts';
 import { sharing } from './rules/sharing.ts';
 

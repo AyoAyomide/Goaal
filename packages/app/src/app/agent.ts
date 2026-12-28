@@ -2,18 +2,18 @@
 // (`goaal ...` commands), and `window.GoalOrganogramAgent` — same API and output strings as
 // the legacy src/main.ts. Also the helpers the Agent Console dialog calls (runCliCommand,
 // runMcpJson, runMcpPreset, copyConsoleOutput, presets and the schema preview text).
-import { searchTasks } from '../../../core/src/shared/search.ts';
-import { relinkCopies } from '../../../core/src/shared/task-links.ts';
-import { isShortId, resolveIdArgs, resolveTabId } from '../../../core/src/shared/short-ids.ts';
-import { editNotes, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../../../core/src/shared/task-notes.ts';
-import { PERSON_FORMAT, personLabel, readPerson, recordWorker } from '../../../core/src/shared/task-people.ts';
-import { ruleApplies, ruleAuthor } from '../../../core/src/shared/task-rules.ts';
-import { markSubtree, reviewAfterEdit, setReviewStep, setTaskState, STATE_LABELS, TASK_STATES, usesReview, workLeft } from '../../../core/src/shared/task-state.ts';
-import type { TaskState } from '../../../core/src/shared/task-state.ts';
-import type { TaskWorker } from '../../../core/src/shared/types.ts';
-import { validateTreeAttachments } from '../../../core/src/shared/attachments.ts';
-import { STORED_CONTENT_NOTICE } from '../../../core/src/shared/content-notice.ts';
-import { dropSampleGoal, TEMPLATES } from '../../../core/src/shared/templates.ts';
+import { searchTasks } from '../../../server/src/shared/search.ts';
+import { relinkCopies } from '../../../server/src/shared/task-links.ts';
+import { isShortId, resolveIdArgs, resolveTabId } from '../../../server/src/shared/short-ids.ts';
+import { editNotes, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../../../server/src/shared/task-notes.ts';
+import { PERSON_FORMAT, personLabel, readPerson, recordWorker } from '../../../server/src/shared/task-people.ts';
+import { ruleApplies, ruleAuthor } from '../../../server/src/shared/task-rules.ts';
+import { markSubtree, reviewAfterEdit, setReviewStep, setTaskState, STATE_LABELS, TASK_STATES, usesReview, workLeft } from '../../../server/src/shared/task-state.ts';
+import type { TaskState } from '../../../server/src/shared/task-state.ts';
+import type { TaskWorker } from '../../../server/src/shared/types.ts';
+import { validateTreeAttachments } from '../../../server/src/shared/attachments.ts';
+import { STORED_CONTENT_NOTICE } from '../../../server/src/shared/content-notice.ts';
+import { dropSampleGoal, TEMPLATES } from '../../../server/src/shared/templates.ts';
 import {
     cloneWithFreshIds, computeProgress, createTabObject, findNodeAndParent, formatCountdown, generateId,
     isGoalTree, normalizeDeadline,

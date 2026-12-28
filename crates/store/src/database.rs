@@ -1,5 +1,5 @@
 // Opens Goaal's database the way the TypeScript version does
-// (packages/core/src/models/sqlite/database.ts), so both can use one folder at the same time.
+// (packages/server/src/models/sqlite/database.ts), so both can use one folder at the same time.
 use std::fs::OpenOptions;
 use std::path::Path;
 use std::thread::sleep;

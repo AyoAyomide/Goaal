@@ -1,5 +1,5 @@
 //! Share codes, links, relay addresses and names, with the answers of the TypeScript version
-//! (scripts/rules/sharing.ts). Also packages/core/tests/source/share-code.test.ts in Rust.
+//! (scripts/rules/sharing.ts). Also packages/server/tests/source/share-code.test.ts in Rust.
 use goaal_base::{Json, object};
 use goaal_rules::Rules;
 use goaal_sharing::DEFAULT_RELAY_URL;

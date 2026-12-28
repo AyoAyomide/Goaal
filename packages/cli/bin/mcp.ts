@@ -2,17 +2,17 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { Attachment } from '../../core/src/shared/types.ts';
-import { createWorkspaceRepository } from '../../core/src/models/workspace-repository.ts';
-import { GOAL_TOOLS } from '../../core/src/tools/goal-tools.ts';
-import { startAppServer } from '../../core/src/local/app-server.ts';
-import { createChatRepository } from '../../core/src/models/chat-repository.ts';
-import { callChatTool, callGoalToolWithChats, CHAT_TOOLS } from '../../core/src/tools/chat-tools.ts';
-import { callWorkTool, isWorkToolName, WORK_TOOLS } from '../../core/src/tools/work-tools.ts';
-import { callAttachmentTool, ATTACHMENT_TOOLS } from '../../core/src/tools/attachment-tools.ts';
-import { isShortId, movedIdNotes } from '../../core/src/shared/short-ids.ts';
-import { VERSION } from '../../core/src/local/version.ts';
-import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../../core/src/shared/content-notice.ts';
+import type { Attachment } from '../../server/src/shared/types.ts';
+import { createWorkspaceRepository } from '../../server/src/models/workspace-repository.ts';
+import { GOAL_TOOLS } from '../../server/src/tools/goal-tools.ts';
+import { startAppServer } from '../../server/src/local/app-server.ts';
+import { createChatRepository } from '../../server/src/models/chat-repository.ts';
+import { callChatTool, callGoalToolWithChats, CHAT_TOOLS } from '../../server/src/tools/chat-tools.ts';
+import { callWorkTool, isWorkToolName, WORK_TOOLS } from '../../server/src/tools/work-tools.ts';
+import { callAttachmentTool, ATTACHMENT_TOOLS } from '../../server/src/tools/attachment-tools.ts';
+import { isShortId, movedIdNotes } from '../../server/src/shared/short-ids.ts';
+import { VERSION } from '../../server/src/local/version.ts';
+import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../../server/src/shared/content-notice.ts';
 
 // get_attachment returns an image's bytes inline as base64.
 const isInlineImage = (value: unknown): value is Attachment & { content: string } =>

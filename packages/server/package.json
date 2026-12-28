@@ -1,5 +1,5 @@
 {
-  "name": "@goaal/core",
+  "name": "@goaal/server",
   "private": true,
   "description": "Goaal's server: the hosted one on Cloudflare Workers (src/hosted), the older local one, and the task rules they share with the web app. The local one is part of goaal-cli: its dependencies and scripts are in the root package.json.",
   "type": "module",

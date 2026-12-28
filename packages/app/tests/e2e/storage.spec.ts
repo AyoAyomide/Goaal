@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { mergeWorkspace } from '../../../core/src/shared/merge.ts';
-import type { Workspace } from '../../../core/src/shared/types.ts';
+import { mergeWorkspace } from '../../../server/src/shared/merge.ts';
+import type { Workspace } from '../../../server/src/shared/types.ts';
 import { useGoals } from './program.ts';
 
 const goals = useGoals();

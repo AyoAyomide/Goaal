@@ -1,4 +1,4 @@
-//! End-to-end encryption for shared goals, the same as packages/core/src/local/share-crypto.ts.
+//! End-to-end encryption for shared goals, the same as packages/server/src/local/share-crypto.ts.
 //! The key travels only inside the share code (or, for older shares, the share link after `#`), so
 //! the relay stores ciphertext that it cannot read. Share codes and links are in code.rs.
 use aes_gcm::aead::{Aead, Generate, KeyInit, Payload};

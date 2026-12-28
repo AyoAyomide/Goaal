@@ -5,14 +5,14 @@
 //   loadAgents(goalId), agentsFor(goalId, members)  the agents on this goal, for the Members dialog
 //   personAvatar(ref)     { initials, color } as in the chat panel
 import { reactive } from 'vue';
-import { parseAgentId, parseMemberAuthor } from '../../../core/src/shared/agent-identity.ts';
+import { parseAgentId, parseMemberAuthor } from '../../../server/src/shared/agent-identity.ts';
 import { avatar } from '../chat-posts.ts';
 import { apiFetch } from '../local-api.ts';
-import { cleanName } from '../../../core/src/shared/member-profile.ts';
-import { parsePerson, personRef, samePerson } from '../../../core/src/shared/task-people.ts';
-import type { TaskPerson } from '../../../core/src/shared/task-people.ts';
+import { cleanName } from '../../../server/src/shared/member-profile.ts';
+import { parsePerson, personRef, samePerson } from '../../../server/src/shared/task-people.ts';
+import type { TaskPerson } from '../../../server/src/shared/task-people.ts';
 import type { ShareMember } from './sharing.ts';
-import type { ChatHistory, GoalNode } from '../../../core/src/shared/types.ts';
+import type { ChatHistory, GoalNode } from '../../../server/src/shared/types.ts';
 import { listShareMembers, memberLabel, shareFor, sharing } from './sharing.ts';
 import { state } from './store.ts';
 

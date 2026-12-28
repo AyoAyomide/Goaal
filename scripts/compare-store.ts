@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { createWorkspaceRepository } from '../packages/core/src/models/workspace-repository.ts';
+import { createWorkspaceRepository } from '../packages/server/src/models/workspace-repository.ts';
 
 type Json = Record<string, any>;
 // readline also ends a line at U+2028, which JSON may hold.

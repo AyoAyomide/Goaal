@@ -13,12 +13,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { goalWork, readChatHistory } from '../packages/core/src/models/chat-history.ts';
-import { createChatRepository } from '../packages/core/src/models/chat-repository.ts';
-import { hasChat } from '../packages/core/src/models/chat-schema.ts';
-import { fitChats, hasMore, mergeWire, needsRebuild, parseWire, toWire, wireDigest } from '../packages/core/src/models/chat-shared.ts';
-import { callChatTool, callGoalToolWithChats, reopenChat } from '../packages/core/src/tools/chat-tools.ts';
-import { callWorkTool } from '../packages/core/src/tools/work-tools.ts';
+import { goalWork, readChatHistory } from '../packages/server/src/models/chat-history.ts';
+import { createChatRepository } from '../packages/server/src/models/chat-repository.ts';
+import { hasChat } from '../packages/server/src/models/chat-schema.ts';
+import { fitChats, hasMore, mergeWire, needsRebuild, parseWire, toWire, wireDigest } from '../packages/server/src/models/chat-shared.ts';
+import { callChatTool, callGoalToolWithChats, reopenChat } from '../packages/server/src/tools/chat-tools.ts';
+import { callWorkTool } from '../packages/server/src/tools/work-tools.ts';
 
 type Json = Record<string, any>;
 const [rounds = 1000, seed = 1, seconds = 20] = process.argv.slice(2).map(Number);

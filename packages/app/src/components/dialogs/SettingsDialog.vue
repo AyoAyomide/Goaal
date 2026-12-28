@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import Dialog from 'primevue/dialog';
 import { ChevronRight, Settings } from '@lucide/vue';
 import { activeTab, closeDialog, isDark, openDialog, state, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
-import { usesReview } from '../../../../core/src/shared/task-state.ts';
+import { usesReview } from '../../../../server/src/shared/task-state.ts';
 
 const visible = computed(() => state.ui.dialog === 'settings');
 

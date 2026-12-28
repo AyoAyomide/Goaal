@@ -1,4 +1,4 @@
-//! Runs the shared rules (packages/core/src/shared) in QuickJS, so that the web app, the relay
+//! Runs the shared rules (packages/server/src/shared) in QuickJS, so that the web app, the relay
 //! and this program all use one copy of the rules for merging, IDs, links, people and search.
 //!
 //! Values cross over as JSON text. It keeps the order of fields, and half an emoji (a lone

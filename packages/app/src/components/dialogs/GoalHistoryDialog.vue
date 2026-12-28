@@ -7,8 +7,8 @@ import { activeTab, closeDialog, flushGoalChanges, requestConfirm, restoreGoal }
 import { activeShare } from '../../app/sharing.ts';
 import { APP_OFFLINE, isConnectionProblem } from '../../app/connection-problem.ts';
 import { goalChanges, loadHistory, treeRows } from '../../app/goal-history.ts';
-import { taskStates } from '../../../../core/src/shared/task-state.ts';
-import type { GoalPreview, GoalVersion } from '../../../../core/src/shared/types.ts';
+import { taskStates } from '../../../../server/src/shared/task-state.ts';
+import type { GoalPreview, GoalVersion } from '../../../../server/src/shared/types.ts';
 
 const versions = shallowRef<GoalVersion[]>([]);
 const selected = shallowRef<GoalVersion>();

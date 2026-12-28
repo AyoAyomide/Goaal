@@ -17,9 +17,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import * as crypto from '../packages/core/src/local/share-crypto.ts';
-import { createShares, startShareWatcher } from '../packages/core/src/local/share-sync.ts';
-import { createWorkspaceRepository } from '../packages/core/src/models/workspace-repository.ts';
+import * as crypto from '../packages/server/src/local/share-crypto.ts';
+import { createShares, startShareWatcher } from '../packages/server/src/local/share-sync.ts';
+import { createWorkspaceRepository } from '../packages/server/src/models/workspace-repository.ts';
 
 type Json = Record<string, any>;
 type Kind = 'rust' | 'typescript' | 'both';
@@ -397,8 +397,8 @@ async function chats(): Promise<void> {
   const [ada, ben] = [new Computer('Ada', 'typescript'), new Computer('Ben', 'rust')];
   const goal = newGoal('With chats');
   await ada.edit(workspace => workspace.tabs.push(goal));
-  const { createChatRepository } = await import('../packages/core/src/models/chat-repository.ts');
-  const { callChatTool } = await import('../packages/core/src/tools/chat-tools.ts');
+  const { createChatRepository } = await import('../packages/server/src/models/chat-repository.ts');
+  const { callChatTool } = await import('../packages/server/src/tools/chat-tools.ts');
   await callChatTool(createChatRepository(ada.directory), 'goaal_chat_create_thread', { taskId: goal.tree.children[0].id, userId: 'user', request: 'Plan it', acceptanceCriteria: ['Planned'], constraints: [] } as Json);
   const { code, chats: on } = await ada.ask('share', { tabId: goal.id, relay: relay.url, chats: true });
   assert.equal(on, true);

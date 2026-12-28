@@ -1,12 +1,12 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { createWorkspaceRepository } from '../../core/src/models/workspace-repository.ts';
-import { callAttachmentTool } from '../../core/src/tools/attachment-tools.ts';
+import { createWorkspaceRepository } from '../../server/src/models/workspace-repository.ts';
+import { callAttachmentTool } from '../../server/src/tools/attachment-tools.ts';
 import type { Command } from 'commander';
 import { userFile } from './parse.ts';
 import { printJson, write } from './print.ts';
-import type { InlineAttachment } from '../../core/src/tools/attachment-tools.ts';
-import { attachmentFormat, attachmentBytes, MAX_IMAGE_BYTES, MAX_TEXT_BYTES } from '../../core/src/shared/attachments.ts';
+import type { InlineAttachment } from '../../server/src/tools/attachment-tools.ts';
+import { attachmentFormat, attachmentBytes, MAX_IMAGE_BYTES, MAX_TEXT_BYTES } from '../../server/src/shared/attachments.ts';
 
 export function registerAttachmentCommands(program: Command) {
   const attachment = program.command('attachment').description('Attach, preview, download, or remove scripts, images, and Markdown on a goal/task');

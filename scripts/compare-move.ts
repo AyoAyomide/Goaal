@@ -13,8 +13,8 @@ import { basename, dirname, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { createChatRepository } from '../packages/core/src/models/chat-repository.ts';
-import { callChatTool } from '../packages/core/src/tools/chat-tools.ts';
+import { createChatRepository } from '../packages/server/src/models/chat-repository.ts';
+import { callChatTool } from '../packages/server/src/tools/chat-tools.ts';
 
 type Json = Record<string, any>;
 const [data = 'recordings/data', damages = '200', seed = '1'] = process.argv.slice(2);

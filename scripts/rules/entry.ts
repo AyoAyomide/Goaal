@@ -1,19 +1,19 @@
 // What the Rust program runs in QuickJS: every shared rule, called by name with JSON.
 // scripts/build-rules.ts bundles this file, and crates/rules builds the bundle into the program.
-import * as agentIdentity from '../../packages/core/src/shared/agent-identity.ts';
-import * as attachments from '../../packages/core/src/shared/attachments.ts';
-import * as contentNotice from '../../packages/core/src/shared/content-notice.ts';
-import * as memberProfile from '../../packages/core/src/shared/member-profile.ts';
-import * as merge from '../../packages/core/src/shared/merge.ts';
-import * as search from '../../packages/core/src/shared/search.ts';
-import * as shortIds from '../../packages/core/src/shared/short-ids.ts';
-import * as taskLinks from '../../packages/core/src/shared/task-links.ts';
-import * as taskNotes from '../../packages/core/src/shared/task-notes.ts';
-import * as taskPeople from '../../packages/core/src/shared/task-people.ts';
-import * as taskRules from '../../packages/core/src/shared/task-rules.ts';
-import * as taskState from '../../packages/core/src/shared/task-state.ts';
-import * as templates from '../../packages/core/src/shared/templates.ts';
-import type { GoalNode, Tab, Workspace } from '../../packages/core/src/shared/types.ts';
+import * as agentIdentity from '../../packages/server/src/shared/agent-identity.ts';
+import * as attachments from '../../packages/server/src/shared/attachments.ts';
+import * as contentNotice from '../../packages/server/src/shared/content-notice.ts';
+import * as memberProfile from '../../packages/server/src/shared/member-profile.ts';
+import * as merge from '../../packages/server/src/shared/merge.ts';
+import * as search from '../../packages/server/src/shared/search.ts';
+import * as shortIds from '../../packages/server/src/shared/short-ids.ts';
+import * as taskLinks from '../../packages/server/src/shared/task-links.ts';
+import * as taskNotes from '../../packages/server/src/shared/task-notes.ts';
+import * as taskPeople from '../../packages/server/src/shared/task-people.ts';
+import * as taskRules from '../../packages/server/src/shared/task-rules.ts';
+import * as taskState from '../../packages/server/src/shared/task-state.ts';
+import * as templates from '../../packages/server/src/shared/templates.ts';
+import type { GoalNode, Tab, Workspace } from '../../packages/server/src/shared/types.ts';
 
 // The parts of tasks that crates/store does not check itself.
 type Details = Parameters<typeof taskPeople.validPeople>[0] & Parameters<typeof taskState.validReview>[0] & { rules?: unknown; attachments?: unknown };

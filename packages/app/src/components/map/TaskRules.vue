@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { Check, TriangleAlert, X } from '@lucide/vue';
-import { addRules, agreeToRule, changeRule, MAX_RULE_LENGTH, removeRule, RULE_USER, ruleApplies, ruleAuthor, rulesFor } from '../../../../core/src/shared/task-rules.ts';
+import { addRules, agreeToRule, changeRule, MAX_RULE_LENGTH, removeRule, RULE_USER, ruleApplies, ruleAuthor, rulesFor } from '../../../../server/src/shared/task-rules.ts';
 import { ruleAnswer } from '../../app/task-work.ts';
 import { editRules, findNode, findTabOf } from '../../app/store.ts';
 

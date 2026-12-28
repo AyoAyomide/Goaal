@@ -1,7 +1,7 @@
 import { apiFetch } from '../local-api.ts';
-import { personLabel } from '../../../core/src/shared/task-people.ts';
-import { STATE_LABELS, taskStates, usesReview } from '../../../core/src/shared/task-state.ts';
-import type { GoalNode, GoalPreview, GoalVersion } from '../../../core/src/shared/types.ts';
+import { personLabel } from '../../../server/src/shared/task-people.ts';
+import { STATE_LABELS, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
+import type { GoalNode, GoalPreview, GoalVersion } from '../../../server/src/shared/types.ts';
 import { same } from './history.ts';
 
 export async function loadHistory<T extends GoalPreview | { versions: GoalVersion[] }>(goalId: string, version?: string): Promise<T> {
