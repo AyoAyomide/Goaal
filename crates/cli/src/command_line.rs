@@ -1,5 +1,5 @@
-//! Reads the command line and prints help, as the commander library does for the TypeScript version.
-//! commands.json has the commands (from `npm run build:commands`).
+//! Reads the command line and prints help, as the commander library did for Goaal 1.5.
+//! commands.json has the commands. It is changed by hand; run `npm run build:web` after it, for the agent guide.
 use goaal_base::{Json, Object};
 
 const COMMANDS: &str = include_str!("commands.json");
@@ -479,10 +479,10 @@ mod tests {
 
     use super::*;
 
-    /// scripts/build-commands.ts gave commander the same command lines.
+    /// The answers that commander gave for the same command lines. Change them by hand when a command changes.
     #[test]
     fn reads_the_command_line_like_commander() {
-        let cases: Json = include_str!("../../generated/command-lines.json").parse().unwrap();
+        let cases: Json = include_str!("../tests/command-lines.json").parse().unwrap();
         let mut different = Vec::new();
         for case in cases.items() {
             let line: Vec<String> = case["line"].items().iter().map(|arg| arg.as_str().unwrap().to_owned()).collect();

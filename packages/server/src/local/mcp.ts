@@ -1,18 +1,19 @@
 #!/usr/bin/env node
+// The server's tools for AI agents, over stdin and stdout.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { Attachment } from '../../server/src/shared/types.ts';
-import { createWorkspaceRepository } from '../../server/src/models/workspace-repository.ts';
-import { GOAL_TOOLS } from '../../server/src/tools/goal-tools.ts';
-import { startAppServer } from '../../server/src/local/app-server.ts';
-import { createChatRepository } from '../../server/src/models/chat-repository.ts';
-import { callChatTool, callGoalToolWithChats, CHAT_TOOLS } from '../../server/src/tools/chat-tools.ts';
-import { callWorkTool, isWorkToolName, WORK_TOOLS } from '../../server/src/tools/work-tools.ts';
-import { callAttachmentTool, ATTACHMENT_TOOLS } from '../../server/src/tools/attachment-tools.ts';
-import { isShortId, movedIdNotes } from '../../server/src/shared/short-ids.ts';
-import { VERSION } from '../../server/src/local/version.ts';
-import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../../server/src/shared/content-notice.ts';
+import type { Attachment } from '../shared/types.ts';
+import { createWorkspaceRepository } from '../models/workspace-repository.ts';
+import { GOAL_TOOLS } from '../tools/goal-tools.ts';
+import { startAppServer } from './app-server.ts';
+import { createChatRepository } from '../models/chat-repository.ts';
+import { callChatTool, callGoalToolWithChats, CHAT_TOOLS } from '../tools/chat-tools.ts';
+import { callWorkTool, isWorkToolName, WORK_TOOLS } from '../tools/work-tools.ts';
+import { callAttachmentTool, ATTACHMENT_TOOLS } from '../tools/attachment-tools.ts';
+import { isShortId, movedIdNotes } from '../shared/short-ids.ts';
+import { VERSION } from './version.ts';
+import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../shared/content-notice.ts';
 
 // get_attachment returns an image's bytes inline as base64.
 const isInlineImage = (value: unknown): value is Attachment & { content: string } =>
@@ -60,7 +61,7 @@ for (const [name, tool] of Object.entries({ ...GOAL_TOOLS, ...WORK_TOOLS, ...CHA
 // stdout belongs exclusively to the MCP protocol.
 try {
   await server.connect(new StdioServerTransport());
-  // The CLI owns the preview by default. Keep the old MCP-hosted mode opt-in.
+  // `npm start` runs the web app. Starting it from here is opt-in.
   if (process.env.GOAAL_APP_SERVER === '1') startAppServer();
 } catch (error) {
   console.error(`Goaal MCP failed: ${errorMessage(error)}`);

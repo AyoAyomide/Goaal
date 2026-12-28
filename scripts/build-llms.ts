@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // Writes packages/app/public/llms-full.txt: the guide for AI agents at https://goaal.app/llms-full.txt.
-// The command and tool lists come from the real CLI and MCP tool definitions, so rerun this
+// The command and tool lists come from the CLI's commands.json and the MCP tool definitions, so rerun this
 // after changing either: node scripts/build-llms.ts
-import { Command } from 'commander';
-import type { Option } from 'commander';
+import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { GOAL_TOOLS } from '../packages/server/src/tools/goal-tools.ts';
@@ -13,31 +12,23 @@ import { ATTACHMENT_TOOLS } from '../packages/server/src/tools/attachment-tools.
 
 const OUTPUT = fileURLToPath(new URL('../packages/app/public/llms-full.txt', import.meta.url));
 
-// Load the CLI without running it: keep the program it builds instead of parsing argv.
-let program: Command | undefined;
-Command.prototype.parseAsync = async function parseAsync(this: Command) { program = this; return this; };
-await import('../packages/cli/bin/goaal.ts');
-if (!program) throw new Error('The goaal CLI did not build its program.');
-
-const optionText = (option: Option): string => `${option.flags}: ${option.description}`;
+interface Option { flags: string; long?: string; description: string }
+interface Argument { name: string; required: boolean; variadic?: boolean }
+interface Command { name: string; aliases?: string[]; description: string; arguments?: Argument[]; options?: Option[]; commands?: Command[] }
+const program = JSON.parse(readFileSync(new URL('../crates/cli/src/commands.json', import.meta.url), 'utf8')) as Command;
 
 function commandLines(command: Command, prefix: string): string[] {
   const lines: string[] = [];
-  for (const sub of command.commands) {
-    if (sub.name() === 'help' && prefix !== 'goaal') continue;
-    const name = [sub.name(), ...sub.aliases()].join('|');
-    const args = sub.registeredArguments.map(arg => arg.required ? `<${arg.name()}${arg.variadic ? '...' : ''}>` : `[${arg.name()}${arg.variadic ? '...' : ''}]`);
-    const path = `${prefix} ${name}`;
-    if (sub.commands.length) {
-      lines.push(`- \`${path}\`: ${sub.description()}`);
-      lines.push(...commandLines(sub, `${prefix} ${sub.name()}`));
+  for (const sub of command.commands ?? []) {
+    if (sub.name === 'help' && prefix !== 'goaal') continue;
+    const path = `${prefix} ${[sub.name, ...sub.aliases ?? []].join('|')}`;
+    if (sub.commands) {
+      lines.push(`- \`${path}\`: ${sub.description}`, ...commandLines(sub, `${prefix} ${sub.name}`));
       continue;
     }
-    lines.push(`- \`${[path, ...args].join(' ')}\`: ${sub.description()}`);
-    for (const option of sub.options) {
-      if (option.long === '--help') continue;
-      lines.push(`  - \`${option.flags}\`: ${option.description}`);
-    }
+    const args = (sub.arguments ?? []).map(({ name, required, variadic }) => { const text = `${name}${variadic ? '...' : ''}`; return required ? `<${text}>` : `[${text}]`; });
+    lines.push(`- \`${[path, ...args].join(' ')}\`: ${sub.description}`);
+    for (const option of sub.options ?? []) if (option.long !== '--help') lines.push(`  - \`${option.flags}\`: ${option.description}`);
   }
   return lines;
 }
@@ -50,7 +41,7 @@ function toolLines(tools: Record<string, Tool>): string[] {
   });
 }
 
-const globalOptions = program.options.filter(option => option.long !== '--help' && option.long !== '--version').map(option => `- \`${optionText(option).replace(': ', '`: ')}`);
+const globalOptions = (program.options ?? []).filter(({ long }) => long !== '--help' && long !== '--version').map(({ flags, description }) => `- \`${flags}\`: ${description}`);
 
 const text = `# Goaal: full guide for AI agents
 

@@ -1,6 +1,0 @@
-{
-  "name": "@goaal/cli",
-  "private": true,
-  "description": "The goaal command and the local MCP server. Part of goaal-cli: dependencies and scripts are in the root package.json.",
-  "type": "module"
-}

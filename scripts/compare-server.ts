@@ -29,6 +29,8 @@ function side(program: string, name: string): Side {
     if (status !== 0) throw new Error(`${name}: ${args.join(' ')}: ${stderr}`);
     return stdout;
   };
+  // The server has no command for this. The Rust program makes a code in the same folder.
+  const pair = (): string => spawnSync(join(ROOT, 'target/release/goaal'), ['pair'], { env: env as NodeJS.ProcessEnv, encoding: 'utf8' }).stdout;
   const isRust = !program.endsWith('.ts') && spawnSync(program, ['__background', 'status'], { env: env as NodeJS.ProcessEnv }).status === 0;
   const one: Side = {
     program, port: 0, token: '', control: '', folder,
@@ -36,14 +38,14 @@ function side(program: string, name: string): Side {
       // A free port, which the first try may find in use.
       for (let attempt = 0; ; attempt++) {
         const port = 20_000 + Math.floor(Math.random() * 20_000);
-        try { run('start', '--no-open', '--port', String(port)); one.port = port; break; } catch (error) { if (attempt > 5) throw error; }
+        try { run('start', ...(program.endsWith('.ts') ? [] : ['--no-open']), '--port', String(port)); one.port = port; break; } catch (error) { if (attempt > 5) throw error; }
       }
       one.control = JSON.parse(readFileSync(join(folder, 'preview.json'), 'utf8')).token;
     },
     stop() { run('stop'); rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); },
   };
   one.start();
-  one.token = /Pairing code: (\S+)/.exec(run('pair'))![1]!;
+  one.token = /Pairing code: (\S+)/.exec(program.endsWith('.ts') ? pair() : run('pair'))![1]!;
   return one;
 }
 
@@ -223,7 +225,7 @@ const KNOWN: [RegExp, string][] = [
   [/^(chunked body with a bad size|both lengths|HTTP\/2\.0|no version|CONNECT)$/, 'not a proper request: another error, or the answer to its proper part'],
 ];
 
-const programs = [process.argv[2] ?? '', process.argv[3] ?? 'packages/cli/bin/goaal.ts'].map(program => resolve(ROOT, program));
+const programs = [process.argv[2] ?? '', process.argv[3] ?? 'packages/server/src/local/start.ts'].map(program => resolve(ROOT, program));
 const sides: Side[] = [];
 let different = 0, known = 0;
 const LONGEST = Number(process.env.LONGEST ?? 300);

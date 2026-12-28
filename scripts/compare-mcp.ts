@@ -33,7 +33,7 @@ function environment(name: string): Record<string, string> {
 }
 const start = (name: string): ChildProcess => name === 'rust'
   ? spawn(RUST, ['mcp'], { env: environment(name), stdio: ['pipe', 'pipe', 'inherit'] })
-  : spawn(process.execPath, [join(ROOT, 'packages/cli/bin/goaal.ts'), 'mcp'], { env: environment(name), stdio: ['pipe', 'pipe', 'inherit'] });
+  : spawn(process.execPath, [join(ROOT, 'packages/server/src/local/mcp.ts')], { env: environment(name), stdio: ['pipe', 'pipe', 'inherit'] });
 
 class Server {
   readonly child: ChildProcess;

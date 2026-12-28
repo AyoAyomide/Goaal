@@ -11,7 +11,7 @@ import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { createShares, startShareWatcher } from './share-sync.ts';
 import { VERSION } from './version.ts';
 
-// Written by startPreview in preview.ts, always as the last argument (the binary puts a marker before it).
+// Written by startPreview in preview.ts, always as the last argument.
 const { directory, port, distDirectory, token }: { directory: string; port: number; distDirectory: string; token: string } = JSON.parse(process.argv.at(-1)!);
 let committed = false;
 let handler: AppHandler | undefined;

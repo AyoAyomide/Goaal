@@ -42,11 +42,10 @@ Thumbs.db
 # Local share relay data
 goaal-relay-data/
 
-# Compiled Node code for the npm package
+# Compiled server
 build/
 
-# Single-file binaries (npm run build:binary)
-.binary/
+# Release files
 .mcpb/
 release/
 

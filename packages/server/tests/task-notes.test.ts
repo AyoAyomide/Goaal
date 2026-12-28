@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { checklistStats, combinedProgress, noteChecks, setAllChecks, setCheck } from '../src/shared/task-notes.ts';
+import { PROGRAM } from './program.ts';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../cli/bin/goaal.ts', import.meta.url));
 
 test('checkboxes in plain text and Markdown count toward progress', () => {
   const notes = '# Plan\n\nWhy this matters.\n- [x] Draft\n  * [ ] Review\n1. [X] Publish\n> - [ ] Quoted\n[ ] no dash\n- [x](link)\n\n```md\n- [ ] in code\n```\n- a bullet';
@@ -33,7 +32,7 @@ test('the CLI edits notes and checkbox progress rolls up to the goal', async t =
   const directory = await mkdtemp(join(tmpdir(), 'goaal-notes-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
-  const cli = async (...args: string[]) => JSON.parse((await exec(process.execPath, [cliPath, ...args], { env })).stdout);
+  const cli = async (...args: string[]) => JSON.parse((await exec(PROGRAM, args, { env })).stdout);
 
   const { tabId } = await cli('goal', 'create', 'Notes goal', '--template', 'blank');
   const task = (await cli('task', 'add', 'Leaf task', '--tab', tabId)).added.shortId;

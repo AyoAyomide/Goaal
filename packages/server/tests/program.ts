@@ -1,9 +1,12 @@
-// Runs the tests on a goaal program, from the outside: its MCP tools, its commands, its local API
-// and the files it saves. The tests know nothing about the code inside.
+// Runs the tests on Goaal from the outside: its MCP tools, its commands, its local API and the files
+// it saves. The tests know nothing about the code inside.
 //
-//   GOAAL_TEST_PROGRAM=release/goaal-darwin-arm64 npm run test:server
+//   npm run build:rust && npm run test:server
 //
-// Without that setting they run the source, on Node.
+// The commands run in the Rust program. The tools and the API are those of the server in this folder,
+// on the same goals. To test all of them in one program, name it:
+//
+//   GOAAL_TEST_PROGRAM=target/release/goaal npm run test:server
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -33,9 +36,12 @@ export interface Share { tabId: string; title: string; role: string; code: strin
 export interface ShareStatus { relay: string | null; shares: Share[]; notices: { tabId: string; reason: string }[]; defaultName?: string }
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-export const PROGRAM = process.env.GOAAL_TEST_PROGRAM ? resolve(ROOT, process.env.GOAAL_TEST_PROGRAM) : join(ROOT, 'packages/cli/bin/goaal.ts');
-export const isSource = PROGRAM.endsWith('.ts');
-const command = (args: string[]): [string, string[]] => isSource ? [process.execPath, [PROGRAM, ...args]] : [PROGRAM, args];
+const ONE_PROGRAM = process.env.GOAAL_TEST_PROGRAM;
+export const PROGRAM = resolve(ROOT, ONE_PROGRAM ?? `target/release/goaal${process.platform === 'win32' ? '.exe' : ''}`);
+if (!existsSync(PROGRAM)) throw new Error(`${PROGRAM} is missing. Build it with: npm run build:rust`);
+const server = (file: string): string => join(ROOT, 'packages/server/src/local', file);
+const MCP: [string, string[]] = ONE_PROGRAM ? [PROGRAM, ['mcp']] : [process.execPath, [server('mcp.ts')]];
+const START: [string, string[]] = ONE_PROGRAM ? [PROGRAM, ['start', '--no-open']] : [process.execPath, [server('start.ts')]];
 
 export async function freePort(): Promise<number> {
   const server = createServer();
@@ -68,12 +74,12 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
   let address: Promise<string> | undefined = app ? Promise.resolve(app) : undefined;
 
   // A command that keeps running. The test ends it.
-  const start = (args: string[]) => { const [file, all] = command(args); return spawn(file, all, { env, cwd: home }); };
-  async function run(args: string[], { stdin = '', env: extra = {} }: { stdin?: string; env?: Record<string, string> } = {}): Promise<CliResult> {
+  const start = (args: string[]) => spawn(PROGRAM, args, { env, cwd: home });
+  const run = (args: string[], options?: { stdin?: string; env?: Record<string, string> }): Promise<CliResult> => runFile(PROGRAM, args, options);
+  async function runFile(file: string, args: string[], { stdin = '', env: extra = {} }: { stdin?: string; env?: Record<string, string> } = {}): Promise<CliResult> {
     if (!('GOAAL_APP_PORT' in env)) env.GOAAL_APP_PORT = String(await freePort());
     return new Promise((done, failed) => {
-      const [file, all] = command(args);
-      const child = spawn(file, all, { env: { ...env, ...extra }, cwd: home });
+      const child = spawn(file, args, { env: { ...env, ...extra }, cwd: home });
       let out = '';
       let err = '';
       child.stdout.setEncoding('utf8').on('data', text => { out += text; });
@@ -94,7 +100,7 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
     try { return JSON.parse(out) as T; } catch { return out as T; }
   }
   // One `goaal mcp` for the whole test. Two calls at once use the same one.
-  const mcp = (): Promise<Mcp> => client ??= Mcp.start(command(['mcp']), env, home);
+  const mcp = (): Promise<Mcp> => client ??= Mcp.start(MCP, env, home);
   async function tool<T = any>(toolName: string, args: Args = {}): Promise<T> {
     const { result, error } = await (await mcp()).call(toolName, args);
     const text = result?.content.findLast(part => part.type === 'text')?.text ?? '';
@@ -112,7 +118,8 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
   }
   // Starts the background app when it is first needed.
   const url = (): Promise<string> => address ??= (async () => {
-    await cli('start', '--no-open');
+    const { code, err } = await runFile(...START);
+    if (code !== 0) throw new Error(err.trim());
     return `http://127.0.0.1:${env.GOAAL_APP_PORT}`;
   })();
   async function api<T = any>(method: string, path: string, body?: unknown): Promise<{ status: number; body: T }> {

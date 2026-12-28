@@ -1,15 +1,14 @@
-import { spawn, execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdir, open, readFile, rename, unlink, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import lockfile from 'proper-lockfile';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { DEFAULT_APP_PORT, DIST_DIRECTORY } from './app-server.ts';
-import { BINARY_ROOT, SCRIPT_EXTENSION } from './paths.ts';
+import { SCRIPT_EXTENSION } from './paths.ts';
 import { VERSION } from './version.ts';
 
 // preview.json: the running worker and the token that controls it.
@@ -47,8 +46,6 @@ export type WorkerMessage =
 const isInteger = (value: unknown): value is number => Number.isInteger(value);
 
 const workerPath = fileURLToPath(new URL(`./preview-worker${SCRIPT_EXTENSION}`, import.meta.url));
-// The binary has no separate worker file: it runs itself with this marker instead.
-export const WORKER_FLAG = '__goaal-preview-worker';
 const statePath = (directory: string): string => join(directory, 'preview.json');
 const urlFor = (state: { port: number }): string => `http://127.0.0.1:${state.port}`;
 
@@ -108,7 +105,7 @@ async function stopWorker(state: PreviewState): Promise<void> {
   if (!response.ok) throw new Error('Could not stop Goaal.');
   await response.text();
   for (let attempt = 0; attempt < 50 && await isRunning(state); attempt++) await delay(100);
-  if (await isRunning(state)) throw new Error('Goaal is still stopping. Try goaal status in a moment.');
+  if (await isRunning(state)) throw new Error('Goaal is still stopping. Try again in a moment.');
 }
 
 function publicState(state: PreviewState): RunningPreview {
@@ -160,7 +157,7 @@ export async function startPreview({ directory, port, distDirectory = DIST_DIREC
     const temporary = `${statePath(directory)}.${randomUUID()}.tmp`;
     try {
       const config = JSON.stringify({ directory, port: requestedPort, distDirectory, token });
-      child = spawn(process.execPath, BINARY_ROOT ? [WORKER_FLAG, config] : [workerPath, config], {
+      child = spawn(process.execPath, [workerPath, config], {
         detached: true, windowsHide: true, cwd: directory,
         stdio: ['ignore', log.fd, log.fd, 'ipc'],
       });
@@ -211,10 +208,4 @@ export async function stopPreview({ directory }: { directory?: string } = {}): P
     await unlink(statePath(directory)).catch(error => { if (error.code !== 'ENOENT') throw error; });
     return { running: false, directory };
   });
-}
-
-export async function openPreview(url: string): Promise<void> {
-  const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'rundll32.exe' : 'xdg-open';
-  const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url];
-  await promisify(execFile)(command, args, { timeout: 10000, windowsHide: true });
 }

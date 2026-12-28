@@ -16,7 +16,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,6 +32,7 @@ jobs:
       # The hosted Goaal server, in Cloudflare's runtime.
       - run: npm run hosted:typecheck -w @goaal/server && npm run hosted:test -w @goaal/server
       - run: npx playwright install --with-deps chromium
+      # Also builds the Rust program: the tests run its commands.
       - run: npm run check
 
   # The Rust version (docs/rust-migration.md), on every system it will ship for.
@@ -67,7 +68,7 @@ jobs:
       - run: npm ci --prefix packages/relay
       - run: npm run build:web
       - run: npm run build:notices
-      - run: npm run build:rules && npm run build:tools && npm run build:commands
+      - run: npm run build:rules && npm run build:tools
       # rust-toolchain.toml names the version.
       - run: rustup target add ${{ matrix.target }}
       - run: npm run test:rust -- --target ${{ matrix.target }}
@@ -99,7 +100,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run build:web && npm run build:notices && npm run build:rules && npm run build:tools && npm run build:commands
+      - run: npm run build:web && npm run build:notices && npm run build:rules && npm run build:tools
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo install --locked cargo-deny@0.22.3

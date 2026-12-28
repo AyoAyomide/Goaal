@@ -36,24 +36,21 @@
   "type": "module",
   "workspaces": [
     "packages/app",
-    "packages/server",
-    "packages/cli"
+    "packages/server"
   ],
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
-    "start": "node packages/cli/bin/goaal.ts",
-    "cli": "node packages/cli/bin/goaal.ts",
-    "mcp": "node packages/cli/bin/mcp.ts",
+    "start": "node packages/server/src/local/start.ts",
+    "stop": "node packages/server/src/local/start.ts stop",
+    "mcp": "node packages/server/src/local/mcp.ts",
     "dev": "vite --config packages/app/vite.config.ts",
     "preview": "vite preview --config packages/app/vite.config.ts",
     "build": "npm run build:web && npm run build:node",
     "build:web": "node scripts/build-llms.ts && vite build --config packages/app/vite.config.ts",
     "build:node": "rm -rf build && tsc -p tsconfig.build.json",
-    "build:binary": "npm run build:web && node scripts/build-binary.ts",
     "build:rules": "node scripts/build-rules.ts",
-    "build:commands": "node scripts/build-commands.ts",
     "build:tools": "node scripts/build-tools.ts",
     "build:notices": "node scripts/build-notices.ts",
     "build:npm": "node scripts/build-npm.ts",
@@ -65,11 +62,10 @@
     "test": "playwright test -c packages/app/playwright.config.ts",
     "test:server": "node scripts/with-relay.ts node --test 'packages/{server,app}/tests/{,unit/,source/}*.test.ts'",
     "test:rust": "node scripts/with-relay.ts cargo test --workspace --locked",
-    "check": "npm run typecheck && npm run build && npm run test:server && npm test"
+    "check": "npm run typecheck && npm run build:node && npm run build:rust && npm run test:server && npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "commander": "^15.1.0",
     "proper-lockfile": "^4.1.2",
     "zod": "^4.6.7"
   },

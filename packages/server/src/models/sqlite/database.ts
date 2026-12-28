@@ -28,7 +28,6 @@ const BUSY_MS = 10_000;
 // The names are not written as imports, because each one is missing on the other runtime.
 function loadDriver(): DriverClass {
   const load = createRequire(import.meta.url);
-  if (process.versions.bun) return load('bun:' + 'sqlite').Database;
   // Node 22 and 24 print a warning that SQLite is new. It would appear on every CLI command.
   const emitWarning = process.emitWarning;
   process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
@@ -51,19 +50,6 @@ function retryWhileBusy(action: () => void): void {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
-}
-
-// Bun reads a byte order mark at the start of a text value as an instruction: it drops U+FEFF, and
-// swaps the bytes of all that follows U+FFFE. As bytes, the text is saved exactly as it is.
-// No statement here has a question mark that is not a value.
-const isMarked = (value: SqlInput): value is string => typeof value === 'string' && /^[\uFEFF\uFFFE]/.test(value);
-function keepMarks(sql: string, values: SqlInput[]): [string, SqlInput[]] {
-  if (!values.some(isMarked)) return [sql, values];
-  let index = 0;
-  return [
-    sql.replace(/\?/g, () => isMarked(values[index++]) ? 'CAST(? AS TEXT)' : '?'),
-    values.map(value => isMarked(value) ? new TextEncoder().encode(value) : value),
-  ];
 }
 
 export function openDatabase(path: string): SqlDatabase {
@@ -89,14 +75,8 @@ export function openDatabase(path: string): SqlDatabase {
   }
   return {
     exec: sql => { database.exec(sql); },
-    run(sql, ...values) {
-      const [text, inputs] = keepMarks(sql, values);
-      prepare(text).run(...inputs);
-    },
-    all<T>(sql: string, ...values: SqlValue[]) {
-      const [text, inputs] = keepMarks(sql, values);
-      return prepare(text).all(...inputs) as T[];
-    },
+    run(sql, ...values) { prepare(sql).run(...values); },
+    all<T>(sql: string, ...values: SqlValue[]) { return prepare(sql).all(...values) as T[]; },
     transaction(kind, action) {
       database.exec(kind === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN');
       try {

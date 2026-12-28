@@ -1,4 +1,4 @@
-// The goaal program that the browser tests run on: the source, or the file in GOAAL_TEST_PROGRAM.
+// The local server that the browser tests run on, or the program in GOAAL_TEST_PROGRAM.
 // It serves the web app and saves the goals. See packages/server/tests/program.ts.
 import type { TestContext } from 'node:test';
 import { resolve } from 'node:path';

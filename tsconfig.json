@@ -1,5 +1,5 @@
 {
-  // Type-checks what runs on Node: packages/server, packages/cli, the scripts and the tests.
+  // Type-checks what runs on Node: packages/server, the scripts and the tests.
   // packages/app/tsconfig.json checks the web app and its .vue components. Node 24 runs the
   // .ts files directly by stripping types, so only erasable syntax is allowed (no enums,
   // namespaces, or constructor parameter properties).
@@ -21,7 +21,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["packages/server", "packages/cli", "scripts", "packages/app/tests", "packages/app/*.config.ts"],
+  "include": ["packages/server", "scripts", "packages/app/tests", "packages/app/*.config.ts"],
   // Runs on Cloudflare Workers: packages/server/tsconfig.hosted.json checks it.
   "exclude": ["node_modules", "packages/server/src/hosted", "packages/server/tests/hosted", "packages/server/vitest.config.ts"]
 }

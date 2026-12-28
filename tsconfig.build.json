@@ -1,5 +1,5 @@
 {
-  // Compiles packages/cli and packages/server to build/ for the npm package. The browser app is
+  // Compiles the local server in packages/server to build/. The browser app is
   // built by Vite into dist/.
   "extends": "./tsconfig.json",
   "compilerOptions": {
@@ -10,6 +10,6 @@
     "declaration": false,
     "sourceMap": false
   },
-  "include": ["packages/cli/bin", "packages/server/src"],
+  "include": ["packages/server/src"],
   "exclude": ["packages/server/src/hosted"]
 }

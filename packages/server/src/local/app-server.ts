@@ -1,6 +1,6 @@
 // Serves the built app (dist/) and the /api routes (routes/) on the port the installed PWA
 // uses, so goals changed through MCP reach the app without running Vite. Checks who may ask.
-// Started by packages/cli/bin/mcp.ts. stdout belongs to MCP, so this file logs to stderr only.
+// Started by preview-worker.ts and mcp.ts. For mcp.ts, stdout belongs to MCP, so this file logs to stderr only.
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import { createServer } from 'node:http';

@@ -13,7 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { isOlderVersion, startPreview, stopPreview, previewStatus } from '../../src/local/preview.ts';
 
 const exec = promisify(execFile);
-const cliPath = fileURLToPath(new URL('../../../cli/bin/goaal.ts', import.meta.url));
+const startPath = fileURLToPath(new URL('../../src/local/start.ts', import.meta.url));
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'goaal preview '));
@@ -23,18 +23,18 @@ async function fixture(t: TestContext) {
   await writeFile(join(distDirectory, 'index.html'), '<h1>Goaal preview</h1>');
   await writeFile(join(distDirectory, 'app.js'), 'console.log("Goaal");');
   const env = { ...process.env, GOAAL_DATA_DIR: directory, GOAAL_APP_SERVER: '0' };
-  const cli = async (...args: string[]) => {
-    const result = await exec(process.execPath, [cliPath, ...args], { env, cwd: tmpdir(), timeout: 20000 });
+  const start = async (...args: string[]) => {
+    const result = await exec(process.execPath, [startPath, ...args], { env, cwd: tmpdir(), timeout: 20000 });
     return result.stdout;
   };
   t.after(async () => {
     await stopPreview({ directory });
     await rm(root, { recursive: true, force: true });
   });
-  return { directory, distDirectory, cli };
+  return { directory, distDirectory, start };
 }
 
-test('preview reports busy ports, missing assets, and invalid CLI ports without starting', async t => {
+test('preview reports busy ports, missing assets, and invalid ports without starting', async t => {
   const options = await fixture(t);
   const server = createServer();
   server.listen(0, '127.0.0.1');
@@ -44,7 +44,7 @@ test('preview reports busy ports, missing assets, and invalid CLI ports without 
   assert.equal((await previewStatus(options)).running, false);
   await assert.rejects(startPreview({ ...options, port: 0, distDirectory: join(options.directory, 'missing') }), /preview is missing/);
   for (const value of ['0', '65536', 'bad', '4.5']) {
-    await assert.rejects(options.cli('start', '--no-open', '--port', value), /Port must be/);
+    await assert.rejects(options.start('--port', value), /Port must be/);
   }
 });
 

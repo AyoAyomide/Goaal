@@ -1,5 +1,5 @@
 //! The MCP server over stdin and stdout: one JSON message per line. It answers as the server of the
-//! TypeScript version does, which uses the official SDK (packages/cli/bin/mcp.ts).
+//! TypeScript version does, which uses the official SDK (packages/server/src/local/mcp.ts).
 //!
 //! It has its own small loop and not the rmcp crate, because goals must keep their exact text and field
 //! order (goaal_base::Json), storage is blocking, and rmcp lacks protocol version 2024-10-07.

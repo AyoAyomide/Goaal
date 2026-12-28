@@ -8,6 +8,8 @@
 | Target version | 2.0.0 (Rust) |
 | Board task | `gl_bqv203` |
 
+> **Changed on 28 December 2026:** the TypeScript server stays, in `packages/server`, for local and hosted Goaal. Only the old TypeScript CLI is removed. The Rust program becomes the CLI for that server. Phase 9 below no longer applies as written.
+
 ## 1. Summary
 
 We will move the Goaal program from TypeScript on Bun to Rust. The main reason is size. The program file is 65 MB, and an empty Bun program is already 63 MB of that.

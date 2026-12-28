@@ -6,7 +6,7 @@
 //   node scripts/record/record.ts <program> --check    compare with what is saved
 //   ... --only chats,share    some scenarios    ... --full    do not shorten long answers
 //
-// <program> is a built goaal binary, or packages/cli/bin/goaal.ts for the source.
+// <program> is a built goaal program, such as target/release/goaal.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
