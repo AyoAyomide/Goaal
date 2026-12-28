@@ -21,5 +21,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["packages/core", "packages/cli", "scripts", "packages/app/tests", "packages/app/*.config.ts"]
+  "include": ["packages/core", "packages/cli", "scripts", "packages/app/tests", "packages/app/*.config.ts"],
+  // Runs on Cloudflare Workers: packages/core/tsconfig.hosted.json checks it.
+  "exclude": ["node_modules", "packages/core/src/hosted", "packages/core/tests/hosted", "packages/core/vitest.config.ts"]
 }

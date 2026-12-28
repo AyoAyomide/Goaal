@@ -4,7 +4,7 @@
 //   Hosted mode: the page came from the hosted site. It holds no data and calls
 //     http://127.0.0.1:<port> directly, sending the pairing token from `goaal pair`.
 
-// The oldest local API this web app works with (API_VERSION in packages/core/src/local/settings.ts).
+// The oldest local API this web app works with (API_VERSION in packages/core/src/constants/index.ts).
 // 2 (Goaal 1.3): share codes and member lists in /api/shares.
 // 3 (Goaal 1.5): gl_ task IDs. An older Goaal numbers every task again when this app saves, so an ID
 // an agent knows would name another task.

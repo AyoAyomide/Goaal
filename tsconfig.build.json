@@ -10,5 +10,6 @@
     "declaration": false,
     "sourceMap": false
   },
-  "include": ["packages/cli/bin", "packages/core/src"]
+  "include": ["packages/cli/bin", "packages/core/src"],
+  "exclude": ["packages/core/src/hosted"]
 }

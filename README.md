@@ -142,7 +142,7 @@ npm run check                   # type check and all tests
 
 - `crates/`: the `goaal` program: storage, MCP tools, commands, the local server and sharing
 - `packages/app/`: the web app
-- `packages/core/`: the task rules that the program and the web app share
+- `packages/core/`: the task rules that the program and the web app share, and the [hosted core](packages/core/src/hosted/README.md) (not live yet)
 - `packages/relay/`: the hosted sharing relay
 
 See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).

@@ -1,6 +1,20 @@
 {
   "name": "@goaal/core",
   "private": true,
-  "description": "Goaal's server, and the task rules it shares with the web app. Part of goaal-cli: dependencies and scripts are in the root package.json.",
-  "type": "module"
+  "description": "Goaal's server: the hosted one on Cloudflare Workers (src/hosted), the older local one, and the task rules they share with the web app. The local one is part of goaal-cli: its dependencies and scripts are in the root package.json.",
+  "type": "module",
+  "scripts": {
+    "hosted": "node scripts/hosted.ts",
+    "hosted:typecheck": "tsc --noEmit -p tsconfig.hosted.json",
+    "hosted:test": "vitest run"
+  },
+  "dependencies": {
+    "jose": "^6.2.19"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.176.2"
+  }
 }

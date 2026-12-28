@@ -24,7 +24,7 @@ export const RULES_FORMAT = `Short rules that agents must follow, one per item, 
 // One line, without characters that can hide or reorder text.
 export const cleanRule = (text: string): string => text.replace(/[\s\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim();
 
-const ruleId = (): string => `rule_${(globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)).replaceAll('-', '').slice(0, 12)}`;
+const ruleId = (): string => `rule_${((globalThis as { crypto?: Crypto }).crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)).replaceAll('-', '').slice(0, 12)}`;
 
 export const ruleApplies = (rule: TaskRule): boolean =>
   (!rule.by.startsWith(MEMBER_PREFIX) && !rule.unconfirmed) || rule.agreed === rule.text;

@@ -1,12 +1,12 @@
-import type { RouteContext } from '../../types/_interface.ts';
+import type { GoalEnv, RouteContext } from '../../types/_interface.ts';
 import type { WorkspaceChanges } from '../../models/goal-rules.ts';
 import type { Workspace } from '../../shared/types.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import Echo from '../../helpers/@response.ts';
 
 export default class WorkspaceSave {
-  readonly c: RouteContext;
-  constructor(c: RouteContext) { this.c = c; }
+  readonly c: RouteContext<GoalEnv>;
+  constructor(c: RouteContext<GoalEnv>) { this.c = c; }
 
   // Optional `changes` ({ goals: [ids], order }) lets a save from an older revision succeed when
   // nobody else changed those goals.

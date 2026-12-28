@@ -4,8 +4,8 @@ import { cleanName, memberProfile } from '../shared/member-profile.ts';
 import type { MemberProfile } from '../shared/member-profile.ts';
 export { cleanName, MAX_NAME_LENGTH } from '../shared/member-profile.ts';
 
-const { subtle } = globalThis.crypto;
-const getRandomValues = <T extends Uint8Array<ArrayBuffer>>(bytes: T): T => globalThis.crypto.getRandomValues(bytes);
+const { subtle } = crypto;
+const getRandomValues = <T extends Uint8Array<ArrayBuffer>>(bytes: T): T => crypto.getRandomValues(bytes);
 const SHARE_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 

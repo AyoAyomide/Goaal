@@ -1,0 +1,907 @@
+[
+ {
+  "tool": "list_goals",
+  "result": {
+   "goals": []
+  }
+ },
+ {
+  "tool": "add_task",
+  "error": "No goals yet. Call create_goal (goaal goal create in the CLI) first."
+ },
+ {
+  "tool": "create_goal",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "rootId": "node_<uuid 2>",
+   "title": "Trip 👍",
+   "deadline": "2030-05-01T10:00:00.000Z"
+  }
+ },
+ {
+  "tool": "add_task",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "parentId": "node_<uuid 2>",
+   "added": {
+    "id": "node_<uuid 3>",
+    "title": "Pack",
+    "completed": false,
+    "notes": "Bring it all.\n\n- [ ] Shoes\n- [ ] Hat",
+    "collapsed": false,
+    "deadline": null,
+    "children": [],
+    "number": 1,
+    "shortId": "<goal 1>1"
+   }
+  }
+ },
+ {
+  "tool": "add_task",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "parentId": "node_<uuid 3>",
+   "added": {
+    "id": "node_<uuid 4>",
+    "title": "Shoes",
+    "completed": false,
+    "assignee": "agent:claude:max",
+    "collapsed": false,
+    "deadline": null,
+    "children": [],
+    "rules": [
+     {
+      "id": "<rule 1>",
+      "text": "Black ones",
+      "by": "person:Sam"
+     }
+    ],
+    "number": 2,
+    "shortId": "<goal 1>2"
+   }
+  }
+ },
+ {
+  "tool": "add_task",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "parentId": "node_<uuid 2>",
+   "added": {
+    "id": "node_<uuid 5>",
+    "title": "Done already",
+    "completed": true,
+    "collapsed": false,
+    "deadline": null,
+    "children": [],
+    "number": 3,
+    "shortId": "<goal 1>3"
+   }
+  }
+ },
+ {
+  "tool": "create_goal",
+  "result": {
+   "tabId": "tab_<uuid 6>",
+   "rootId": "node_<uuid 7>",
+   "title": "Home",
+   "deadline": null
+  }
+ },
+ {
+  "tool": "add_task",
+  "error": "Several goals exist. Specify tabId (--tab in the CLI). Call list_goals (goaal list in the CLI) to see goal IDs."
+ },
+ {
+  "tool": "list_goals",
+  "result": {
+   "goals": [
+    {
+     "tabId": "tab_<uuid 1>",
+     "shortId": "<goal 1>",
+     "rootId": "node_<uuid 2>",
+     "title": "Trip 👍",
+     "deadline": "2030-05-01T10:00:00.000Z",
+     "state": "open",
+     "progress": 50,
+     "completedLeaves": 1,
+     "totalLeaves": 2
+    },
+    {
+     "tabId": "tab_<uuid 6>",
+     "shortId": "<goal 2>",
+     "rootId": "node_<uuid 7>",
+     "title": "Home",
+     "deadline": null,
+     "state": "open",
+     "progress": 25,
+     "completedLeaves": 1,
+     "totalLeaves": 3
+    }
+   ]
+  }
+ },
+ {
+  "tool": "get_goal_map",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "tree": {
+    "id": "node_<uuid 2>",
+    "title": "Trip 👍",
+    "completed": false,
+    "collapsed": false,
+    "deadline": "2030-05-01T10:00:00.000Z",
+    "children": [
+     {
+      "id": "node_<uuid 3>",
+      "title": "Pack",
+      "completed": false,
+      "notes": "Bring it all.\n\n- [ ] Shoes\n- [ ] Hat",
+      "collapsed": false,
+      "deadline": null,
+      "children": [
+       {
+        "id": "node_<uuid 4>",
+        "title": "Shoes",
+        "completed": false,
+        "assignee": "agent:claude:max",
+        "collapsed": false,
+        "deadline": null,
+        "children": [],
+        "shortId": "<goal 1>2",
+        "state": "open",
+        "progress": 0,
+        "completedLeaves": 0,
+        "totalLeaves": 1,
+        "rules": [
+         {
+          "ruleId": "<rule 1>",
+          "text": "Black ones",
+          "addedBy": "Sam"
+         }
+        ]
+       }
+      ],
+      "shortId": "<goal 1>1",
+      "state": "open",
+      "progress": 0,
+      "completedLeaves": 0,
+      "totalLeaves": 1,
+      "items": [
+       {
+        "item": 1,
+        "done": false,
+        "text": "Shoes"
+       },
+       {
+        "item": 2,
+        "done": false,
+        "text": "Hat"
+       }
+      ]
+     },
+     {
+      "id": "node_<uuid 5>",
+      "title": "Done already",
+      "completed": true,
+      "collapsed": false,
+      "deadline": null,
+      "children": [],
+      "shortId": "<goal 1>3",
+      "state": "complete",
+      "progress": 100,
+      "completedLeaves": 1,
+      "totalLeaves": 1
+     }
+    ],
+    "shortId": "<goal 1>",
+    "state": "open",
+    "progress": 50,
+    "completedLeaves": 1,
+    "totalLeaves": 2,
+    "rules": [
+     {
+      "ruleId": "<rule 2>",
+      "text": "Keep it under budget",
+      "addedBy": "Sam"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "tool": "search_tasks",
+  "result": {
+   "query": "shoes",
+   "results": [
+    {
+     "goal": "Trip 👍",
+     "tabId": "tab_<uuid 1>",
+     "shortId": "<goal 1>2",
+     "nodeId": "node_<uuid 4>",
+     "title": "Shoes",
+     "path": [
+      "Pack"
+     ],
+     "completed": false,
+     "state": "open",
+     "match": "title",
+     "assignee": "agent:claude:max"
+    },
+    {
+     "goal": "Trip 👍",
+     "tabId": "tab_<uuid 1>",
+     "shortId": "<goal 1>1",
+     "nodeId": "node_<uuid 3>",
+     "title": "Pack",
+     "path": [],
+     "completed": false,
+     "state": "open",
+     "match": "notes",
+     "snippet": "Shoes"
+    }
+   ]
+  }
+ },
+ {
+  "tool": "search_tasks",
+  "result": {
+   "query": "",
+   "results": [
+    {
+     "goal": "Trip 👍",
+     "tabId": "tab_<uuid 1>",
+     "shortId": "<goal 1>2",
+     "nodeId": "node_<uuid 4>",
+     "title": "Shoes",
+     "path": [
+      "Pack"
+     ],
+     "completed": false,
+     "state": "open",
+     "match": "assignee",
+     "assignee": "agent:claude:max"
+    }
+   ]
+  }
+ },
+ {
+  "tool": "search_tasks",
+  "error": "Pass query, assignee or state."
+ },
+ {
+  "tool": "rename_goal",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "title": "Trip to Rome"
+  }
+ },
+ {
+  "tool": "set_deadline",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "deadline": null
+  }
+ },
+ {
+  "tool": "rename_node",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "collapsed": false
+  }
+ },
+ {
+  "tool": "set_notes",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "items": [
+    {
+     "item": 1,
+     "done": false,
+     "text": "One"
+    },
+    {
+     "item": 2,
+     "done": true,
+     "text": "Two"
+    }
+   ],
+   "state": "open",
+   "taskProgress": 33,
+   "goalProgress": 67
+  }
+ },
+ {
+  "tool": "add_note",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "items": [
+    {
+     "item": 1,
+     "done": false,
+     "text": "One"
+    },
+    {
+     "item": 2,
+     "done": true,
+     "text": "Two"
+    },
+    {
+     "item": 3,
+     "done": false,
+     "text": "Three"
+    }
+   ],
+   "state": "open",
+   "taskProgress": 25,
+   "goalProgress": 63
+  }
+ },
+ {
+  "tool": "check_note",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "items": [
+    {
+     "item": 1,
+     "done": true,
+     "text": "One"
+    },
+    {
+     "item": 2,
+     "done": true,
+     "text": "Two"
+    },
+    {
+     "item": 3,
+     "done": false,
+     "text": "Three"
+    }
+   ],
+   "state": "open",
+   "taskProgress": 50,
+   "goalProgress": 75
+  }
+ },
+ {
+  "tool": "check_note",
+  "error": "Checkbox 9 not found. This task has 3 checkbox(es)."
+ },
+ {
+  "tool": "assign_task",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "assignee": "person:Zoë"
+  }
+ },
+ {
+  "tool": "assign_task",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "assignee": null
+  }
+ },
+ {
+  "tool": "set_collapsed",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "collapsed": true
+  }
+ },
+ {
+  "tool": "add_rules",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "rules": [
+    {
+     "id": "<rule 3>",
+     "text": "No liquids",
+     "by": "person:Sam"
+    }
+   ]
+  }
+ },
+ {
+  "tool": "change_rule",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "rules": [
+    {
+     "id": "<rule 3>",
+     "text": "No big bottles",
+     "by": "person:Sam"
+    }
+   ]
+  }
+ },
+ {
+  "tool": "change_rule",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 3>",
+   "shortId": "<goal 1>1",
+   "title": "Pack the bag",
+   "rules": []
+  }
+ },
+ {
+  "tool": "agree_to_rules",
+  "error": "Rule not found on this task: rule_unknown. Call get_goal_map to see the rules and the task or goal each one is on."
+ },
+ {
+  "tool": "toggle_task",
+  "error": "This task has rules, and you must answer each one before it is finished. Call claim_task, then finish_task with rules. If you already answered them with goaal_chat_complete_task, leave out by."
+ },
+ {
+  "tool": "set_task_state",
+  "error": "Review is off for this goal. Complete the task instead, or ask your user to turn on the review step."
+ },
+ {
+  "tool": "set_review_step",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "title": "Trip to Rome",
+   "reviewStep": true
+  }
+ },
+ {
+  "tool": "set_task_state",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 4>",
+   "shortId": "<goal 1>2",
+   "title": "Shoes",
+   "state": "review",
+   "taskProgress": 0,
+   "goalProgress": 75
+  }
+ },
+ {
+  "tool": "set_task_state",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 4>",
+   "shortId": "<goal 1>2",
+   "title": "Shoes",
+   "state": "open",
+   "sentBack": true,
+   "taskProgress": 0,
+   "goalProgress": 75
+  }
+ },
+ {
+  "tool": "set_task_state",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 4>",
+   "shortId": "<goal 1>2",
+   "title": "Shoes",
+   "state": "complete",
+   "taskProgress": 100,
+   "goalProgress": 88
+  }
+ },
+ {
+  "tool": "toggle_task",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "nodeId": "node_<uuid 4>",
+   "shortId": "<goal 1>2",
+   "completed": false,
+   "goalProgress": 75
+  }
+ },
+ {
+  "tool": "get_goal_map",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "note": "This goal has a review step. When you finish a task, move it to Review with set_task_state (state review) and tell your user. Complete a task only when your user asks.",
+   "tree": {
+    "id": "node_<uuid 2>",
+    "title": "Trip to Rome",
+    "completed": false,
+    "collapsed": false,
+    "deadline": null,
+    "children": [
+     {
+      "id": "node_<uuid 3>",
+      "title": "Pack the bag",
+      "completed": false,
+      "notes": "- [x] One\n- [x] Two\n- [ ] Three",
+      "collapsed": true,
+      "deadline": null,
+      "children": [
+       {
+        "id": "node_<uuid 4>",
+        "title": "Shoes",
+        "completed": false,
+        "assignee": "agent:claude:max",
+        "collapsed": false,
+        "deadline": null,
+        "children": [],
+        "shortId": "<goal 1>2",
+        "workers": [
+         {
+          "id": "person:Sam",
+          "firstAt": "<time>",
+          "lastAt": "<time>",
+          "doneAt": "<time>"
+         }
+        ],
+        "state": "open",
+        "progress": 0,
+        "completedLeaves": 0,
+        "totalLeaves": 1,
+        "rules": [
+         {
+          "ruleId": "<rule 1>",
+          "text": "Black ones",
+          "addedBy": "Sam"
+         }
+        ]
+       }
+      ],
+      "shortId": "<goal 1>1",
+      "state": "open",
+      "progress": 50,
+      "completedLeaves": 0,
+      "totalLeaves": 1,
+      "items": [
+       {
+        "item": 1,
+        "done": true,
+        "text": "One"
+       },
+       {
+        "item": 2,
+        "done": true,
+        "text": "Two"
+       },
+       {
+        "item": 3,
+        "done": false,
+        "text": "Three"
+       }
+      ]
+     },
+     {
+      "id": "node_<uuid 5>",
+      "title": "Done already",
+      "completed": true,
+      "collapsed": false,
+      "deadline": null,
+      "children": [],
+      "shortId": "<goal 1>3",
+      "state": "complete",
+      "progress": 100,
+      "completedLeaves": 1,
+      "totalLeaves": 1
+     }
+    ],
+    "shortId": "<goal 1>",
+    "reviewStep": true,
+    "state": "open",
+    "progress": 75,
+    "completedLeaves": 1,
+    "totalLeaves": 2,
+    "rules": [
+     {
+      "ruleId": "<rule 2>",
+      "text": "Keep it under budget",
+      "addedBy": "Sam"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "tool": "set_review_step",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "title": "Trip to Rome",
+   "reviewStep": false,
+   "movedOutOfReview": 0
+  }
+ },
+ {
+  "tool": "export_workspace",
+  "result": {
+   "version": 2,
+   "exportedAt": "<time>",
+   "workspace": {
+    "tabs": [
+     {
+      "id": "tab_<uuid 1>",
+      "tree": {
+       "id": "node_<uuid 2>",
+       "title": "Trip to Rome",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_<uuid 3>",
+         "title": "Pack the bag",
+         "completed": false,
+         "notes": "- [x] One\n- [x] Two\n- [ ] Three",
+         "collapsed": true,
+         "deadline": null,
+         "children": [
+          {
+           "id": "node_<uuid 4>",
+           "title": "Shoes",
+           "completed": false,
+           "assignee": "agent:claude:max",
+           "collapsed": false,
+           "deadline": null,
+           "children": [],
+           "rules": [
+            {
+             "id": "<rule 1>",
+             "text": "Black ones",
+             "by": "person:Sam"
+            }
+           ],
+           "number": 2,
+           "shortId": "<goal 1>2",
+           "workers": [
+            {
+             "id": "person:Sam",
+             "firstAt": "<time>",
+             "lastAt": "<time>",
+             "doneAt": "<time>"
+            }
+           ]
+          }
+         ],
+         "number": 1,
+         "shortId": "<goal 1>1",
+         "rules": []
+        },
+        {
+         "id": "node_<uuid 5>",
+         "title": "Done already",
+         "completed": true,
+         "collapsed": false,
+         "deadline": null,
+         "children": [],
+         "number": 3,
+         "shortId": "<goal 1>3"
+        }
+       ],
+       "rules": [
+        {
+         "id": "<rule 2>",
+         "text": "Keep it under budget",
+         "by": "person:Sam"
+        }
+       ],
+       "code": "<letters>",
+       "shortId": "<goal 1>",
+       "lastNumber": 3
+      }
+     },
+     {
+      "id": "tab_<uuid 6>",
+      "tree": {
+       "id": "node_<uuid 7>",
+       "title": "Home",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_<uuid 8>",
+         "title": "Base Conditioning",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [
+          {
+           "id": "node_<uuid 9>",
+           "title": "3x weekly easy runs",
+           "completed": true,
+           "collapsed": false,
+           "deadline": null,
+           "children": [],
+           "number": 2,
+           "shortId": "<goal 2>2"
+          },
+          {
+           "id": "node_<uuid 10>",
+           "title": "Mobility & strength routine",
+           "completed": false,
+           "collapsed": false,
+           "deadline": null,
+           "children": [],
+           "number": 3,
+           "shortId": "<goal 2>3"
+          }
+         ],
+         "number": 1,
+         "shortId": "<goal 2>1"
+        },
+        {
+         "id": "node_<uuid 11>",
+         "title": "Long Run & Taper",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [
+          {
+           "id": "node_<uuid 12>",
+           "title": "Peak long run simulation",
+           "completed": false,
+           "collapsed": false,
+           "deadline": null,
+           "children": [],
+           "number": 5,
+           "shortId": "<goal 2>5"
+          }
+         ],
+         "number": 4,
+         "shortId": "<goal 2>4"
+        }
+       ],
+       "code": "<letters>",
+       "lastNumber": 5,
+       "shortId": "<goal 2>"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "tool": "import_workspace",
+  "result": {
+   "tabCount": 4,
+   "importedTabIds": [
+    "tab_<uuid 13>",
+    "tab_<uuid 14>"
+   ]
+  }
+ },
+ {
+  "tool": "import_workspace",
+  "result": {
+   "tabCount": 5,
+   "importedTabIds": [
+    "tab_<uuid 15>"
+   ]
+  }
+ },
+ {
+  "tool": "import_workspace",
+  "error": "Expected a nonempty workspace or goal tree."
+ },
+ {
+  "tool": "delete_node",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "deletedNodeId": "node_<uuid 4>",
+   "deletedShortId": "<goal 1>2",
+   "parentId": "node_<uuid 3>"
+  }
+ },
+ {
+  "tool": "delete_node",
+  "error": "Cannot delete a goal root; use close_goal."
+ },
+ {
+  "tool": "add_task",
+  "result": {
+   "tabId": "tab_<uuid 1>",
+   "parentId": "node_<uuid 2>",
+   "added": {
+    "id": "node_<uuid 16>",
+    "title": "After a delete",
+    "completed": false,
+    "collapsed": false,
+    "deadline": null,
+    "children": [],
+    "number": 4,
+    "shortId": "<goal 1>4"
+   }
+  }
+ },
+ {
+  "tool": "get_goal_map",
+  "error": "Task not found: gl_zzzz. Call search_tasks or get_goal_map (goaal search or goaal tree in the CLI) to find task IDs."
+ },
+ {
+  "tool": "close_goal",
+  "result": {
+   "closedTabId": "tab_<uuid 6>"
+  }
+ },
+ {
+  "tool": "import_workspace",
+  "result": {
+   "tabCount": 1,
+   "importedTabIds": [
+    "tab_<uuid 17>"
+   ]
+  }
+ },
+ {
+  "tool": "list_goals",
+  "result": {
+   "goals": [
+    {
+     "tabId": "tab_<uuid 17>",
+     "shortId": "<goal 3>",
+     "rootId": "node_<uuid 18>",
+     "title": "Only one",
+     "deadline": null,
+     "state": "open",
+     "progress": 0,
+     "completedLeaves": 0,
+     "totalLeaves": 1
+    }
+   ]
+  }
+ },
+ {
+  "tool": "close_goal",
+  "error": "Cannot close the last remaining goal."
+ },
+ {
+  "tool": "add_task",
+  "error": "[\n  {\n    \"origin\": \"string\",\n    \"code\": \"too_small\",\n    \"minimum\": 1,\n    \"inclusive\": true,\n    \"path\": [\n      \"title\"\n    ],\n    \"message\": \"Too small: expected string to have >=1 characters\"\n  }\n]"
+ },
+ {
+  "tool": "no_such_tool",
+  "error": "Unknown tool: no_such_tool"
+ },
+ {
+  "tool": "export_workspace",
+  "result": {
+   "version": 2,
+   "exportedAt": "<time>",
+   "workspace": {
+    "tabs": [
+     {
+      "id": "tab_<uuid 17>",
+      "tree": {
+       "id": "node_<uuid 18>",
+       "title": "Only one",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "code": "<letters>",
+       "shortId": "<goal 3>"
+      }
+     }
+    ]
+   }
+  }
+ }
+]

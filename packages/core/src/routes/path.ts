@@ -18,7 +18,7 @@
 //   POST shares                  { action, ... }: see shareActions in routes.ts
 //
 // Installed copies and goaal.app update at different times. Keep these addresses and answers
-// working, and raise API_VERSION (local/settings.ts) when goaal.app must know about a change.
+// working, and raise API_VERSION (constants/index.ts) when goaal.app must know about a change.
 //
 // Served by local/app-server.ts itself: events (a stream), pair, and the web app's files.
 export const ROUTE_PREFIX = '/api';

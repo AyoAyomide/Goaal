@@ -29,6 +29,8 @@ jobs:
       # Goaal's relay, which the sharing tests use.
       - run: npm ci --prefix packages/relay
       - run: npm run typecheck --prefix packages/relay && npm test --prefix packages/relay
+      # The hosted Goaal core, in Cloudflare's runtime.
+      - run: npm run hosted:typecheck -w @goaal/core && npm run hosted:test -w @goaal/core
       - run: npx playwright install --with-deps chromium
       - run: npm run check
 

@@ -1,9 +1,9 @@
-import type { RouteContext } from '../../types/_interface.ts';
+import type { GoalEnv, RouteContext } from '../../types/_interface.ts';
 import Echo from '../../helpers/@response.ts';
 
 export default class WorkspaceRestore {
-  readonly c: RouteContext;
-  constructor(c: RouteContext) { this.c = c; }
+  readonly c: RouteContext<GoalEnv>;
+  constructor(c: RouteContext<GoalEnv>) { this.c = c; }
 
   async execute(): Promise<Response> {
     const { env: { inOrder, repository }, body } = this.c;

@@ -1,10 +1,10 @@
-import type { RouteContext } from '../../../types/_interface.ts';
+import type { GoalEnv, RouteContext } from '../../../types/_interface.ts';
 import Echo from '../../../helpers/@response.ts';
 import { isRevision, isSafeId } from '../../../helpers/@rules.ts';
 import { validWorkspace } from '../../../models/goal-rules.ts';
 
 // { revision, workspace, changes? } saves all goals; { revision, restore } brings one version back.
-export default ({ body: { revision, workspace, restore } }: RouteContext) => {
+export default ({ body: { revision, workspace, restore } }: RouteContext<GoalEnv>) => {
   if (restore !== undefined) {
     const { goalId, version } = (restore ?? {}) as Record<string, unknown>;
     if (!isRevision(revision) || !isSafeId(goalId) || !isSafeId(version)) return Echo.Error(400, 'Invalid restore request.');

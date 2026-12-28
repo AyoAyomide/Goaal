@@ -1,0 +1,31 @@
+// The hosted Goaal core on Cloudflare Workers. See src/hosted/README.md for local runs and settings.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "goaal-core",
+  "main": "src/hosted/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Only the Worker's own log lines are kept (route, status, duration). Invocation logs are
+  // off because they record request details such as headers.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "durable_objects": { "bindings": [{ "name": "USERS", "class_name": "UserGoals" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserGoals"] }],
+  "ratelimits": [
+    // namespace_id is any number unique in your account.
+    // For each address, before the sign-in is checked:
+    { "name": "REQUEST_LIMITER", "namespace_id": "7741", "simple": { "limit": 600, "period": 60 } },
+    // For each user:
+    { "name": "USER_LIMITER", "namespace_id": "7742", "simple": { "limit": 300, "period": 60 } }
+  ],
+  "vars": {
+    // Sign-in. While these are empty, every request is refused.
+    "AUTH_ISSUER": "",
+    "AUTH_AUDIENCE": "",
+    "AUTH_KEYS_URL": "",
+    "AUTH_KEYS": "",
+    "ALLOWED_ORIGINS": "",
+    "MAX_GOALS": "100",
+    "MAX_TASKS": "5000",
+    "MAX_BODY_MB": "8"
+  }
+}
