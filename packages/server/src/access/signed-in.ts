@@ -1,5 +1,5 @@
-// The server with sign-in: checks each request and who it is from, then passes it to that user's own
-// goals. Logs hold only the route, status and duration: no user IDs, tokens, addresses or goal text.
+// The server with sign-in: checks each request and who it is from, then passes it to the
+// gateway (models/gateway.ts). Logs hold only the route, status and duration: no user IDs, tokens, addresses or goal text.
 import type { Hono, MiddlewareHandler } from 'hono';
 import type { Settings, SignIn } from '../config.ts';
 import { API_VERSION } from '../constants/index.ts';
@@ -7,14 +7,15 @@ import RefusedError from '../errors/refusedError.ts';
 import { privateLogger } from '../helpers/@logger.ts';
 import Echo from '../helpers/@response.ts';
 import { ROUTE_PREFIX, routePath } from '../routes/path.ts';
+import type { Identity } from '../models/sqlite/control-tables.ts';
 import type { AppEnv } from './this-computer.ts';
-import { userIdOf } from './token.ts';
+import { identityOf } from './token.ts';
 
 export interface Users {
-  // Answers with the goals of this user, and of nobody else.
-  answer(userId: string, request: Request): Promise<Response>;
+  // Answers with the goals of this person, and of nobody else.
+  answer(identity: Identity, request: Request): Promise<Response>;
   // False: too many requests.
-  mayAsk(userId: string): boolean | Promise<boolean>;
+  mayAsk(identity: Identity): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
   mayTry?(request: Request): boolean | Promise<boolean>;
 }
@@ -56,9 +57,9 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
   };
 
   const signedInMD: MiddlewareHandler<AppEnv> = async (c, next) => {
-    const userId = await userIdOf(c.req.raw, signIn);
-    if (!await users.mayAsk(userId)) throw tooMany();
-    c.set('userId', userId);
+    const identity = await identityOf(c.req.raw, signIn);
+    if (!await users.mayAsk(identity)) throw tooMany();
+    c.set('identity', identity);
     await next();
   };
 
@@ -76,7 +77,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
       const passed = new Request(c.req.raw);
       // The token stays here: the goals do not need it.
       passed.headers.delete('authorization');
-      return users.answer(c.get('userId')!, passed);
+      return users.answer(c.get('identity')!, passed);
     });
   }
 

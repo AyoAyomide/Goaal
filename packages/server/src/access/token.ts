@@ -1,9 +1,10 @@
-// The one place that decides who a request is from. The user ID always comes from here, never from
+// The one place that decides who a request is from. It always comes from here, never from
 // the request itself. It works with any sign-in service that signs its tokens with a public key.
 import { createLocalJWKSet, createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { JWTVerifyGetKey } from 'jose';
 import RefusedError from '../errors/refusedError.ts';
 import type { SignIn } from '../config.ts';
+import type { Identity } from '../models/sqlite/control-tables.ts';
 
 // Kept between requests, so that the keys are not loaded for each one.
 let keys: { from: string; get: JWTVerifyGetKey } | undefined;
@@ -18,7 +19,7 @@ function keysOf({ keys: own, keysUrl }: SignIn): JWTVerifyGetKey {
 const isOutage = (error: unknown): boolean =>
   !(error instanceof errors.JOSEError) || ['ERR_JOSE_GENERIC', 'ERR_JWKS_TIMEOUT', 'ERR_JWKS_INVALID'].includes(error.code);
 
-export async function userIdOf(request: Request, signIn: SignIn): Promise<string> {
+export async function identityOf(request: Request, signIn: SignIn): Promise<Identity> {
   const { issuer, audience } = signIn;
   const token = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   if (!token) throw new RefusedError(401, 'Sign in first.');
@@ -32,5 +33,5 @@ export async function userIdOf(request: Request, signIn: SignIn): Promise<string
     throw new RefusedError(503, 'Could not check your sign-in. Try again soon.');
   }
   if (!subject || subject.length > 128) throw new RefusedError(401, 'Your sign-in has ended. Sign in again.');
-  return subject;
+  return { provider: issuer, subject };
 }

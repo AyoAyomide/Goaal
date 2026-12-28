@@ -13,7 +13,8 @@ export interface Answer { status: number; body: any; headers: Headers }
 export interface Person {
   api(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Answer>;
   tool: CallTool;
-  // Looks in their database.
+  // Looks in the database with their goals. With sign-in, others have goals there too: `:workspace` in the
+  // text stands for the ID of their workspace.
   sql(text: string): Promise<any[]>;
 }
 export type NewPerson = () => Promise<Person>;
@@ -23,7 +24,7 @@ export const SITE = 'https://goaal.app';
 // What the servers with sign-in are started with. Small limits, so the tests can reach them quickly.
 export const SIGN_IN_SETTINGS = {
   GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'goaal-test',
-  GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_MAX_GOALS: '12', GOAAL_MAX_TASKS: '400', GOAAL_MAX_BODY_MB: '3', GOAAL_LOG_REQUESTS: '1',
+  GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_SHARDS: '2', GOAAL_MAX_GOALS: '12', GOAAL_MAX_TASKS: '400', GOAAL_MAX_BODY_MB: '3', GOAAL_LOG_REQUESTS: '1',
 };
 
 const goal = (id: string, title = id, children: GoalNode[] = []) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, children } });
@@ -106,6 +107,7 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     await sam.sql('CREATE TRIGGER watch AFTER UPDATE ON tasks BEGIN INSERT INTO seen VALUES (new.id); END');
     await sam.tool('rename_node', { nodeId: 'node_t7', title: 'Changed' });
     assert.deepEqual((await sam.sql('SELECT id FROM seen')).map(row => row.id), ['node_t7']);
+    for (const made of ['TRIGGER watch', 'TABLE seen']) await sam.sql(`DROP ${made}`);
   },
 
   async 'refuses bodies that are not goals'(newPerson) {
@@ -146,6 +148,9 @@ export async function tokenFor({ keys }: SignInServer, user: string, { issuer = 
   return new SignJWT({}).setProtectedHeader({ alg: 'ES256', kid: 'test' }).setSubject(user).setIssuer(issuer).setAudience(audience)
     .setIssuedAt(now - 60).setExpirationTime(now + expires).sign(await importJWK(JSON.parse(key), 'ES256'));
 }
+
+// How the server knows a user of tokenFor().
+export const identityOf = (user: string) => ({ provider: SIGN_IN_SETTINGS.GOAAL_AUTH_ISSUER, subject: user });
 
 export async function signedIn(server: SignInServer): Promise<Person & { user: string; token: string }> {
   const user = `user_${crypto.randomUUID()}`;
@@ -260,13 +265,31 @@ export const signInTests: Tests = {
     assert.equal((await sam.tool('list_goals')).goals.length, 1);
   },
 
-  async 'a deleted goal leaves nothing behind'(server) {
+  async 'hides a deleted goal at once, and gives it its history back when it returns'(server) {
     const sam = await signedIn(server);
-    await save(sam, 0, { tabs: [goal('a'), goal('b')] });
+    const { body: { workspace } } = await save(sam, 0, { tabs: [goal('a'), goal('b')] });
     await sam.tool('rename_goal', { tabId: 'tab_a', title: 'Changed' });
-    assert.equal((await sam.sql("SELECT * FROM versions WHERE goal_id = 'tab_a'")).length, 1);
     await sam.tool('close_goal', { tabId: 'tab_a' });
-    for (const table of ['versions', 'tasks']) assert.deepEqual(await sam.sql(`SELECT * FROM ${table} WHERE goal_id = 'tab_a'`), [], table);
+    assert.deepEqual(await titles(sam), ['b']);
+    assert.equal((await sam.api('GET', 'goal-history?goalId=tab_a')).status, 404);
+    assert.deepEqual(await sam.sql("SELECT * FROM tasks WHERE workspace_id = ':workspace' AND goal_id = 'tab_a'"), []);
+    assert.equal((await save(sam, 3, workspace)).status, 200);
+    assert.deepEqual(await titles(sam), ['a', 'b']);
+    assert.equal((await sam.api('GET', 'goal-history?goalId=tab_a')).body.versions.length, 1);
+  },
+
+  async 'finds tasks by the start of a word, in one workspace only'(server) {
+    const [ann, ben] = [await signedIn(server), await signedIn(server)];
+    const find = async (person: Person, words: string) => (await person.sql(`SELECT id FROM tasks WHERE workspace_id = ':workspace'
+      AND row_id IN (SELECT rowid FROM task_search WHERE task_search MATCH 'workspace:":workspace" AND {title notes}:${words}') ORDER BY id`)).map(row => row.id);
+    for (const person of [ann, ben]) await save(person, 0, { tabs: [goal('a', 'Trip', [{ id: 'node_x', title: 'Book the ferry', notes: 'Ask Zoë' }, { id: 'node_y', title: 'Pack' }])] });
+    assert.deepEqual(await find(ann, 'fer*'), ['node_x']);
+    assert.deepEqual(await find(ann, 'zoe'), ['node_x']);
+    await ann.tool('set_notes', { nodeId: 'node_x', notes: 'Ask Max' });
+    await ann.tool('rename_node', { nodeId: 'node_y', title: 'Ferry snacks' });
+    assert.deepEqual([await find(ann, 'zoe'), await find(ann, 'max'), await find(ann, 'fer*')], [[], ['node_x'], ['node_x', 'node_y']]);
+    await ann.tool('delete_node', { nodeId: 'node_x' });
+    assert.deepEqual([await find(ann, 'fer*'), await find(ben, 'fer*')], [['node_y'], ['node_x']]);
   },
 
   async 'answers only the allowed web apps'(server) {
@@ -298,7 +321,7 @@ export const signInTests: Tests = {
       await sam.api('GET', `secret-${sam.user}`);
       await assert.rejects(sam.tool('get_goal_map', { tabId: 'private_goal' }), /private_goal/);
       // Damaged goals: an error nobody expected.
-      await sam.sql("UPDATE tasks SET extra = 'private text that is not JSON'");
+      await sam.sql("UPDATE goals SET data = 'private text that is not JSON' WHERE workspace_id = ':workspace'");
       assert.deepEqual((await sam.api('GET', 'workspace')).body, { error: 'Could not read or save your goals.' });
     } finally { kinds.forEach((kind, index) => { console[kind] = real[index]!; }); }
     const all = lines.join('\n');

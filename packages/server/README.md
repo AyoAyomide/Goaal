@@ -9,7 +9,7 @@ use it.
 | --- | --- | --- |
 | For | One person, on this computer | Many people, each with their own goals |
 | Runs on | Node.js | Node.js or Cloudflare |
-| Goals are in | `goaal.db` in the data folder | One SQLite database for each user |
+| Goals are in | `goaal.db` in the data folder, for now | The control and shard databases |
 | Has | Everything | Goals, tasks and notes. No files, chats or sharing yet |
 
 It refuses to start when other computers could reach it without sign-in, or when a setting is missing or wrong.
@@ -25,10 +25,29 @@ It refuses to start when other computers could reach it without sign-in, or when
 | `src/access/` | Who may ask: `this-computer.ts` without sign-in, `signed-in.ts` and `token.ts` with it |
 | `src/routes/` | The `/api` routes. `goalRoutes.ts` is the same with and without sign-in |
 | `src/models/`, `src/shared/`, `src/tools/` | The goal rules, tables and AI tools |
+| `src/models/gateway.ts` | The only way to the goals with sign-in |
 | `src/node/` | Starts it on Node.js, and what needs a computer's disk: pairing, sharing, commands |
 | `src/cloudflare/` | Starts it on Cloudflare, and opens Cloudflare's SQLite |
 
 Keep goal rules, routes and checks out of `node/` and `cloudflare/`.
+
+## The databases
+
+With sign-in there are two kinds of SQLite database. People and teams are rows in them.
+
+| Database | Holds |
+| --- | --- |
+| Control: `control.db` | People, sign-ins, workspaces, members, and which shard has each workspace |
+| Shard: `shard_0.db`, `shard_1.db`, ... | The goals of many workspaces. Every shard has the same tables |
+
+On Cloudflare each of them is a Durable Object.
+
+- `src/models/gateway.ts` asks the control database about every request: who this is, their role, and where the
+  workspace is. Then it asks that shard. Never use a shard in another way.
+- Every question to a shard names the workspace.
+- To grow, raise `GOAAL_SHARDS`. New workspaces go to the shard with the fewest. Moving one is not built yet.
+- A deleted goal is hidden at once, and removed after 30 days. Only the newest 100 are kept.
+- The tables for files, chats and work are there, but nothing uses them yet.
 
 ## Routes with sign-in
 
@@ -41,8 +60,8 @@ Every route except `info` needs `Authorization: Bearer <token>`. Errors are `{ e
 | `PUT /api/workspace` | The saved goals. 409: someone saved first, with what is saved |
 | `GET /api/goal-history?goalId&version?` | The earlier versions of a goal, or one of them |
 
-401: sign in again. 413: too large, or over a limit. 422: has files. 429: too many requests. 503: the sign-in
-could not be checked.
+401: sign in again. 403: the account is closed, or may only look. 413: too large, or over a limit. 422: has
+files. 429: too many requests. 503: the sign-in could not be checked, or the goals are being moved.
 
 A goal can be 1.5 MB, because Cloudflare stores at most 2 MB in one value. A user can make 300 requests a minute.
 Goals are not end-to-end encrypted: whoever runs the server can read them.
@@ -65,7 +84,8 @@ npm run --silent cloudflare -w @goaal/server -- --token sam   # a sign-in for th
 
 - Put a proxy with HTTPS in front of it. The proxy must also limit requests by address: the server only
   limits each signed-in user.
-- Back up the whole `users/` folder in the data folder. With sign-in, the server makes no copies itself.
+- Back up `control.db` and every `shard_*.db` in the data folder, together. Use SQLite's own backup, or stop the
+  server first. With sign-in, the server makes no copies itself.
 - Run one server for each data folder.
 
 ## Tests

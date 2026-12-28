@@ -12,7 +12,7 @@ import { answerCommand } from './commands.ts';
 import { answerMcp } from './mcp.ts';
 import { COMMANDS_VERSION } from '../constants/index.ts';
 import { readSettings } from '../config.ts';
-import { createUsers } from './users.ts';
+import { createUsers } from './databases.ts';
 import { createAppHandler } from './app-server.ts';
 import { createJsonEvents } from './json-events.ts';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';

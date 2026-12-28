@@ -1,17 +1,23 @@
 // The server on Cloudflare's runtime: the shared tests, and what only Cloudflare has.
-import { SELF, env, runInDurableObject } from 'cloudflare:test';
+import { SELF, env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import worker from '../../src/cloudflare/index.ts';
+import worker, { gatewayOf } from '../../src/cloudflare/index.ts';
 import type { WorkerEnv } from '../../src/cloudflare/index.ts';
-import { goalTests, request, signedIn, signInTests } from '../goal-suite.ts';
+import { goalTests, identityOf, request, signedIn, signInTests } from '../goal-suite.ts';
 import type { SignInServer } from '../goal-suite.ts';
 
-const stubOf = (user: string) => env.USERS.get(env.USERS.idFromName(`user:${user}`));
+const control = env.CONTROL.get(env.CONTROL.idFromName('control'));
+const stubOf = (shardId: string) => env.SHARDS.get(env.SHARDS.idFromName(shardId));
+async function sql(user: string, text: string) {
+  const place = await control.find(identityOf(user));
+  if (place.no !== undefined) throw new Error(place.no);
+  return runInDurableObject(stubOf(place.shardId), (_, state) => state.storage.sql.exec(text.replaceAll(':workspace', place.access.workspaceId)).toArray());
+}
 const server: SignInServer = {
   keys: { trusted: env.TEST_PRIVATE_KEY, other: env.OTHER_PRIVATE_KEY },
   call: (...parts) => request(asked => SELF.fetch(asked), 'https://goaal.test', ...parts),
-  tool: async (user, name, args) => await stubOf(user).callTool(name, args),
-  sql: (user, text) => runInDurableObject(stubOf(user), (_, state) => state.storage.sql.exec(text).toArray()),
+  tool: (user, name, args) => gatewayOf(env).callTool(identityOf(user), name, args),
+  sql,
 };
 const statusWith = async (changes: Partial<WorkerEnv>): Promise<number> => {
   const { token } = await signedIn(server);
@@ -30,6 +36,26 @@ describe('on Cloudflare', () => {
     for (const name of ['GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS'] as const) expect(await statusWith({ [name]: '' }), name).toBe(503);
     const off = { GOAAL_AUTH: 'none', GOAAL_AUTH_ISSUER: '', GOAAL_AUTH_AUDIENCE: '', GOAAL_AUTH_KEYS: '' };
     for (const auth of ['none', '', 'opnid']) expect(await statusWith({ ...off, GOAAL_AUTH: auth }), auth).toBe(503);
+  });
+
+  it('spreads new people over the shards', async () => {
+    const people = await Promise.all(Array.from({ length: 6 }, () => signedIn(server)));
+    for (const { api } of people) expect((await api('GET', 'workspace')).status).toBe(200);
+    const shards = await Promise.all(people.map(async ({ user }) => { const place = await control.find(identityOf(user)); return place.no === undefined && place.shardId; }));
+    expect(new Set(shards)).toEqual(new Set(['shard_0', 'shard_1']));
+  });
+
+  it('removes goals that were deleted long ago, every day', async () => {
+    const sam = await signedIn(server);
+    for (const title of ['One', 'Two']) await sam.tool('create_goal', { title });
+    const { tabId } = (await sam.tool('list_goals')).goals[0];
+    await sam.tool('close_goal', { tabId });
+    await sam.sql(`UPDATE goals SET deleted_at = 1 WHERE workspace_id = ':workspace' AND id = '${tabId}'`);
+    const place = await control.find(identityOf(sam.user));
+    if (place.no !== undefined) throw new Error(place.no);
+    expect(await runDurableObjectAlarm(stubOf(place.shardId))).toBe(true);
+    expect(await sam.sql("SELECT id FROM goals WHERE workspace_id = ':workspace'")).toHaveLength(1);
+    expect(await runInDurableObject(stubOf(place.shardId), (_, state) => state.storage.getAlarm())).not.toBeNull();
   });
 
   it('does not call a sign-in wrong when its keys cannot be loaded', async () => {

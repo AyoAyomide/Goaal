@@ -78,6 +78,8 @@ export interface GoalIndex {
   goals: GoalEntry[];
   // Deleted goal ID -> the revision that deleted it.
   deleted: Record<string, number>;
+  // Deletions up to this revision may be missing from `deleted`.
+  oldest?: number;
 }
 
 export interface GoalTables {

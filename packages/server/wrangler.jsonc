@@ -8,8 +8,11 @@
   // Only the Worker's own log lines are kept (route, status, duration). Invocation logs are
   // off because they record request details such as headers.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
-  "durable_objects": { "bindings": [{ "name": "USERS", "class_name": "UserGoals" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserGoals"] }],
+  "durable_objects": { "bindings": [
+    { "name": "CONTROL", "class_name": "ControlDatabase" },
+    { "name": "SHARDS", "class_name": "ShardDatabase" }
+  ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ControlDatabase", "ShardDatabase"] }],
   "ratelimits": [
     // namespace_id is any number unique in your account.
     // For each address, before the sign-in is checked:
@@ -26,6 +29,7 @@
     "GOAAL_AUTH_KEYS_URL": "",
     "GOAAL_AUTH_KEYS": "",
     "GOAAL_ALLOWED_ORIGINS": "",
+    "GOAAL_SHARDS": "1",
     "GOAAL_MAX_GOALS": "100",
     "GOAAL_MAX_TASKS": "5000",
     "GOAAL_MAX_BODY_MB": "8",

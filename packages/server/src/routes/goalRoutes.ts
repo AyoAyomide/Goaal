@@ -1,5 +1,6 @@
 // The routes for goals, tasks and notes. They are the same with and without sign-in.
 import type { Logger } from '../helpers/@logger.ts';
+import RefusedError from '../errors/refusedError.ts';
 import Echo from '../helpers/@response.ts';
 import type { GoalEnv } from '../types/_interface.ts';
 import routeMD from './middleware/index.ts';
@@ -14,6 +15,7 @@ import WorkspaceSave from './service/workspaceSave.ts';
 // `logger`: what the log may say about an error nobody expected.
 export function addGoalRoutes(route: Routes<GoalEnv>, { maxBodyBytes, logger }: { maxBodyBytes: number; logger: Logger }): void {
   const failed = (message: string) => onError((error, path) => {
+    if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
     logger.error(path, error);
     return Echo.Error(500, message);
   });

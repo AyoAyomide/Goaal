@@ -7,7 +7,7 @@ import type { HistoryPage } from '../models/chat-history.ts';
 import type { createShares } from '../node/share-sync.ts';
 import type { SettingsStore } from '../node/settings.ts';
 
-// What the goal routes work on, with and without sign-in (models/user-goals.ts).
+// What the goal routes work on, with and without sign-in (models/shard.ts).
 export interface GoalEnv {
   repository: GoalRepository;
   // Runs one save or read of the workspace at a time.

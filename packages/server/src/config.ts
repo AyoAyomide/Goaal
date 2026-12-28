@@ -6,7 +6,7 @@ import { MAX_WORKSPACE_BYTES } from './shared/attachments.ts';
 export const SETTING_NAMES = [
   'GOAAL_HOST', 'GOAAL_APP_PORT',
   'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS',
-  'GOAAL_ALLOWED_ORIGINS', 'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
   'GOAAL_HOSTED_URL', 'GOAAL_RELAY_URL', 'GOAAL_BACKGROUND_SYNC',
 ] as const;
 export type SettingName = typeof SETTING_NAMES[number];
@@ -16,6 +16,7 @@ const SIGN_IN_NAMES = SETTING_NAMES.filter(name => name.startsWith('GOAAL_AUTH_'
 // Goaal's app identity, so installing or opening Goaal could launch one of them instead.
 export const DEFAULT_APP_PORT = 4317;
 const MB = 1024 * 1024;
+const MAX_SHARDS = 1000;
 
 // Who signs the sign-in tokens, for which app, and the public keys that prove them (a JWKS): their
 // address, or the keys themselves as JSON.
@@ -30,6 +31,8 @@ export interface Settings {
   // With sign-in: the web apps that may call this server, and what each user can keep.
   allowedOrigins: string[];
   limits: GoalLimits;
+  // With sign-in: how many databases the goals are spread over.
+  shards: number;
   // The largest body of a save.
   maxBodyBytes: number;
   logRequests: boolean;
@@ -75,6 +78,8 @@ export function readSettings(values: object): Settings {
     return { issuer, audience, keysUrl, keys };
   }
 
+  const shards = number('GOAAL_SHARDS', 1);
+  if (!Number.isInteger(shards) || shards > MAX_SHARDS) throw new Error(`GOAAL_SHARDS must be a whole number from 1 to ${MAX_SHARDS}.`);
   const auth = text('GOAAL_AUTH') ?? 'none';
   if (auth !== 'none' && auth !== 'openid') throw new Error('GOAAL_AUTH must be none or openid.');
   const host = text('GOAAL_HOST') ?? '127.0.0.1';
@@ -95,6 +100,7 @@ export function readSettings(values: object): Settings {
     ...(auth === 'openid' ? { signIn: signIn() } : {}),
     allowedOrigins,
     limits: { goals: number('GOAAL_MAX_GOALS', 100), tasks: number('GOAAL_MAX_TASKS', 5000) },
+    shards,
     maxBodyBytes: number('GOAAL_MAX_BODY_MB', auth === 'openid' ? 8 : MAX_WORKSPACE_BYTES / MB) * MB,
     logRequests: text('GOAAL_LOG_REQUESTS') === '1',
     backgroundSync: text('GOAAL_BACKGROUND_SYNC') !== '0',

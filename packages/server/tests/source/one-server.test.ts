@@ -17,9 +17,9 @@ import { openDatabase } from '../../src/models/sqlite/database.ts';
 import { createWorkspaceRepository } from '../../src/models/workspace-repository.ts';
 import { createAppHandler } from '../../src/node/app-server.ts';
 import type { AppHandlerOptions } from '../../src/node/app-server.ts';
-import { createUsers, REQUESTS_A_MINUTE, userDatabasePath } from '../../src/node/users.ts';
+import { createUsers, REQUESTS_A_MINUTE } from '../../src/node/databases.ts';
 import { callGoalTool } from '../../src/tools/goal-tools.ts';
-import { goalTests, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
+import { goalTests, identityOf, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
 import type { Person, SignInServer } from '../goal-suite.ts';
 
 const pairs = await Promise.all([1, 2].map(() => generateKeyPair('ES256', { extractable: true })));
@@ -60,40 +60,43 @@ async function withoutSignIn(t: TestContext): Promise<Person> {
   };
 }
 
-async function withSignIn(t: TestContext): Promise<SignInServer & { directory: string; url: string }> {
+async function withSignIn(t: TestContext, shards = 2): Promise<SignInServer & { directory: string; url: string }> {
   const directory = await folder(t);
-  const settings = readSettings(SIGN_IN);
+  const settings = readSettings({ ...SIGN_IN, GOAAL_SHARDS: String(shards) });
   const users = createUsers(directory, settings);
   t.after(() => users.close());
   const url = await listen(t, { directory, settings, users });
   return {
     keys, directory, url,
     call: (...parts) => request(fetch, url, ...parts),
-    tool: (user, name, args) => users.callTool(user, name, args),
-    sql: async (user, text) => sqlOn(userDatabasePath(directory, user), text),
+    tool: (user, name, args) => users.callTool(identityOf(user), name, args),
+    async sql(user, text) {
+      const [{ id, shard }] = sqlOn(join(directory, 'control.db'), `SELECT workspaces.id, shard_id AS shard FROM workspaces
+        JOIN members ON workspace_id = workspaces.id JOIN sign_ins ON sign_ins.user_id = members.user_id WHERE provider_subject = '${user}'`);
+      return sqlOn(join(directory, `${shard}.db`), text.replaceAll(':workspace', id));
+    },
   };
 }
 
 describe('goals, without sign-in', () => { for (const [name, run] of Object.entries(goalTests)) test(name, t => run(() => withoutSignIn(t))); });
-describe('goals, with sign-in', () => { for (const [name, run] of Object.entries(goalTests)) test(name, async t => { const server = await withSignIn(t); await run(() => signedIn(server)); }); });
+for (const shards of [1, 2]) describe(`goals, with sign-in and ${shards} shard(s)`, () => { for (const [name, run] of Object.entries(goalTests)) test(name, async t => { const server = await withSignIn(t, shards); await run(() => signedIn(server)); }); });
 // One at a time: one of these reads the log.
 describe('sign-in', { concurrency: false }, () => { for (const [name, run] of Object.entries(signInTests)) test(name, async t => run(await withSignIn(t))); });
 
-test('each user has a private file, and the names of users are not in the data folder', async t => {
+test('users are rows in a few private files, and odd names stay apart', async t => {
   const server = await withSignIn(t);
   const users = ['../../escape', 'Sam', 'sam', 'a/b\\c:d', 'ünï'];
   for (const user of users) assert.equal((await server.call(await tokenFor(server, user), 'PUT', 'workspace', { revision: 0, workspace: { tabs: [{ id: 'tab_a', tree: { id: 'node_a', title: user } }] } })).status, 200, user);
-  assert.deepEqual(await readdir(server.directory), ['users']);
-  const names = await readdir(join(server.directory, 'users'));
-  assert.equal(names.length, users.length);
-  for (const name of names) assert.match(name, /^[0-9a-f]{64}$/);
-  if (process.platform !== 'win32') assert.equal((await stat(userDatabasePath(server.directory, 'Sam'))).mode & 0o777, 0o600);
+  for (const user of users) assert.equal((await server.call(await tokenFor(server, user), 'GET', 'workspace')).body.workspace.tabs[0].tree.title, user);
+  const files = await readdir(server.directory);
+  assert.deepEqual(files.filter(name => name.endsWith('.db')).sort(), ['control.db', 'shard_0.db', 'shard_1.db']);
+  if (process.platform !== 'win32') for (const name of files) assert.equal((await stat(join(server.directory, name))).mode & 0o777, 0o600, name);
   // Asking without a good token makes nothing.
   await server.call(await tokenFor(server, 'stranger', { key: keys.other }), 'GET', 'workspace');
-  assert.equal((await readdir(join(server.directory, 'users'))).length, users.length);
+  assert.equal(sqlOn(join(server.directory, 'control.db'), 'SELECT * FROM users').length, users.length);
 });
 
-test('many users at once, more than stay open, keep their own goals', async t => {
+test('many users at once keep their own goals', async t => {
   const server = await withSignIn(t);
   const people = await Promise.all(Array.from({ length: 130 }, () => signedIn(server)));
   await Promise.all(people.map(person => person.tool('create_goal', { title: person.user })));
@@ -127,6 +130,7 @@ test('settings that are unsafe or can not be right are refused, without showing 
   refused({ ...SIGN_IN, GOAAL_AUTH_KEYS_URL: 'http://sign-in.test/keys' }, /https/);
   for (const origin of ['goaal.app', '*', 'https://goaal.app/', 'http://goaal.app']) refused({ ...SIGN_IN, GOAAL_ALLOWED_ORIGINS: origin }, /GOAAL_ALLOWED_ORIGINS/);
   for (const value of ['0', '-1', 'many']) refused({ GOAAL_MAX_GOALS: value }, /GOAAL_MAX_GOALS must be a number above 0/);
+  for (const value of ['0', '1.5', '1001']) refused({ GOAAL_SHARDS: value }, /GOAAL_SHARDS must be/);
   refused({ GOAAL_APP_PORT: '99999' }, /Port must be/);
 });
 

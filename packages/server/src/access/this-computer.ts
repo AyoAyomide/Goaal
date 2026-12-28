@@ -3,10 +3,11 @@
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import readBytes from '../routes/middleware/body/readBytes.ts';
+import type { Identity } from '../models/sqlite/control-tables.ts';
 import type { Caller } from '../types/_interface.ts';
 
-// Node's own request and answer, and who asks: a page (without sign-in) or a user (with it).
-export interface AppEnv { Bindings: { req: IncomingMessage; res: ServerResponse }; Variables: { caller?: Caller; userId?: string } }
+// Node's own request and answer, and who asks: a page (without sign-in) or a person (with it).
+export interface AppEnv { Bindings: { req: IncomingMessage; res: ServerResponse }; Variables: { caller?: Caller; identity?: Identity } }
 type AppMiddleware = MiddlewareHandler<AppEnv>;
 
 export interface Computer {

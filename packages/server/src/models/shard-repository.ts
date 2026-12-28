@@ -1,25 +1,20 @@
-// Reads and saves the goals of one user on a server with sign-in. It follows the same rules as the goals
-// on a computer (goal-rules.ts), with one database and no files.
+// Reads and saves the goals of one workspace in a shard. It follows the same rules as the goals in
+// goaal.db (goal-rules.ts), with no files.
 import RefusedError from '../errors/refusedError.ts';
 import { acceptSave, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
 import type { Before, GoalRepository, GoalState, SavedWorkspace } from './goal-rules.ts';
 import { KEPT_VERSIONS, openVersion } from './goal-versions.ts';
-import type { SqlDatabase } from './sqlite/database.ts';
-import { createGoalTables } from './sqlite/goal-tables.ts';
-import { createVersionTables } from './sqlite/version-tables.ts';
+import type { WorkspaceTables } from './sqlite/shard-tables.ts';
 import type { GoalNode, Workspace } from '../shared/types.ts';
 import type { GoalLimits } from '../config.ts';
 
-// Cloudflare stores at most 2 MB in one value. A goal's history keeps each version as one value, and
-// compressing hardly helps for some text.
-const MAX_USER_GOAL_BYTES = 1.5 * 1024 * 1024;
+// Cloudflare stores at most 2 MB in one value. A goal is one value, and so is each version in
+// its history.
+const MAX_SHARD_GOAL_BYTES = 1.5 * 1024 * 1024;
 
 const hasFiles = (node: GoalNode): boolean => Boolean(node.attachments?.length) || (node.children ?? []).some(hasFiles);
 
-export function createUserRepository(database: SqlDatabase, limits: GoalLimits): GoalRepository {
-  const goals = createGoalTables(database, 'the database of this user');
-  const versions = createVersionTables(database);
-
+export function createShardRepository({ goals, versions }: WorkspaceTables, limits: GoalLimits): GoalRepository {
   function readState(): GoalState {
     const { tabs, ...index } = goals.read();
     if (!index.revision) return { revision: 0, workspace: null, index: null };
@@ -52,7 +47,7 @@ export function createUserRepository(database: SqlDatabase, limits: GoalLimits):
   async function write(saved: SavedWorkspace, before: Before): Promise<void> {
     if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, and task trees.');
     checkLimits(saved.workspace, before);
-    const plan = planSave(saved.workspace, before, MAX_USER_GOAL_BYTES);
+    const plan = planSave(saved.workspace, before, MAX_SHARD_GOAL_BYTES);
     if (plan.sameOrder && !plan.changed.length) {
       saved.revision = before.revision;
       return;
@@ -63,8 +58,6 @@ export function createUserRepository(database: SqlDatabase, limits: GoalLimits):
     const added = await versionsBefore(plan, before);
     goals.save(before.revision, index, plan.changed.map(({ tab }) => tab), () => {
       for (const version of added) versions.add(version, KEPT_VERSIONS);
-      // A deleted goal leaves nothing behind.
-      for (const id of removed) versions.removeGoal(id);
     });
   }
 

@@ -1,5 +1,5 @@
 // What a save of goals must do, wherever they are stored: on this computer
-// (workspace-repository.ts) or for each signed-in user (user-repository.ts). Nothing here
+// (workspace-repository.ts) or in a shard (shard-repository.ts). Nothing here
 // reads or writes anything.
 import { isDeepStrictEqual } from 'node:util';
 import RefusedError from '../errors/refusedError.ts';
@@ -205,7 +205,7 @@ function mergeByGoal(index: GoalIndex, current: Workspace, revision: number, wor
 // What to save when a page sends `workspace`, made from `revision`. Null: someone else saved first.
 export function acceptSave(current: GoalState, revision: number, workspace: Workspace, changes?: WorkspaceChanges | null): Workspace | null {
   if (revision === current.revision) return workspace;
-  const usable = changes && current.index && current.workspace && revision < current.revision &&
+  const usable = changes && current.index && current.workspace && revision < current.revision && revision >= (current.index.oldest ?? 0) &&
     Array.isArray(changes.goals) && changes.goals.length <= 1000 && changes.goals.every(isSafeId);
   return usable ? mergeByGoal(current.index!, current.workspace!, revision, workspace, { goals: changes.goals as string[], order: Boolean(changes.order) }) : null;
 }

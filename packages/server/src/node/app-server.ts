@@ -24,7 +24,7 @@ export interface AppHandlerOptions {
   distDirectory?: string;
   port?: number;
   events?: JsonEvents;
-  // Needed with sign-in: see users.ts.
+  // Needed with sign-in: see databases.ts.
   users?: Users;
 }
 
