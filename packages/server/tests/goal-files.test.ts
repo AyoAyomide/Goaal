@@ -203,7 +203,7 @@ for (const name of ['control.db', 'shard_0.db']) test(`a missing or broken ${nam
 test('one goal file can be imported as a new goal', async t => {
   const { read, call, a } = await setup(t);
   await call('add_task', { tabId: a.tabId, title: 'Shared task' });
-  // As goal.json holds it in deleted/ and in the folders of Goaal 1.4 or older.
+  // As goal.json holds it in the folders of Goaal 1.4 or older.
   const tab = (await read()).workspace.tabs.find(saved => saved.id === a.tabId)!;
   const shared: GoalFile = JSON.parse(JSON.stringify({ format: GOAL_FORMAT, ...tab }));
   const result = await call('import_workspace', { data: shared, mode: 'append_tab' });

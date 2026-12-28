@@ -1,5 +1,5 @@
 // Makes the tables of a control or shard database. Cloudflare does not allow PRAGMA user_version, which
-// goaal.db on a computer uses, so the version is in a table.
+// a file on a computer could use, so the version is in a table.
 import type { SqlDatabase } from './database.ts';
 
 export function prepareSchema(database: SqlDatabase, version: number, schema: string): void {

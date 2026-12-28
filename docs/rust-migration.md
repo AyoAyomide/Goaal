@@ -61,7 +61,8 @@ Measured on an Apple silicon Mac on 27 December 2026, with `npm run measure` and
 ## 4. Rules for the port
 
 1. **Same behaviour.** Tool names, inputs, results, commands, exit codes and local API answers stay the same. Any planned difference goes in the changelog.
-2. **Same data.** `goaal.db` stays at schema version 1, and `workspace.json` at layout 3.
+2. **Same data.** `goaal.db` stays at schema version 1, and `workspace.json` at layout 3. (Later the server moved to
+   `control.db` and shards, layout 4: see `packages/server/README.md`.)
 3. **Same share protocol.** Rust and Bun copies must be able to share one goal.
 4. **No live data in tests.** Tests use made-up data, or a copy in a temporary folder.
 5. **Core changes go in both.** A core fix made during the port goes into both versions, with one test that runs on both.

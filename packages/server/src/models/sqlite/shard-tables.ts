@@ -5,10 +5,9 @@ import type { ChatTables } from './chat-tables.ts';
 import type { SqlDatabase } from './database.ts';
 import { createFileTables } from './file-tables.ts';
 import type { FileTables } from './file-tables.ts';
-import type { GoalIndex, GoalTables } from './goal-tables.ts';
+import type { GoalIndex, GoalTables, VersionTables } from './goal-tables.ts';
 import { prepareSchema } from './schema.ts';
 import { createShardChatTables } from './shard-chat-tables.ts';
-import type { VersionTables } from './version-tables.ts';
 import type { WorkspaceDelta } from '../goal-rules.ts';
 import ChangedError from '../../errors/changedError.ts';
 import RefusedError from '../../errors/refusedError.ts';
@@ -185,7 +184,7 @@ export interface WorkspaceTables {
     // 0 until something is saved. Reads no goals.
     revision(): number;
   };
-  versions: Pick<VersionTables, 'list' | 'read' | 'add'>;
+  versions: VersionTables;
   files: Omit<FileTables, 'saveGoal'> & {
     // Notes which files a deleted goal has, when it was deleted somewhere else.
     keepDeleted(goalId: string, tree: GoalNode): void;

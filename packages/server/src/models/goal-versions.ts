@@ -1,11 +1,11 @@
 // Earlier versions of a goal: what it was before a save, never chats or other goals. They are saved
-// with the goals (see sqlite/version-tables.ts).
+// with the goals (see sqlite/goal-tables.ts).
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gzip, gunzip } from 'node:zlib';
 import { isStoredImage } from '../shared/attachments.ts';
 import type { GoalNode, GoalVersion, Tab } from '../shared/types.ts';
-import type { NewVersion } from './sqlite/version-tables.ts';
+import type { NewVersion } from './sqlite/goal-tables.ts';
 
 const compress = promisify(gzip);
 const expand = promisify(gunzip);

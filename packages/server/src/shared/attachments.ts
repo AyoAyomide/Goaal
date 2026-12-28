@@ -1,8 +1,9 @@
 // Shared file rules for the browser, CLI, MCP, imports, and workspace validation.
 import type { Attachment, AttachmentFormat } from './types.ts';
 
-// Each goal is saved in its own file of up to 5 MB (images are stored separately).
-export const MAX_GOAL_BYTES = 5 * 1024 * 1024;
+// Images are stored apart. Cloudflare stores at most 2 MB in one value. A goal is one value, and so is
+// each version in its history.
+export const MAX_GOAL_BYTES = 1.5 * 1024 * 1024;
 // Largest whole workspace the browser sends or imports at once.
 export const MAX_WORKSPACE_BYTES = 32 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 1024 * 1024;

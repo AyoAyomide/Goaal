@@ -16,8 +16,7 @@ import type { ChatMessage, ChatThread } from '../chat-schema.ts';
 import type { SharedChats } from '../chat-shared.ts';
 import type { Team } from '../chat-team.ts';
 import { teamContent } from '../chat-team.ts';
-import type { GoalIndex } from '../sqlite/goal-tables.ts';
-import type { NewVersion } from '../sqlite/version-tables.ts';
+import type { GoalIndex, NewVersion } from '../sqlite/goal-tables.ts';
 import { readGoaalDatabase } from './goaal-db.ts';
 import { GOAL_FILE, GOALS_FOLDER, OLD_CHATS_FILE, readDeletedGoals, readOldFiles } from './old-files.ts';
 

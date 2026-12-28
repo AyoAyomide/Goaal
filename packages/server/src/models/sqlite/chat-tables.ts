@@ -6,7 +6,7 @@
 // No links to the goals table: a deleted goal keeps its chats, in case it comes back.
 // Work, claims and checkpoints are never part of a goal, so sharing or exporting one can't include them.
 //
-// A shard has the same tables, with a workspace in front of the goal: see shard-chat-tables.ts.
+// The tables themselves are in shard-tables.ts, with a workspace in front of the goal.
 import RefusedError from '../../errors/refusedError.ts';
 import type { SqlDatabase, SqlRow, SqlValue } from './database.ts';
 import type { ChatMessage, ChatThread } from '../chat-schema.ts';
@@ -15,63 +15,6 @@ import { emptyTeam, parseTeam, teamContent } from '../chat-team.ts';
 import type { Team } from '../chat-team.ts';
 import { parseShared } from '../chat-shared.ts';
 import type { SharedChats } from '../chat-shared.ts';
-
-export const CHAT_SCHEMA = `
-  CREATE TABLE work (
-    goal_id TEXT NOT NULL,
-    task_id TEXT NOT NULL,
-    id TEXT NOT NULL UNIQUE,
-    title TEXT NOT NULL,
-    status TEXT NOT NULL,
-    revision INTEGER NOT NULL,
-    created_at TEXT NOT NULL,
-    status_at TEXT,
-    request TEXT NOT NULL,
-    context TEXT NOT NULL,
-    checkpoint TEXT NOT NULL,
-    agents TEXT NOT NULL,
-    PRIMARY KEY (goal_id, task_id)
-  ) STRICT;
-  CREATE INDEX work_task ON work (task_id);
-
-  CREATE TABLE claims (
-    goal_id TEXT NOT NULL,
-    task_id TEXT NOT NULL,
-    id TEXT NOT NULL,
-    agent_id TEXT NOT NULL,
-    heartbeat_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    PRIMARY KEY (goal_id, task_id),
-    FOREIGN KEY (goal_id, task_id) REFERENCES work (goal_id, task_id) ON DELETE CASCADE
-  ) STRICT;
-
-  CREATE TABLE messages (
-    goal_id TEXT NOT NULL,
-    task_id TEXT NOT NULL,
-    sequence INTEGER NOT NULL,
-    id TEXT NOT NULL,
-    request_id TEXT NOT NULL,
-    author_kind TEXT NOT NULL,
-    author_id TEXT NOT NULL,
-    type TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    reply_to TEXT,
-    body TEXT NOT NULL,
-    PRIMARY KEY (goal_id, task_id, sequence),
-    UNIQUE (goal_id, id),
-    UNIQUE (goal_id, task_id, author_kind, author_id, request_id)
-  ) STRICT;
-  CREATE INDEX messages_reply ON messages (goal_id, reply_to) WHERE reply_to IS NOT NULL;
-
-  CREATE TABLE goal_chats (
-    goal_id TEXT PRIMARY KEY,
-    saves INTEGER NOT NULL,
-    work_changes INTEGER NOT NULL,
-    message_changes INTEGER NOT NULL,
-    team TEXT,
-    shared TEXT
-  ) STRICT;
-`;
 
 export const MAX_MESSAGES_BYTES = 64 * 1024 * 1024;
 const IDS_AT_ONCE = 5000;
@@ -143,8 +86,6 @@ export interface ChatScope {
   check?(): void;
 }
 
-const GOAAL_DB: ChatScope = { within: {}, goals: 'SELECT id FROM goals', toSaved: iso => iso, toIso: String, order: 'julianday(messages.created_at)' };
-
 type Time = string | number;
 type WorkRow = Record<'goal_id' | 'task_id' | 'id' | 'title' | 'status' | 'request' | 'context' | 'checkpoint' | 'agents', string>
   & { revision: number; created_at: Time; status_at: Time | null; claim_id: string | null; agent_id: string; heartbeat_at: Time; expires_at: Time };
@@ -186,7 +127,7 @@ const toWorkRow = ({ goalId: _goalId, updatedAt: _updatedAt, messages: _messages
 const withWords = (count: number): string => ' AND instr(lower(body), lower(?)) > 0'.repeat(count);
 export const searchWords = (text: string): string[] => text.trim().split(/\s+/).filter(Boolean).slice(0, 10);
 
-export function createChatTables(database: SqlDatabase, { within, goals, toSaved, toIso, order, maxRowBytes = Infinity, check = () => {} }: ChatScope = GOAAL_DB): ChatTables {
+export function createChatTables(database: SqlDatabase, { within, goals, toSaved, toIso, order, maxRowBytes = Infinity, check = () => {} }: ChatScope): ChatTables {
   const scope = Object.values(within);
   const columns = [...Object.keys(within), 'goal_id'];
   const task = [...columns, 'task_id'].join(', ');

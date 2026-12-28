@@ -136,7 +136,7 @@
     ]
   },
   "storage": {
-    "layout": "Goals, their tasks, the work on them, chats and earlier versions are in one SQLite file, goaal.db, in the data folder. workspace.json only points at it; its file time changes with every save. A deleted goal is kept in deleted/<goal-id>/goal.json, and its chats become read-only. If someone removes that folder, its chats and versions go with the next save.",
+    "layout": "Goals, their tasks, the work on them, chats and earlier versions are in SQLite files in the data folder: control.db says where the goals are, and shard_0.db (and shard_1.db, if there are more) has them. Images are in files/. workspace.json only names this layout. A deleted goal is kept for 30 days, and its chats become read-only. Then its chats and versions go too.",
     "dataDirectory": "Use the same resolved directory as the CLI, MCP server, and web preview. In this source checkout it is data/; installed packages default to ~/.goaal/.",
     "private": "Exclude live chats and exports from Git and npm packages. Do not store secrets or credentials in chat messages.",
     "sourceOfTruth": {
@@ -153,7 +153,7 @@
     },
     "writes": "Goaal locks one goal's chats and saves each change as one transaction, so all of it is saved or nothing. Goals never wait for each other for long.",
     "conflicts": "State changes reject a stale expectedRevision: reread and review before retrying. Posting a message never conflicts.",
-    "recovery": "Unreadable data is reported and never reset. Chats from Goaal 1.4 or older move from files into the database once, after a full backup to backups/before-database-<date>/. A file that can't be read stays where it is and is reported until it is repaired or removed."
+    "recovery": "Unreadable data is reported and never reset. Chats from Goaal 1.4 or older and goals in the goaal.db of Goaal 1.5 to 2.0 move into these databases once, after a full backup to backups/before-shards-<date>/. A file that can't be read is reported at that moment, and stays in that backup."
   },
   "identityAndOrder": [
     "Generate stable UUID-based thread, message, lease, and operation IDs. Never use a title as an ID.",
@@ -208,7 +208,7 @@
     "fencing": "Every state change must include the current lease ID and expectedRevision. Reject an old lease ID even if its PID or agent name matches.",
     "expiredOwner": "An agent that cannot renew its lease must stop new task actions. Another worker may claim an expired lease only after rereading and checking uncertain operations.",
     "longOperations": "Continue renewing during long-running tools. If ownership is lost, attempt to cancel safely and record the operation as uncertain; never report unverified success.",
-    "plainFileAccess": "Read and write only through the CLI or MCP. Direct changes to goaal.db bypass validation, locking, revision checks, and leases.",
+    "plainFileAccess": "Read and write only through the CLI or MCP. Direct changes to the databases bypass validation, locking, revision checks, and leases.",
     "trust": "Goaal is a local, trusted-user app without accounts. Author/user IDs are labels, not authenticated identities. Leases coordinate chat writes; they do not sandbox agents or prevent changes through other tools.",
     "lostResponse": "If a mutation response is lost, read the thread to recover its actual status and current lease. Message retries with the same clientRequestId and identical content are deduplicated without another write."
   },

@@ -11,7 +11,7 @@ import { emptyShared, oldStatusAt, parseShared } from '../chat-shared.ts';
 import { emptyTeam, parseTeam } from '../chat-team.ts';
 import { errorCode } from '../files.ts';
 import { readOldVersions } from '../goal-history.ts';
-import type { NewVersion } from '../sqlite/version-tables.ts';
+import type { NewVersion } from '../sqlite/goal-tables.ts';
 import type { OldChats } from './read-old-data.ts';
 
 // Every goal's chats, up to Goaal 1.0.

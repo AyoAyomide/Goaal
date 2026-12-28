@@ -1,6 +1,6 @@
 // The control and shard databases on Node.js: control.db, shard_0.db and so on, in the data folder, and the
 // folder with files.
-import { mkdirSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Users } from '../access/signed-in.ts';
@@ -23,7 +23,14 @@ export const REQUESTS_A_MINUTE = 300;
 
 export const missingDatabase = (path: string): Error => new Error(`Missing database: ${path}. Restore it from the backups folder first.`);
 
-interface Open<T> { database: SqlDatabase; identity: string; tables: T }
+// Which file is there now. Another one with the same name has another identity.
+const identityOf = (path: string): string | null => {
+  const info = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return info ? `${info.dev}:${info.ino}:${info.birthtimeNs}` : null;
+};
+
+// `log`: the identity of the -wal file, which has the newest changes until SQLite puts them in the database.
+interface Open<T> { database: SqlDatabase; identity: string | null; log: string | null; tables: T }
 
 export interface OpenDatabases {
   gateway: Gateway;
@@ -58,16 +65,20 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
   function open<T>(name: string, isUsed: () => boolean, tablesOf: (database: SqlDatabase) => T): Open<T> {
     if (closed) throw new Error('Goaal is stopping.');
     const path = join(folder, `${name}.db`);
-    const info = statSync(path, { bigint: true, throwIfNoEntry: false });
+    const identity = identityOf(path);
     const found = opened.get(name) as Open<T> | undefined;
-    if (!info && (found || isUsed())) throw missingDatabase(path);
-    if (info && found?.identity === `${info.dev}:${info.ino}:${info.birthtimeNs}`) return found;
-    found?.database.close();
-    opened.delete(name);
+    if (!identity && (found || isUsed())) throw missingDatabase(path);
+    if (identity && found?.identity === identity) return found;
+    if (found) {
+      found.database.close();
+      opened.delete(name);
+      // SQLite leaves the log of the file that was replaced, and would put its changes in the new one.
+      if (found.log && identityOf(`${path}-wal`) === found.log) for (const end of ['-wal', '-shm']) rmSync(path + end, { force: true });
+    }
     const database = openDatabase(path);
     try {
-      const { dev, ino, birthtimeNs } = statSync(path, { bigint: true });
-      const next = { database, identity: `${dev}:${ino}:${birthtimeNs}`, tables: tablesOf(database) };
+      const tables = tablesOf(database);
+      const next = { database, identity: identityOf(path), log: identityOf(`${path}-wal`), tables };
       opened.set(name, next);
       return next;
     } catch (error) {

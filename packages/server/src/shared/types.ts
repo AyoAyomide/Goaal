@@ -12,7 +12,7 @@ export interface AttachmentFormat {
 }
 
 // A file on a task. Text files and images being sent around carry `content`; images
-// saved on disk carry `sha256` instead and live in attachments/<sha256>.
+// saved on disk carry `sha256` instead and are stored apart: see models/workspace-files.ts.
 export interface Attachment extends AttachmentFormat {
   id: string;
   name: string;

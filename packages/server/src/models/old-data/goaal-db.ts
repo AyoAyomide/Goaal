@@ -3,8 +3,7 @@
 // and `extra` hold what the columns can't, so that a goal comes back exactly as it was saved.
 import { openDatabase } from '../sqlite/database.ts';
 import type { SqlDatabase, SqlRow, SqlValue } from '../sqlite/database.ts';
-import type { GoalIndex } from '../sqlite/goal-tables.ts';
-import type { NewVersion } from '../sqlite/version-tables.ts';
+import type { GoalIndex, NewVersion } from '../sqlite/goal-tables.ts';
 import type { ChatMessage, ChatThread } from '../chat-schema.ts';
 import { parseShared } from '../chat-shared.ts';
 import { emptyTeam, parseTeam } from '../chat-team.ts';

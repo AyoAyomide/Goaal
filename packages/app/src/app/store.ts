@@ -122,7 +122,7 @@
  * Attachments
  *   attachFiles(nodeId, files: File[]) -> Promise<void>  validate count, read/upload, commit; toasts result or error.
  *   removeAttachment(nodeId, attachmentId)    remove one; toasts errors.
- *   commitAttachments(nodeId, list)           low level: validate + 5 MB goal limit, then save (throws).
+ *   commitAttachments(nodeId, list)           low level: validate + goal limit, then save (throws).
  * Map viewport
  *   setViewportSize(width, height)            keep in sync with the viewport element (ResizeObserver).
  *   zoomIn() / zoomOut()                      ±0.15.
@@ -1034,18 +1034,17 @@ export function setNoteCheck(nodeId: string, item: number, done: boolean): void 
 // ---------------------------------------------------------------------------
 
 // Replaces a node's attachments. Throws (with a user-facing message) when invalid or when the
-// goal would exceed its 5 MB file.
+// goal would be too big.
 export function commitAttachments(nodeId: string, attachments: Attachment[]): void {
     const current = findNode(nodeId)?.node;
     if (!current) throw new Error('This task or goal no longer exists.');
     if (!validAttachments(attachments.filter(attachmentLoaded))) throw new Error('Invalid attachments.');
     const before = current.attachments;
     current.attachments = attachments;
-    // Each goal is saved in its own file of up to 5 MB.
     const goal = sharedWorkspace(state.workspace).tabs.find(tab => findNodeAndParent(tab.tree, nodeId));
     if (goal && new TextEncoder().encode(JSON.stringify(goal)).length > MAX_GOAL_BYTES - 1024) {
         if (before === undefined) delete current.attachments; else current.attachments = before;
-        throw new Error('This goal is full (5 MB). Remove an attachment before adding more.');
+        throw new Error(`This goal is full (${MAX_GOAL_BYTES / 1024 / 1024} MB). Remove an attachment before adding more.`);
     }
     saveWorkspace();
 }

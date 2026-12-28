@@ -9,8 +9,8 @@ use it.
 | --- | --- | --- |
 | For | One person, on this computer | Many people, each with their own goals |
 | Runs on | Node.js | Node.js or Cloudflare |
-| Goals are in | `goaal.db` in the data folder, for now | The control and shard databases |
-| Files are in | The data folder | A folder, or R2 on Cloudflare |
+| Goals are in | The control and shard databases | The same |
+| Files are in | A folder | A folder, or R2 on Cloudflare |
 | Has | Everything | Goals, tasks, notes, files, agent chats and work. No sharing yet |
 
 It refuses to start when other computers could reach it without sign-in, or when a setting is missing or wrong.
@@ -27,6 +27,8 @@ It refuses to start when other computers could reach it without sign-in, or when
 | `src/routes/` | The `/api` routes. `goalRoutes.ts`, `fileRoutes.ts` and `chatRoutes.ts` are the same with and without sign-in |
 | `src/models/`, `src/shared/`, `src/tools/` | The goal rules, tables and AI tools |
 | `src/models/gateway.ts` | The only way to the goals with sign-in |
+| `src/node/own-goals.ts` | The goals of the one person without sign-in, in the same databases |
+| `src/node/move-old-data.ts` | Moves the goals of Goaal 2.0 and older to these databases, once. `src/models/old-data/` reads them |
 | `src/node/` | Starts it on Node.js, and what needs a computer's disk: pairing, sharing, commands |
 | `src/cloudflare/` | Starts it on Cloudflare, and opens Cloudflare's SQLite and R2 |
 
@@ -34,7 +36,8 @@ Keep goal rules, routes and checks out of `node/` and `cloudflare/`.
 
 ## The databases
 
-With sign-in there are two kinds of SQLite database. People and teams are rows in them.
+There are two kinds of SQLite database. People and teams are rows in them. Without sign-in there is one person
+with one workspace, and everything else is the same.
 
 | Database | Holds |
 | --- | --- |
@@ -55,15 +58,29 @@ On Cloudflare each of them is a Durable Object.
 ## Files
 
 Text files are inside their goal. An image is stored apart, and the goal has its name: the SHA-256 of its bytes.
-This is how it works with sign-in:
 
 - `GOAAL_FILES` says where images are: a folder on Node.js, `r2` on Cloudflare. Each is at
   `<workspace ID>/<SHA-256>`. So workspaces never share one, and a workspace that moves to another shard keeps them.
 - The shard knows which images a workspace has (`files`), and which tasks show them (`attachments`).
-- A workspace can store 100 MB of images (`GOAAL_MAX_FILES_MB`). An image can be 1 MB.
+- With sign-in, a workspace can store 100 MB of images (`GOAAL_MAX_FILES_MB`). An image can be 1 MB.
 - A goal can only get an image that its workspace has stored.
 - Once a day, images are removed that nothing used for 24 hours. Earlier versions and deleted goals that are still
   kept count as use.
+
+## Older data
+
+The first start without sign-in moves `goaal.db`, or the files of Goaal 1.x, to these databases:
+
+1. Copy everything old to `backups/before-shards-<date>/`, and read it from there.
+2. Put it in a shard in one step, and compare it with what was read.
+3. Name it in the control database. Only this switches over.
+4. Remove the old files, and write a `workspace.json` that older versions refuse.
+
+If one of the first three steps fails, the old files stay in use, and the next question about the goals tries
+again. The 30 days of a goal that was deleted before begin on the day of the move.
+
+`backups/` also gets a copy of each database before the first save of a day (`GOAAL_BACKUPS`), and all goals as JSON
+before a save that deletes something. Copy such a JSON file over `workspace.json` to go back to it.
 
 ### Move a workspace to another shard
 

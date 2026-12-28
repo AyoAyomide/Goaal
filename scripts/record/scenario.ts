@@ -261,23 +261,25 @@ export class Computer {
 
   // Changes the database directly, for what would otherwise need a long wait.
   sql(query: string): void {
-    const database = new DatabaseSync(join(this.data, 'goaal.db'));
+    const database = new DatabaseSync(join(this.data, 'shard_0.db'));
     try { database.exec('PRAGMA busy_timeout = 10000'); database.exec(query); } finally { database.close(); }
   }
 
-  // Everything that is saved: each table of the database, and the files next to it.
+  // Everything that is saved: each table of the databases, and the files next to it.
   saveData(folder = this.data): void {
     const at = Date.now();
-    const path = join(folder, 'goaal.db');
     const files = existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true })
-      .filter(entry => entry.isFile() && !/^goaal\.db-|\.log$|^preview\.json$/.test(entry.name))
+      .filter(entry => entry.isFile() && !/\.db-|\.log$|^preview\.json$/.test(entry.name))
       .map(entry => relative(folder, join(entry.parentPath, entry.name)).replaceAll('\\', '/')) : [];
-    // The daily copy of the database is named by day.
-    const names = files.map(name => name.replace(/\d{4}-\d\d-\d\d(?=\.db$)/, '<day>').replace(/^(backups\/before-database-[^/]+)\/.*/, '$1/…')).filter((name, index, all) => all.indexOf(name) === index);
+    // The daily copies of the databases are named by day.
+    const names = files.map(name => name.replace(/\d{4}-\d\d-\d\d(?=\.db$)/, '<day>').replace(/^(backups\/before-shards-[^/]+)\/.*/, '$1/…')).filter((name, index, all) => all.indexOf(name) === index);
     this.scenario.add({ do: 'files', on: this.name, files: names.map(name => this.scenario.mask.text(name, at, false)).sort() }, at);
     for (const name of ['workspace.json', 'settings.json']) if (files.includes(name)) this.scenario.add({ do: 'file', on: this.name, name, text: readable(readFileSync(join(folder, name), 'utf8')) }, at);
-    if (!existsSync(path)) return;
-    const database = new DatabaseSync(path, { readOnly: true });
+    for (const name of files.filter(name => /^[a-z0-9_]+\.db$/.test(name)).sort()) this.saveDatabase(name, folder, at);
+  }
+
+  private saveDatabase(file: string, folder: string, at: number): void {
+    const database = new DatabaseSync(join(folder, file), { readOnly: true });
     try {
       const all = (query: string): Json[] => database.prepare(query).all().map(row => ({ ...row }));
       const tables: Record<string, Json[]> = {};
@@ -285,7 +287,7 @@ export class Computer {
         tables[name] = all(`SELECT * FROM ${name}`).map(row => Object.fromEntries(Object.entries(row).map(([column, value]) =>
           [column, value instanceof Uint8Array ? { gzip: readable(gunzipSync(value).toString('utf8')) } : typeof value === 'string' ? readable(value) : value])));
       }
-      this.scenario.add({ do: 'database', on: this.name, version: all('PRAGMA user_version')[0].user_version, schema: all("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name").map(row => row.sql), tables }, at);
+      this.scenario.add({ do: 'database', on: this.name, file, schema: all("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name").map(row => row.sql), tables }, at);
     } finally { database.close(); }
   }
 }

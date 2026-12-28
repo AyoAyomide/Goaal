@@ -6,12 +6,9 @@ import type { Before, GoalRepository, GoalState, SavedWorkspace } from './goal-r
 import { KEPT_VERSIONS, openVersion } from './goal-versions.ts';
 import type { WorkspaceTables } from './sqlite/shard-tables.ts';
 import type { WorkspaceFiles } from './workspace-files.ts';
+import { MAX_GOAL_BYTES } from '../shared/attachments.ts';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 import type { GoalLimits } from '../config.ts';
-
-// Cloudflare stores at most 2 MB in one value. A goal is one value, and so is each version in
-// its history.
-export const MAX_GOAL_BYTES = 1.5 * 1024 * 1024;
 
 export interface ShardRepository extends GoalRepository {
   // Removes the files that nothing used for a day. A file that could not be removed is tried again the next time.

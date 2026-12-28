@@ -67,8 +67,8 @@ export async function refused(s: Scenario): Promise<void> {
     'not JSON': folder => writeFileSync(join(folder, 'workspace.json'), '{broken'),
     'another file': folder => writeFileSync(join(folder, 'workspace.json'), '{"hello":"there"}'),
     'a goal is missing': folder => writeFileSync(join(folder, 'workspace.json'), '{"format":"goaal-workspace-index","version":2,"revision":5,"orderChanged":1,"deleted":{},"goals":[{"id":"tab_one","changed":3,"created":1}]}'),
-    'a broken database': folder => { writeFileSync(join(folder, 'workspace.json'), '{"format":"goaal-workspace-index","version":3,"database":"goaal.db"}'); writeFileSync(join(folder, 'goaal.db'), 'not a database, and longer than one hundred bytes '.repeat(20)); },
-    'no database': folder => writeFileSync(join(folder, 'workspace.json'), '{"format":"goaal-workspace-index","version":3,"database":"goaal.db"}'),
+    'a broken database': folder => { writeFileSync(join(folder, 'workspace.json'), '{"format":"goaal-workspace-index","version":4,"database":"control.db"}'); writeFileSync(join(folder, 'control.db'), 'not a database, and longer than one hundred bytes '.repeat(20)); },
+    'no database': folder => writeFileSync(join(folder, 'workspace.json'), '{"format":"goaal-workspace-index","version":4,"database":"control.db"}'),
   };
   const c = await s.computer('Ada');
   for (const [name, prepare] of Object.entries(cases)) {
@@ -81,7 +81,7 @@ export async function refused(s: Scenario): Promise<void> {
   }
   s.note('A database from a newer version');
   await c.cli('goal', 'create', 'From the future');
-  c.sql('PRAGMA user_version = 99');
+  c.sql('UPDATE schema_version SET version = 99');
   await c.cli('list');
   await c.cli('goal', 'create', 'Not saved');
 }

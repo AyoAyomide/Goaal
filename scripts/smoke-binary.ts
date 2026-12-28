@@ -9,7 +9,6 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { DatabaseSync } from 'node:sqlite';
 
 const binary = resolve(process.argv[2] || '');
 const port = Number(process.argv[3] || 4399);
@@ -96,12 +95,12 @@ try {
   }
   check(stream.includes(tabId), 'announces new chat messages');
 
-  // Data saved by Goaal 1.0 moves into the database.
+  // Data saved by Goaal 1.0 moves into the databases.
   const old = join(home, 'old');
   mkdirSync(join(old, 'goals'), { recursive: true });
   writeFileSync(join(old, 'goals', 'tab_old.json'), JSON.stringify({ format: 'goaal-goal', id: 'tab_old', tree: { id: 'node_old', title: 'Goal from 1.0' } }));
   writeFileSync(join(old, 'workspace.json'), JSON.stringify({ format: 'goaal-workspace-index', version: 1, revision: 1, orderChanged: 1, goals: [{ id: 'tab_old', changed: 1, created: 1 }], deleted: {} }));
-  check(goaal('--data-dir', old, 'list').includes('Goal from 1.0') && existsSync(join(old, 'goaal.db')), 'moves Goaal 1.0 data');
+  check(goaal('--data-dir', old, 'list').includes('Goal from 1.0') && existsSync(join(old, 'shard_0.db')), 'moves Goaal 1.0 data');
 
   // Text that starts with a byte order mark, which Bun's SQLite drops from a text value.
   const marked = join(home, 'marked');
@@ -118,12 +117,6 @@ try {
   check(isKept(), 'keeps the byte order mark of an attached file');
   const { tree } = (JSON.parse(inMarked('export')) as { workspace: { tabs: { tree: { notes: string } }[] } }).workspace.tabs[0];
   check(tree.notes === '\uFEFFMarked notes', 'keeps the byte order mark of notes');
-  // Goaal 1.5.0 saved the text without its first mark, and then refused to open any goal.
-  inMarked('stop');
-  const database = new DatabaseSync(join(marked, 'goaal.db'), { timeout: 10000 });
-  const { changes } = database.prepare('UPDATE attachments SET content = substr(content, 2) WHERE unicode(content) = 65279').run();
-  database.close();
-  check(changes === 3 && isKept(), 'opens goals that 1.5.0 locked, with the whole text');
 
   // More than a pipe holds.
   for (let index = 0; index < 8; index++) {

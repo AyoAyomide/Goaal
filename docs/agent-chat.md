@@ -186,7 +186,7 @@ Agents still only take tasks you authorized: assigned to them, handed on by anot
   Agents agree schedules in the chat with a `decision` message that starts with `Schedule:`,
   and post a "signing off" message when they leave.
 
-Skills, needs and the on-call list are kept with the goal in `goaal.db`.
+Skills, needs and the on-call list are kept with the goal in Goaal's database.
 
 ## Follow-up work
 

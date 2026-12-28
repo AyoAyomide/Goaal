@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { openVersion } from '../../src/models/goal-versions.ts';
 import { layoutOf, readOldData } from '../../src/models/old-data/read-old-data.ts';
 import { writeGoaal20, writeOldChats, writeOldGoals } from '../old-goals.ts';
 import { folder } from '../program.ts';
+import type { Attachment, GoalNode } from '../../src/shared/types.ts';
 
 const node = (id: string, title: string) => ({ id, title, completed: false, collapsed: false, deadline: null, children: [] });
 
@@ -94,4 +96,17 @@ test('goals that are missing, damaged or from a newer Goaal stop the move', asyn
   await writeFile(join(directory, 'goals', 'tab_a', 'goal.json'), '{}');
   await assert.rejects(readOldData(directory), /Invalid goal file/);
   assert.equal(await readFile(join(directory, 'goals', 'tab_a', 'goal.json'), 'utf8'), '{}');
+});
+
+test('a text file that Goaal 1.5.0 saved without its byte order mark gets it back', async t => {
+  const directory = folder(t, 'old');
+  await writeGoaal20(directory);
+  const database = new DatabaseSync(join(directory, 'goaal.db'));
+  // The size still counts the mark, which takes 3 bytes.
+  try { database.exec("UPDATE attachments SET details = json_set(details, '$.size', json_extract(details, '$.size') + 3) WHERE content IS NOT NULL"); }
+  finally { database.close(); }
+  const files = (tree: GoalNode): Attachment[] => [...tree.attachments ?? [], ...(tree.children ?? []).flatMap(files)];
+  const texts = (await readOldData(directory))!.tabs.flatMap(tab => files(tab.tree)).filter(file => file.content !== undefined);
+  assert.ok(texts.length > 0);
+  for (const file of texts) assert.equal(file.content!.charCodeAt(0), 0xFEFF, file.name);
 });

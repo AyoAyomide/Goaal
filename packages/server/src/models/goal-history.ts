@@ -5,7 +5,7 @@ import { isSafeId } from '../shared/short-ids.ts';
 import { errorCode } from './files.ts';
 import { describe, openVersion } from './goal-versions.ts';
 import type { VersionEntry } from './goal-versions.ts';
-import type { NewVersion } from './sqlite/version-tables.ts';
+import type { NewVersion } from './sqlite/goal-tables.ts';
 
 export const VERSIONS_FOLDER = 'versions';
 

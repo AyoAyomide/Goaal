@@ -10,9 +10,8 @@ import { validRules } from '../shared/task-rules.ts';
 import { validReview } from '../shared/task-state.ts';
 import type { GoalNode, GoalVersion, Tab, Workspace } from '../shared/types.ts';
 import { newVersion } from './goal-versions.ts';
-import type { GoalIndex } from './sqlite/goal-tables.ts';
+import type { GoalIndex, NewVersion } from './sqlite/goal-tables.ts';
 import type { FileStore } from './stored-images.ts';
-import type { NewVersion } from './sqlite/version-tables.ts';
 
 export const GOAL_FORMAT = 'goaal-goal';
 const KEPT_DELETIONS = 1000;
