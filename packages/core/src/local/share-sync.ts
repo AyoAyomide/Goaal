@@ -273,14 +273,14 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
   // Every relay call is a POST to /v2/share/<action> that answers { code, data, success }.
   // Each call proves it holds the key (Authorization: Goaal <proof>); relays that do not
   // check the proof ignore the header.
-  async function relay(entry: Pick<ShareEntry, 'relay' | 'key' | 'shareId'>, action: string, body: unknown, { hostToken }: { hostToken?: string } = {}): Promise<RelayReply> {
+  async function relay(entry: Pick<ShareEntry, 'relay' | 'key' | 'shareId'>, action: string, body: unknown, { hostToken, time = 20000 }: { hostToken?: string; time?: number } = {}): Promise<RelayReply> {
     const text = JSON.stringify(body);
     if (Buffer.byteLength(text) > MAX_RELAY_BYTES) throw new Error('This goal is too large to share (30 MB at most, including images).');
     const response = await request(`${entry.relay}/v2/share/${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${await proofFor(entry)}`, ...(hostToken ? { 'x-host-token': hostToken } : {}) },
       body: text,
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(time),
     });
     let data: RelayData = {};
     try { data = ((JSON.parse(await response.text()) || {}).data || {}) as RelayData; } catch { data = {}; }
@@ -712,9 +712,10 @@ export function createShares(repository: ShareRepository, { fetch: request = glo
         const result = summary(entry, tabs.get(entry.tabId) ?? null);
         if (entry.role === 'host') {
           try {
-            const members = await relay(entry, 'members', { shareId: entry.shareId }, { hostToken: entry.hostToken });
+            // Well under the 15 seconds that the web app waits for the status, or a slow relay hides every share.
+            const members = await relay(entry, 'members', { shareId: entry.shareId }, { hostToken: entry.hostToken, time: 5000 });
             if (members.status === 200) result.members = { joined: members.data.joined, online: members.data.online };
-          } catch { /* The relay is unreachable; the count is shown as unknown. */ }
+          } catch { /* The relay is unreachable or slow; the count is shown as unknown. */ }
         }
         return result;
       }));

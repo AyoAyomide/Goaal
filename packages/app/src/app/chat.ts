@@ -9,6 +9,7 @@
 //   servers, which send every post and can't search). more: there are older posts.
 // Actions: toggleChat(), closeChat(), openThread(postId | null, focusId?), showOlder(),
 //   searchPosts(text).
+import { APP_OFFLINE } from './connection-problem.ts';
 import { reactive, watch } from 'vue';
 import { apiFetch } from '../local-api.ts';
 import type { ChatHistory, ChatHistoryThread, ChatOnCall } from '../../../core/src/shared/types.ts';
@@ -55,7 +56,7 @@ watch(query, () => wake());
 async function fetchHistory(goalId: string, asked: string): Promise<ChatHistory> {
   let response: Response;
   try { response = await apiFetch(`/api/chats?goalId=${encodeURIComponent(goalId)}&${asked}`); }
-  catch { throw new Error('Could not reach goaal on this computer. Trying again…'); }
+  catch { throw new Error(`${APP_OFFLINE} Trying again…`); }
   if (response.status === 404) throw new Error('Update goaal on this computer to see chats here.');
   if (!response.ok) throw new Error('Could not load the chats. Trying again…');
   return response.json() as Promise<ChatHistory>;

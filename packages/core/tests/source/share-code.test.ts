@@ -12,6 +12,7 @@ test('a share code holds the share ID, key and relay, and reads back', () => {
   assert.match(code, /^GOAAL-[0-9A-HJKMNP-TV-Z]+$/, 'one word after GOAAL-, so a double-click selects it');
   assert.deepEqual(parseCode(code), share);
   assert.deepEqual(parseInvite(code), share);
+  assert.deepEqual(parseInvite(` https://goaal.app/#join=${code}\n`), share);
   // A local relay with a path also survives.
   const local = { ...share, relay: 'http://localhost:8787/goaal' };
   assert.deepEqual(parseCode(makeCode(local)), local);

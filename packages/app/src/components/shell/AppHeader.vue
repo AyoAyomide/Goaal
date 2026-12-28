@@ -1,6 +1,6 @@
 <!--
   Floating workspace header: the browser / VS Code style goal tab strip (#tabs-container),
-  the title row (h1 'Goaal', progress, share, deadline and offline chips), undo and redo, and the "More options" menu.
+  the title row (h1 'Goaal', progress, share and deadline chips, sync icon), undo and redo, and the "More options" menu.
   The menu stays a <details id="workspace-menu"> because tests open it via its <summary>.
 -->
 <script setup lang="ts">
@@ -12,8 +12,8 @@ import {
     importWorkspaceFile, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
     startRenameTab, state, undo,
 } from '../../app/store.ts';
-import { pwaBadge } from '../../app/pwa.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
+import SyncIcon from './SyncIcon.vue';
 import { openSearch, taskSearch } from '../../app/task-search.ts';
 
 const tabs = computed(() => state.workspace.tabs);
@@ -292,13 +292,7 @@ function onImportChange(event: Event): void {
             :hidden="!shareIndicator"
             :title="shareIndicator?.title"
           >{{ shareIndicator?.text }}</span>
-          <!-- #pwa-status-badge itself lives in AgentDialog; this is only a visible offline hint. -->
-          <span
-            v-if="!state.pwa.online"
-            class="header-offline whitespace-nowrap"
-            :class="pwaBadge.className"
-            :title="pwaBadge.title"
-          >{{ pwaBadge.text }}</span>
+          <SyncIcon />
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <button
@@ -370,10 +364,11 @@ function onImportChange(event: Event): void {
                 text
                 severity="secondary"
                 class="workspace-menu-action"
-                title="Share this goal with people on other computers"
+                aria-haspopup="dialog"
+                title="See who is on this goal, and invite people"
                 @click="openShare"
               >
-                <Users class="w-3.5 h-3.5" aria-hidden="true" /><span>Share goal</span>
+                <Users class="w-3.5 h-3.5" aria-hidden="true" /><span>Members</span>
               </Button>
               <Button
                 id="btn-join-share"
@@ -431,13 +426,13 @@ function onImportChange(event: Event): void {
           </details>
         </div>
       </div>
+      <!-- SyncIcon shows this; only an error, which needs someone to act, is also in words. -->
       <p
         id="save-status"
         role="status"
         aria-live="polite"
         :data-state="state.ui.saveStatus.state"
-        class="px-4 pb-2 text-[11px]"
-        :class="state.ui.saveStatus.state === 'error' ? 'text-rose-700 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'"
+        :class="state.ui.saveStatus.state === 'error' ? 'px-4 pb-2 text-[11px] text-rose-700 dark:text-rose-300' : 'sr-only'"
       >{{ state.ui.saveStatus.message }}</p>
     </div>
   </header>

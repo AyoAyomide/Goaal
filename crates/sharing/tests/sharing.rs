@@ -217,6 +217,18 @@ async fn others_see_no_key_and_errors_name_none() {
     assert_eq!(message(ada.sharing.members(&goal).await), offline);
     assert_eq!(message(computer().sharing.join(gone, None).await), offline);
 
+    // A relay that takes the connection and never answers: the status comes without the count.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let slow = format!("http://{}", silent.local_addr().unwrap());
+    let healthy = std::fs::read_to_string(ada.file()).unwrap();
+    std::fs::write(ada.file(), healthy.replace(&closed, &slow)).unwrap();
+    let start = Instant::now();
+    let status = ada.sharing.status().await.unwrap();
+    assert!(start.elapsed() < Duration::from_secs(10), "the web app waits 15 seconds");
+    assert_eq!(status["shares"][0]["tabId"], *goal);
+    assert!(status["shares"][0].get("members").is_none());
+    std::fs::write(ada.file(), healthy).unwrap();
+
     // A damaged file: the error says where, and not what is there.
     let damaged = std::fs::read_to_string(ada.file()).unwrap().replace(&format!("\"{key}\""), &format!("\"{key}"));
     std::fs::write(ada.file(), &damaged).unwrap();

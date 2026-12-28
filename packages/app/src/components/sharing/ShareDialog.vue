@@ -1,19 +1,24 @@
 <!--
-  Share dialog (state.ui.dialog === 'share'): share the active goal through a relay, see how many
-  people joined / are working now, copy the share code, stop sharing (two clicks), or leave a
-  goal shared with you. Hosts can see member profiles and remove a member. Members can
-  edit their own profile for this goal.
+  Members dialog (state.ui.dialog === 'share'): who has the active goal, and below them the invite link.
+  Two tabs, by what each one identifies as: People, and Agents (also those on the goal's tasks and chats).
+  You come first in yours. Hosts can remove a member,
+  copy or create the invite link, and stop sharing (two clicks). Members can edit their own profile
+  for this goal, or leave.
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
+import { Copy, Users } from '@lucide/vue';
+import ProblemLine from '../shell/ProblemLine.vue';
 import MemberIdentity from './MemberIdentity.vue';
 import MemberProfileFields from './MemberProfileFields.vue';
-import { activeShare, profileDraft, saveProfile, copyShareCode, createShare, leaveShare, listShareMembers, memberLabel, relayHost, removeShareMember, setShareChats, SHARE_TEXT, sharing, shortMemberId, stopShare } from '../../app/sharing.ts';
+import { activeShare, copyInvite, createShare, leaveShare, listShareMembers, memberLabel, profileDraft, relayHost, removeShareMember, saveProfile, setShareChats, SHARE_TEXT, sharing, shortMemberId, stopShare } from '../../app/sharing.ts';
 import type { ShareMember } from '../../app/sharing.ts';
+import { isConnectionProblem, TOO_SLOW } from '../../app/connection-problem.ts';
+import { inviteLink } from '../../app/invite.ts';
+import { agentsFor, loadAgents } from '../../app/people.ts';
 import { activeTab, closeDialog, state } from '../../app/store.ts';
 
 const visible = computed(() => state.ui.dialog === 'share');
@@ -28,8 +33,9 @@ const armed = ref(false);
 const editing = ref(false);
 const draft = ref(profileDraft());
 const ownIdentity = computed(() => ({
-  memberId: share.value?.memberId ?? '',
+  memberId: share.value?.memberId,
   name: sharing.status?.defaultName,
+  kind: 'person' as const,
   ...share.value?.profile,
 }));
 
@@ -48,9 +54,12 @@ function save(): void {
   });
 }
 const chatsWanted = ref(true);
-const codeInput = ref<{ $el: HTMLInputElement } | null>(null);
+const linkInput = ref<{ $el: HTMLInputElement } | null>(null);
 
-const title = computed(() => share.value ? SHARE_TEXT.titleShared(activeTab.value.tree.title) : SHARE_TEXT.titleNone);
+// Only the host decides these. Older servers cannot share chats.
+const hasPermissions = computed(() => sharing.available && role.value !== 'member'
+  && (share.value ? share.value.chats !== undefined : Boolean(sharing.status?.canShareChats)));
+const link = computed(() => share.value ? inviteLink(share.value.code) : '');
 
 // A relay is already set: keep the address out of the way unless someone wants another.
 const savedRelayHost = computed(() => {
@@ -65,8 +74,8 @@ const lastSynced = computed(() => {
   return SHARE_TEXT.lastSynced(share.value?.lastSyncAt);
 });
 
-const syncProblem = computed(() => share.value?.error ? SHARE_TEXT.syncProblem(share.value.error) : '');
-const errorText = computed(() => error.value || syncProblem.value);
+// What the last sync ran into. Shown once.
+const syncError = computed(() => share.value?.error || (share.value && sharing.stale ? TOO_SLOW : ''));
 
 function reset(): void {
   relay.value = sharing.status?.relay || '';
@@ -111,9 +120,11 @@ function create(): void {
 }
 
 async function copy(): Promise<void> {
-  const code = share.value?.code;
-  if (!code) return;
-  if (!(await copyShareCode(code))) codeInput.value?.$el.select();
+  if (link.value && !(await copyInvite(link.value, 'Invite link copied'))) linkInput.value?.$el.select();
+}
+
+function copyCode(): void {
+  if (share.value) void copyInvite(share.value.code, 'Share code copied');
 }
 
 function stop(): void {
@@ -134,13 +145,16 @@ const removing = ref(false);
 const removeError = ref('');
 const isHost = computed(() => visible.value && sharing.available && share.value?.role === 'host');
 let loadId = 0;
+// The request that is still open, or 0.
+let openId = 0;
 
 // Quiet refresh keeps the current list in place while checking for changes.
 async function loadPeople(quiet = false): Promise<void> {
   const tabId = share.value?.tabId;
   if (!tabId) return;
   const id = ++loadId;
-  if (!quiet || !people.value.loaded) people.value = { ...people.value, loading: true, error: '' };
+  openId = id;
+  if (!quiet) people.value = { ...people.value, loading: true, error: '' };
   try {
     const result = await listShareMembers(tabId);
     if (id !== loadId) return;
@@ -149,6 +163,8 @@ async function loadPeople(quiet = false): Promise<void> {
   } catch (failure) {
     if (id !== loadId) return;
     people.value = { ...people.value, loading: false, error: (failure as Error).message };
+  } finally {
+    if (openId === id) openId = 0;
   }
 }
 
@@ -158,10 +174,43 @@ watch([isHost, () => share.value?.tabId], ([host]) => {
   people.value = { loading: false, error: '', list: null, loaded: false };
   if (host) void loadPeople();
 }, { immediate: true });
-// A member can change their name or provider without changing the counts.
+// A member can change their name or provider without changing the counts. On a slow relay an answer
+// takes longer than the time between two checks, so wait for the open request.
 watch(() => sharing.status, () => {
-  if (isHost.value && people.value.loaded && !removing.value) void loadPeople(true);
+  if (isHost.value && !openId && !removing.value) void loadPeople(true);
 });
+
+// Only the host can ask who joined, and some relays only count people.
+const membersUnknown = computed(() => role.value === 'member'
+  || (role.value === 'host' && !people.value.list && (people.value.loaded || Boolean(people.value.error))));
+const agents = computed(() => agentsFor(activeTab.value.id, membersUnknown.value ? null : people.value.list ?? []));
+const agentPlace = (memberId?: string): string => {
+  if (!memberId) return SHARE_TEXT.agentHere;
+  const owner = people.value.list?.find(member => member.memberId === memberId);
+  return owner ? SHARE_TEXT.agentWith(memberLabel(owner)) : SHARE_TEXT.agentElsewhere;
+};
+type Kind = 'people' | 'agents';
+const kindOf = (member: { kind?: string }): Kind => member.kind === 'agent' ? 'agents' : 'people';
+const ownKind = computed(() => kindOf(ownIdentity.value));
+const shownKind = ref<Kind>('people');
+// Start where you are listed, also after you change your profile.
+watch([visible, ownKind, () => activeTab.value.id], () => { shownKind.value = ownKind.value; }, { immediate: true });
+const joined = computed(() => (people.value.list ?? []).filter(member => kindOf(member) === shownKind.value));
+const kinds = computed(() => (['people', 'agents'] as const).map(kind => ({
+  kind,
+  label: kind === 'people' ? SHARE_TEXT.peopleTab : SHARE_TEXT.agentsTab,
+  count: (people.value.list ?? []).filter(member => kindOf(member) === kind).length
+    + (ownKind.value === kind ? 1 : 0) + (kind === 'agents' ? agents.value.length : 0),
+})));
+const isEmpty = computed(() => shownKind.value === 'agents' && !kinds.value[1].count);
+
+// Arrow keys move between the two tabs.
+function otherKind(): void {
+  shownKind.value = shownKind.value === 'people' ? 'agents' : 'people';
+  void nextTick(() => document.getElementById(`share-tab-${shownKind.value}`)?.focus());
+}
+
+watch([visible, () => activeTab.value.id], ([open, goalId]) => { if (open) void loadAgents(goalId); }, { immediate: true });
 
 const memberName = (member: ShareMember): string => memberLabel(member);
 // Named members also show their short ID, so two people with the same name can be told apart.
@@ -213,144 +262,189 @@ function onVisible(value: boolean): void {
     @update:visible="onVisible"
   >
     <template #header>
-      <h2 id="share-dialog-title" class="text-[15px] font-semibold">{{ title }}</h2>
+      <div class="flex flex-1 min-w-0 items-center justify-between gap-3">
+        <h2 id="share-dialog-title" class="flex items-center gap-2 text-[15px] font-semibold"><Users class="w-4 h-4" aria-hidden="true" />{{ SHARE_TEXT.title }}</h2>
+        <span v-if="share" class="mr-2 text-right text-xs text-slate-500 dark:text-neutral-400" :title="lastSynced" data-last-synced>
+          <ProblemLine v-if="isConnectionProblem(syncError)" :text="syncError" :offline="SHARE_TEXT.notConnected" data-sync-problem />
+          <template v-else>{{ lastSynced }}</template>
+        </span>
+      </div>
     </template>
-    <div class="share-body">
-      <p v-if="!sharing.available">{{ SHARE_TEXT.unavailable }}</p>
-
-      <template v-else-if="!share">
-        <p>{{ SHARE_TEXT.intro }}</p>
-        <details v-if="savedRelayHost" class="share-relay">
-          <summary>{{ SHARE_TEXT.relayChange(savedRelayHost) }}</summary>
-          <label class="share-label">
-            {{ SHARE_TEXT.relayLabel }}
-            <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
-          </label>
-        </details>
-        <label v-else class="share-label">
-          {{ SHARE_TEXT.relayLabel }}
-          <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
-        </label>
-        <label v-if="sharing.status?.canShareChats" class="share-chats">
-          <input v-model="chatsWanted" type="checkbox" :disabled="busy" aria-describedby="share-chats-note" />
-          <span><strong>{{ SHARE_TEXT.chats }}</strong><span id="share-chats-note">{{ SHARE_TEXT.chatsNew }}</span></span>
-        </label>
-        <Message v-if="error" severity="error" size="small" variant="simple" class="share-error" role="alert">{{ error }}</Message>
-        <div class="share-row">
-          <Button :label="SHARE_TEXT.create" size="small" :loading="busy" :disabled="busy" @click="create" />
-        </div>
-      </template>
-
-      <template v-else-if="share.role === 'host'">
-        <div class="share-count" aria-live="polite">
-          <div>
-            <strong data-joined>{{ share.members?.joined ?? '–' }}</strong>
-            <span>{{ SHARE_TEXT.joinedLabel }}</span>
-          </div>
-          <div>
-            <strong data-online>{{ share.members?.online ?? '–' }}</strong>
-            <span>{{ SHARE_TEXT.onlineLabel }}</span>
-          </div>
-        </div>
-        <section class="share-people" aria-labelledby="share-people-title" data-share-people>
-          <h3 id="share-people-title" class="share-people-title">{{ SHARE_TEXT.peopleTitle }}</h3>
-          <p v-if="people.loading" role="status" data-people-loading>{{ SHARE_TEXT.peopleLoading }}</p>
-          <template v-else-if="people.error">
-            <Message severity="error" size="small" variant="simple" class="share-error" role="alert" data-people-error>{{ people.error }}</Message>
+    <form v-if="editing && role === 'member'" class="share-body" @submit.prevent="save">
+      <MemberProfileFields v-model="draft" :disabled="busy" />
+      <ProblemLine v-if="error" :text="error" />
+      <div class="share-row justify-end">
+        <Button type="button" label="Cancel" size="small" severity="secondary" variant="outlined" :disabled="busy" @click="editing = false; error = ''" />
+        <Button type="submit" label="Save profile" size="small" :loading="busy" :disabled="busy" />
+      </div>
+    </form>
+    <div v-else class="share-body">
+      <div class="share-tabs" role="tablist" aria-labelledby="share-dialog-title" @keydown.left.prevent="otherKind" @keydown.right.prevent="otherKind">
+        <button
+          v-for="tab in kinds"
+          :id="`share-tab-${tab.kind}`"
+          :key="tab.kind"
+          type="button"
+          role="tab"
+          class="share-tab"
+          aria-controls="share-people"
+          :aria-selected="shownKind === tab.kind"
+          :tabindex="shownKind === tab.kind ? 0 : -1"
+          @click="shownKind = tab.kind"
+        >{{ tab.label }} <span class="share-tab-count">{{ tab.count }}</span></button>
+      </div>
+      <section id="share-people" class="share-people" role="tabpanel" :aria-labelledby="`share-tab-${shownKind}`" data-share-people>
+        <ul v-if="!isEmpty" class="share-people-list">
+          <li v-if="ownKind === shownKind" class="share-person" data-you>
+            <div class="share-person-row">
+              <MemberIdentity :member="ownIdentity" you>{{ role === 'host' ? SHARE_TEXT.host : role === 'none' ? SHARE_TEXT.onlyYou : SHARE_TEXT.joined }}</MemberIdentity>
+              <Button v-if="role === 'member' && share?.memberId" label="Edit profile" size="small" severity="secondary" variant="outlined" :disabled="busy" @click="editProfile" />
+            </div>
+          </li>
+          <template v-if="role === 'host'">
+            <li v-for="member in joined" :key="member.memberId" class="share-person" :data-member="member.memberId">
+              <div class="share-person-row">
+                <MemberIdentity :member="member">{{ member.online ? SHARE_TEXT.memberOnline : SHARE_TEXT.memberOffline }} · {{ memberJoined(member) }}</MemberIdentity>
+                <Button
+                  v-if="confirming !== member.memberId"
+                  :label="SHARE_TEXT.remove"
+                  :aria-label="SHARE_TEXT.removeLabel(hasName(member) ? `${memberName(member)} (${shortMemberId(member.memberId)})` : memberName(member))"
+                  :data-remove-member="member.memberId"
+                  size="small"
+                  severity="danger"
+                  variant="text"
+                  :disabled="removing"
+                  @click="askRemove(member)"
+                />
+              </div>
+              <div v-if="confirming === member.memberId" class="share-person-confirm" role="group" :aria-label="SHARE_TEXT.removeLabel(memberName(member))">
+                <p>{{ SHARE_TEXT.removeConfirm(memberName(member)) }}</p>
+                <p v-if="hasName(member)" class="font-mono text-xs">Member {{ shortMemberId(member.memberId) }}</p>
+                <ProblemLine v-if="removeError" :text="removeError" />
+                <div class="share-row">
+                  <Button :label="SHARE_TEXT.removeYes" size="small" severity="danger" :loading="removing" :disabled="removing" data-confirm-remove @click="confirmRemove(member)" />
+                  <Button :label="SHARE_TEXT.removeCancel" size="small" severity="secondary" variant="outlined" :disabled="removing" @click="cancelRemove(member.memberId)" />
+                </div>
+              </div>
+            </li>
+          </template>
+          <template v-if="shownKind === 'agents'">
+            <li v-for="agent in agents" :key="`${agent.memberId}/${agent.provider}:${agent.name}`" class="share-person" data-goal-agent>
+              <div class="share-person-row">
+                <MemberIdentity :member="{ kind: 'agent', name: agent.name, providerHandle: agent.provider }">{{ agentPlace(agent.memberId) }}</MemberIdentity>
+              </div>
+            </li>
+          </template>
+        </ul>
+        <p v-else-if="role !== 'host' || people.loaded || people.error" data-agents-empty>{{ SHARE_TEXT.agentsEmpty }}</p>
+        <template v-if="role === 'host'">
+          <p v-if="people.loading && !people.loaded" role="status" data-people-loading>{{ SHARE_TEXT.peopleLoading }}</p>
+          <!-- With a list on screen, the note at the top of the dialog is enough. -->
+          <template v-else-if="people.error && !(people.loaded && isConnectionProblem(people.error))">
+            <ProblemLine :text="people.error" :offline="SHARE_TEXT.offline" data-people-error />
             <div class="share-row">
               <Button :label="SHARE_TEXT.peopleRetry" size="small" severity="secondary" variant="outlined" @click="loadPeople()" />
             </div>
           </template>
           <template v-else-if="people.loaded">
-            <p v-if="people.list === null" data-people-count-only>{{ SHARE_TEXT.peopleCountOnly }}</p>
-            <p v-else-if="!people.list.length" data-people-empty>{{ SHARE_TEXT.peopleEmpty }}</p>
-            <ul v-else class="share-people-list" aria-labelledby="share-people-title">
-              <li v-for="member in people.list" :key="member.memberId" class="share-person" :data-member="member.memberId">
-                <div class="share-person-row">
-                  <MemberIdentity :member="member">{{ member.online ? SHARE_TEXT.memberOnline : SHARE_TEXT.memberOffline }} · {{ memberJoined(member) }}</MemberIdentity>
-                  <Button
-                    v-if="confirming !== member.memberId"
-                    :label="SHARE_TEXT.remove"
-                    :aria-label="SHARE_TEXT.removeLabel(hasName(member) ? `${memberName(member)} (${shortMemberId(member.memberId)})` : memberName(member))"
-                    :data-remove-member="member.memberId"
-                    size="small"
-                    severity="danger"
-                    variant="text"
-                    :disabled="removing"
-                    @click="askRemove(member)"
-                  />
-                </div>
-                <div v-if="confirming === member.memberId" class="share-person-confirm" role="group" :aria-label="SHARE_TEXT.removeLabel(memberName(member))">
-                  <p>{{ SHARE_TEXT.removeConfirm(memberName(member)) }}</p>
-                  <p v-if="hasName(member)" class="font-mono text-xs">Member {{ shortMemberId(member.memberId) }}</p>
-                  <Message v-if="removeError" severity="error" size="small" variant="simple" class="share-error" role="alert">{{ removeError }}</Message>
-                  <div class="share-row">
-                    <Button :label="SHARE_TEXT.removeYes" size="small" severity="danger" :loading="removing" :disabled="removing" data-confirm-remove @click="confirmRemove(member)" />
-                    <Button :label="SHARE_TEXT.removeCancel" size="small" severity="secondary" variant="outlined" :disabled="removing" @click="cancelRemove(member.memberId)" />
-                  </div>
-                </div>
-              </li>
-            </ul>
+            <p v-if="people.list === null" data-people-count-only>{{ SHARE_TEXT.peopleCountOnly }} {{ share?.members ? `Joined: ${share.members.joined}.` : '' }}</p>
+            <p v-else-if="shownKind === 'people' && !joined.length" data-people-empty>{{ SHARE_TEXT.peopleEmpty }}</p>
           </template>
-        </section>
-        <label v-if="share.chats !== undefined" class="share-chats">
-          <input type="checkbox" :checked="share.chats" aria-describedby="share-chats-note" @change="toggleChats" />
-          <span>
+        </template>
+        <template v-else-if="share">
+          <p v-if="!share.memberId">Update Goaal on this computer to edit your profile.</p>
+          <p>{{ SHARE_TEXT.hostSeesAll }}</p>
+        </template>
+      </section>
+
+      <section v-if="hasPermissions" class="share-section" aria-labelledby="share-permissions-title" data-share-permissions>
+        <h3 id="share-permissions-title" class="share-people-title">{{ SHARE_TEXT.permissionsTitle }}</h3>
+        <label v-if="!share" class="share-chats" :title="SHARE_TEXT.chatsNew">
+          <input v-model="chatsWanted" type="checkbox" :disabled="busy" />
+          <strong>{{ SHARE_TEXT.chats }}</strong>
+        </label>
+        <template v-else>
+          <label class="share-chats" :title="share.chats ? SHARE_TEXT.chatsOn : SHARE_TEXT.chatsOff">
+            <input type="checkbox" :checked="share.chats" @change="toggleChats" />
             <strong>{{ SHARE_TEXT.chats }}</strong>
-            <span id="share-chats-note">{{ share.chats ? SHARE_TEXT.chatsOn : SHARE_TEXT.chatsOff }}<template v-if="share.chatsTrimmed"> {{ SHARE_TEXT.chatsTrimmed }}</template></span>
-          </span>
-        </label>
-        <p v-if="share.chats && !sharing.status?.defaultName" data-host-no-name>{{ SHARE_TEXT.chatsNoName }}</p>
-        <label class="share-label">
-          {{ SHARE_TEXT.codeLabel }}
-          <InputText ref="codeInput" :model-value="share.code" readonly class="share-input" spellcheck="false" @focus="(event: FocusEvent) => (event.target as HTMLInputElement).select()" />
-        </label>
-        <p>{{ SHARE_TEXT.inviteWarning }}</p>
-        <Message v-if="errorText" severity="error" size="small" variant="simple" class="share-error" role="alert">{{ errorText }}</Message>
+          </label>
+          <p v-if="share.chatsTrimmed">{{ SHARE_TEXT.chatsTrimmed }}</p>
+          <p v-if="share.chats && !sharing.status?.defaultName" data-host-no-name>{{ SHARE_TEXT.chatsNoName }}</p>
+        </template>
+      </section>
+
+      <template v-if="sharing.available && role === 'member' && share">
+        <p>{{ SHARE_TEXT.memberIntro }}</p>
+        <p v-if="share.chats !== undefined" data-member-chats>{{ share.chats ? SHARE_TEXT.chatsMemberOn : SHARE_TEXT.chatsMemberOff }}<template v-if="share.chatsTrimmed"> {{ SHARE_TEXT.chatsTrimmed }}</template></p>
+        <ProblemLine v-if="error" :text="error" />
         <div class="share-row">
-          <Button :label="SHARE_TEXT.copy" size="small" @click="copy" />
-          <Button :label="armed ? SHARE_TEXT.stopArmed : SHARE_TEXT.stop" size="small" severity="danger" variant="outlined" :loading="busy" :disabled="busy" @click="stop" />
+          <Button :label="SHARE_TEXT.leave" size="small" severity="danger" variant="outlined" :loading="busy" :disabled="busy" @click="leave" />
         </div>
-        <p>{{ lastSynced }}</p>
       </template>
 
-      <template v-else>
-        <form v-if="editing" class="grid gap-3" @submit.prevent="save">
-          <MemberProfileFields v-model="draft" :disabled="busy" />
-          <Message v-if="error" severity="error" size="small" variant="simple" class="share-error" role="alert">{{ error }}</Message>
-          <div class="share-row justify-end">
-            <Button type="button" label="Cancel" size="small" severity="secondary" variant="outlined" :disabled="busy" @click="editing = false; error = ''" />
-            <Button type="submit" label="Save profile" size="small" :loading="busy" :disabled="busy" />
-          </div>
-        </form>
-        <template v-else>
-          <p>{{ SHARE_TEXT.memberIntro }}</p>
-          <p v-if="share.chats !== undefined" data-member-chats>{{ share.chats ? SHARE_TEXT.chatsMemberOn : SHARE_TEXT.chatsMemberOff }}<template v-if="share.chatsTrimmed"> {{ SHARE_TEXT.chatsTrimmed }}</template></p>
-          <div v-if="share.memberId" class="share-person">
-            <div class="share-person-row">
-              <MemberIdentity :member="ownIdentity" />
-              <Button label="Edit profile" size="small" severity="secondary" variant="outlined" :disabled="busy" @click="editProfile" />
-            </div>
-          </div>
-          <p v-else>Update Goaal on this computer to edit your profile.</p>
-          <Message v-if="errorText" severity="error" size="small" variant="simple" class="share-error" role="alert">{{ errorText }}</Message>
+      <!-- A lost connection shows at the top. -->
+      <ProblemLine v-if="syncError && !isConnectionProblem(syncError)" :text="syncError" />
+
+      <p v-if="!sharing.available">{{ SHARE_TEXT.unavailable }}</p>
+      <section v-else-if="role !== 'member'" class="share-section" aria-labelledby="share-invite-title" data-share-invite>
+        <h3 id="share-invite-title" class="share-people-title">{{ SHARE_TEXT.inviteTitle }}</h3>
+        <template v-if="!share">
+          <p>{{ SHARE_TEXT.intro }}</p>
+          <details v-if="savedRelayHost" class="share-relay">
+            <summary>{{ SHARE_TEXT.relayChange(savedRelayHost) }}</summary>
+            <label class="share-label">
+              {{ SHARE_TEXT.relayLabel }}
+              <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
+            </label>
+          </details>
+          <label v-else class="share-label">
+            {{ SHARE_TEXT.relayLabel }}
+            <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
+          </label>
+          <ProblemLine v-if="error" :text="error" />
           <div class="share-row">
-            <Button :label="SHARE_TEXT.leave" size="small" severity="danger" variant="outlined" :loading="busy" :disabled="busy" @click="leave" />
+            <Button :label="SHARE_TEXT.create" size="small" :loading="busy" :disabled="busy" @click="create" />
           </div>
         </template>
-        <p>{{ lastSynced }}</p>
-      </template>
+        <template v-else>
+          <div class="share-link">
+            <InputText ref="linkInput" :model-value="link" readonly class="share-input" spellcheck="false" :aria-label="SHARE_TEXT.linkLabel" @focus="(event: FocusEvent) => (event.target as HTMLInputElement).select()" />
+            <button type="button" class="share-link-copy" :aria-label="SHARE_TEXT.copyCode" :title="SHARE_TEXT.copyCode" @click="copyCode"><Copy class="w-4 h-4" aria-hidden="true" /></button>
+          </div>
+          <p>{{ SHARE_TEXT.inviteWarning }}</p>
+          <ProblemLine v-if="error" :text="error" />
+          <div class="share-row">
+            <Button :label="SHARE_TEXT.copy" size="small" @click="copy" />
+            <Button :label="armed ? SHARE_TEXT.stopArmed : SHARE_TEXT.stop" size="small" severity="danger" variant="outlined" :loading="busy" :disabled="busy" @click="stop" />
+          </div>
+        </template>
+      </section>
     </div>
   </Dialog>
 </template>
 
 <style>
-.share-chats { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; cursor: pointer; }
-.share-chats input { width: 16px; height: 16px; margin-top: 1px; flex: none; accent-color: #4f46e5; }
-.share-chats strong { display: block; font-weight: 600; }
-#share-chats-note { font-size: 12px; color: #64748b; }
-.dark #share-chats-note { color: #a3a3a3; }
+.share-chats { display: flex; gap: 10px; align-items: center; font-size: 13px; cursor: pointer; }
+.share-chats input { width: 16px; height: 16px; flex: none; accent-color: #4f46e5; }
+.share-chats strong { font-weight: 600; }
+.share-link { position: relative; }
+.share-link .share-input { padding-right: 40px; text-overflow: ellipsis; }
+.share-link-copy { position: absolute; top: 0; right: 0; bottom: 0; width: 36px; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: #64748b; cursor: pointer; }
+.share-link-copy:hover { color: #4f46e5; }
+.share-link-copy:focus-visible { outline: 2px solid #6366f1; outline-offset: -2px; }
+.dark .share-link-copy { color: #a3a3a3; }
+.dark .share-link-copy:hover { color: #a5b4fc; }
 .share-people { display: grid; gap: 6px; }
+.share-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: #f1f5f9; }
+.share-tab { flex: 1; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #64748b; cursor: pointer; }
+.share-tab[aria-selected="true"] { color: #0f172a; background: #fff; box-shadow: 0 1px 2px #0002; }
+.share-tab:focus-visible { outline: 2px solid #6366f1; outline-offset: 1px; }
+.share-tab-count { margin-left: 2px; font-weight: 500; color: #64748b; }
+.dark .share-tabs { background: #262626; }
+.dark .share-tab, .dark .share-tab-count { color: #a3a3a3; }
+.dark .share-tab[aria-selected="true"] { color: #f5f5f5; background: #404040; }
+.share-section { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
+.dark .share-section { border-color: #404040; }
 .share-people-title { font-size: 12px; font-weight: 600; }
 .share-people-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .share-person { display: grid; gap: 8px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 10px; }

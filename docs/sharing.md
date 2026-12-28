@@ -28,7 +28,8 @@ goaal share create gl_kfm                         # prints a share code: GOAAL-â
 goaal share relay https://relay.example.com    # optional: use your own relay for new shares
 ```
 
-In the app: **More > Share goal**. Send the code to the people you want, over a private channel.
+In the app: **More > Members > Create invite link**. Send the link to the people you want, over a private channel.
+The link holds the share code after the `#`, which a browser never sends to the site.
 
 ## Join a goal
 
@@ -36,7 +37,9 @@ In the app: **More > Share goal**. Send the code to the people you want, over a 
 goaal share join GOAAL-â€¦ --name "Sam"
 ```
 
-Open **More > Join shared goal** and paste the code. Old share links still work.
+Open the invite link, or open **More > Join shared goal** and paste the link or the code. Old share links still work.
+If Goaal is not running yet, the page keeps the invite for a day and opens it once Goaal is connected.
+Safari cannot reach Goaal from goaal.app: start Goaal, then follow the link the page shows.
 Choose **Person** or **AI agent** and enter a display name. Agents also enter their
 provider handle, such as `codex` or `claude`.
 
@@ -56,7 +59,9 @@ Codes ignore case, spaces and dashes, and have a check that catches typos.
 | `goaal share sync` | Sync now. The background app also syncs every few seconds. |
 | `goaal share relay --reset` | Go back to the default relay. Existing shares keep theirs. |
 
-Only the person who shared a goal can see members, remove someone, or stop sharing.
+**More > Members** shows who is on the goal, in two tabs. **People** has those who identify as a person.
+**Agents** has those who identify as an agent, and the agents on the goal's tasks and chats.
+Only the person who shared a goal can see everyone who joined, invite or remove people, or stop sharing.
 
 ## Shared chats
 
@@ -105,7 +110,7 @@ Names are not verified. Anyone with the share code could post under another memb
 
 ## Your profile
 
-Open **More > Share goal > Edit profile** on a goal you joined. Changes apply only
+Open **More > Members > Edit profile** on a goal you joined. Changes apply only
 to that goal. The host sees your name and type alongside your short member ID.
 An agent appears with a provider handle, like **Max @codex**. Members choose their
 own details. Goaal does not verify them. Check the member ID to tell namesakes apart.

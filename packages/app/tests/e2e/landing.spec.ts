@@ -25,7 +25,7 @@ async function pretend(page: Page, system: keyof typeof SYSTEMS): Promise<void> 
 
 // Serves the site. `goaal.running` decides whether Goaal on this computer answers: then it is
 // this test's own server, already paired.
-async function visit(page: Page, baseURL: string, goaal: { running: boolean; apiVersion?: number } = { running: false }): Promise<void> {
+async function visit(page: Page, baseURL: string, goaal: { running: boolean; apiVersion?: number } = { running: false }, path = ''): Promise<void> {
   await page.route(`${LOCAL}/**`, async route => {
     if (!goaal.running) return route.abort();
     const url = route.request().url();
@@ -37,7 +37,7 @@ async function visit(page: Page, baseURL: string, goaal: { running: boolean; api
     const response = await fetch(route.request().url().replace(SITE, baseURL));
     await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body: Buffer.from(await response.arrayBuffer()) });
   });
-  await page.goto(SITE);
+  await page.goto(SITE + path);
 }
 
 async function appIsBlocked(page: Page): Promise<boolean> {
@@ -168,4 +168,32 @@ test('Goaal 1.4 and older get the update card before the page touches any goals'
   await visit(page, baseURL!, { running: true, apiVersion: 2 });
   await expect(page.getByRole('heading', { name: 'Update Goaal to continue' })).toBeVisible();
   expect(await appIsBlocked(page)).toBe(true);
+});
+
+test('an invite waits until Goaal runs, and opens in the tab on screen', async ({ page, baseURL }) => {
+  const goaal = { running: false };
+  await visit(page, baseURL!, goaal, '/#join=GOAAL-test');
+  await expect(page.locator('#local-connect-invite')).toContainText('You were invited to a goal');
+  // Goaal opens a new tab, and the first one goes to the background.
+  await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
+  const opened = await page.context().newPage();
+  goaal.running = true;
+  await visit(opened, baseURL!, goaal);
+  await expect(opened.getByRole('dialog').getByLabel('Invite link or code')).toHaveValue('GOAAL-test');
+  // Back in the first tab, the same invite does not open again.
+  await expect(page.locator('#local-connect')).toHaveCount(0);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page).toHaveURL(`${SITE}/`);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('an invite in Safari can be opened in Goaal itself', async ({ page, baseURL }) => {
+  await pretend(page, 'Safari');
+  await visit(page, baseURL!, { running: false }, '/#join=GOAAL-test');
+  const invite = page.locator('#local-connect-invite');
+  await expect(invite.getByRole('link', { name: 'open the invite in Goaal' })).toHaveAttribute('href', `${LOCAL}/#join=GOAAL-test`);
+  await expect(invite.getByRole('button', { name: 'Copy invite link' })).toBeVisible();
 });

@@ -9,6 +9,8 @@ import {
     agentPrompt, blocksLocalApps, connectedBefore, connection, detectPlatform, firstInstallCommand,
     installCommand, pairWithCode, retryNow,
 } from '../../app/local-connect.ts';
+import { inviteLink, waitingInvite } from '../../app/invite.ts';
+import { localOrigin } from '../../local-api.ts';
 
 const platform = detectPlatform();
 const command = computed(() => installCommand(platform));
@@ -20,6 +22,9 @@ const copied = ref('');
 const baseUrl = import.meta.env.BASE_URL;
 const shell = platform === 'windows' ? 'PowerShell' : 'Terminal';
 const safari = blocksLocalApps();
+const invite = computed(() => waitingInvite.value && inviteLink(waitingInvite.value));
+// Safari may open this address, although this page may not call it.
+const localInvite = computed(() => `${localOrigin()}/#join=${waitingInvite.value}`);
 
 // The two tabs shown while Goaal isn't running (WAI-ARIA tabs pattern).
 const tabs = [
@@ -178,6 +183,14 @@ async function pair(): Promise<void> {
         <p v-if="connection.pairError" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ connection.pairError }}</p>
         <p class="mt-3 text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">Tip: <code class="font-mono">goaal start --hosted</code> opens this page already paired.</p>
       </template>
+
+      <div v-if="invite && connection.status !== 'checking'" id="local-connect-invite" class="mt-4 rounded-lg border border-slate-200 dark:border-neutral-700 p-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
+        <p class="font-semibold text-slate-900 dark:text-neutral-50">You were invited to a goal</p>
+        <p v-if="platform === 'mobile'" class="mt-1">Copy the invite link and open it on your computer.</p>
+        <p v-else-if="safari" class="mt-1">Once Goaal is running, <a :href="localInvite" class="font-semibold text-indigo-600 dark:text-indigo-300 underline">open the invite in Goaal</a>. Or copy the link, and paste it in More &gt; Join shared goal.</p>
+        <p v-else class="mt-1">The join form opens as soon as Goaal is connected. If it does not, copy the link and paste it in More &gt; Join shared goal.</p>
+        <Button type="button" size="small" severity="secondary" class="mt-2" :label="copied === invite ? 'Copied' : 'Copy invite link'" @click="copy(invite)" />
+      </div>
 
       <div v-if="connection.status !== 'checking' && platform !== 'mobile'" class="mt-5 flex items-center justify-between gap-3">
         <p class="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">

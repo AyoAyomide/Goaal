@@ -6,6 +6,20 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Invite links.** Send a link such as `https://goaal.app/#join=GOAAL-…`. It opens Goaal with the join form filled in. If Goaal is not running yet, the invite waits until it is. Share codes still work.
+- **Members.** **More > Share goal** is now **More > Members**. It has a **People** tab and an **Agents** tab, with the invite link below.
+
+### Changed
+
+- A small icon in the header shows when Goaal is syncing, or when the connection is broken. It replaces the connection error messages. If Goaal cannot save to your goals file, it still says so in words.
+
+### Fixed
+
+- On a slow connection, the app no longer hides your shared goals and their members. It keeps what it last showed.
+- When sharing takes too long, you no longer see "signal timed out".
+
 ## [2.0.0] - 2026-12-27
 
 Goaal is now written in Rust. It does the same as 1.5, with the same goals, chats and share codes.
