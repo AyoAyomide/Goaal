@@ -1,7 +1,9 @@
 // Data the way Goaal 1.4 or older saved it, and a look into the database of this version.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { ChatMessage, ChatThread } from '../src/models/chat-schema.ts';
+import type { snapshotOf } from './old-snapshot.ts';
 import { sql } from './program.ts';
 import type { GoalNode, Tab } from '../src/shared/types.ts';
 
@@ -39,3 +41,13 @@ export const chatRows = (directory: string): string =>
 
 export { sql };
 export const readJson = async <T>(path: string): Promise<T> => JSON.parse(await readFile(path, 'utf8')) as T;
+
+// A data folder that Goaal 2.0 saved, with goals, files, history, chats, claims and a deleted goal.
+// `answers` is what that version said about it (see old-snapshot.ts).
+const SAVED = join(import.meta.dirname, 'fixtures', 'goaal-2.0');
+export async function writeGoaal20(directory: string): Promise<{ answers: Awaited<ReturnType<typeof snapshotOf>> }> {
+  for (const name of ['workspace.json', 'deleted', 'attachments']) await cp(join(SAVED, name), join(directory, name), { recursive: true });
+  const database = new DatabaseSync(join(directory, 'goaal.db'));
+  try { database.exec(await readFile(join(SAVED, 'goaal.db.sql'), 'utf8')); } finally { database.close(); }
+  return { answers: await readJson(join(SAVED, 'answers.json')) };
+}

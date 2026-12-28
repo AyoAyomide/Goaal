@@ -1,0 +1,1259 @@
+{
+ "revision": 18,
+ "workspace": {
+  "tabs": [
+   {
+    "id": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": "2026-12-06T00:00:00.000Z",
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": true,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      },
+      {
+       "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+       "title": "Write the texts",
+       "completed": false,
+       "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+       "collapsed": true,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_a8d03f76-a15e-43ba-a21b-ad3670979d88",
+         "title": "Home page",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [],
+         "number": 3,
+         "shortId": "gl_svq3"
+        }
+       ],
+       "number": 2,
+       "shortId": "gl_svq2",
+       "attachments": [
+        {
+         "id": "attachment_4217d16a-273d-4199-a4b8-940033c9d4c5",
+         "name": "dot.png",
+         "kind": "image",
+         "mime": "image/png",
+         "language": null,
+         "encoding": "base64",
+         "sha256": "e35a253adbcaaaf58c8f2dc6c83b69179264ebb5783903ea37ddb70b1152e2ad",
+         "size": 68,
+         "createdAt": "2026-11-18T17:16:03.032Z"
+        }
+       ],
+       "workers": [
+        {
+         "id": "agent:claude:max",
+         "firstAt": "2026-11-18T17:16:03.089Z",
+         "lastAt": "2026-11-18T17:16:03.089Z"
+        }
+       ]
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3,
+     "attachments": [
+      {
+       "id": "attachment_42a43a68-c75f-42b0-bdf3-f0761451a5e3",
+       "name": "run.sh",
+       "kind": "script",
+       "mime": "text/plain",
+       "language": "bash",
+       "encoding": "utf8",
+       "content": "#!/bin/sh\necho \"é✓\"\n",
+       "size": 23,
+       "createdAt": "2026-11-18T17:16:03.045Z"
+      }
+     ]
+    }
+   },
+   {
+    "id": "tab_f32c2310-16b2-4a6d-8d4a-7ac82036bbe6",
+    "tree": {
+     "id": "node_4051c188-127c-472b-9d6f-37f3972e481f",
+     "title": "Garden 2027",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [
+      {
+       "id": "node_0946099c-327f-4f4f-a1d2-de22c2dc3c7d",
+       "title": "Buy seeds",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_dpf1",
+       "workers": [
+        {
+         "id": "agent:claude:ada",
+         "firstAt": "2026-11-18T17:16:03.110Z",
+         "lastAt": "2026-11-18T17:16:03.110Z"
+        }
+       ]
+      }
+     ],
+     "code": "dpf",
+     "shortId": "gl_dpf",
+     "lastNumber": 1
+    }
+   }
+  ]
+ },
+ "exported": {
+  "tabs": [
+   {
+    "id": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": "2026-12-06T00:00:00.000Z",
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": true,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      },
+      {
+       "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+       "title": "Write the texts",
+       "completed": false,
+       "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+       "collapsed": true,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_a8d03f76-a15e-43ba-a21b-ad3670979d88",
+         "title": "Home page",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [],
+         "number": 3,
+         "shortId": "gl_svq3"
+        }
+       ],
+       "number": 2,
+       "shortId": "gl_svq2",
+       "attachments": [
+        {
+         "id": "attachment_4217d16a-273d-4199-a4b8-940033c9d4c5",
+         "name": "dot.png",
+         "kind": "image",
+         "mime": "image/png",
+         "language": null,
+         "encoding": "base64",
+         "content": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9XcAAAAASUVORK5CYII=",
+         "size": 68,
+         "createdAt": "2026-11-18T17:16:03.032Z"
+        }
+       ],
+       "workers": [
+        {
+         "id": "agent:claude:max",
+         "firstAt": "2026-11-18T17:16:03.089Z",
+         "lastAt": "2026-11-18T17:16:03.089Z"
+        }
+       ]
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3,
+     "attachments": [
+      {
+       "id": "attachment_42a43a68-c75f-42b0-bdf3-f0761451a5e3",
+       "name": "run.sh",
+       "kind": "script",
+       "mime": "text/plain",
+       "language": "bash",
+       "encoding": "utf8",
+       "content": "#!/bin/sh\necho \"é✓\"\n",
+       "size": 23,
+       "createdAt": "2026-11-18T17:16:03.045Z"
+      }
+     ]
+    }
+   },
+   {
+    "id": "tab_f32c2310-16b2-4a6d-8d4a-7ac82036bbe6",
+    "tree": {
+     "id": "node_4051c188-127c-472b-9d6f-37f3972e481f",
+     "title": "Garden 2027",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [
+      {
+       "id": "node_0946099c-327f-4f4f-a1d2-de22c2dc3c7d",
+       "title": "Buy seeds",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_dpf1",
+       "workers": [
+        {
+         "id": "agent:claude:ada",
+         "firstAt": "2026-11-18T17:16:03.110Z",
+         "lastAt": "2026-11-18T17:16:03.110Z"
+        }
+       ]
+      }
+     ],
+     "code": "dpf",
+     "shortId": "gl_dpf",
+     "lastNumber": 1
+    }
+   }
+  ]
+ },
+ "history": {
+  "tab_58c152ff-5196-4988-aa92-668330032b1b": [
+   {
+    "id": "8de0aaf7-44bc-4f1e-933b-fb543d37458d",
+    "title": "Launch the shop 🚀 é✓",
+    "savedAt": "2026-11-18T17:16:03.050Z",
+    "tasks": 3,
+    "version": "8de0aaf7-44bc-4f1e-933b-fb543d37458d",
+    "revision": 18,
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": "2027-01-15T00:00:00.000Z",
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": true,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      },
+      {
+       "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+       "title": "Write the texts",
+       "completed": false,
+       "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+       "collapsed": true,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_a8d03f76-a15e-43ba-a21b-ad3670979d88",
+         "title": "Home page",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [],
+         "number": 3,
+         "shortId": "gl_svq3"
+        }
+       ],
+       "number": 2,
+       "shortId": "gl_svq2",
+       "attachments": [
+        {
+         "id": "attachment_4217d16a-273d-4199-a4b8-940033c9d4c5",
+         "name": "dot.png",
+         "kind": "image",
+         "mime": "image/png",
+         "language": null,
+         "encoding": "base64",
+         "sha256": "e35a253adbcaaaf58c8f2dc6c83b69179264ebb5783903ea37ddb70b1152e2ad",
+         "size": 68,
+         "createdAt": "2026-12-28T17:16:03.032Z"
+        }
+       ]
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3,
+     "attachments": [
+      {
+       "id": "attachment_42a43a68-c75f-42b0-bdf3-f0761451a5e3",
+       "name": "run.sh",
+       "kind": "script",
+       "mime": "text/plain",
+       "language": "bash",
+       "encoding": "utf8",
+       "content": "#!/bin/sh\necho \"é✓\"\n",
+       "size": 23,
+       "createdAt": "2026-12-28T17:16:03.045Z"
+      }
+     ]
+    }
+   },
+   {
+    "id": "12953029-acea-4fb7-a544-0f659bf62717",
+    "title": "Launch the shop 🚀 é✓",
+    "savedAt": "2026-11-18T17:16:03.046Z",
+    "tasks": 3,
+    "version": "12953029-acea-4fb7-a544-0f659bf62717",
+    "revision": 18,
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": "2027-01-15T00:00:00.000Z",
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": true,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      },
+      {
+       "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+       "title": "Write texts",
+       "completed": false,
+       "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+       "collapsed": true,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_a8d03f76-a15e-43ba-a21b-ad3670979d88",
+         "title": "Home page",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [],
+         "number": 3,
+         "shortId": "gl_svq3"
+        }
+       ],
+       "number": 2,
+       "shortId": "gl_svq2",
+       "attachments": [
+        {
+         "id": "attachment_4217d16a-273d-4199-a4b8-940033c9d4c5",
+         "name": "dot.png",
+         "kind": "image",
+         "mime": "image/png",
+         "language": null,
+         "encoding": "base64",
+         "sha256": "e35a253adbcaaaf58c8f2dc6c83b69179264ebb5783903ea37ddb70b1152e2ad",
+         "size": 68,
+         "createdAt": "2026-12-28T17:16:03.032Z"
+        }
+       ]
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3,
+     "attachments": [
+      {
+       "id": "attachment_42a43a68-c75f-42b0-bdf3-f0761451a5e3",
+       "name": "run.sh",
+       "kind": "script",
+       "mime": "text/plain",
+       "language": "bash",
+       "encoding": "utf8",
+       "content": "#!/bin/sh\necho \"é✓\"\n",
+       "size": 23,
+       "createdAt": "2026-12-28T17:16:03.045Z"
+      }
+     ]
+    }
+   },
+   {
+    "id": "56b0df79-1f3b-452b-b0e2-d839b1f8760b",
+    "title": "Launch the shop 🚀 é✓",
+    "savedAt": "2026-11-18T17:16:03.041Z",
+    "tasks": 3,
+    "version": "56b0df79-1f3b-452b-b0e2-d839b1f8760b",
+    "revision": 18,
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": "2027-01-15T00:00:00.000Z",
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": true,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      },
+      {
+       "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+       "title": "Write texts",
+       "completed": false,
+       "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+       "collapsed": true,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_a8d03f76-a15e-43ba-a21b-ad3670979d88",
+         "title": "Home page",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [],
+         "number": 3,
+         "shortId": "gl_svq3"
+        }
+       ],
+       "number": 2,
+       "shortId": "gl_svq2",
+       "attachments": [
+        {
+         "id": "attachment_4217d16a-273d-4199-a4b8-940033c9d4c5",
+         "name": "dot.png",
+         "kind": "image",
+         "mime": "image/png",
+         "language": null,
+         "encoding": "base64",
+         "sha256": "e35a253adbcaaaf58c8f2dc6c83b69179264ebb5783903ea37ddb70b1152e2ad",
+         "size": 68,
+         "createdAt": "2026-12-28T17:16:03.032Z"
+        }
+       ]
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3
+    }
+   },
+   {
+    "id": "f16c5ce8-dce3-4313-af1a-93c9e892f69d",
+    "title": "Launch the shop 🚀 é✓",
+    "savedAt": "2026-11-18T17:16:03.028Z",
+    "tasks": 3,
+    "version": "f16c5ce8-dce3-4313-af1a-93c9e892f69d",
+    "revision": 18,
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": "2027-01-15T00:00:00.000Z",
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": true,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      },
+      {
+       "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+       "title": "Write texts",
+       "completed": false,
+       "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+       "collapsed": true,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_a8d03f76-a15e-43ba-a21b-ad3670979d88",
+         "title": "Home page",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [],
+         "number": 3,
+         "shortId": "gl_svq3"
+        }
+       ],
+       "number": 2,
+       "shortId": "gl_svq2"
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3
+    }
+   },
+   {
+    "id": "45bd83f2-33ca-409c-be07-69241a82ed94",
+    "title": "Launch the shop 🚀 é✓",
+    "savedAt": "2026-11-18T17:16:03.021Z",
+    "tasks": 3,
+    "version": "45bd83f2-33ca-409c-be07-69241a82ed94",
+    "revision": 18,
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": true,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      },
+      {
+       "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+       "title": "Write texts",
+       "completed": false,
+       "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+       "collapsed": false,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_a8d03f76-a15e-43ba-a21b-ad3670979d88",
+         "title": "Home page",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [],
+         "number": 3,
+         "shortId": "gl_svq3"
+        }
+       ],
+       "number": 2,
+       "shortId": "gl_svq2"
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3
+    }
+   },
+   {
+    "id": "0786a606-3292-4960-9b7e-576a039b7fd6",
+    "title": "Launch the shop 🚀 é✓",
+    "savedAt": "2026-11-18T17:16:03.016Z",
+    "tasks": 3,
+    "version": "0786a606-3292-4960-9b7e-576a039b7fd6",
+    "revision": 18,
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      },
+      {
+       "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+       "title": "Write texts",
+       "completed": false,
+       "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+       "collapsed": false,
+       "deadline": null,
+       "children": [
+        {
+         "id": "node_a8d03f76-a15e-43ba-a21b-ad3670979d88",
+         "title": "Home page",
+         "completed": false,
+         "collapsed": false,
+         "deadline": null,
+         "children": [],
+         "number": 3,
+         "shortId": "gl_svq3"
+        }
+       ],
+       "number": 2,
+       "shortId": "gl_svq2"
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3
+    }
+   },
+   {
+    "id": "9d0e4a5e-9468-4921-a283-af3f93e4218a",
+    "title": "Launch the shop 🚀 é✓",
+    "savedAt": "2026-11-18T17:16:03.012Z",
+    "tasks": 2,
+    "version": "9d0e4a5e-9468-4921-a283-af3f93e4218a",
+    "revision": 18,
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      },
+      {
+       "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+       "title": "Write texts",
+       "completed": false,
+       "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 2,
+       "shortId": "gl_svq2"
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3
+    }
+   },
+   {
+    "id": "86b6913b-d673-4709-b367-1712d0cf792a",
+    "title": "Launch the shop 🚀 é✓",
+    "savedAt": "2026-11-18T17:16:03.007Z",
+    "tasks": 1,
+    "version": "86b6913b-d673-4709-b367-1712d0cf792a",
+    "revision": 18,
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [
+      {
+       "id": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+       "title": "Pick a name",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_svq1"
+      }
+     ],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3
+    }
+   },
+   {
+    "id": "5a87b95d-b7a7-4ec0-bfa3-ddf50a0da0f3",
+    "title": "Launch the shop 🚀 é✓",
+    "savedAt": "2026-11-18T17:16:02.987Z",
+    "tasks": 0,
+    "version": "5a87b95d-b7a7-4ec0-bfa3-ddf50a0da0f3",
+    "revision": 18,
+    "tree": {
+     "id": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+     "title": "Launch the shop 🚀 é✓",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [],
+     "code": "svq",
+     "shortId": "gl_svq",
+     "lastNumber": 3
+    }
+   }
+  ],
+  "tab_f32c2310-16b2-4a6d-8d4a-7ac82036bbe6": [
+   {
+    "id": "0a7358fc-1e76-4996-ad47-c22211bab331",
+    "title": "Garden 2027",
+    "savedAt": "2026-11-18T17:16:03.060Z",
+    "tasks": 1,
+    "version": "0a7358fc-1e76-4996-ad47-c22211bab331",
+    "revision": 18,
+    "tree": {
+     "id": "node_4051c188-127c-472b-9d6f-37f3972e481f",
+     "title": "Garden 2027",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [
+      {
+       "id": "node_0946099c-327f-4f4f-a1d2-de22c2dc3c7d",
+       "title": "Buy seeds",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_dpf1"
+      }
+     ],
+     "code": "dpf",
+     "shortId": "gl_dpf",
+     "lastNumber": 1
+    }
+   },
+   {
+    "id": "34b7a6fc-83c3-4613-a993-df431df50b6a",
+    "title": "Garden",
+    "savedAt": "2026-11-18T17:16:03.057Z",
+    "tasks": 1,
+    "version": "34b7a6fc-83c3-4613-a993-df431df50b6a",
+    "revision": 18,
+    "tree": {
+     "id": "node_4051c188-127c-472b-9d6f-37f3972e481f",
+     "title": "Garden",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [
+      {
+       "id": "node_0946099c-327f-4f4f-a1d2-de22c2dc3c7d",
+       "title": "Buy seeds",
+       "completed": false,
+       "collapsed": false,
+       "deadline": null,
+       "children": [],
+       "number": 1,
+       "shortId": "gl_dpf1"
+      }
+     ],
+     "code": "dpf",
+     "shortId": "gl_dpf",
+     "lastNumber": 1
+    }
+   },
+   {
+    "id": "903c0ccc-bc2b-4662-a321-50dfa45487fa",
+    "title": "Garden",
+    "savedAt": "2026-11-18T17:16:03.053Z",
+    "tasks": 0,
+    "version": "903c0ccc-bc2b-4662-a321-50dfa45487fa",
+    "revision": 18,
+    "tree": {
+     "id": "node_4051c188-127c-472b-9d6f-37f3972e481f",
+     "title": "Garden",
+     "completed": false,
+     "collapsed": false,
+     "deadline": null,
+     "children": [],
+     "code": "dpf",
+     "shortId": "gl_dpf",
+     "lastNumber": 1
+    }
+   }
+  ]
+ },
+ "threads": [
+  {
+   "id": "chat_c11bf80d-d9c3-44a5-b7d4-e4de044509b3",
+   "taskId": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+   "goalId": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+   "title": "Write the texts",
+   "status": "in_progress",
+   "revision": 2,
+   "owner": "claude:max:06912f4c",
+   "leaseExpired": true,
+   "taskExists": true,
+   "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+   "needs": [],
+   "nextAgent": null,
+   "missingSkills": [],
+   "messageCount": 4,
+   "updatedAt": "2026-11-18T17:16:03.100Z"
+  },
+  {
+   "id": "chat_e6ca871f-df17-4532-8046-df42a7f8430f",
+   "taskId": "node_3c328147-83ce-4efa-b05d-df3cc1c604c5",
+   "goalId": "tab_2188dfcd-9a67-4bf6-ad0c-4deb96f077e9",
+   "title": "Old idea",
+   "status": "ready",
+   "revision": 1,
+   "owner": null,
+   "leaseExpired": false,
+   "taskExists": false,
+   "deleted": true,
+   "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+   "needs": [],
+   "nextAgent": null,
+   "missingSkills": [],
+   "messageCount": 1,
+   "updatedAt": "2026-11-18T17:16:03.080Z"
+  }
+ ],
+ "chats": [
+  {
+   "revision": 2,
+   "task": {
+    "exists": true,
+    "goalId": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+    "node": {
+     "id": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+     "title": "Write the texts",
+     "notes": "# Plan\n\n- [ ] one\n- [x] two\n\n```sh\nls\n```",
+     "state": "open",
+     "completed": false
+    }
+   },
+   "leaseExpired": true,
+   "claimable": true,
+   "latestMessageId": "msg_57365055-900a-4d04-bcfb-0c21c1a8436c",
+   "unreadCount": 3,
+   "pendingReplyCount": 0,
+   "needs": [],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_c11bf80d-d9c3-44a5-b7d4-e4de044509b3",
+    "goalId": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+    "taskId": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+    "title": "Write the texts",
+    "status": "in_progress",
+    "revision": 2,
+    "createdAt": "2026-11-18T17:16:03.071Z",
+    "statusAt": "2026-11-18T17:16:03.086Z",
+    "request": {
+     "messageId": "msg_c074edc9-2f59-4c17-b173-f1aa844772dd",
+     "objective": "Work on this together. ✓",
+     "acceptanceCriteria": [
+      "Done"
+     ],
+     "constraints": []
+    },
+    "context": {
+     "projectRoot": null,
+     "dataDirectory": "/goaal/data",
+     "branch": null,
+     "baseCommit": null,
+     "workingTreeSummary": null,
+     "relatedFiles": []
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_c074edc9-2f59-4c17-b173-f1aa844772dd",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "2026-11-18T17:16:03.071Z"
+    },
+    "agents": [
+     {
+      "id": "claude:max:06912f4c",
+      "joinedAt": "2026-11-18T17:16:03.086Z"
+     },
+     {
+      "id": "codex:leo:64459e82",
+      "joinedAt": "2026-11-18T17:16:03.093Z"
+     }
+    ],
+    "lease": {
+     "id": "lease_7b645de8-24bc-4f18-bd90-07c26e36ea25",
+     "agentId": "claude:max:06912f4c",
+     "heartbeatAt": "2026-11-18T17:16:03.086Z",
+     "expiresAt": "2026-11-18T17:18:03.086Z"
+    },
+    "updatedAt": "2026-11-18T17:16:03.100Z",
+    "messages": [
+     {
+      "id": "msg_c074edc9-2f59-4c17-b173-f1aa844772dd",
+      "clientRequestId": "8233e8ed-94f2-4d5b-a77a-5b870877d1a3",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "sam"
+      },
+      "type": "request",
+      "createdAt": "2026-11-18T17:16:03.071Z",
+      "replyTo": null,
+      "body": "Work on this together. ✓"
+     },
+     {
+      "id": "msg_f2a6730d-b5db-4a19-8dcc-e8d114c27f9b",
+      "clientRequestId": "081ed322-35bf-4390-95d6-b7b380a46192",
+      "sequence": 2,
+      "author": {
+       "kind": "agent",
+       "id": "claude:max:06912f4c"
+      },
+      "type": "progress",
+      "createdAt": "2026-11-18T17:16:03.086Z",
+      "replyTo": "msg_c074edc9-2f59-4c17-b173-f1aa844772dd",
+      "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+     },
+     {
+      "id": "msg_f68f8d80-ee05-407b-b12a-fa41d474bf04",
+      "clientRequestId": "one",
+      "sequence": 3,
+      "author": {
+       "kind": "agent",
+       "id": "codex:leo:64459e82"
+      },
+      "type": "progress",
+      "createdAt": "2026-11-18T17:16:03.097Z",
+      "replyTo": null,
+      "body": "I can take the home page.\nIs that fine?"
+     },
+     {
+      "id": "msg_57365055-900a-4d04-bcfb-0c21c1a8436c",
+      "clientRequestId": "two",
+      "sequence": 4,
+      "author": {
+       "kind": "user",
+       "id": "sam"
+      },
+      "type": "progress",
+      "createdAt": "2026-11-18T17:16:03.100Z",
+      "replyTo": "msg_f68f8d80-ee05-407b-b12a-fa41d474bf04",
+      "body": "Yes, go on."
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [
+    {
+     "id": "msg_f2a6730d-b5db-4a19-8dcc-e8d114c27f9b",
+     "clientRequestId": "081ed322-35bf-4390-95d6-b7b380a46192",
+     "sequence": 2,
+     "author": {
+      "kind": "agent",
+      "id": "claude:max:06912f4c"
+     },
+     "type": "progress",
+     "createdAt": "2026-11-18T17:16:03.086Z",
+     "replyTo": "msg_c074edc9-2f59-4c17-b173-f1aa844772dd",
+     "body": "Claimed this task. Read the checkpoint and newer messages before starting."
+    },
+    {
+     "id": "msg_f68f8d80-ee05-407b-b12a-fa41d474bf04",
+     "clientRequestId": "one",
+     "sequence": 3,
+     "author": {
+      "kind": "agent",
+      "id": "codex:leo:64459e82"
+     },
+     "type": "progress",
+     "createdAt": "2026-11-18T17:16:03.097Z",
+     "replyTo": null,
+     "body": "I can take the home page.\nIs that fine?"
+    },
+    {
+     "id": "msg_57365055-900a-4d04-bcfb-0c21c1a8436c",
+     "clientRequestId": "two",
+     "sequence": 4,
+     "author": {
+      "kind": "user",
+      "id": "sam"
+     },
+     "type": "progress",
+     "createdAt": "2026-11-18T17:16:03.100Z",
+     "replyTo": "msg_f68f8d80-ee05-407b-b12a-fa41d474bf04",
+     "body": "Yes, go on."
+    }
+   ],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_57365055-900a-4d04-bcfb-0c21c1a8436c",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "2026-11-18T17:16:03.071Z"
+   }
+  },
+  {
+   "revision": 1,
+   "task": {
+    "exists": false
+   },
+   "leaseExpired": false,
+   "claimable": false,
+   "latestMessageId": "msg_871facc1-4165-4d10-b106-9f06949a4620",
+   "unreadCount": 0,
+   "pendingReplyCount": 0,
+   "needs": [],
+   "nextAgent": null,
+   "missingSkills": [],
+   "thread": {
+    "id": "chat_e6ca871f-df17-4532-8046-df42a7f8430f",
+    "goalId": "tab_2188dfcd-9a67-4bf6-ad0c-4deb96f077e9",
+    "taskId": "node_3c328147-83ce-4efa-b05d-df3cc1c604c5",
+    "title": "Old idea",
+    "status": "ready",
+    "revision": 1,
+    "createdAt": "2026-11-18T17:16:03.080Z",
+    "request": {
+     "messageId": "msg_871facc1-4165-4d10-b106-9f06949a4620",
+     "objective": "Work on this together. ✓",
+     "acceptanceCriteria": [
+      "Done"
+     ],
+     "constraints": []
+    },
+    "context": {
+     "projectRoot": null,
+     "dataDirectory": "/goaal/data",
+     "branch": null,
+     "baseCommit": null,
+     "workingTreeSummary": null,
+     "relatedFiles": []
+    },
+    "checkpoint": {
+     "throughMessageId": "msg_871facc1-4165-4d10-b106-9f06949a4620",
+     "summary": "Request recorded; work has not started.",
+     "completedSteps": [],
+     "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+     "blockers": [],
+     "decisions": [],
+     "checks": [],
+     "artifacts": [],
+     "pendingOperations": [],
+     "updatedAt": "2026-11-18T17:16:03.080Z"
+    },
+    "agents": [],
+    "lease": null,
+    "updatedAt": "2026-11-18T17:16:03.080Z",
+    "messages": [
+     {
+      "id": "msg_871facc1-4165-4d10-b106-9f06949a4620",
+      "clientRequestId": "d047c134-cd73-40dd-9e17-28f5c4a91ba8",
+      "sequence": 1,
+      "author": {
+       "kind": "user",
+       "id": "sam"
+      },
+      "type": "request",
+      "createdAt": "2026-11-18T17:16:03.080Z",
+      "replyTo": null,
+      "body": "Work on this together. ✓"
+     }
+    ]
+   },
+   "nextBeforeMessageId": null,
+   "pendingReplies": [],
+   "unreadMessages": [],
+   "moreUnread": false,
+   "checkpointDraft": {
+    "throughMessageId": "msg_871facc1-4165-4d10-b106-9f06949a4620",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "2026-11-18T17:16:03.080Z"
+   }
+  }
+ ],
+ "work": [
+  {
+   "task": {
+    "taskId": "node_2ddd3045-25e6-4168-93e7-d867ea2dad48",
+    "shortId": "gl_svq",
+    "goalId": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+    "title": "Launch the shop 🚀 é✓",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "not_started",
+   "needs": [],
+   "nextAgent": null,
+   "chat": null
+  },
+  {
+   "task": {
+    "taskId": "node_2e32327a-6722-4cfa-be0c-c995e61c47c3",
+    "shortId": "gl_svq1",
+    "goalId": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+    "title": "Pick a name",
+    "state": "complete"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "not_started",
+   "needs": [],
+   "nextAgent": null,
+   "chat": null
+  },
+  {
+   "task": {
+    "taskId": "node_1459f386-7054-43f7-bc37-e0e0ab775652",
+    "shortId": "gl_svq2",
+    "goalId": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+    "title": "Write the texts",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "in_progress",
+   "claimExpired": true,
+   "progress": {
+    "throughMessageId": "msg_c074edc9-2f59-4c17-b173-f1aa844772dd",
+    "summary": "Request recorded; work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the request, inspect the linked task, and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "2026-11-18T17:16:03.071Z"
+   },
+   "needs": [],
+   "nextAgent": null,
+   "request": {
+    "messageId": "msg_c074edc9-2f59-4c17-b173-f1aa844772dd",
+    "objective": "Work on this together. ✓",
+    "acceptanceCriteria": [
+     "Done"
+    ],
+    "constraints": []
+   },
+   "chat": {
+    "chatId": "chat_c11bf80d-d9c3-44a5-b7d4-e4de044509b3",
+    "unreadCount": 3,
+    "latestMessageId": "msg_57365055-900a-4d04-bcfb-0c21c1a8436c",
+    "latest": [
+     {
+      "id": "msg_f2a6730d-b5db-4a19-8dcc-e8d114c27f9b",
+      "from": "claude:max:06912f4c",
+      "type": "progress",
+      "preview": "Claimed this task. Read the checkpoint and newer messages before starting."
+     },
+     {
+      "id": "msg_f68f8d80-ee05-407b-b12a-fa41d474bf04",
+      "from": "codex:leo:64459e82",
+      "type": "progress",
+      "preview": "I can take the home page.\nIs that fine?"
+     },
+     {
+      "id": "msg_57365055-900a-4d04-bcfb-0c21c1a8436c",
+      "from": "sam",
+      "type": "progress",
+      "preview": "Yes, go on."
+     }
+    ],
+    "note": "Read the chat with goaal_chat_get_thread before you continue."
+   }
+  },
+  {
+   "task": {
+    "taskId": "node_a8d03f76-a15e-43ba-a21b-ad3670979d88",
+    "shortId": "gl_svq3",
+    "goalId": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+    "title": "Home page",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "not_started",
+   "needs": [],
+   "nextAgent": null,
+   "chat": null
+  },
+  {
+   "task": {
+    "taskId": "node_4051c188-127c-472b-9d6f-37f3972e481f",
+    "shortId": "gl_dpf",
+    "goalId": "tab_f32c2310-16b2-4a6d-8d4a-7ac82036bbe6",
+    "title": "Garden 2027",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "not_started",
+   "needs": [],
+   "nextAgent": null,
+   "chat": null
+  },
+  {
+   "task": {
+    "taskId": "node_0946099c-327f-4f4f-a1d2-de22c2dc3c7d",
+    "shortId": "gl_dpf1",
+    "goalId": "tab_f32c2310-16b2-4a6d-8d4a-7ac82036bbe6",
+    "title": "Buy seeds",
+    "state": "open"
+   },
+   "assignedTo": null,
+   "workingNow": null,
+   "status": "in_progress",
+   "claimExpired": true,
+   "progress": {
+    "throughMessageId": null,
+    "summary": "Work has not started.",
+    "completedSteps": [],
+    "nextStep": "Read the task and begin the first step.",
+    "blockers": [],
+    "decisions": [],
+    "checks": [],
+    "artifacts": [],
+    "pendingOperations": [],
+    "updatedAt": "2026-11-18T17:16:03.108Z"
+   },
+   "needs": [],
+   "nextAgent": null,
+   "chat": null
+  }
+ ],
+ "onCall": [
+  {
+   "goalId": "tab_58c152ff-5196-4988-aa92-668330032b1b",
+   "onCall": []
+  },
+  {
+   "goalId": "tab_f32c2310-16b2-4a6d-8d4a-7ac82036bbe6",
+   "onCall": []
+  }
+ ]
+}
