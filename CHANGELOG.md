@@ -13,7 +13,11 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **The `goaal` command works with Goaal's server.** The command no longer opens your goals itself. It starts the server on your computer when needed, and asks it. This needs Node.js. Your goals stay where they are.
+- **The `goaal` command works with Goaal's server.** The command no longer opens your goals itself. It starts the server on your computer when needed, and asks it. This needs Node.js.
+- **Your goals move to new databases**, `control.db` and `shard_0.db`, in the same data folder. The first start after the update does it, and keeps a full copy in `backups/before-shards-<date>/`. If something goes wrong, nothing changes and Goaal says why. Older versions of Goaal can't open the new databases: see [Your data](docs/commands.md#your-data) for how to go back.
+- **A goal can be 1.5 MB, without its images.** It was 5 MB. A bigger goal still opens, but it only saves changes that make it smaller.
+- A deleted goal is kept for 30 days, with its chats. The `deleted/` folder is gone.
+- An open page only loads the goals that changed.
 - Each `goaal mcp` now uses about 2 MB, and the program is about 1 MB. The one server that they share uses more memory than before.
 - A small icon in the header shows when Goaal is syncing, or when the connection is broken. It replaces the connection error messages. If Goaal cannot save to your goals file, it still says so in words.
 
