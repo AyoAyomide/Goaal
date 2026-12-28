@@ -9,6 +9,7 @@
 // The tables themselves are in shard-tables.ts, with a workspace in front of the goal.
 import RefusedError from '../../errors/refusedError.ts';
 import type { SqlDatabase, SqlRow, SqlValue } from './database.ts';
+import type { Room } from './size-tables.ts';
 import type { ChatMessage, ChatThread } from '../chat-schema.ts';
 import { hasChat, messageSchema, taskStatusSchema, validateThreads } from '../chat-schema.ts';
 import { emptyTeam, parseTeam, teamContent } from '../chat-team.ts';
@@ -84,7 +85,11 @@ export interface ChatScope {
   maxRowBytes?: number;
   // Throws when these chats may not be used now.
   check?(): void;
+  room?: Room;
 }
+
+// What agents write when they stop. That must also work for someone who is at the limit.
+const ENDINGS: ChatMessage['type'][] = ['completion', 'handoff', 'error'];
 
 type Time = string | number;
 type WorkRow = Record<'goal_id' | 'task_id' | 'id' | 'title' | 'status' | 'request' | 'context' | 'checkpoint' | 'agents', string>
@@ -127,7 +132,7 @@ const toWorkRow = ({ goalId: _goalId, updatedAt: _updatedAt, messages: _messages
 const withWords = (count: number): string => ' AND instr(lower(body), lower(?)) > 0'.repeat(count);
 export const searchWords = (text: string): string[] => text.trim().split(/\s+/).filter(Boolean).slice(0, 10);
 
-export function createChatTables(database: SqlDatabase, { within, goals, toSaved, toIso, order, maxRowBytes = Infinity, check = () => {} }: ChatScope): ChatTables {
+export function createChatTables(database: SqlDatabase, { within, goals, toSaved, toIso, order, maxRowBytes = Infinity, check = () => {}, room }: ChatScope): ChatTables {
   const scope = Object.values(within);
   const columns = [...Object.keys(within), 'goal_id'];
   const task = [...columns, 'task_id'].join(', ');
@@ -243,6 +248,8 @@ export function createChatTables(database: SqlDatabase, { within, goals, toSaved
         if (!intoDeleted && !isSaved(goalId)) throw new Error('This goal was deleted. Its chats are kept but can no longer be changed.');
         const oldWork = new Map(workRows(goalId).map(row => [row.task_id, row]));
         const counts = new Map(database.all<{ task_id: string; count: number }>(`SELECT task_id, count(*) AS count FROM messages WHERE ${own} GROUP BY task_id`, ...scope, goalId).map(row => [row.task_id, row.count]));
+        const bytesBefore = room?.used() ?? 0;
+        let adds = false;
         let workChanged = false;
         let messagesChanged = false;
         const addMessages = (taskId: string, messages: ChatMessage[]): void => {
@@ -251,11 +258,13 @@ export function createChatTables(database: SqlDatabase, { within, goals, toSaved
             database.run(`INSERT INTO messages (${task}, sequence, id, request_id, author_kind, author_id, type, created_at, reply_to, body) VALUES (${marks(columns.length + 10)})`,
               ...scope, goalId, taskId, sequence, id, clientRequestId, author.kind, author.id, type, toSaved(createdAt), replyTo, body);
             messagesChanged = true;
+            if (!ENDINGS.includes(type)) adds = true;
           }
         };
         for (const thread of threads) {
           const row = toWorkRow(thread, toSaved);
           const old = oldWork.get(thread.taskId);
+          if (!old) adds = true;
           if (!old || WORK_COLUMNS.some(column => old[column] !== row[column])) {
             workChanged = true;
             if (!anySize) checkSize(`The work on "${thread.title.slice(0, 100)}"`, Object.values(row));
@@ -294,6 +303,7 @@ export function createChatTables(database: SqlDatabase, { within, goals, toSaved
         if (!anySize) checkSize('The list of agents and needed skills of this goal', values);
         if (goalRow(goalId)) database.run(`UPDATE goal_chats SET saves = saves + 1, team = ?, shared = ?, work_changes = work_changes + ?, message_changes = message_changes + ? WHERE ${own}`, ...values, ...scope, goalId);
         else database.run(`INSERT INTO goal_chats (saves, team, shared, work_changes, message_changes, ${columns.join(', ')}) VALUES (1, ${marks(values.length + columns.length)})`, ...values, ...scope, goalId);
+        if (room && !anySize) room.settle(room.used() - bytesBefore, adds);
       });
     },
     load(chats) {

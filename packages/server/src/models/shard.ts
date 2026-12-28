@@ -13,8 +13,9 @@ import type { ChatEnv, GoalEnv } from '../types/_interface.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import type { GoalRepository } from './goal-rules.ts';
 import { createShardChats } from './shard-chats.ts';
+import { createHistory } from './history.ts';
 import { createShardRepository } from './shard-repository.ts';
-import type { Copies, ShardRepository } from './shard-repository.ts';
+import type { Hooks, ShardRepository } from './shard-repository.ts';
 import type { ChatTables } from './sqlite/chat-tables.ts';
 import type { Access } from './sqlite/control-tables.ts';
 import type { SqlDatabase } from './sqlite/database.ts';
@@ -40,6 +41,8 @@ export interface Shard extends MoveTables {
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer>;
   // To run once a day. Removes goals that were deleted long ago, and then the files that nothing uses.
   cleanUp(now?: number): Promise<void>;
+  // Moves earlier versions to files, some time after they were made. True: there is more to do.
+  storeHistory(): Promise<boolean>;
 }
 
 // What only a server that has the database itself can use: a function can't travel to another one.
@@ -62,8 +65,9 @@ function readOnly({ repository, chats, changes }: Place): Place {
   return { repository: workspace, chats: { ...chats, workspace, change: refuse }, changes };
 }
 
-export function createShard(database: SqlDatabase, { limits, guests, kept, maxBodyBytes }: Settings, contents: FileContents, copies: Copies = {}): LocalShard {
+export function createShard(database: SqlDatabase, { limits, guests, kept, maxBodyBytes }: Settings, contents: FileContents, copies: Hooks = {}): LocalShard {
   const tables = createShardTables(database, kept);
+  const history = createHistory(tables.history, contents, copies.oldestBackup);
   const routes = createRouter<ChatEnv>();
   addGoalRoutes(routes as unknown as Routes<GoalEnv>, { maxBodyBytes, logger: privateLogger });
   addFileRoutes(routes as unknown as Routes<GoalEnv>, { logger: privateLogger });
@@ -74,7 +78,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
   const inUse = new Map<string, { place: ShardPlace; users: number }>();
 
   function open(workspaceId: string, limits: GoalLimits): ShardPlace {
-    const { files, chats, ...goals } = tables.workspace(workspaceId);
+    const { files, chats, ...goals } = tables.workspace(workspaceId, limits);
     const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits.fileBytes), { limits, kept }, copies);
     return { repository, chats: createShardChats(repository, chats), changes: () => ({ revision: goals.goals.revision(), chats: chats.changes() }) };
   }
@@ -99,6 +103,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
     async deleteWorkspace(workspaceId) {
       // After what is being saved now, so that no file is stored behind it.
       await hold(workspaceId, ({ repository }) => repository.inOrder(() => tables.closeWorkspace(workspaceId)));
+      await history.settled();
       await contents.deleteAll(workspaceId);
       moves.dropWorkspace(workspaceId, Number.MAX_SAFE_INTEGER);
     },
@@ -109,6 +114,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
         return { result: JSON.stringify(await runTool(place, name, args)) };
       } catch (error) { return { error: (error as Error).message }; }
     }),
+    storeHistory: history.store,
     async cleanUp(now = Date.now()) {
       tables.removeOldGoals(now);
       let failed: unknown;

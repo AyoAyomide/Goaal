@@ -14,7 +14,7 @@ type Remote<T> = { [K in keyof T]: T[K] extends (...args: infer A) => infer R ? 
 // Asked for each time: on Cloudflare, a connection made for one request can't be used in another.
 export interface Databases {
   control(): Remote<ControlTables>;
-  shard(shardId: string): Remote<Omit<Shard, 'cleanUp'>>;
+  shard(shardId: string): Remote<Omit<Shard, 'cleanUp' | 'storeHistory'>>;
 }
 
 export interface Gateway {
@@ -105,6 +105,7 @@ export function createGateway(databases: Databases): Gateway {
       // Or sees an empty page, because they signed in somewhere before and saved nothing: then these goals come first.
       const own = guest.no !== 'ended' && account.no === undefined && !isEmpty && !await shard(account.shardId).hasGoals(account.access.workspaceId) ? account : null;
       const no = await control().keepGuest(identity, tokenHash, isEmpty, own !== null);
+      if (no === 'full') throw new RefusedError(413, 'This account has too many workspaces to add these goals. They are still here as long as you do not sign in.');
       if (no) throw new RefusedError(...REFUSED[no]);
       // Only now, so that the person always has a workspace, also when this stops halfway.
       if (own && await shard(own.shardId).dropUnused(own.access.workspaceId)) await control().removeUnused(own.access.workspaceId);

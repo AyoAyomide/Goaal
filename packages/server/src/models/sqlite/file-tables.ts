@@ -7,6 +7,7 @@ import type { SqlDatabase, SqlValue } from './database.ts';
 import { isStoredImage } from '../../shared/attachments.ts';
 import type { GoalNode } from '../../shared/types.ts';
 import { attachmentLists } from '../stored-images.ts';
+import type { Room } from './size-tables.ts';
 
 export interface FileTables {
   // Before the contents are stored. True: they are there already. Null: all files together would be more than `maxBytes`.
@@ -35,16 +36,18 @@ const IS_USED = `(sha256 IN (SELECT sha256 FROM attachments WHERE workspace_id =
   OR sha256 IN (SELECT value FROM versions, json_each(versions.images) WHERE workspace_id = ?))`;
 
 // `check` refuses a workspace that is being moved or deleted.
-export function createFileTables(database: SqlDatabase, workspaceId: string, check: () => void): FileTables {
+export function createFileTables(database: SqlDatabase, workspaceId: string, check: () => void, room: Room): FileTables {
   const change = <T>(action: () => T): T => database.transaction('write', () => { check(); return action(); });
   return {
     begin: (sha256, size, maxBytes, now) => change(() => {
       const [{ others }] = database.all<{ others: number }>('SELECT coalesce(sum(size), 0) AS others FROM files WHERE workspace_id = ? AND sha256 <> ?', workspaceId, sha256);
       const [saved] = database.all<{ ready: number }>('SELECT ready FROM files WHERE workspace_id = ? AND sha256 = ?', workspaceId, sha256);
       if (!saved?.ready && others + size > maxBytes) return null;
+      const bytesBefore = room.used();
       // A file that is stored again gets its full time again, before a goal must use it.
       database.run(`INSERT INTO files (workspace_id, sha256, size, unused_since) VALUES (?, ?, ?, ?)
         ON CONFLICT (workspace_id, sha256) DO UPDATE SET unused_since = excluded.unused_since`, workspaceId, sha256, size, now);
+      room.settle(room.used() - bytesBefore, true);
       return Boolean(saved?.ready);
     }),
     setReady: sha256 => change(() => database.run('UPDATE files SET ready = 1 WHERE workspace_id = ? AND sha256 = ?', workspaceId, sha256)),

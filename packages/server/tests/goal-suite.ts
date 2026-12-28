@@ -25,7 +25,7 @@ export const SITE = 'https://goaal.app';
 export const SIGN_IN_SETTINGS = {
   GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'goaal-test',
   GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_SHARDS: '2', GOAAL_MAX_GOALS: '12', GOAAL_MAX_TASKS: '400', GOAAL_MAX_FILES_MB: '2', GOAAL_MAX_BODY_MB: '3', GOAAL_LOG_REQUESTS: '1',
-  GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUEST_MAX_TASKS: '10', GOAAL_GUEST_MAX_FILES_MB: '1', GOAAL_GUESTS_PER_ADDRESS: '4', GOAAL_ADDRESS_HEADER: 'CF-Connecting-IP',
+  GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUEST_MAX_TASKS: '10', GOAAL_GUEST_MAX_FILES_MB: '1', GOAAL_GUEST_MAX_DATA_MB: '0.5', GOAAL_GUEST_MAX_HISTORY_MB: '1', GOAAL_MAX_WORKSPACES: '3', GOAAL_GUESTS_PER_ADDRESS: '4', GOAAL_ADDRESS_HEADER: 'CF-Connecting-IP',
 };
 
 // The bytes of an image that is not like another.
@@ -397,6 +397,27 @@ export const signInTests: Tests = {
     await ann.tool('rename_goal', { tabId: 'tab_a', title: 'Changed' });
     assert.equal((await ann.api('GET', `attachments/${sha256}`)).status, 404);
     assert.equal((await ann.tool('export_workspace')).workspace.tabs[0].tree.attachments[0].sha256, sha256);
+  },
+
+  async 'agents can not add more goals than the person can still save and delete'(server) {
+    const sam = await signedIn(server);
+    // A save can be 3 MB here, so all goals together can be 2.7 MB.
+    const large = (id: string, bytes: number, title = id) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, future: 'x'.repeat(bytes), children: [] } });
+    const goals = [large('a', 1_300_000), large('b', 1_300_000), large('c', 200_000)];
+    assert.equal((await save(sam, 0, { tabs: goals })).status, 200);
+    for (const title of ['One', 'Two', 'Three', 'Four']) await sam.tool('create_goal', { title, notes: 'n'.repeat(5000) }).catch(() => {});
+    const refusal = /All your goals together can be 2\.7 MB/;
+    assert.match((await save(sam, (await read(sam)).revision, { tabs: [...goals, large('d', 100_000)] })).body.error, refusal);
+    for (let index = 0; index < 10; index++) await sam.tool('add_task', { parentId: 'node_c', title: 'More', notes: 'n'.repeat(19_000) }).catch(error => assert.match(error.message, refusal));
+    await assert.rejects(sam.tool('add_task', { parentId: 'node_c', title: 'More', notes: 'n'.repeat(19_000) }), refusal);
+    await sam.tool('rename_goal', { tabId: 'tab_a', title: 'A longer title than before' });
+    // The person saves all of it, and deletes.
+    const { revision, workspace } = await read(sam);
+    workspace.tabs[1]!.tree.title = 'Changed';
+    const changed = await save(sam, revision, workspace);
+    assert.equal(changed.status, 200);
+    assert.equal((await save(sam, changed.body.revision, { tabs: workspace.tabs.slice(1) })).status, 200);
+    await sam.tool('add_task', { parentId: 'node_c', title: 'Fits again', notes: 'n'.repeat(19_000) });
   },
 
   async 'stops new files at the limit'(server) {

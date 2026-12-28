@@ -58,6 +58,11 @@ export async function setUpMove({ databases, sql }: MoveServer) {
     await run("INSERT INTO attachments VALUES (:id, 'tab_a', 'task_a', 'file_1', 'abc', 5, '{}')");
     for (const number of [1, 2, 3]) await run(`INSERT INTO versions (workspace_id, goal_id, id, title, saved_at, tasks, images, goal) VALUES (:id, 'tab_c', 'version_${number}', 'C', 5, 1, '[]', x'00ff${number}0')`);
 
+    // One that is in a file already, and the file of one that is gone. The server must not remove that during the test.
+    const [stored, unused] = ['a'.repeat(64), 'b'.repeat(64)];
+    await run(`INSERT INTO versions (workspace_id, goal_id, id, title, saved_at, tasks, images, file) VALUES (:id, 'tab_c', 'version_4', 'C', 5, 1, '[]', '${stored}')`);
+    await run(`INSERT INTO history_files VALUES (:id, '${stored}', 10, NULL), (:id, '${unused}', 10, 9000000000000000)`);
+
     // All that a shard has of them, without what may differ after a move.
     async function rows(shardId: string): Promise<Record<string, unknown[]>> {
       const found: Record<string, unknown[]> = {};
@@ -93,7 +98,7 @@ export const moveTests: Record<string, (server: MoveServer) => Promise<void>> = 
     await sam.run("INSERT INTO versions (workspace_id, goal_id, id, title, saved_at, tasks, images, goal) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4) SELECT :id, 'tab_c', 'large_' || i, 'C', 5, 1, '[]', randomblob(1500000) FROM n");
     await sam.run("INSERT INTO tasks (workspace_id, goal_id, id, title, state) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1100) SELECT :id, 'tab_a', 'many_' || i, 'T', 'open' FROM n");
     const before = await sam.rows(from);
-    for (const table of ['shard_workspaces', 'goals', 'tasks', 'versions', 'work', 'claims', 'goal_chats', 'messages', 'files', 'attachments', 'task_search']) assert.ok(before[table]?.length, table);
+    for (const table of ['shard_workspaces', 'goals', 'tasks', 'versions', 'history_files', 'work', 'claims', 'goal_chats', 'messages', 'files', 'attachments', 'task_search']) assert.ok(before[table]?.length, table);
     assert.equal(before.goals!.length, 3, 'with the deleted one');
     const others = await Promise.all(neighbours.map(async one => one.rows(await one.place())));
 

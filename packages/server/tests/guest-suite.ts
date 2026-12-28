@@ -16,18 +16,18 @@ export interface GuestServer extends SignInServer {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
-const goal = (id: string, title = id, children: object[] = []) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, children } });
+export const goal = (id: string, title = id, children: object[] = []) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, children } });
 const newAddress = (): string => `10.${[1, 2, 3].map(() => crypto.getRandomValues(new Uint8Array(1))[0]).join('.')}`;
 const start = (server: GuestServer, address: string) => server.call(null, 'POST', 'guest', undefined, { 'CF-Connecting-IP': address });
 
-async function guestOf(server: GuestServer) {
+export async function guestOf(server: GuestServer) {
   const { status, body: { token, expiresAt } } = await start(server, newAddress());
   assert.equal(status, 200);
   const hash = hashToken(token);
   const [{ id, workspaceId, shardId }] = await server.database('control', `SELECT users.id, workspaces.id AS workspaceId, shard_id AS shardId FROM access_tokens
     JOIN users ON users.id = access_tokens.user_id JOIN members ON members.user_id = users.id JOIN workspaces ON workspaces.id = members.workspace_id WHERE token_hash = '${hash}'`);
   return {
-    token, expiresAt, workspaceId,
+    token, expiresAt, workspaceId, shardId: shardId as string,
     api: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => server.call(token, method, path, body, headers),
     // An agent that got the guest's access.
     async tool(name: string, args?: Record<string, unknown>) {
@@ -43,7 +43,7 @@ async function guestOf(server: GuestServer) {
     isKnown: async () => (await server.database('control', `SELECT 1 FROM users WHERE id = '${id}' UNION ALL SELECT 1 FROM workspaces WHERE id = '${workspaceId}'`)).length > 0,
   };
 }
-async function newUser(server: GuestServer) {
+export async function newUser(server: GuestServer) {
   const user = `user_${crypto.randomUUID()}`;
   const token = await tokenFor(server, user);
   return { user, token, api: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => server.call(token, method, path, body, headers) };

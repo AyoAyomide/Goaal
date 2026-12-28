@@ -16,7 +16,7 @@ import { readSettings } from '../../src/config.ts';
 import { openDatabase } from '../../src/models/sqlite/database.ts';
 import { createAppHandler } from '../../src/node/app-server.ts';
 import type { AppHandlerOptions } from '../../src/node/app-server.ts';
-import { createUsers, REQUESTS_A_MINUTE } from '../../src/node/databases.ts';
+import { createUsers, REQUESTS_A_MINUTE, openDatabases } from '../../src/node/databases.ts';
 import { openOwnGoals } from '../../src/node/own-goals.ts';
 import { runTool } from '../../src/tools/run-tool.ts';
 import { networkOf } from '../../src/access/address.ts';
@@ -24,7 +24,9 @@ import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
 import type { Person, SignInServer } from '../goal-suite.ts';
 import { guestTests } from '../guest-suite.ts';
-import type { GuestServer } from '../guest-suite.ts';
+import { storageTests } from '../storage-suite.ts';
+import { historyTests } from '../history-suite.ts';
+import type { HistoryServer } from '../history-suite.ts';
 
 const pairs = await Promise.all([1, 2].map(() => generateKeyPair('ES256', { extractable: true })));
 const jwk = async (key: CryptoKey) => ({ ...await exportJWK(key), alg: 'ES256', kid: 'test' });
@@ -64,7 +66,7 @@ async function withoutSignIn(t: TestContext): Promise<Person> {
   };
 }
 
-async function withSignIn(t: TestContext, shards = 2): Promise<GuestServer & { directory: string; url: string }> {
+async function withSignIn(t: TestContext, shards = 2): Promise<HistoryServer & { directory: string; url: string }> {
   const directory = await folder(t);
   const settings = readSettings({ ...SIGN_IN, GOAAL_SHARDS: String(shards) });
   const users = createUsers(directory, settings);
@@ -78,6 +80,11 @@ async function withSignIn(t: TestContext, shards = 2): Promise<GuestServer & { d
     database: async (name, text) => sqlOn(join(directory, `${name}.db`), text),
     fileNames: async workspaceId => readdir(join(directory, 'files', workspaceId)).catch(() => []),
     removeGuests: async () => { await users.removeGuests(); },
+    async storeHistory(shardId) {
+      const databases = openDatabases(directory, settings);
+      try { while (await databases.shard(shardId).storeHistory()) { /* There is more. */ } }
+      finally { databases.close(); }
+    },
     async sql(user, text) {
       const [{ id, shard }] = sqlOn(join(directory, 'control.db'), `SELECT workspaces.id, shard_id AS shard FROM workspaces
         JOIN members ON workspace_id = workspaces.id JOIN sign_ins ON sign_ins.user_id = members.user_id WHERE provider_subject = '${user}'`);
@@ -92,7 +99,7 @@ for (const shards of [1, 2]) describe(`goals and chats, with sign-in and ${shard
 // One at a time: one of these reads the log.
 describe('sign-in', { concurrency: false }, () => { for (const [name, run] of Object.entries(signInTests)) test(name, async t => run(await withSignIn(t))); });
 
-for (const shards of [1, 2]) describe(`guests, with ${shards} shard(s)`, () => { for (const [name, run] of Object.entries(guestTests)) test(name, async t => run(await withSignIn(t, shards))); });
+for (const shards of [1, 2]) describe(`guests, with ${shards} shard(s)`, () => { for (const [name, run] of Object.entries({ ...guestTests, ...storageTests, ...historyTests })) test(name, async t => run(await withSignIn(t, shards))); });
 
 test('users are rows in a few private files, and odd names stay apart', async t => {
   const server = await withSignIn(t);
@@ -152,7 +159,7 @@ test('nobody becomes a guest when guests are off, and those there were go away',
 test('one home counts as one address', () => {
   for (const [address, network] of [
     ['203.0.113.7', '203.0.113.7'], ['::ffff:203.0.113.7', '203.0.113.7'],
-    ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2'], ['2001:0DB8:0001:0002::9', '2001:db8:1:2'], ['2001:db8::1', '2001:db8:0:0'], ['::1', '0:0:0:0'], ['unknown', 'unknown'],
+    ['2001:db8:1:1202:3:4:5:6', '2001:db8:1:1200'], ['2001:0DB8:0001:12ff::9', '2001:db8:1:1200'], ['2001:db8:1:1300::9', '2001:db8:1:1300'], ['2001:db8::1', '2001:db8:0:0'], ['::1', '0:0:0:0'], ['unknown', 'unknown'],
   ] as const) assert.equal(networkOf(address), network, address);
 });
 
@@ -192,6 +199,12 @@ test('settings that are unsafe or can not be right are refused, without showing 
   refused({ GOAAL_APP_PORT: '99999' }, /Port must be/);
   // Guests never get more than someone who signed in, and there are none without sign-in.
   assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_GOALS: '2', GOAAL_GUEST_MAX_GOALS: '9' }).guests.limits.goals, 2);
+  assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_DATA_MB: '0.25' }).guests.limits.dataBytes, 256 * 1024);
+  assert.deepEqual([readSettings({}).limits.dataBytes, readSettings({}).limits.goalBytes], [Infinity, Infinity]);
+  for (const value of ['0', '1.5', '1441']) refused({ GOAAL_HISTORY_DELAY_MINUTES: value }, /GOAAL_HISTORY_DELAY_MINUTES/);
+  refused({ GOAAL_MAX_WORKSPACES: '0' }, /GOAAL_MAX_WORKSPACES must be a/);
+  // One address can have about 400 guests at once, and a Cloudflare shard holds 10 GB.
+  assert.equal(readSettings({ ...SIGN_IN, GOAAL_GUEST_MAX_DATA_MB: '' }).guests.limits.dataBytes, 2 * 1024 * 1024);
   assert.deepEqual([readSettings(SIGN_IN).guests.days, readSettings({}).guests.days], [7, 0]);
 });
 
