@@ -1,7 +1,9 @@
 // How much a workspace stores in its shard: goals, also deleted ones, their history, and chats and work. The
 // database counts it itself, in shard_workspaces.data_bytes, so nothing can be saved without being counted.
 //
-// A full workspace first loses its oldest history, and then the goals that were deleted first. Only when that is
+// Versions that are in files already are not counted here, apart from their row. They have a limit of their own.
+//
+// A full workspace first loses the oldest history that is not in files yet, and then the goals that were deleted first. Only when that is
 // not enough, something new is refused.
 import { RESERVE } from '../../config.ts';
 import RefusedError from '../../errors/refusedError.ts';
@@ -13,12 +15,13 @@ const MB = 1024 * 1024;
 // Tasks are not here: they are counted as part of their goal, and have a limit of their own.
 const ROWS: Record<string, { fixed: number; texts: string[] }> = {
   goals: { fixed: 300, texts: ['data'] },
-  versions: { fixed: 200, texts: ['title', 'images', 'goal'] },
+  versions: { fixed: 300, texts: ['title', 'images', 'goal'] },
   work: { fixed: 500, texts: ['title', 'request', 'context', 'checkpoint', 'agents'] },
   messages: { fixed: 600, texts: ['body'] },
   goal_chats: { fixed: 300, texts: ['team', 'shared'] },
   // Their contents are elsewhere, and have a limit of their own.
   files: { fixed: 250, texts: [] },
+  history_files: { fixed: 250, texts: [] },
 };
 const sizeOf = (table: string, row = table): string => [ROWS[table]!.fixed, ...ROWS[table]!.texts.map(name => `coalesce(octet_length(${row}.${name}), 0)`)].join(' + ');
 
@@ -50,7 +53,7 @@ export function createRoom(database: SqlDatabase, workspaceId: string, maxBytes:
     let tooMuch = used() - maxBytes;
     if (tooMuch <= 0) return;
     const removed: number[] = [];
-    for (const { number, bytes } of database.all<{ number: number; bytes: number }>(`SELECT number, ${sizeOf('versions')} AS bytes FROM versions WHERE workspace_id = ? ORDER BY saved_at, number`, workspaceId)) {
+    for (const { number, bytes } of database.all<{ number: number; bytes: number }>(`SELECT number, ${sizeOf('versions')} AS bytes FROM versions WHERE workspace_id = ? AND goal IS NOT NULL ORDER BY saved_at, number`, workspaceId)) {
       if (tooMuch <= 0) break;
       removed.push(number);
       tooMuch -= bytes;

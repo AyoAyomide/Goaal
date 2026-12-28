@@ -13,7 +13,7 @@ import type { ControlTables, Who } from '../models/sqlite/control-tables.ts';
 import { openDatabase } from '../models/sqlite/database.ts';
 import type { SqlDatabase } from '../models/sqlite/database.ts';
 import type { FileContents } from '../models/workspace-files.ts';
-import { backupDatabase, backupGoals } from './backups.ts';
+import { backupDatabase, backupGoals, oldestBackup } from './backups.ts';
 import { createFileFolder } from './file-folder.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -92,14 +92,35 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
         .then(() => {}, error => console.error('Could not make the daily backup:', (error as Error).message)),
       // One person's own computer. A server with sign-in must not write what someone deleted to a file.
       ...(settings.signIn || !settings.backupDays ? {} : { beforeRemoval: (revision, tabs) => backupGoals(folder, revision, tabs) }),
+      historyWaits: () => storeLater(shardId),
+      oldestBackup: () => oldestBackup(folder, shardId),
     });
     cleanUp(shardId, shard);
     return shard;
   });
   // A server that is stopped in between goes on the next time.
   const cleanUp = (shardId: string, shard: LocalShard): void => {
-    void shard.cleanUp().catch(error => { if (!closed) console.error(`Could not remove everything old from ${shardId}:`, (error as Error).name); });
+    void shard.cleanUp().catch(error => { if (!closed) console.error(`Could not remove everything old from ${shardId}:`, (error as Error).name); })
+      .then(() => storeHistory(shardId, shard));
   };
+
+  async function storeHistory(shardId: string, shard: LocalShard): Promise<void> {
+    try { while (!closed && await shard.storeHistory()) { /* There is more. */ } }
+    catch (error) {
+      if (closed) return;
+      console.error(`Could not move all history of ${shardId} to files:`, (error as Error).name);
+      storeLater(shardId);
+    }
+  }
+  const waiting = new Map<string, NodeJS.Timeout>();
+  function storeLater(shardId: string): void {
+    if (closed || waiting.has(shardId)) return;
+    waiting.set(shardId, setTimeout(() => {
+      waiting.delete(shardId);
+      const found = opened.get(shardId) as Open<LocalShard> | undefined;
+      if (found) void storeHistory(shardId, found.tables);
+    }, settings.historyDelay).unref());
+  }
 
   const shard = (shardId: string): LocalShard => openShard(shardId).tables;
   const gateway = createGateway({ control: () => control().tables, shard });
@@ -126,6 +147,7 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
     close() {
       closed = true;
       clearInterval(daily);
+      for (const timer of waiting.values()) clearTimeout(timer);
       for (const { database } of opened.values()) database.close();
       opened.clear();
     },

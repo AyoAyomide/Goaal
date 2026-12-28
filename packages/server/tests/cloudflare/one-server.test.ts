@@ -7,7 +7,8 @@ import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, signedIn, signInTests } from '../goal-suite.ts';
 import { guestTests } from '../guest-suite.ts';
 import { storageTests } from '../storage-suite.ts';
-import type { GuestServer } from '../guest-suite.ts';
+import { historyTests } from '../history-suite.ts';
+import type { HistoryServer } from '../history-suite.ts';
 import { moveTests, setUpMove } from '../move-suite.ts';
 import type { MoveServer } from '../move-suite.ts';
 
@@ -19,7 +20,12 @@ async function sql(user: string, text: string) {
   if (place.no !== undefined) throw new Error(place.no);
   return runInDurableObject(stubOf(place.shardId), (_, state) => state.storage.sql.exec(text.replaceAll(':workspace', place.access.workspaceId)).toArray());
 }
-const server: GuestServer = {
+// Runs what a shard does by itself. Its cleaning runs once a day.
+async function wake(shardId: string, isNextDay = false): Promise<void> {
+  if (isNextDay) await runInDurableObject(stubOf(shardId), (_, state) => state.storage.delete('cleanUpAt'));
+  expect(await runDurableObjectAlarm(stubOf(shardId))).toBe(true);
+}
+const server: HistoryServer = {
   keys: { trusted: env.TEST_PRIVATE_KEY, other: env.OTHER_PRIVATE_KEY },
   call: (...parts) => request(asked => SELF.fetch(asked), 'https://goaal.test', ...parts),
   tool: (user, name, args) => gatewayOf(env).callTool(identityOf(user), name, args),
@@ -28,6 +34,7 @@ const server: GuestServer = {
   fileNames: async workspaceId => (await env.FILES!.list({ prefix: `${workspaceId}/` })).objects.map(file => file.key.split('/')[1]!),
   // As the server does it by itself, every day.
   removeGuests: async () => { expect(await runDurableObjectAlarm(control)).toBe(true); },
+  storeHistory: wake,
   sql,
 };
 const moveServer: MoveServer = {
@@ -44,7 +51,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('goals and chats', () => { for (const [name, run] of Object.entries({ ...goalTests, ...chatTests })) it(name, () => run(() => signedIn(server))); });
 describe('sign-in', () => { for (const [name, run] of Object.entries(signInTests)) it(name, () => run(server)); });
 
-describe('guests', () => { for (const [name, run] of Object.entries({ ...guestTests, ...storageTests })) it(name, () => run(server)); });
+describe('guests', () => { for (const [name, run] of Object.entries({ ...guestTests, ...storageTests, ...historyTests })) it(name, () => run(server)); });
 
 // Some move a workspace about 50 times.
 describe.runIf(twoShards)('moving to another shard', () => { for (const [name, run] of Object.entries(moveTests)) it(name, () => run(moveServer), 60_000); });
@@ -94,7 +101,9 @@ describe('on Cloudflare', () => {
   });
 
   it.runIf(twoShards)('spreads new people over the shards', async () => {
-    const people = await Promise.all(Array.from({ length: 6 }, () => signedIn(server)));
+    // The tests before this one can leave more in one of them. That is filled up first.
+    const [{ ahead }] = await moveServer.sql('control', "SELECT abs(sum(iif(shard_id = 'shard_0', 1, -1))) AS ahead FROM workspaces");
+    const people = await Promise.all(Array.from({ length: ahead + 2 }, () => signedIn(server)));
     for (const { api } of people) expect((await api('GET', 'workspace')).status).toBe(200);
     const shards = await Promise.all(people.map(async ({ user }) => { const place = await control.find(identityOf(user)); return place.no === undefined && place.shardId; }));
     expect(new Set(shards)).toEqual(new Set(['shard_0', 'shard_1']));
@@ -108,7 +117,7 @@ describe('on Cloudflare', () => {
     await sam.sql(`UPDATE goals SET deleted_at = 1 WHERE workspace_id = ':workspace' AND id = '${tabId}'`);
     const place = await control.find(identityOf(sam.user));
     if (place.no !== undefined) throw new Error(place.no);
-    expect(await runDurableObjectAlarm(stubOf(place.shardId))).toBe(true);
+    await wake(place.shardId, true);
     expect(await sam.sql("SELECT id FROM goals WHERE workspace_id = ':workspace'")).toHaveLength(1);
     expect(await runInDurableObject(stubOf(place.shardId), (_, state) => state.storage.getAlarm())).not.toBeNull();
   });
@@ -121,10 +130,39 @@ describe('on Cloudflare', () => {
     await sam.sql(`UPDATE files SET unused_since = 1 WHERE workspace_id = ':workspace' AND sha256 = '${names[0]}'`);
     const place = await control.find(identityOf(sam.user));
     if (place.no !== undefined) throw new Error(place.no);
-    expect(await runDurableObjectAlarm(stubOf(place.shardId))).toBe(true);
+    await wake(place.shardId, true);
     const { objects } = await env.FILES!.list({ prefix: `${place.access.workspaceId}/` });
     expect(objects.map(file => file.key)).toEqual([`${place.access.workspaceId}/${names[1]}`]);
     expect(await sam.sql("SELECT sha256 FROM files WHERE workspace_id = ':workspace'")).toEqual([{ sha256: names[1] }]);
+  });
+
+  it('moves history to the bucket some minutes after a save, and tries again when that fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sam = await signedIn(server);
+    const save = (revision: number, title: string) => sam.api('PUT', 'workspace', { revision, workspace: { tabs: [{ id: 'tab_a', tree: { id: 'node_a', title } }] } });
+    await save(0, 'One');
+    const place = await control.find(identityOf(sam.user));
+    if (place.no !== undefined) throw new Error(place.no);
+    const alarm = () => runInDurableObject(stubOf(place.shardId), async (_, state) => (await state.storage.getAlarm())! - Date.now());
+    const waiting = async () => (await sam.sql("SELECT 1 FROM versions WHERE workspace_id = ':workspace' AND goal IS NOT NULL")).length;
+    // First the cleaning of today, so that only the next one is planned.
+    await wake(place.shardId, true);
+    expect(await alarm()).toBeGreaterThan(23 * 60 * 60 * 1000);
+    await save(1, 'Two');
+    expect(await alarm()).toBeLessThanOrEqual(10 * 60 * 1000);
+
+    await runInDurableObject(stubOf(place.shardId), async shard => {
+      const contents = (shard as unknown as { env: WorkerEnv }).env.FILES!;
+      const put = vi.spyOn(contents, 'put').mockRejectedValue(new Error('down'));
+      await shard.alarm();
+      put.mockRestore();
+    });
+    expect(await waiting()).toBe(1);
+    expect(await alarm()).toBeLessThanOrEqual(10 * 60 * 1000);
+    await wake(place.shardId);
+    expect(await waiting()).toBe(0);
+    expect(await alarm()).toBeGreaterThan(23 * 60 * 60 * 1000);
+    expect((await env.FILES!.list({ prefix: `${place.access.workspaceId}/history/` })).objects).toHaveLength(1);
   });
 
   it('does not call a sign-in wrong when its keys cannot be loaded', async () => {

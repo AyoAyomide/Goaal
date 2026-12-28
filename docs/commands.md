@@ -102,13 +102,14 @@ See [sharing.md](sharing.md).
 
 ## Your data
 
-- Goals live in `~/.goaal/`: goals, tasks, chats and earlier versions in the databases `control.db` and `shard_0.db`, and
-  images in `files/`. The two databases belong together.
+- Goals live in `~/.goaal/`: goals, tasks and chats in the databases `control.db` and `shard_0.db`, and images and
+  earlier versions of goals in `files/`. All of these belong together. A new version is in the database for the first minutes.
 - A deleted goal is kept for 30 days, with its chats. A backup goes to `backups/` before anything is deleted.
   To restore one, copy it over `workspace.json`.
 - The first save of each day also copies the databases to `backups/control-<date>.db` and `backups/shard_0-<date>.db`. The newest
   seven of each stay. To go back to a day, stop Goaal and your AI apps, and delete the files that end in
   `-wal` or `-shm`, and copy both files of that day over `control.db` and `shard_0.db`. `GOAAL_BACKUPS` sets how many days are kept.
+  Leave `files/` as it is. Versions that those days need stay in it.
 - To copy the folder by hand, stop Goaal first, so that the databases are complete.
 - Use `--data-dir <folder>` or `GOAAL_DATA_DIR` for another folder. Use the same one for every agent: `goaal --data-dir <folder> connect`.
   Keep it on this computer. A synced folder (iCloud, Dropbox) or a network drive can damage the databases.

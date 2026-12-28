@@ -30,7 +30,9 @@ export interface NewVersion extends GoalVersion { goalId: string; images: string
 export interface VersionTables {
   // Newest first.
   list(goalId: string): GoalVersion[];
-  read(goalId: string, id: string): Uint8Array | null;
-  // Adds a version and removes the oldest ones over `kept`. One that is there already is left alone.
+  // `goal` is null when it is in the file already: see models/history.ts.
+  read(goalId: string, id: string): { file: string; goal: Uint8Array | null } | null;
+  // Adds a version and removes the oldest ones over `kept`, and over what the history can store. One that is there
+  // already is left alone.
   add(version: NewVersion, kept: number): void;
 }

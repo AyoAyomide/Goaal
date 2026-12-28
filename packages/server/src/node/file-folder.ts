@@ -9,7 +9,7 @@ export function createFileFolder(folder: string): FileContents {
   // Fails at the start of the server when it cannot be a folder.
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const pathOf = (key: string): string => {
-    if (!/^[A-Za-z0-9_-]+\/[a-f0-9]{64}$/.test(key)) throw new Error('Invalid file key.');
+    if (!/^[A-Za-z0-9_-]+\/(?:history\/)?[a-f0-9]{64}$/.test(key)) throw new Error('Invalid file key.');
     return join(folder, key);
   };
   const orMissing = (error: unknown): null => { if (errorCode(error) === 'ENOENT') return null; throw error; };

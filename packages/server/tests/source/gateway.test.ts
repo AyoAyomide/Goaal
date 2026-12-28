@@ -379,3 +379,105 @@ test('an old guest whose workspace is being moved waits for that, and one that f
   assert.deepEqual([left(), open('control').all('SELECT id FROM users'), open('control').all('SELECT run FROM moves')], [[], [], []]);
   for (const name of ['shard_0', 'shard_1']) assert.deepEqual(open(name).all('SELECT id FROM goals'), []);
 });
+
+const versionTitles = async (gateway: ReturnType<typeof setUp>['gateway'], who: typeof ann): Promise<(string | number)[]> => {
+  const ask = async (query: string) => gateway.answer(who, new Request(`http://goaal.test/api/goal-history?goalId=tab_a${query}`));
+  const { versions } = await (await ask('')).json() as { versions: { id: string }[] };
+  return Promise.all(versions.map(async ({ id }) => {
+    const answer = await ask(`&version=${id}`);
+    return answer.ok ? (await answer.json() as { tree: { title: string } }).tree.title : answer.status;
+  }));
+};
+const saveMany = async (save: ReturnType<typeof setUp>['save'], who: typeof ann, count: number) => { for (let revision = 0; revision < count; revision++) await save(who, revision, [tab('a', String(revision))]); };
+
+test('history that can not be stored stays in the database, does not stop the rest, and is tried again', async t => {
+  const { gateway, shard, open, save, files, stored } = setUp(t);
+  await saveMany(save, ann, 5);
+  const waiting = () => open('shard_0').all<{ file: string }>('SELECT file FROM versions WHERE goal IS NOT NULL').map(row => row.file);
+  const [bad] = waiting();
+  const put = files.put;
+  files.put = async (key, bytes) => { if (key.endsWith(bad!)) throw new Error('down'); await put(key, bytes); };
+  await assert.rejects(shard('shard_0').storeHistory(), /down/);
+  assert.deepEqual([waiting(), stored.size], [[bad], 3]);
+  assert.deepEqual(await versionTitles(gateway, ann), ['3', '2', '1', '0']);
+  // The file was written, and the server stopped before it noted that.
+  files.put = async (key, bytes) => { await put(key, bytes); throw new Error('stopped'); };
+  await assert.rejects(shard('shard_0').storeHistory(), /stopped/);
+  assert.deepEqual([waiting(), stored.size], [[bad], 4]);
+  files.put = put;
+  assert.equal(await shard('shard_0').storeHistory(), false);
+  assert.deepEqual([waiting(), stored.size], [[], 4]);
+  assert.deepEqual(await versionTitles(gateway, ann), ['3', '2', '1', '0']);
+  // A file that is missing is only that one version.
+  stored.delete([...stored.keys()].find(key => key.endsWith(bad!))!);
+  assert.equal((await versionTitles(gateway, ann)).filter(title => title === 404).length, 1);
+});
+
+test('more history than fits in one run goes on, and a removal that fails is tried again', async t => {
+  const { shard, open, save, files, stored } = setUp(t, 1, undefined, { GOAAL_MAX_VERSIONS: '130' });
+  await saveMany(save, ann, 121);
+  assert.equal(await shard('shard_0').storeHistory(), true);
+  assert.equal(await shard('shard_0').storeHistory(), false);
+  assert.equal(stored.size, 120);
+  open('shard_0').run("DELETE FROM versions WHERE title IN ('1', '2')");
+  const remove = files.delete;
+  files.delete = async () => { throw new Error('down'); };
+  await assert.rejects(shard('shard_0').storeHistory(), /down/);
+  assert.equal(stored.size, 120);
+  files.delete = remove;
+  await shard('shard_0').storeHistory();
+  assert.deepEqual([stored.size, open('shard_0').all('SELECT 1 FROM history_files').length], [118, 118]);
+});
+
+// Holds the first file that is written, until `release` is called.
+function hold(files: FileContents) {
+  const put = files.put;
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const begun = new Promise<void>(resolve => {
+    files.put = async (key, bytes) => { files.put = put; resolve(); await held; await put(key, bytes); };
+  });
+  return { begun, release };
+}
+
+test('a save does not wait for history that is being stored, and a version can be removed meanwhile', async t => {
+  const { gateway, shard, open, save, files, stored } = setUp(t, 1, undefined, { GOAAL_MAX_VERSIONS: '1' });
+  await saveMany(save, ann, 2);
+  const { begun, release } = hold(files);
+  const storing = shard('shard_0').storeHistory();
+  await begun;
+  assert.equal((await save(ann, 2, [tab('a', '2')])).status, 200);
+  release();
+  await storing;
+  await shard('shard_0').storeHistory();
+  assert.deepEqual(await versionTitles(gateway, ann), ['1']);
+  assert.deepEqual([stored.size, open('shard_0').all('SELECT 1 FROM history_files').length], [1, 1], 'the file of the removed one is gone');
+});
+
+test('a workspace can be deleted or moved while its history is being stored', async t => {
+  const { gateway, shard, save, files, stored, workspaceOf, tables } = setUp(t, 2);
+  await saveMany(save, ann, 3);
+  const from = tables.find(ann);
+  assert.ok(from.no === undefined);
+  const to = from.shardId === 'shard_0' ? 'shard_1' : 'shard_0';
+  let held = hold(files);
+  let storing = shard(from.shardId).storeHistory();
+  await held.begun;
+  await gateway.moveWorkspace(workspaceOf(ann), to);
+  await shard(to).storeHistory();
+  held.release();
+  await storing;
+  assert.deepEqual(await versionTitles(gateway, ann), ['1', '0']);
+  assert.equal(stored.size, 2);
+
+  await saveMany(save, ben, 3);
+  const place = tables.find(ben);
+  assert.ok(place.no === undefined);
+  held = hold(files);
+  storing = shard(place.shardId).storeHistory();
+  await held.begun;
+  const deleting = shard(place.shardId).deleteWorkspace(place.access.workspaceId);
+  setTimeout(held.release, 20);
+  await Promise.all([deleting, storing]);
+  assert.deepEqual([...stored.keys()].filter(key => key.startsWith(place.access.workspaceId)), []);
+});

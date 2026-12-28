@@ -53,13 +53,13 @@ On Cloudflare each of them is a Durable Object.
   move a workspace: see below.
 - A deleted goal is hidden at once, and removed after 30 days (`GOAAL_DELETED_DAYS`). Only the newest 100 are kept
   (`GOAAL_MAX_DELETED_GOALS`).
-- Each goal keeps its last 20 earlier versions (`GOAAL_MAX_VERSIONS`).
+- Each goal keeps its last 20 earlier versions (`GOAAL_MAX_VERSIONS`). Most of them are in files: see [History](#history).
 - With sign-in, all goals of a workspace together can be 7.2 MB, without images: 90% of `GOAAL_MAX_BODY_MB`. The web
   app sends them all when it saves, so with more, people could not even delete anymore.
-- With sign-in, a workspace can store 100 MB of goals, history and chats together (`GOAAL_MAX_DATA_MB`). Deleted goals
-  count too. The database counts it by itself, in `shard_workspaces.data_bytes`. On disk it can be more, because of
+- With sign-in, a workspace can store 100 MB of goals and chats together (`GOAAL_MAX_DATA_MB`). Deleted goals
+  count too, and so does history that is not in files yet. The database counts it by itself, in `shard_workspaces.data_bytes`. On disk it can be more, because of
   the text search and the indexes. When it is full:
-  1. The oldest history is removed, of any goal.
+  1. The oldest history that is not in files yet is removed, of any goal.
   2. Then the goals that were deleted first are removed for good, with their chats.
   3. Only then new goals, tasks, chats and images are refused, with a 413 that says why. People can still read, edit,
      delete and finish work. Edits can go 5% over the limit.
@@ -76,9 +76,10 @@ everyone else.
 - The goals of a guest are deleted when nobody used them for 7 days (`GOAAL_GUEST_DAYS`). The date moves at most once
   a day, so they can stay up to a day longer. After that date the token stops at once, and the goals are
   removed within a day, with their files, chats and history.
-- A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS`, `GOAAL_GUEST_MAX_DATA_MB` and
-  `GOAAL_GUEST_MAX_FILES_MB`. Goals, history and chats together can be 2 MB. One address can have about 400 guests at
-  once, so all of them full take about 3 GB at most.
+- A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS`, `GOAAL_GUEST_MAX_DATA_MB`,
+  `GOAAL_GUEST_MAX_HISTORY_MB` and `GOAAL_GUEST_MAX_FILES_MB`. Goals and chats together can be 2 MB, history 5 MB and
+  images 10 MB. One address can have about 400 guests at once, so all of them full take about 7 GB at most, and less
+  than 1 GB of that is in the databases.
 - One address can start 50 guests a day (`GOAAL_GUESTS_PER_ADDRESS`). The database keeps a hash of the address
   until the day is over, and never the address itself.
 - When a guest signs in, the web app sends the guest's token to `POST /api/guest/keep`, before anything else:
@@ -104,6 +105,22 @@ Text files are inside their goal. An image is stored apart, and the goal has its
 - A goal can only get an image that its workspace has stored.
 - Once a day, images are removed that nothing used for 24 hours. Earlier versions and deleted goals that are still
   kept count as use.
+
+## History
+
+Earlier versions of goals take the most space, and people rarely open them. So they go from the database to files, at
+`<workspace ID>/history/<name>`, in the same folder or bucket as the images. The database keeps the list.
+
+- A save puts the old version in the database, in the same step as the goal. It never waits for a file. A background job
+  writes the file 10 minutes later (`GOAAL_HISTORY_DELAY_MINUTES`), and only then clears the copy in the database.
+- When a file can't be written, the version stays in the database, and the job tries again later. Opening and
+  restoring a version works in both places.
+- With sign-in, a workspace can store 100 MB of history (`GOAAL_MAX_HISTORY_MB`), in files or not. Over that, the
+  oldest versions go first, of any goal. It never stops a save.
+- The file of a version that is removed goes the next time the job runs. On Node.js it stays as long as there is a daily copy of the
+  database that can still name it (`GOAAL_BACKUPS`).
+- If you go back to an older copy of a database in another way, such as Cloudflare's point-in-time recovery, versions that were removed
+  since then are in the list, but can't be opened.
 
 ## Older data
 
@@ -201,7 +218,7 @@ npm run --silent cloudflare -w @goaal/server -- --token sam   # a sign-in for th
 
 ## Tests
 
-`tests/guest-suite.ts` runs on Node.js with sign-in and on Cloudflare's runtime. `tests/goal-suite.ts` and `tests/chat-suite.ts` run in three setups: on Node.js without sign-in, on Node.js with it, and on Cloudflare's
+`tests/guest-suite.ts`, `tests/storage-suite.ts` and `tests/history-suite.ts` run on Node.js with sign-in and on Cloudflare's runtime. `tests/goal-suite.ts` and `tests/chat-suite.ts` run in three setups: on Node.js without sign-in, on Node.js with it, and on Cloudflare's
 runtime. Put a test there when it is about goals, chats or sign-in.
 
 ```sh

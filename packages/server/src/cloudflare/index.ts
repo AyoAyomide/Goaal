@@ -33,18 +33,18 @@ function filesOf({ FILES }: WorkerEnv, { files }: Settings): FileContents {
   return createBucket(FILES);
 }
 
+// Sees to it that alarm() runs within this time.
+async function wakeWithin(storage: DurableObjectStorage, time: number): Promise<void> {
+  const alarm = await storage.getAlarm();
+  if (alarm === null || alarm > Date.now() + time) await storage.setAlarm(Date.now() + time);
+}
+
 export class ControlDatabase extends DurableObject<WorkerEnv> {
   private readonly tables: ControlTables;
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
     this.tables = createControlTables(openDatabase(ctx.storage), readSettings(env));
-  }
-
-  // Sees to it that alarm() runs within this time.
-  private async wakeWithin(time: number): Promise<void> {
-    const alarm = await this.ctx.storage.getAlarm();
-    if (alarm === null || alarm > Date.now() + time) await this.ctx.storage.setAlarm(Date.now() + time);
   }
 
   find(who: Who, workspaceId?: string): Place { return this.tables.find(who, workspaceId); }
@@ -54,7 +54,7 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
 
   countGuest(address: string): 'off' | 'too-many' | null { return this.tables.countGuest(address); }
   async addGuest(tokenHash: string, workspaceId: string, shardId: string): Promise<number> {
-    await this.wakeWithin(DAY);
+    await wakeWithin(this.ctx.storage, DAY);
     return this.tables.addGuest(tokenHash, workspaceId, shardId);
   }
   keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean): 'ended' | 'gone' | 'full' | null { return this.tables.keepGuest(identity, tokenHash, isEmpty); }
@@ -64,7 +64,7 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
 
   async startMove(workspaceId: string, toShardId: string): Promise<Move | { no: string } | null> {
     // To finish it if it stops halfway.
-    await this.wakeWithin(HOUR);
+    await wakeWithin(this.ctx.storage, HOUR);
     return this.tables.startMove(workspaceId, toShardId);
   }
   useCopy(run: number): boolean { return this.tables.useCopy(run); }
@@ -87,11 +87,15 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
 
 export class ShardDatabase extends DurableObject<WorkerEnv> {
   private readonly shard: Shard;
+  private readonly historyDelay: number;
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
     const settings = readSettings(env);
-    this.shard = createShard(openDatabase(ctx.storage), settings, filesOf(env, settings));
+    this.historyDelay = settings.historyDelay;
+    this.shard = createShard(openDatabase(ctx.storage), settings, filesOf(env, settings), {
+      historyWaits: () => ctx.waitUntil(wakeWithin(ctx.storage, this.historyDelay)),
+    });
     void ctx.blockConcurrencyWhile(async () => {
       if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now() + DAY);
     });
@@ -114,9 +118,21 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
   checkRows(workspaceId: string, from: PagePlace | null): PageCheck { return this.shard.checkRows(workspaceId, from); }
 
   override async alarm(): Promise<void> {
-    // First, so that a cleaning that fails does not end the daily ones.
-    await this.ctx.storage.setAlarm(Date.now() + DAY);
-    await this.shard.cleanUp();
+    const { storage } = this.ctx;
+    const now = Date.now();
+    const cleanUpAt = await storage.get<number>('cleanUpAt') ?? 0;
+    const isDaily = now >= cleanUpAt;
+    // First, so that something that fails does not end the later ones.
+    await storage.setAlarm(isDaily ? now + DAY : cleanUpAt);
+    let failed: unknown;
+    if (isDaily) await this.shard.cleanUp().then(() => storage.put('cleanUpAt', now + DAY), error => { failed = error; });
+    try { if (await this.shard.storeHistory()) await wakeWithin(storage, 1000); }
+    catch (error) {
+      console.error('Could not move all history to files:', (error as Error).name);
+      await wakeWithin(storage, this.historyDelay);
+    }
+    // Cloudflare then calls this again.
+    if (failed) throw failed;
   }
 }
 

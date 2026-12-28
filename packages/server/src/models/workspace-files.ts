@@ -25,6 +25,9 @@ export interface FileContents {
   maxExportBytes?: number;
 }
 
+// Apart from the images, so that nobody can ask for one as an image.
+export const historyKey = (workspaceId: string, file: string): string => `${workspaceId}/history/${file}`;
+
 export type WorkspaceFiles = ReturnType<typeof createWorkspaceFiles>;
 
 // Two changes must not run at once: shard-repository.ts puts them in the workspace's queue.
@@ -53,6 +56,8 @@ export function createWorkspaceFiles(workspaceId: string, table: Omit<FileTables
   const records = createImageRecords({ save, read });
   return {
     save, read, ...records,
+    // An earlier version of a goal. Null: it is not there, such as after going back to a very old backup.
+    readHistory: (file: string): Promise<Uint8Array | null> => contents.get(historyKey(workspaceId, file)),
     async inlineWorkspace(workspace: Workspace): Promise<Workspace> {
       const { maxExportBytes } = contents;
       const size = attachmentLists(...workspace.tabs.map(tab => tab.tree)).flatMap(node => node.attachments.filter(isStoredImage)).reduce((sum, image) => sum + image.size, 0);

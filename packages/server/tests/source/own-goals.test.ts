@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFile, readdir, rename } from 'node:fs/promises';
+import { copyFile, readdir, rename as moveFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { readSettings } from '../../src/config.ts';
+import { openDatabases } from '../../src/node/databases.ts';
 import { openOwnGoals } from '../../src/node/own-goals.ts';
 import type { OwnGoals } from '../../src/node/own-goals.ts';
 import { folder, sql } from '../program.ts';
@@ -45,11 +46,47 @@ test('a database from the backups folder can be put back while Goaal runs', asyn
   const copy = (await readdir(backups)).find(name => name.startsWith('shard_0-'))!;
   // As a program does that never writes half a file.
   await copyFile(join(backups, copy), join(directory, 'copy'));
-  await rename(join(directory, 'copy'), join(directory, 'shard_0.db'));
+  await moveFile(join(directory, 'copy'), join(directory, 'shard_0.db'));
   assert.deepEqual(await titles(goals), ['one']);
   await add(goals, 'three');
   assert.deepEqual(await titles(goals), ['one', 'three']);
   assert.deepEqual(sql(directory, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+});
+
+test('the file of a version that is removed stays while a backup can still name it', async t => {
+  const directory = folder(t, 'history');
+  const settings = readSettings({ GOAAL_MAX_VERSIONS: '1' });
+  const goals = await openOwnGoals(directory, { settings });
+  t.after(() => goals.close());
+  const rename = (title: string) => goals.repository.update(workspace => { workspace.tabs[0]!.tree.title = title; });
+  const store = async () => {
+    const databases = openDatabases(directory, settings);
+    try { while (await databases.shard('shard_0').storeHistory()) { /* There is more. */ } } finally { databases.close(); }
+  };
+  await add(goals, 'one');
+  await rename('two');
+  await store();
+  const [{ id }] = sql(directory, 'SELECT id FROM versions') as [{ id: string }];
+  // Today's copy names that version, and it is removed after that.
+  const [backups, name] = [join(directory, 'backups'), `shard_0-${new Date().toISOString().slice(0, 10)}.db`];
+  await rm(join(backups, name));
+  await rename('three');
+  await store();
+  const [{ workspace_id: workspaceId }] = sql(directory, 'SELECT workspace_id FROM shard_workspaces') as [{ workspace_id: string }];
+  const files = () => readdir(join(directory, 'files', workspaceId, 'history'));
+  assert.equal((await files()).length, 2);
+  await copyFile(join(backups, name), join(directory, 'copy'));
+
+  // Back to that copy.
+  await moveFile(join(directory, 'copy'), join(directory, 'shard_0.db'));
+  const old = await goals.repository.goalHistory('tab_one', id);
+  assert.equal(old && 'tree' in old && old.tree.title, 'one');
+  await rename('three');
+  await store();
+  assert.equal((await files()).length, 3);
+  await rm(join(backups, name));
+  await store();
+  assert.ok((await files()).length < 3, 'without a copy it goes');
 });
 
 test('without sign-in there are no limits on goals, unless one is set, and copies can be turned off', async t => {

@@ -60,7 +60,7 @@ export function loadWorkspace(database: SqlDatabase, workspaceId: string, { inde
       check('the history', Math.min(all.length, kept.versions), found.length);
       const ids = new Set(found.map(version => version.id));
       for (const version of all) {
-        if (ids.has(version.id) && Buffer.compare(version.goal, tables.versions.read(goalId, version.id)!) !== 0) throw new Error('the copy of the history is not the same');
+        if (ids.has(version.id) && Buffer.compare(version.goal, tables.versions.read(goalId, version.id)!.goal!) !== 0) throw new Error('the copy of the history is not the same');
       }
     }
     for (const { goalId, threads, earlier, team, shared } of chats) {

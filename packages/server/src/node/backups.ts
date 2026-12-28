@@ -5,7 +5,7 @@ import { mkdir, readdir, rename, rm, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { Tab } from '../shared/types.ts';
-import { exists, writeAtomic } from '../models/files.ts';
+import { errorCode, exists, writeAtomic } from '../models/files.ts';
 import type { SqlDatabase } from '../models/sqlite/database.ts';
 
 export const BACKUPS_FOLDER = 'backups';
@@ -21,6 +21,12 @@ const folderIn = async (directory: string): Promise<string> => {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   return folder;
 };
+
+// The day of the oldest copy of a database. Infinity: there is none.
+export async function oldestBackup(directory: string, name: string): Promise<number> {
+  const names = await readdir(join(directory, BACKUPS_FOLDER)).catch(error => { if (errorCode(error) === 'ENOENT') return []; throw error; });
+  return Math.min(...names.map(file => new RegExp(`^${name}-(\\d{4}-\\d\\d-\\d\\d)\\.db$`).exec(file)?.[1]).filter(day => day !== undefined).map(day => Date.parse(day)));
+}
 
 // The goals before a save that removes some of them, or some of their tasks.
 export async function backupGoals(directory: string, revision: number, tabs: Tab[]): Promise<void> {

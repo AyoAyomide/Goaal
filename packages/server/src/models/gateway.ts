@@ -14,7 +14,7 @@ type Remote<T> = { [K in keyof T]: T[K] extends (...args: infer A) => infer R ? 
 // Asked for each time: on Cloudflare, a connection made for one request can't be used in another.
 export interface Databases {
   control(): Remote<ControlTables>;
-  shard(shardId: string): Remote<Omit<Shard, 'cleanUp'>>;
+  shard(shardId: string): Remote<Omit<Shard, 'cleanUp' | 'storeHistory'>>;
 }
 
 export interface Gateway {

@@ -6,6 +6,8 @@ import type { SqlDatabase } from './database.ts';
 import { createFileTables } from './file-tables.ts';
 import type { FileTables } from './file-tables.ts';
 import type { GoalIndex, GoalTables, VersionTables } from './goal-tables.ts';
+import { createHistoryTables, HISTORY_SCHEMA } from './history-tables.ts';
+import type { HistoryTables } from './history-tables.ts';
 import { prepareSchema } from './schema.ts';
 import { createRoom, SIZE_TRIGGERS } from './size-tables.ts';
 import { createShardChatTables } from './shard-chat-tables.ts';
@@ -14,7 +16,7 @@ import ChangedError from '../../errors/changedError.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import { taskStates } from '../../shared/task-state.ts';
 import type { GoalNode, GoalVersion, Tab } from '../../shared/types.ts';
-import type { Kept } from '../../config.ts';
+import type { GoalLimits, Kept } from '../../config.ts';
 
 const SCHEMA_VERSION = 1;
 const DAY = 24 * 60 * 60 * 1000;
@@ -26,7 +28,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // `data_bytes` is how much it stores: see size-tables.ts.
 // `move_run` is the last try to move the workspace: see move-tables.ts.
 // tasks, task_search and attachments are made from the goal, for lists and lookups.
-// files: see file-tables.ts.
+// files: see file-tables.ts. versions and history_files: see history-tables.ts.
 const SHARD_SCHEMA = `
   CREATE TABLE shard_workspaces (
     workspace_id TEXT PRIMARY KEY,
@@ -76,21 +78,7 @@ const SHARD_SCHEMA = `
   CREATE TRIGGER tasks_removed AFTER DELETE ON tasks BEGIN
     DELETE FROM task_search WHERE rowid = old.row_id;
   END;
-
-  CREATE TABLE versions (
-    number INTEGER PRIMARY KEY,
-    workspace_id TEXT NOT NULL,
-    goal_id TEXT NOT NULL,
-    id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    saved_at INTEGER NOT NULL,
-    tasks INTEGER NOT NULL,
-    images TEXT NOT NULL,
-    goal BLOB NOT NULL,
-    UNIQUE (workspace_id, goal_id, id),
-    FOREIGN KEY (workspace_id, goal_id) REFERENCES goals (workspace_id, id) ON DELETE CASCADE
-  ) STRICT;
-
+${HISTORY_SCHEMA}
   CREATE TABLE files (
     workspace_id TEXT NOT NULL REFERENCES shard_workspaces (workspace_id) ON DELETE CASCADE,
     sha256 TEXT NOT NULL,
@@ -200,8 +188,9 @@ export interface ShardTables {
   // Nobody can use it from now on.
   closeWorkspace(workspaceId: string): void;
   // The goals of one workspace, in the form that the rest of the server knows. They refuse a workspace
-  // that this shard does not hold, or that is being moved or deleted. `maxBytes`: the most it can store.
-  workspace(workspaceId: string, maxBytes?: number): WorkspaceTables;
+  // that this shard does not hold, or that is being moved or deleted. `most`: how much it can store.
+  workspace(workspaceId: string, most?: Pick<GoalLimits, 'dataBytes' | 'historyBytes'>): WorkspaceTables;
+  history: HistoryTables;
   // Removes the goals that were deleted too long ago.
   removeOldGoals(now: number): void;
   // The workspaces with files that are not being moved or deleted.
@@ -242,8 +231,8 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
     }
   }
 
-  function workspace(workspaceId: string, maxBytes = Infinity): WorkspaceTables {
-    const room = createRoom(database, workspaceId, maxBytes, ({ id, seq }) => forget([{ workspaceId, id, seq }]));
+  function workspace(workspaceId: string, { dataBytes, historyBytes } = { dataBytes: Infinity, historyBytes: Infinity }): WorkspaceTables {
+    const room = createRoom(database, workspaceId, dataBytes, ({ id, seq }) => forget([{ workspaceId, id, seq }]));
 
     function current(): { seq: number; order_seq: number; oldest_seq: number } {
       const [row] = database.all<{ seq: number; order_seq: number; oldest_seq: number }>("SELECT seq, order_seq, oldest_seq FROM shard_workspaces WHERE workspace_id = ? AND status = 'active'", workspaceId);
@@ -346,10 +335,16 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
       versions: {
         list: goalId => database.all<Omit<GoalVersion, 'savedAt'> & { savedAt: number }>('SELECT id, title, saved_at AS savedAt, tasks FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC', workspaceId, goalId)
           .map(row => ({ ...row, savedAt: time(row.savedAt) })),
-        read: (goalId, id) => database.all<{ goal: Uint8Array }>('SELECT goal FROM versions WHERE workspace_id = ? AND goal_id = ? AND id = ?', workspaceId, goalId, id)[0]?.goal ?? null,
+        read: (goalId, id) => database.all<{ file: string; goal: Uint8Array | null }>('SELECT file, goal FROM versions WHERE workspace_id = ? AND goal_id = ? AND id = ?', workspaceId, goalId, id)[0] ?? null,
         add({ goalId, id, title, savedAt, tasks, images, goal }, kept) {
           database.run('INSERT OR IGNORE INTO versions (workspace_id, goal_id, id, title, saved_at, tasks, images, goal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', workspaceId, goalId, id, plain(title), Date.parse(savedAt), tasks, JSON.stringify(images), goal);
           database.run('DELETE FROM versions WHERE number IN (SELECT number FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC LIMIT -1 OFFSET ?)', workspaceId, goalId, kept);
+          // Of all goals together, the oldest ones go first.
+          if (historyBytes !== Infinity) {
+            database.run(`DELETE FROM versions WHERE number IN (SELECT number FROM (
+              SELECT number, sum(coalesce(octet_length(goal), size, 0)) OVER (ORDER BY saved_at DESC, number DESC) AS total
+              FROM versions LEFT JOIN history_files USING (workspace_id, file) WHERE workspace_id = ?) WHERE total > ?)`, workspaceId, historyBytes);
+          }
         },
       },
     };
@@ -363,6 +358,7 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
     }),
     closeWorkspace: workspaceId => database.run("UPDATE shard_workspaces SET status = 'deleting' WHERE workspace_id = ?", workspaceId),
     workspace,
+    history: createHistoryTables(database),
     // A workspace that is being moved is left alone, so that the copy stays the same.
     removeOldGoals: now => database.transaction('write', () => forget(database.all<{ workspaceId: string; id: string; seq: number }>(`
       SELECT goals.workspace_id AS workspaceId, id, goals.seq FROM goals JOIN shard_workspaces ON shard_workspaces.workspace_id = goals.workspace_id

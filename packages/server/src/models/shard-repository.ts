@@ -26,10 +26,17 @@ export interface Copies {
   beforeRemoval?(revision: number, tabs: Tab[]): Promise<void>;
 }
 
+// What the server must know of a shard, to do its work in the background.
+export interface Hooks extends Copies {
+  // There are new versions for models/history.ts.
+  historyWaits?(): void;
+  oldestBackup?(): Promise<number>;
+}
+
 const MAX_TRIES = 20;
 const MB = 1024 * 1024;
 
-export function createShardRepository({ goals, versions }: Pick<WorkspaceTables, 'goals' | 'versions'>, files: WorkspaceFiles, { limits, kept: { versions: keptVersions } }: { limits: GoalLimits; kept: Kept }, copies: Copies = {}): ShardRepository {
+export function createShardRepository({ goals, versions }: Pick<WorkspaceTables, 'goals' | 'versions'>, files: WorkspaceFiles, { limits, kept: { versions: keptVersions } }: { limits: GoalLimits; kept: Kept }, copies: Hooks = {}): ShardRepository {
   function readState(): GoalState {
     const { tabs, ...index } = goals.read();
     if (!index.revision) return { revision: 0, workspace: null, index: null };
@@ -96,11 +103,13 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     goals.save(before.revision, index, plan.changed.map(({ tab }) => tab), () => {
       for (const version of added) versions.add(version, keptVersions);
     });
+    if (added.length) copies.historyWaits?.();
   }
 
   async function versionOf(workspace: Workspace, id: string, version: string): Promise<GoalNode | null> {
     const saved = versions.read(id, version);
-    return versionTree(workspace, id, saved && await openVersion(saved));
+    const goal = saved && (saved.goal ?? await files.readHistory(saved.file));
+    return versionTree(workspace, id, goal && await openVersion(goal));
   }
 
   return {

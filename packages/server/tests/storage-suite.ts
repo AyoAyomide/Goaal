@@ -5,18 +5,18 @@ import { goal, guestOf, newUser } from './guest-suite.ts';
 import type { GuestServer } from './guest-suite.ts';
 import { image, imageRecord } from './goal-suite.ts';
 
-type Guest = Awaited<ReturnType<typeof guestOf>>;
+export type Guest = Awaited<ReturnType<typeof guestOf>>;
 const MAX = 0.5 * 1024 * 1024;
 const KB = 1024;
 // Text that hardly gets smaller in the history.
-const noise = (length: number): string => Array.from({ length: Math.ceil(length / 32) }, () => crypto.randomUUID().replaceAll('-', '')).join('').slice(0, length);
+export const noise = (length: number): string => Array.from({ length: Math.ceil(length / 32) }, () => crypto.randomUUID().replaceAll('-', '')).join('').slice(0, length);
 // A field that this Goaal does not know is saved too, and notes have a limit of their own.
-const withField = (id: string, text: string, title = id) => { const { tree, ...tab } = goal(id, title); return { ...tab, tree: { ...tree, future: text } }; };
+export const withField = (id: string, text: string, title = id) => { const { tree, ...tab } = goal(id, title); return { ...tab, tree: { ...tree, future: text } }; };
 const big = (id: string, bytes: number, title = id) => withField(id, noise(bytes), title);
 
 async function usage(server: GuestServer, { workspaceId, shardId }: Guest): Promise<{ counted: number; real: number }> {
   const parts = {
-    goals: '300 + octet_length(data)', versions: '200 + octet_length(title) + octet_length(images) + octet_length(goal)',
+    goals: '300 + octet_length(data)', versions: '300 + octet_length(title) + octet_length(images) + coalesce(octet_length(goal), 0)', history_files: '250',
     work: '500 + octet_length(title) + octet_length(request) + octet_length(context) + octet_length(checkpoint) + octet_length(agents)',
     messages: '600 + octet_length(body)', goal_chats: '300 + coalesce(octet_length(team), 0) + coalesce(octet_length(shared), 0)', files: '250',
   };
@@ -24,15 +24,15 @@ async function usage(server: GuestServer, { workspaceId, shardId }: Guest): Prom
   const [row] = await server.database(shardId, `SELECT data_bytes AS counted, ${sums.join(' + ')} AS real FROM shard_workspaces WHERE workspace_id = '${workspaceId}'`);
   return { counted: row.counted, real: row.real };
 }
-const isExact = async (server: GuestServer, guest: Guest): Promise<number> => {
+export const isExact = async (server: GuestServer, guest: Guest): Promise<number> => {
   const { counted, real } = await usage(server, guest);
   assert.equal(counted, real);
   return counted;
 };
-const count = async (server: GuestServer, { workspaceId, shardId }: Guest, table: string, where = 'TRUE'): Promise<number> =>
+export const count = async (server: GuestServer, { workspaceId, shardId }: Guest, table: string, where = 'TRUE'): Promise<number> =>
   (await server.database(shardId, `SELECT count(*) AS count FROM ${table} WHERE workspace_id = '${workspaceId}' AND ${where}`))[0].count;
 const isFull = ({ status, body }: { status: number; body: any }): void => assert.deepEqual([status, /fill the 0\.5 MB you can store here\. Delete goals/.test(body.error)], [413, true], JSON.stringify(body)?.slice(0, 200));
-const revisionOf = async (guest: Guest): Promise<number> => (await guest.api('GET', 'workspace')).body.revision;
+export const revisionOf = async (guest: Guest): Promise<number> => (await guest.api('GET', 'workspace')).body.revision;
 const chat = (guest: Guest, taskId: string) => guest.tool('goaal_chat_create_thread', { taskId, userId: 'me', request: 'Help', acceptanceCriteria: ['Done'] });
 
 export const storageTests: Record<string, (server: GuestServer) => Promise<void>> = {
