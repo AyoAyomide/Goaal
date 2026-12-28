@@ -1,6 +1,6 @@
 [package]
 name = "goaal-base"
-description = "JSON, text and time as JavaScript has them"
+description = "JSON and text as JavaScript has them"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,9 +11,6 @@ publish.workspace = true
 [dependencies]
 getrandom.workspace = true
 ryu-js.workspace = true
-
-[dev-dependencies]
-goaal-rules.workspace = true
 
 [lints]
 workspace = true

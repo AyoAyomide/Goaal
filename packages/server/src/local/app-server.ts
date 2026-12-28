@@ -1,16 +1,13 @@
 // Serves the built app (dist/) and the /api routes (routes/) on the port the installed PWA
 // uses, so goals changed through MCP reach the app without running Vite. Checks who may ask.
-// Started by preview-worker.ts and mcp.ts. For mcp.ts, stdout belongs to MCP, so this file logs to stderr only.
+// Started by preview-worker.ts.
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createJsonEvents } from './json-events.ts';
 import type { JsonEvents } from './json-events.ts';
-import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { fromRoot } from './paths.ts';
 import { createPairing } from './pairing.ts';
 import { answerNode, createEnv } from './api.ts';
@@ -23,8 +20,6 @@ import type { Caller } from '../types/_interface.ts';
 // Goaal's app identity, so installing or opening Goaal could launch one of them instead.
 export const DEFAULT_APP_PORT = 4317;
 export const DIST_DIRECTORY = fromRoot('dist');
-const LOOPBACK_HOSTS = ['127.0.0.1', '::1'];
-const RETRY_MS = 5000;
 // Other sites must not frame the app (clickjacking) or have files sniffed as another type.
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -66,19 +61,6 @@ export interface AppHandlerOptions {
   // Serves /api/events when given; otherwise that route answers 503.
   events?: JsonEvents;
 }
-
-export interface AppServerOptions {
-  port?: number;
-  directory?: string;
-}
-
-export interface AppServer {
-  ready: Promise<void>;
-  readonly listening: boolean;
-  close(): Promise<void>;
-}
-
-type ListenResult = { server: Server; error?: undefined } | { server?: undefined; error: NodeJS.ErrnoException };
 
 export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, port = DEFAULT_APP_PORT, events }: AppHandlerOptions = {}): AppHandler {
   const env = createEnv(directory);
@@ -184,65 +166,4 @@ export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, po
   });
 
   return (req, res) => { void answerNode(req, res, request => app.fetch(request, { req, res })); };
-}
-
-// Listens on loopback only. Several MCP processes may run at once: the first one
-// binds the port, the others keep retrying so one takes over if the owner exits.
-// Timers and sockets are unref'd so they never keep the MCP process alive.
-export function startAppServer({ port = Number(process.env.GOAAL_APP_PORT) || DEFAULT_APP_PORT, directory }: AppServerOptions = {}): AppServer | null {
-  if (process.env.GOAAL_APP_SERVER === '0') return null;
-  directory = createWorkspaceRepository(directory).directory;
-  let events: JsonEvents | undefined;
-  let handler: AppHandler | undefined;
-  const servers: Server[] = [];
-  let timer: NodeJS.Timeout | undefined;
-  let stopped = false;
-
-  function listen(host: string): Promise<ListenResult> {
-    return new Promise(resolve => {
-      const server = createServer(handler);
-      server.once('error', (error: NodeJS.ErrnoException) => resolve({ error }));
-      server.listen({ port, host, exclusive: true }, () => {
-        server.unref();
-        resolve({ server });
-      });
-    });
-  }
-
-  async function attempt(): Promise<void> {
-    if (stopped) return;
-    if (!events) {
-      // Set to the resolved data folder above, before attempt() first runs.
-      events = await createJsonEvents(directory!);
-      if (stopped) { events.close(); return; }
-      handler = createAppHandler({ directory, port, events });
-    }
-    const first = await listen(LOOPBACK_HOSTS[0]);
-    if (first.server) {
-      servers.push(first.server);
-      // IPv6 loopback is optional: some systems resolve localhost to ::1, others do not have it.
-      const second = await listen(LOOPBACK_HOSTS[1]);
-      if (second.server) servers.push(second.server);
-      console.error(`Goaal app served at http://localhost:${port}/`);
-      return;
-    }
-    if (first.error.code !== 'EADDRINUSE') {
-      console.error(`Goaal app server could not start: ${first.error.message}`);
-      return;
-    }
-    timer = setTimeout(attempt, RETRY_MS);
-    timer.unref();
-  }
-
-  const ready = attempt().catch(error => console.error('Goaal app server failed:', (error as Error).message));
-  return {
-    ready,
-    get listening() { return servers.length > 0; },
-    async close() {
-      stopped = true;
-      clearTimeout(timer);
-      events?.close();
-      await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve))));
-    },
-  };
 }

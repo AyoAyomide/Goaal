@@ -1,14 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { checklistStats, combinedProgress, noteChecks, setAllChecks, setCheck } from '../src/shared/task-notes.ts';
-import { PROGRAM } from './program.ts';
+import { goaal } from './program.ts';
 
-const exec = promisify(execFile);
 
 test('checkboxes in plain text and Markdown count toward progress', () => {
   const notes = '# Plan\n\nWhy this matters.\n- [x] Draft\n  * [ ] Review\n1. [X] Publish\n> - [ ] Quoted\n[ ] no dash\n- [x](link)\n\n```md\n- [ ] in code\n```\n- a bullet';
@@ -29,10 +23,7 @@ test('checkboxes in plain text and Markdown count toward progress', () => {
 });
 
 test('the CLI edits notes and checkbox progress rolls up to the goal', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'goaal-notes-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const env = { ...process.env, GOAAL_APP_SERVER: '0', GOAAL_DATA_DIR: directory };
-  const cli = async (...args: string[]) => JSON.parse((await exec(PROGRAM, args, { env })).stdout);
+  const { cli } = goaal(t);
 
   const { tabId } = await cli('goal', 'create', 'Notes goal', '--template', 'blank');
   const task = (await cli('task', 'add', 'Leaf task', '--tab', tabId)).added.shortId;
@@ -40,7 +31,7 @@ test('the CLI edits notes and checkbox progress rolls up to the goal', async t =
   await cli('task', 'note', 'add', task, 'First step', '--check');
   const added = await cli('task', 'note', 'add', task, 'Second step', '--check');
   assert.equal(added.items.length, 2);
-  const { tree } = await cli('export').then(result => ({ tree: JSON.stringify(result) }));
+  const { tree } = await cli('export').then((result: unknown) => ({ tree: JSON.stringify(result) }));
   assert.ok(tree.includes(JSON.stringify('Context sentence\n\n- [ ] First step\n- [ ] Second step')));
   assert.equal(added.taskProgress, 0);
 

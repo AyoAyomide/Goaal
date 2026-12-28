@@ -1,11 +1,16 @@
 //! The commands for the background app, its settings, and pairing with the hosted web app.
-use goaal_base::{Json, Object, Text};
-use goaal_server::preview::{Started, open_in_browser, start, status, stop};
-use goaal_server::{Pairing, Settings, listen_events};
+use std::env;
+use std::process::{Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use goaal_base::{Json, Object, Text, object};
 
 use crate::command_line::Call;
+use crate::events::listen_events;
 use crate::output::{print, print_json};
-use crate::{App, Error, VERSION, runtime};
+use crate::server::{Port, Started, start, status, stop};
+use crate::{App, Error, runtime};
 
 const SETTINGS: [(&str, &str); 3] = [("open", "open"), ("hosted-url", "hostedUrl"), ("name", "name")];
 
@@ -19,12 +24,12 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
             let (code, link) = pairing_link(app, &started)?;
             print(&format!("Pairing code: {code} (works once, for 10 minutes)"))?;
             print(&format!("Or open: {link}"))?;
-            if is_on(&call.options, "open") && runtime()?.block_on(open_in_browser(&link)).is_err() {
+            if is_on(&call.options, "open") && open_in_browser(&link).is_err() {
                 eprintln!("Could not open a browser.");
             }
         }
         "unpair" => {
-            let count = Pairing::new(directory).revoke_all()?;
+            let count = app.call("unpair", &object! {})?["count"].as_integer().unwrap_or_default();
             print(&format!("Unpaired {count} browser{}.", if count == 1 { "" } else { "s" }))?;
         }
         "config get" => match call.args[0].as_str().filter(|key| !key.is_empty()) {
@@ -37,22 +42,22 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "config set" => {
             let mut change = Object::new();
             change.set(setting(call.args[0].as_str().unwrap_or_default())?, &call.args[1]);
-            print_json(&Settings::new(directory).write(change, &*app.repository()?.rules()?)?)?;
+            print_json(&app.call("settings_write", &object! { "change": change })?)?;
         }
-        "status" => print_json(&runtime()?.block_on(status(Some(directory)))?.to_json())?,
-        "stop" => print_json(&runtime()?.block_on(stop(Some(directory)))?.to_json())?,
-        "events" => runtime()?.block_on(listen_events(Some(directory), is_on(&call.options, "once")))?,
+        "status" => print_json(&runtime()?.block_on(status(directory))?)?,
+        "stop" => print_json(&runtime()?.block_on(stop(directory))?)?,
+        "events" => runtime()?.block_on(listen_events(directory, is_on(&call.options, "once")))?,
         _ => return Ok(false),
     }
     Ok(true)
 }
 
 fn settings(app: &App) -> Result<Json, Error> {
-    Ok(Settings::new(app.directory()).read(&*app.repository()?.rules()?)?)
+    app.call("settings_read", &object! {})
 }
 
-pub fn start_app(app: &App, port: Option<u16>) -> Result<Started, Error> {
-    Ok(runtime()?.block_on(start(Some(app.directory()), port, VERSION))?)
+fn start_app(app: &App, port: Option<u16>) -> Result<Started, Error> {
+    runtime()?.block_on(start(app.directory(), port.map_or(Port::Usual, Port::This)))
 }
 
 fn setting(key: &str) -> Result<&'static str, Error> {
@@ -75,7 +80,7 @@ fn launch(app: &App, call: &Call) -> Result<(), Error> {
         return Err("Use either --hosted or --local.".into());
     }
     let state = start_app(app, port(call))?;
-    let local_url = state.running.url();
+    let local_url = state.server.url();
     print(&format!("Goaal {} at {local_url}", if state.already_running { "is already running" } else { "is running in the background" }))?;
     if state.updated {
         print("An older Goaal was still running. This version replaced it.")?;
@@ -88,7 +93,7 @@ fn launch(app: &App, call: &Call) -> Result<(), Error> {
     let settings = settings(app)?;
     let hosted = hosted || (!local && settings["open"] == *"hosted");
     let url = if hosted { pairing_link(app, &state)?.1 } else { local_url.clone() };
-    if runtime()?.block_on(open_in_browser(&url)).is_err() {
+    if open_in_browser(&url).is_err() {
         let shown = if hosted { settings["hostedUrl"].as_str().unwrap_or_default() } else { &local_url };
         eprintln!("Could not open a browser. Open {shown} yourself.");
     }
@@ -98,7 +103,29 @@ fn launch(app: &App, call: &Call) -> Result<(), Error> {
 /// The hosted site gets a one-time code after the #, which browsers never send to it.
 fn pairing_link(app: &App, started: &Started) -> Result<(String, String), Error> {
     let settings = settings(app)?;
-    let code = Pairing::new(app.directory()).create_code()?.code;
-    let link = format!("{}#pair={code}&port={}", settings["hostedUrl"].as_str().unwrap_or_default(), started.running.port);
+    let code = app.call("pair", &object! {})?["code"].as_str().unwrap_or_default().to_owned();
+    let link = format!("{}#pair={code}&port={}", settings["hostedUrl"].as_str().unwrap_or_default(), started.server.port);
     Ok((code, link))
+}
+
+/// Opens the web app in the browser.
+fn open_in_browser(url: &str) -> Result<(), Error> {
+    let (program, args): (&str, &[&str]) = match env::consts::OS {
+        "macos" => ("open", &[]),
+        "windows" => ("rundll32.exe", &["url.dll,FileProtocolHandler"]),
+        _ => ("xdg-open", &[]),
+    };
+    #[cfg(windows)]
+    crate::server::keep_own_output();
+    let mut child = Command::new(program).args(args).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end {
+        if let Some(status) = child.try_wait()? {
+            return if status.success() { Ok(()) } else { Err(format!("{program} ended with {status}.").into()) };
+        }
+        sleep(Duration::from_millis(20));
+    }
+    child.kill()?;
+    child.wait()?;
+    Err(format!("{program} did not finish.").into())
 }

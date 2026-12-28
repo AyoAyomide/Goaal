@@ -1,18 +1,25 @@
-// Private detached worker. The CLI starts this process and saves its control token.
+// Private detached worker. preview.ts starts this process and saves its control token.
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import type { AppHandler } from './app-server.ts';
 import type { JsonEvents } from './json-events.ts';
-import type { PreviewState, WorkerMessage } from './preview.ts';
+import { statePath } from './preview.ts';
+import type { PreviewState, WorkerConfig, WorkerMessage } from './preview.ts';
+import { answerNode, createEnv } from './api.ts';
+import { answerCommand } from './commands.ts';
+import { answerMcp } from './mcp.ts';
+import { COMMANDS_VERSION } from '../constants/index.ts';
 import { createAppHandler } from './app-server.ts';
 import { createJsonEvents } from './json-events.ts';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { createShares, startShareWatcher } from './share-sync.ts';
 import { VERSION } from './version.ts';
 
-// Written by startPreview in preview.ts, always as the last argument.
-const { directory, port, distDirectory, token }: { directory: string; port: number; distDirectory: string; token: string } = JSON.parse(process.argv.at(-1)!);
+// The first message of startPreview in preview.ts. Not an argument: other users of this computer can read those.
+const { directory, port, anyPort, distDirectory, token } = await new Promise<WorkerConfig>(resolve => { process.once('message', message => resolve(message as WorkerConfig)); });
+const env = createEnv(directory);
 let committed = false;
 let handler: AppHandler | undefined;
 let state: Omit<PreviewState, 'token'> | undefined;
@@ -31,9 +38,13 @@ const server = createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json');
     if (path === '/api/goaal/status' && req.method === 'GET') {
-      res.end(JSON.stringify({ app: 'goaal', version: VERSION, ...state }));
+      res.end(JSON.stringify({ app: 'goaal', version: VERSION, commands: COMMANDS_VERSION, ...state }));
     } else if (path === '/api/goaal/stop' && req.method === 'POST') {
       res.end(JSON.stringify({ stopping: true }), shutdown);
+    } else if (path === '/api/goaal/call' && req.method === 'POST') {
+      void answerNode(req, res, request => answerCommand(env, request));
+    } else if (path === '/api/goaal/mcp' && req.method === 'POST') {
+      void answerNode(req, res, request => answerMcp(env, request));
     } else res.writeHead(404).end();
     return;
   }
@@ -50,22 +61,39 @@ function shutdown() {
   setTimeout(() => server.closeAllConnections(), 2000).unref();
 }
 
+// Without its preview.json nobody can find or stop this server: the data folder was removed, or another
+// server took over. Looks twice, so that a moment without the file is no reason to end.
+let misses = 0;
+async function endWhenLost(): Promise<void> {
+  const saved = await readFile(statePath(directory), 'utf8').catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' ? '' : token);
+  misses = saved.includes(token) ? 0 : misses + 1;
+  if (misses === 2) shutdown();
+}
+
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
-process.on('message', message => { if ((message as WorkerMessage).type === 'commit') committed = true; });
+process.on('message', message => { 
+  if ((message as WorkerMessage).type !== 'commit') return;
+  committed = true;
+  setInterval(() => { void endWhenLost(); }, 5000).unref();
+});
 process.on('disconnect', () => { if (!committed) shutdown(); });
 
 try {
   events = await createJsonEvents(directory);
-  server.listen(port, '127.0.0.1');
-  await once(server, 'listening');
+  const listen = async (wanted: number): Promise<void> => { server.listen(wanted, '127.0.0.1'); await once(server, 'listening'); };
+  await listen(port).catch(error => {
+    if (!anyPort || (error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+    return listen(0);
+  });
   state = { pid: process.pid, port: (server.address() as AddressInfo).port, directory, startedAt: new Date().toISOString() };
   handler = createAppHandler({ directory, port: state.port, distDirectory, events });
   // Started with an IPC channel by startPreview.
   process.send!({ type: 'ready', state } satisfies WorkerMessage);
   // Keep shared goals in sync with the relay while the app runs: over a WebSocket per share
   // when the relay supports it, otherwise by polling every few seconds.
-  shareWatcher = startShareWatcher(createShares(createWorkspaceRepository(directory)), {
+  // Tests turn it off, to say themselves when to sync.
+  if (process.env.GOAAL_BACKGROUND_SYNC !== '0') shareWatcher = startShareWatcher(createShares(createWorkspaceRepository(directory)), {
     onError: message => console.error('Shared goal sync failed:', message),
   });
   // Push local edits to socket relays right away instead of waiting for the next check.

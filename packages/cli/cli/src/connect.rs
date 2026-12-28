@@ -293,7 +293,7 @@ fn change_codex(file: &Path, change: &Change<'_>) -> Result<bool, Error> {
 }
 
 /// Finds a program the way a shell would.
-fn find_program(name: &str) -> Option<PathBuf> {
+pub fn find_program(name: &str) -> Option<PathBuf> {
     let endings: Vec<String> = if cfg!(windows) {
         env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT".into()).to_lowercase().split(';').map(str::to_owned).collect()
     } else {

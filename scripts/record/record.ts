@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Records how a goaal program answers: every MCP tool, every command and every address of the
-// local API, on made-up data. The recordings are what the Rust version is compared with.
+// local API, on made-up data. With --check, it says what answers differently than before.
 //
 //   node scripts/record/record.ts <program>            save the answers in recordings/
 //   node scripts/record/record.ts <program> --check    compare with what is saved

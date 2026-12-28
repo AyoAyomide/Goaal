@@ -3,10 +3,8 @@
 //
 //   npm run build:rust && npm run test:server
 //
-// The commands run in the Rust program. The tools and the API are those of the server in this folder,
-// on the same goals. To test all of them in one program, name it:
-//
-//   GOAAL_TEST_PROGRAM=target/release/goaal npm run test:server
+// The commands and `goaal mcp` run in the Rust program, which starts the server in this folder and
+// asks it. To test another build of that program, name it in GOAAL_TEST_PROGRAM.
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -36,12 +34,9 @@ export interface Share { tabId: string; title: string; role: string; code: strin
 export interface ShareStatus { relay: string | null; shares: Share[]; notices: { tabId: string; reason: string }[]; defaultName?: string }
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-const ONE_PROGRAM = process.env.GOAAL_TEST_PROGRAM;
-export const PROGRAM = resolve(ROOT, ONE_PROGRAM ?? `target/release/goaal${process.platform === 'win32' ? '.exe' : ''}`);
+export const PROGRAM = resolve(ROOT, process.env.GOAAL_TEST_PROGRAM ?? `target/release/goaal${process.platform === 'win32' ? '.exe' : ''}`);
 if (!existsSync(PROGRAM)) throw new Error(`${PROGRAM} is missing. Build it with: npm run build:rust`);
-const server = (file: string): string => join(ROOT, 'packages/server/src/local', file);
-const MCP: [string, string[]] = ONE_PROGRAM ? [PROGRAM, ['mcp']] : [process.execPath, [server('mcp.ts')]];
-const START: [string, string[]] = ONE_PROGRAM ? [PROGRAM, ['start', '--no-open']] : [process.execPath, [server('start.ts')]];
+export const SERVER = join(ROOT, 'packages/server/src/local/start.ts');
 
 export async function freePort(): Promise<number> {
   const server = createServer();
@@ -68,27 +63,26 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
   mkdirSync(data, { recursive: true });
   const env: Record<string, string> = {
     ...process.env as Record<string, string>, HOME: home, USERPROFILE: home,
-    GOAAL_DATA_DIR: data, GOAAL_CACHE_DIR: join(home, 'cache'), GOAAL_APP_SERVER: '0', GOAAL_RELAY_URL: 'http://127.0.0.1:9', ...more,
+    GOAAL_DATA_DIR: data, GOAAL_CACHE_DIR: join(home, 'cache'), GOAAL_SERVER: SERVER, GOAAL_RELAY_URL: 'http://127.0.0.1:9',
+    // A test says when to sync, until it asks for the address of the app.
+    GOAAL_BACKGROUND_SYNC: '0', ...more,
   };
   let client: Promise<Mcp> | undefined;
   let address: Promise<string> | undefined = app ? Promise.resolve(app) : undefined;
 
+  async function freePortOnce(): Promise<void> { if (!('GOAAL_APP_PORT' in env)) env.GOAAL_APP_PORT = String(await freePort()); }
   // A command that keeps running. The test ends it.
   const start = (args: string[]) => spawn(PROGRAM, args, { env, cwd: home });
-  const run = (args: string[], options?: { stdin?: string; env?: Record<string, string> }): Promise<CliResult> => runFile(PROGRAM, args, options);
-  async function runFile(file: string, args: string[], { stdin = '', env: extra = {} }: { stdin?: string; env?: Record<string, string> } = {}): Promise<CliResult> {
-    if (!('GOAAL_APP_PORT' in env)) env.GOAAL_APP_PORT = String(await freePort());
+  async function run(args: string[], { stdin = '', env: extra = {} }: { stdin?: string; env?: Record<string, string> } = {}): Promise<CliResult> {
+    await freePortOnce();
     return new Promise((done, failed) => {
-      const child = spawn(file, args, { env: { ...env, ...extra }, cwd: home });
+      const child = spawn(PROGRAM, args, { env: { ...env, ...extra }, cwd: home });
       let out = '';
       let err = '';
       child.stdout.setEncoding('utf8').on('data', text => { out += text; });
       child.stderr.setEncoding('utf8').on('data', text => { err += text; });
       child.on('error', failed);
-      // The background app keeps stderr open, so do not wait for it to close.
-      const end = (code: number | null) => done({ code: code ?? -1, out, err });
-      child.on('close', end);
-      child.on('exit', code => setTimeout(end, 500, code));
+      child.on('close', code => done({ code: code ?? -1, out, err }));
       child.stdin.on('error', () => {});
       child.stdin.end(stdin);
     });
@@ -100,7 +94,7 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
     try { return JSON.parse(out) as T; } catch { return out as T; }
   }
   // One `goaal mcp` for the whole test. Two calls at once use the same one.
-  const mcp = (): Promise<Mcp> => client ??= Mcp.start(MCP, env, home);
+  const mcp = (): Promise<Mcp> => client ??= freePortOnce().then(() => Mcp.start(env, home));
   async function tool<T = any>(toolName: string, args: Args = {}): Promise<T> {
     const { result, error } = await (await mcp()).call(toolName, args);
     const text = result?.content.findLast(part => part.type === 'text')?.text ?? '';
@@ -113,12 +107,13 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
     if (app) return;
     await address?.catch(() => {});
     address = undefined;
-    // Whatever started it: a test, a command that shares, or a test that failed half-way.
+    // Whatever started it: a test, a command, or a test that failed half-way.
     if (existsSync(join(data, 'preview.json'))) await run(['stop']);
   }
-  // Starts the background app when it is first needed.
+  // Starts the server when it is first needed, now with its own syncing.
   const url = (): Promise<string> => address ??= (async () => {
-    const { code, err } = await runFile(...START);
+    if (existsSync(join(data, 'preview.json'))) await run(['stop']);
+    const { code, err } = await run(['start', '--no-open'], { env: { GOAAL_BACKGROUND_SYNC: '1' } });
     if (code !== 0) throw new Error(err.trim());
     return `http://127.0.0.1:${env.GOAAL_APP_PORT}`;
   })();
@@ -127,17 +122,11 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
     return { status: response.status, body: await response.json() as T };
   }
 
-  // Sharing starts the background app, which syncs by itself. Stop it, so a test says when to sync.
-  async function quietly<T>(...args: string[]): Promise<T> {
-    const result = await cli<T>(...args);
-    if (!address) await run(['stop']);
-    return result;
-  }
   const profileArgs = (profile?: Profile): string[] => profile ? ['--name', profile.name, ...(profile.providerHandle ? ['--provider', profile.providerHandle] : [])] : [];
   const shares = {
     file: join(data, 'shares.json'),
-    share: (tabId: string, relayUrl?: string, { chats = true } = {}) => quietly<Share>('share', 'create', tabId, ...(relayUrl ? ['--relay', relayUrl] : []), ...(chats ? [] : ['--no-chats'])),
-    join: (code: string, profile?: Profile) => quietly<Share>('share', 'join', code, ...profileArgs(profile)),
+    share: (tabId: string, relayUrl?: string, { chats = true } = {}) => cli<Share>('share', 'create', tabId, ...(relayUrl ? ['--relay', relayUrl] : []), ...(chats ? [] : ['--no-chats'])),
+    join: (code: string, profile?: Profile) => cli<Share>('share', 'join', code, ...profileArgs(profile)),
     status: () => cli<ShareStatus>('share', 'status'),
     sync: () => cli<{ synced: number }>('share', 'sync'),
     members: (tabId: string) => cli<{ joined: number; members: Member[] | null }>('share', 'members', tabId),
@@ -291,8 +280,8 @@ class Mcp {
     child.once('exit', () => { for (const { failed } of this.waiting.values()) failed(new Error('goaal mcp stopped.')); });
   }
 
-  static async start([file, args]: [string, string[]], env: Record<string, string>, cwd: string): Promise<Mcp> {
-    const mcp = new Mcp(spawn(file, args, { env, cwd }));
+  static async start(env: Record<string, string>, cwd: string): Promise<Mcp> {
+    const mcp = new Mcp(spawn(PROGRAM, ['mcp'], { env, cwd }));
     const started = await mcp.request<{ result?: { instructions?: string } }>('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'tests', version: '1' } });
     mcp.instructions = started.result!.instructions!;
     mcp.child.stdin!.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');

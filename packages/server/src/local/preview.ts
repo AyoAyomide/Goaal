@@ -10,6 +10,7 @@ import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { DEFAULT_APP_PORT, DIST_DIRECTORY } from './app-server.ts';
 import { SCRIPT_EXTENSION } from './paths.ts';
 import { VERSION } from './version.ts';
+import { COMMANDS_VERSION } from '../constants/index.ts';
 
 // preview.json: the running worker and the token that controls it.
 export interface PreviewState {
@@ -37,6 +38,8 @@ export type PreviewStatus = RunningPreview | StoppedPreview;
 // updated: an older Goaal was running, and this version took its place.
 export type StartedPreview = RunningPreview & { alreadyRunning: boolean; updated: boolean };
 
+// Sent first, to the worker.
+export interface WorkerConfig { directory: string; port: number; anyPort: boolean; distDirectory: string; token: string }
 // Messages between this process and preview-worker over IPC.
 export type WorkerMessage =
   | { type: 'ready'; state: Omit<PreviewState, 'token'> }
@@ -46,7 +49,7 @@ export type WorkerMessage =
 const isInteger = (value: unknown): value is number => Number.isInteger(value);
 
 const workerPath = fileURLToPath(new URL(`./preview-worker${SCRIPT_EXTENSION}`, import.meta.url));
-const statePath = (directory: string): string => join(directory, 'preview.json');
+export const statePath = (directory: string): string => join(directory, 'preview.json');
 const urlFor = (state: { port: number }): string => `http://127.0.0.1:${state.port}`;
 
 export function parsePort(value: unknown): number {
@@ -104,7 +107,8 @@ async function stopWorker(state: PreviewState): Promise<void> {
   const response = await control(state, 'stop', 'POST');
   if (!response.ok) throw new Error('Could not stop Goaal.');
   await response.text();
-  for (let attempt = 0; attempt < 50 && await isRunning(state); attempt++) await delay(100);
+  // A sync that is running ends first. With a slow relay, that takes a while.
+  for (let attempt = 0; attempt < 400 && await isRunning(state); attempt++) await delay(100);
   if (await isRunning(state)) throw new Error('Goaal is still stopping. Try again in a moment.');
 }
 
@@ -128,7 +132,8 @@ export async function previewStatus({ directory }: { directory?: string } = {}):
   return await isRunning(state) ? publicState(state!) : { running: false, directory };
 }
 
-export async function startPreview({ directory, port, distDirectory = DIST_DIRECTORY }: { directory?: string; port?: number; distDirectory?: string } = {}): Promise<StartedPreview> {
+// `anyPort`: take another port when this one is in use, such as by the server of another data folder.
+export async function startPreview({ directory, port, anyPort = false, distDirectory = DIST_DIRECTORY }: { directory?: string; port?: number; anyPort?: boolean; distDirectory?: string } = {}): Promise<StartedPreview> {
   directory = createWorkspaceRepository(directory).directory;
   // Port zero is reserved for tests that ask the OS for a free port.
   let requestedPort = port === 0 ? 0 : parsePort(port ?? process.env.GOAAL_APP_PORT ?? DEFAULT_APP_PORT);
@@ -140,7 +145,9 @@ export async function startPreview({ directory, port, distDirectory = DIST_DIREC
       if (port !== undefined && port !== 0 && requestedPort !== current!.port) {
         throw new Error(`Goaal is already running at ${urlFor(current!)}. Run goaal stop before changing ports.`);
       }
-      if (!isOlderVersion(running.version)) return { ...publicState(current!), alreadyRunning: true, updated: false };
+      // Goaal 2.0.0 had a server without what the goaal command needs.
+      const isCurrent = !isOlderVersion(running.version) && Number(running.commands) >= COMMANDS_VERSION;
+      if (isCurrent) return { ...publicState(current!), alreadyRunning: true, updated: false };
       updated = true;
     }
     try { await access(join(distDirectory, 'index.html')); }
@@ -156,8 +163,7 @@ export async function startPreview({ directory, port, distDirectory = DIST_DIREC
     let child: ChildProcess | undefined;
     const temporary = `${statePath(directory)}.${randomUUID()}.tmp`;
     try {
-      const config = JSON.stringify({ directory, port: requestedPort, distDirectory, token });
-      child = spawn(process.execPath, [workerPath, config], {
+      child = spawn(process.execPath, [workerPath], {
         detached: true, windowsHide: true, cwd: directory,
         stdio: ['ignore', log.fd, log.fd, 'ipc'],
       });
@@ -177,6 +183,8 @@ export async function startPreview({ directory, port, distDirectory = DIST_DIREC
           if (error) reject(error); else resolve(result as PreviewState);
         }
         child!.once('error', onError).once('exit', onExit).on('message', onMessage);
+        // A worker that ended at once is reported by onExit.
+        child!.send({ directory, port: requestedPort, anyPort, distDirectory, token } satisfies WorkerConfig, () => {});
       });
       await log.close();
       await (async () => {

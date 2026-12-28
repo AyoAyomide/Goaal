@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TOOLS } from '../packages/server/src/tools/run-tool.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WORK = join(ROOT, '.mcpb');
@@ -15,8 +16,7 @@ const RELEASE = join(ROOT, 'release');
 const OUT = join(RELEASE, 'goaal.mcpb');
 const isHere = process.argv.includes('--here');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-const all = JSON.parse(readFileSync(join(ROOT, 'packages', 'cli', 'tools', 'src', 'tools.json'), 'utf8')) as { name: string; description: string }[];
-const tools = all.map(({ name, description }) => ({ name, description }));
+const tools = Object.entries(TOOLS).map(([name, { description }]) => ({ name, description }));
 
 rmSync(WORK, { recursive: true, force: true });
 mkdirSync(join(WORK, 'server'), { recursive: true });

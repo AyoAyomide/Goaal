@@ -8,8 +8,9 @@ Bug reports, fixes, documentation, and small improvements are welcome.
 2. Use Node.js 24 for development (`nvm use` reads `.nvmrc`). The server runs on Node.js 22.13 or newer.
    Install Rust with [rustup](https://rustup.rs) for the `goaal` command.
 3. Run `npm ci`.
-4. Run `npm run build:rust`, then `npm start` for the local server and web app. Stop it with `npm stop`.
+4. Run `npm run build` and `npm run build:rust`, then `npm start` for the local server and web app. Stop it with `npm stop`.
    Use `npm run dev` for live interface changes. The `goaal` command is `target/release/goaal`.
+   It finds this folder's server after the first `npm start`, or with `GOAAL_SERVER=packages/server/src/local/start.ts`.
 5. Make a branch for your change.
 
 ## Before opening a pull request
@@ -26,7 +27,7 @@ Add or update tests for behavior changes where they catch a real failure.
 
 Do not commit saved workspaces, backups, credentials, generated builds, or local
 agent settings. Keep `package-lock.json` updated when dependencies change.
-The code is TypeScript (Node.js runs `.ts` files directly) and Vue 3 for the app.
+The code is TypeScript (Node.js runs `.ts` files directly), Vue 3 for the app, and Rust for the command.
 Run `npm run typecheck`, and match the style of the file you edit.
 
 ## Reporting problems

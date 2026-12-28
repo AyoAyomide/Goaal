@@ -3,11 +3,26 @@
 //
 //   npm start [-- --port 4317] [--data-dir <folder>]
 //   npm stop [-- --data-dir <folder>]
+//
+// The goaal command runs it with --json when it needs the server. With --any-port, a port that is in
+// use is no problem: only that command and the web app must find the server.
+import { mkdir, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parsePort, startPreview, stopPreview } from './preview.ts';
 
+// Apps such as Claude Desktop start `goaal mcp` without the user's PATH. This tells it where Node.js and
+// this server are. Always in the home folder: a data folder can come from someone else.
+async function rememberPlace(): Promise<void> {
+  const folder = join(homedir(), '.goaal');
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  await writeFile(join(folder, 'server.json'), JSON.stringify({ node: process.execPath, script: fileURLToPath(import.meta.url) }) + '\n', { mode: 0o600 });
+}
+
 try {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { port: { type: 'string' }, 'data-dir': { type: 'string' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { port: { type: 'string' }, 'data-dir': { type: 'string' }, json: { type: 'boolean' }, 'any-port': { type: 'boolean' } } });
   const [action = 'start', ...extra] = positionals;
   const directory = values['data-dir'];
   if (extra.length || !['start', 'stop'].includes(action)) throw new Error('Use start or stop.');
@@ -15,8 +30,10 @@ try {
     await stopPreview({ directory });
     console.log('Goaal is stopped.');
   } else {
-    const { url, alreadyRunning } = await startPreview({ directory, ...(values.port === undefined ? {} : { port: parsePort(values.port) }) });
-    console.log(`Goaal ${alreadyRunning ? 'is already running' : 'is running in the background'} at ${url}`);
+    const started = await startPreview({ directory, anyPort: values['any-port'], ...(values.port === undefined ? {} : { port: parsePort(values.port) }) });
+    await rememberPlace().catch(() => {});
+    if (values.json) console.log(JSON.stringify(started));
+    else console.log(`Goaal ${started.alreadyRunning ? 'is already running' : 'is running in the background'} at ${started.url}`);
   }
 } catch (error) {
   console.error(`Error: ${(error as Error).message}`);

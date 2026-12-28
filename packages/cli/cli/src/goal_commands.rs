@@ -1,6 +1,5 @@
 //! The commands for goals, tasks, files, work and chats. Each turns what was typed into the input of one
 //! tool, and prints its answer.
-use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io::{ErrorKind, IsTerminal as _, Read as _, Write as _};
 use std::path::Path;
@@ -8,7 +7,6 @@ use std::path::Path;
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use goaal_base::{Json, Object, Text, object, random_uuid};
-use goaal_store::{Repository, tabs};
 
 use crate::command_line::Call;
 use crate::output::{plain, print_json, write};
@@ -125,28 +123,13 @@ fn read_json(file: &str) -> Result<Json, Error> {
 
 /// What was typed that can be a short ID: gl_kfm12, or an older id_12 or gabc-0123456789. The shared rule
 /// decides; this only saves reading the goals for a command without one.
-fn short_ids(call: &Call) -> Vec<&Json> {
+pub fn short_ids(call: &Call) -> Vec<&Json> {
     let may_be_id = |value: &&Json| {
         let id = value.as_str().unwrap_or_default().trim();
         id.len() <= 20 && id.starts_with(['g', 'G', 'i', 'I']) && id.contains(['_', '-'])
     };
     let args = call.args.iter().flat_map(|arg| arg.as_list().unwrap_or(std::slice::from_ref(arg)));
     args.chain(call.options.iter().map(|(_, value)| value)).filter(may_be_id).collect()
-}
-
-/// An ID from an old note or message can have changed. Say so on stderr, so that stdout stays JSON.
-pub fn note_moved_ids(app: &App, call: &Call) -> Result<(), Error> {
-    let ids = short_ids(call);
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let store = app.repository()?;
-    let Some(workspace) = store.read().ok().and_then(|snapshot| snapshot.workspace) else { return Ok(()) };
-    let ids: Json = ids.into_iter().collect();
-    for note in store.rules()?.ask("movedIdNotes", &[&workspace, &ids])?.items() {
-        eprintln!("{}", note.as_text().map(Text::to_lossy).unwrap_or_default());
-    }
-    Ok(())
 }
 
 /// Runs the command if it is one of these. False when it is not.
@@ -260,35 +243,30 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "deadline set" | "deadline clear" => "set_deadline",
         _ => "import_workspace",
     };
-    print_json(&app.tool(tool, &input)?)?;
+    print_json(&app.call(tool, &input)?)?;
     Ok(true)
 }
 
 fn tree(app: &App, call: &Call) -> Result<(), Error> {
     let id = call.args[0].as_str().filter(|id| !id.is_empty()).map(Json::from).or_else(|| call.options.get("tab").cloned());
-    let map = app.tool("get_goal_map", &object! { "tabId"?: id })?;
-    let rules = app.repository()?.rules()?;
-    let lines = RefCell::new(String::new());
-    let line = |text: String| {
-        let mut lines = lines.borrow_mut();
+    let map = app.call("get_goal_map", &object! { "tabId"?: id })?;
+    let mut people = Vec::new();
+    each(&map["tree"], "", &mut |task, _| people.extend(task.get("assignee").filter(|assignee| assignee.is_truthy()).cloned()));
+    let mut labels = if people.is_empty() { Vec::new() } else { app.call("person_labels", &object! { "people": people })?.items().to_vec() }.into_iter();
+    let mut lines = String::new();
+    let mut line = |text: String| {
         lines.push_str(&text);
         lines.push('\n');
     };
     let shown = |value: &Json| plain(&value.as_text().map(Text::to_lossy).unwrap_or_default());
-    fn each(task: &Json, indent: &str, visit: &mut dyn FnMut(&Json, &str) -> Result<(), Error>) -> Result<(), Error> {
-        visit(task, indent)?;
-        task["children"].items().iter().try_for_each(|child| each(child, &format!("{indent}  "), visit))
-    }
     each(&map["tree"], "", &mut |task, indent| {
         let mark = match task["state"].as_str() {
             Some("review") => "[r]",
             Some("complete") => "[x]",
             _ => "[ ]",
         };
-        let assignee = match task.get("assignee").filter(|assignee| assignee.is_truthy()) {
-            Some(assignee) => format!(" → {}", shown(&rules.ask("personLabel", &[assignee])?)),
-            None => String::new(),
-        };
+        let assignee = task.get("assignee").filter(|assignee| assignee.is_truthy()).and_then(|_| labels.next());
+        let assignee = assignee.map(|label| format!(" → {}", shown(&label))).unwrap_or_default();
         line(format!("{indent}{mark} {} ({}%) [{}]{assignee}", shown(&task["title"]), task["progress"], shown(&task["shortId"])));
         for rule in task["rules"].items() {
             let agreed = if rule["needsAgreement"].is_truthy() { " (not agreed yet)" } else { "" };
@@ -297,9 +275,16 @@ fn tree(app: &App, call: &Call) -> Result<(), Error> {
         for note in task["notes"].as_text().map(Text::to_lossy).iter().flat_map(|notes| notes.split('\n')) {
             line(if Text::from(note).trim().is_empty() { String::new() } else { format!("{indent}    {}", plain(note)) });
         }
-        Ok(())
-    })?;
-    Ok(write(&lines.into_inner())?)
+    });
+    Ok(write(&lines)?)
+}
+
+/// Every task, from the top down, with its indent.
+fn each(task: &Json, indent: &str, visit: &mut dyn FnMut(&Json, &str)) {
+    visit(task, indent);
+    for child in task["children"].items() {
+        each(child, &format!("{indent}  "), visit);
+    }
 }
 
 /// The commands that an agent uses while it works on a task.
@@ -378,7 +363,7 @@ fn work(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         }
         _ => return Ok(false),
     };
-    print_json(&app.tool(tool, &input)?)?;
+    print_json(&app.call(tool, &input)?)?;
     Ok(true)
 }
 
@@ -485,7 +470,7 @@ fn chat(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         "on-call list" => ("on_call", object! { "action": "list", "goalId"?: get("goal") }),
         _ => return Ok(false),
     };
-    print_json(&app.tool(&format!("goaal_chat_{tool}"), &input)?)?;
+    print_json(&app.call(&format!("goaal_chat_{tool}"), &input)?)?;
     Ok(true)
 }
 
@@ -497,14 +482,7 @@ fn attachment(app: &App, call: &Call, name: &str) -> Result<(), Error> {
             let path = path.as_str().unwrap_or_default();
             let size = user_file(path)?;
             let file_name = Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or_default();
-            let store = app.repository()?;
-            let rules = store.rules()?;
-            let format = rules.ask("attachmentFormat", &[&file_name.into()])?;
-            let limits = rules.ask("limits", &[])?;
-            let longest = &limits[if format["kind"] == *"image" { "imageBytes" } else { "textBytes" }];
-            if longest.as_number().is_some_and(|longest| size as f64 > longest) {
-                return Err("File is too large. Images: 1 MB; text: 256 KB.".into());
-            }
+            let format = app.call("attachment_format", &object! { "name": file_name, "size": size as f64 })?;
             let bytes = fs::read(path)?;
             let content = if format["encoding"] == *"base64" {
                 BASE64_STANDARD.encode(bytes)
@@ -512,13 +490,13 @@ fn attachment(app: &App, call: &Call, name: &str) -> Result<(), Error> {
                 String::from_utf8(bytes).map_err(|_| format!("{path} is not UTF-8 text. Save it as UTF-8 first."))?
             };
             Ok(print_json(
-                &app.tool("add_attachment", &object! { "targetId": arg(0), "name": file_name, "content": content, "encoding": &format["encoding"] })?,
+                &app.call("add_attachment", &object! { "targetId": arg(0), "name": file_name, "content": content, "encoding": &format["encoding"] })?,
             )?)
         }
-        "list" => Ok(print_json(&app.tool("list_attachments", &object! { "targetId": arg(0) })?)?),
-        "remove" => Ok(print_json(&app.tool("remove_attachment", &object! { "targetId": arg(0), "attachmentId": arg(1) })?)?),
+        "list" => Ok(print_json(&app.call("list_attachments", &object! { "targetId": arg(0) })?)?),
+        "remove" => Ok(print_json(&app.call("remove_attachment", &object! { "targetId": arg(0), "attachmentId": arg(1) })?)?),
         _ => {
-            let result = app.tool("get_attachment", &object! { "targetId": arg(0), "attachmentId": arg(1) })?;
+            let result = app.call("get_attachment", &object! { "targetId": arg(0), "attachmentId": arg(1) })?;
             let attachment = &result["attachment"];
             let content = attachment["content"].as_text().map(Text::to_lossy).unwrap_or_default();
             if name == "save" {
@@ -564,18 +542,4 @@ pub fn confirm(question: &str) -> Result<bool, Error> {
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer)?;
     Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
-}
-
-/// A goal can be named by its ID or the short ID of any task in it. With one goal, it is optional.
-pub fn goal_id(store: &Repository, value: &Json) -> Result<String, Error> {
-    let workspace = store.read()?.workspace.unwrap_or_else(|| object! { "tabs": Json::List(Vec::new()) });
-    let Some(value) = value.as_str().filter(|value| !value.is_empty()) else {
-        return match tabs(&workspace) {
-            [only] => Ok(only["id"].as_str().unwrap_or_default().to_owned()),
-            _ => Err("Several goals exist. Pass the goal ID (from goaal list).".into()),
-        };
-    };
-    let id = store.rules()?.ask("resolveTabId", &[&workspace, &value.into()])?;
-    let found = tabs(&workspace).iter().find(|tab| tab["id"] == id);
-    found.and_then(|tab| tab["id"].as_str()).map(str::to_owned).ok_or_else(|| format!("Goal not found: {value}").into())
 }

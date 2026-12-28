@@ -14,12 +14,13 @@ workspace = true
 [dependencies]
 base64.workspace = true
 goaal-base.workspace = true
-goaal-mcp.workspace = true
-goaal-rules.workspace = true
-goaal-server.workspace = true
-goaal-sharing.workspace = true
-goaal-store.workspace = true
-goaal-tools.workspace = true
-tempfile.workspace = true
-tokio.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
 terminal_size.workspace = true
+tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[dev-dependencies]
+tempfile.workspace = true

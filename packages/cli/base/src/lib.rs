@@ -1,10 +1,8 @@
-//! What every part of Goaal shares: JSON, text, times and random IDs that behave as they do in
-//! JavaScript. Goals are compared as text by the web app and by other computers, so a goal must
-//! come out exactly as the TypeScript version writes it.
+//! JSON, text and random IDs that behave as they do in JavaScript. The server writes the goals, and
+//! they must come through this program unchanged: also odd text, big numbers and the order of fields.
 mod json;
 mod parse;
 mod text;
-pub mod time;
 
 pub use json::{Json, Object};
 pub use parse::ParseError;

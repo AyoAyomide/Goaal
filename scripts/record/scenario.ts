@@ -110,7 +110,10 @@ export class Computer {
     mkdirSync(bin, { recursive: true });
     // Instead of a browser: writes down what would open.
     for (const command of ['open', 'xdg-open']) this.script(join(bin, command), `echo "$1" >> "${this.home}/opened.txt"`);
+    this.script(join(bin, 'goaal-server'), `exec "${process.execPath}" "${join(import.meta.dirname, '../../packages/server/src/local/start.ts')}" "$@"`);
     this.env = {
+      // Each scenario says when to sync.
+      GOAAL_BACKGROUND_SYNC: '0',
       HOME: this.home, USERPROFILE: this.home, USER: 'tester', LOGNAME: 'tester', LANG: 'en_US.UTF-8', TZ: 'UTC',
       PATH: process.platform === 'win32' ? `${bin};${process.env.SystemRoot}\\System32` : `${bin}:/usr/bin:/bin`,
       ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
@@ -267,7 +270,7 @@ export class Computer {
     const at = Date.now();
     const path = join(folder, 'goaal.db');
     const files = existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true })
-      .filter(entry => entry.isFile() && !/^goaal\.db-|\.log$/.test(entry.name))
+      .filter(entry => entry.isFile() && !/^goaal\.db-|\.log$|^preview\.json$/.test(entry.name))
       .map(entry => relative(folder, join(entry.parentPath, entry.name)).replaceAll('\\', '/')) : [];
     // The daily copy of the database is named by day.
     const names = files.map(name => name.replace(/\d{4}-\d\d-\d\d(?=\.db$)/, '<day>').replace(/^(backups\/before-database-[^/]+)\/.*/, '$1/…')).filter((name, index, all) => all.indexOf(name) === index);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes dist/third-party-notices.txt: the licence of each library in the goaal program and in the
-// web app. The program carries dist/, so the notices always travel with it, at /third-party-notices.txt.
+// web app. The server serves dist/, so people can read them at /third-party-notices.txt.
 // Run it after `npm run build:web`.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

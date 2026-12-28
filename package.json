@@ -44,25 +44,22 @@
   "scripts": {
     "start": "node packages/server/src/local/start.ts",
     "stop": "node packages/server/src/local/start.ts stop",
-    "mcp": "node packages/server/src/local/mcp.ts",
     "dev": "vite --config packages/app/vite.config.ts",
     "preview": "vite preview --config packages/app/vite.config.ts",
     "build": "npm run build:web && npm run build:node",
     "build:web": "node scripts/build-llms.ts && vite build --config packages/app/vite.config.ts",
     "build:node": "rm -rf build && tsc -p tsconfig.build.json",
-    "build:rules": "node scripts/build-rules.ts",
-    "build:tools": "node scripts/build-tools.ts",
     "build:notices": "node scripts/build-notices.ts",
     "build:npm": "node scripts/build-npm.ts",
-    "build:rust": "npm run build:web && npm run build:notices && npm run build:rules && cargo build --release --locked",
+    "build:rust": "cargo build --release --locked",
     "record": "node scripts/with-relay.ts node scripts/record/record.ts",
     "measure": "node scripts/record/measure.ts",
     "build:mcpb": "node scripts/build-mcpb.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p packages/app/tsconfig.json",
     "test": "playwright test -c packages/app/playwright.config.ts",
     "test:server": "node scripts/with-relay.ts node --test 'packages/{server,app}/tests/{,unit/,source/}*.test.ts'",
-    "test:rust": "node scripts/with-relay.ts cargo test --workspace --locked",
-    "check": "npm run typecheck && npm run build:node && npm run build:rust && npm run test:server && npm test"
+    "test:rust": "cargo test --workspace --locked",
+    "check": "npm run typecheck && npm run build && npm run build:rust && npm run test:server && npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

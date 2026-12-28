@@ -3,12 +3,12 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use goaal_base::Json;
-use goaal_server::preview::stop;
 
 use crate::command_line::Call;
-use crate::connect::{AGENTS, McpCommand, Status, agents_named, connect, disconnect, this_program};
+use crate::connect::{AGENTS, McpCommand, Status, agents_named, connect, disconnect, find_program, this_program};
 use crate::goal_commands::confirm;
 use crate::output::print;
+use crate::server::{saved_place, stop};
 use crate::{App, Error, runtime};
 
 /// The installer (packages/app/public/install.sh) adds this line, then a PATH line.
@@ -62,7 +62,7 @@ fn uninstall(app: &App, command: &McpCommand, is_sure: bool, delete_data: bool) 
             return Ok(print("Nothing was removed. Pass --yes to skip this question.")?);
         }
     }
-    let _ = runtime()?.block_on(stop(Some(data)));
+    let _ = runtime()?.block_on(stop(data));
     for result in disconnect(&AGENTS, Some(command))? {
         print(&result.line())?;
     }
@@ -78,6 +78,7 @@ fn uninstall(app: &App, command: &McpCommand, is_sure: bool, delete_data: bool) 
     if let Some(cache) = remove_unpacked_app() {
         print(&format!("Removed the unpacked app from {}", cache.display()))?;
     }
+    let _ = fs::remove_file(saved_place());
     if delete_data {
         if data.exists() {
             fs::remove_dir_all(data)?;
@@ -90,7 +91,11 @@ fn uninstall(app: &App, command: &McpCommand, is_sure: bool, delete_data: bool) 
     windows::remove_program(&program)?;
     #[cfg(not(windows))]
     fs::remove_file(&program)?;
-    Ok(print(&format!("Removed {}. Goaal is uninstalled.", program.display()))?)
+    print(&format!("Removed {}. Goaal is uninstalled.", program.display()))?;
+    if find_program("goaal-server").is_some() {
+        print("Its server is still installed. Remove it with: npm uninstall -g goaal-server")?;
+    }
+    Ok(())
 }
 
 /// Removes the two lines that install.sh added to shell profiles.

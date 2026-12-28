@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The web app, the shared rules and the licence notices are the same in every program.
+  # The web app and the licence notices, which the server and the Claude Desktop bundle carry.
   prepare:
     name: Build the web app
     runs-on: ubuntu-latest
@@ -45,13 +45,11 @@ jobs:
             refs/tags/v*) [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json version $version"; exit 1; } ;;
           esac
       - run: npm ci
-      - run: npm run build:web && npm run build:notices && npm run build:rules
+      - run: npm run build:web && npm run build:notices
       - uses: actions/upload-artifact@v4
         with:
           name: prepared
-          path: |
-            dist/
-            packages/cli/generated/
+          path: dist/
           if-no-files-found: error
 
   build:
@@ -66,8 +64,6 @@ jobs:
       run:
         shell: bash
     env:
-      # aws-lc-rs brings its own assembled files, so Windows does not need NASM.
-      AWS_LC_SYS_PREBUILT_NASM: 1
       MACOSX_DEPLOYMENT_TARGET: '12.0'
       # Only whether they are set. The secrets go to the steps that sign, never to the build.
       HAS_MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
@@ -86,9 +82,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: prepared
       - name: Install Rust
         if: matrix.container
         run: |
@@ -160,9 +153,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+      - run: npm ci
       - uses: actions/download-artifact@v4
         with:
           name: prepared
+          path: dist
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -203,10 +198,12 @@ jobs:
 
   test:
     name: Test on ${{ matrix.os }}
-    needs: package
+    needs: [prepare, package]
     if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      GOAAL_SERVER: ${{ github.workspace }}/packages/server/src/local/start.ts
     strategy:
       fail-fast: false
       matrix:
@@ -222,6 +219,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared
+          path: dist
       - uses: actions/download-artifact@v4
         with:
           name: packaged

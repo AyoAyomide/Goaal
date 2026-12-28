@@ -7,3 +7,6 @@ export const MAX_SHARE_BODY = 16 * 1024;
 // 2: share codes ({ action: 'join', code }), member lists and removal in /api/shares.
 // 3 (Goaal 1.5): gl_ task IDs. An older Goaal would number every task again when the hosted app saves.
 export const API_VERSION = 3;
+
+// Bump when the goaal command needs something new from the server (local/commands.ts, local/mcp.ts).
+export const COMMANDS_VERSION = 1;

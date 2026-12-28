@@ -1,22 +1,22 @@
-//! The `goaal` commands.
+//! The `goaal` commands. They work with Goaal's server (packages/server) and never open the goals.
 mod app_commands;
 mod command_line;
 mod connect;
+mod events;
 mod goal_commands;
+mod http;
 mod install_commands;
+mod mcp;
 mod output;
 mod self_check;
+mod server;
 mod share_commands;
 
-use std::cell::OnceCell;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use goaal_base::Json;
-use goaal_server::preview::{WORKER_FLAG, port_or_default, resolve_directory};
-use goaal_server::serve_beside;
-use goaal_store::Repository;
-use goaal_tools::Tools;
+use goaal_base::{Json, Text};
 
 use command_line::{Call, Outcome};
 
@@ -24,52 +24,35 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// What the commands work with. The goals are opened when a command needs them.
+/// What the commands work with.
 struct App {
     directory: PathBuf,
-    tools: OnceCell<Tools>,
+    /// What was typed that can be a short ID, until the server has seen it.
+    ids: RefCell<Json>,
 }
 
 impl App {
-    fn new(directory: Option<&str>) -> Result<Self, Error> {
-        let directory = directory.filter(|directory| !directory.is_empty()).map(Path::new);
-        Ok(Self { directory: resolve_directory(directory)?, tools: OnceCell::new() })
+    fn new(call: &Call) -> Result<Self, Error> {
+        let directory = call.global.get("dataDir").and_then(Json::as_str).filter(|directory| !directory.is_empty()).map(Path::new);
+        Ok(Self { directory: server::resolve_directory(directory)?, ids: RefCell::new(goal_commands::short_ids(call).into_iter().collect()) })
     }
 
     fn directory(&self) -> &Path {
         &self.directory
     }
 
-    fn tools(&self) -> Result<&Tools, Error> {
-        if let Some(tools) = self.tools.get() {
-            return Ok(tools);
+    /// Runs a tool or a command of the server, and starts the server when it does not run yet.
+    fn call(&self, name: &str, input: &Json) -> Result<Json, Error> {
+        let (result, notes) = runtime()?.block_on(server::call(&self.directory, name, input, self.ids.replace(Json::List(Vec::new()))))?;
+        // An ID from an old note or message can have changed. Say so on stderr, so that stdout stays JSON.
+        for note in notes.items() {
+            eprintln!("{}", note.as_text().map(Text::to_lossy).unwrap_or_default());
         }
-        let tools = Tools::new(&self.directory)?;
-        Ok(self.tools.get_or_init(|| tools))
-    }
-
-    fn repository(&self) -> Result<&Repository, Error> {
-        Ok(self.tools()?.repository())
-    }
-
-    fn tool(&self, name: &str, input: &Json) -> Result<Json, Error> {
-        Ok(self.tools()?.call(name, input)?)
+        result
     }
 }
 
 pub fn run() -> ExitCode {
-    // `goaal start` runs this program again with this flag. That is the background app itself.
-    if std::env::args_os().nth(1).is_some_and(|flag| flag == WORKER_FLAG) {
-        return goaal_server::run_worker(VERSION);
-    }
-    // The rules engine needs room, and the first thread has only 1 MB on Windows.
-    let commands = std::thread::Builder::new().stack_size(STACK).spawn(run_here);
-    commands.map_or(ExitCode::FAILURE, |commands| commands.join().unwrap_or(ExitCode::FAILURE))
-}
-
-const STACK: usize = 8 * 1024 * 1024;
-
-fn run_here() -> ExitCode {
     let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
     match start(&args) {
         Ok(code) => code.into(),
@@ -82,7 +65,7 @@ fn run_here() -> ExitCode {
 
 fn start(args: &[String]) -> Result<u8, Error> {
     if args == ["self-check"] {
-        return runtime()?.block_on(self_check::run()).map(|()| 0);
+        return self_check::run().map(|()| 0);
     }
     if args.first().is_some_and(|name| name == "relay") {
         return Err(
@@ -98,31 +81,17 @@ fn start(args: &[String]) -> Result<u8, Error> {
             return Ok(1);
         }
     };
-    let app = App::new(call.global.get("dataDir").and_then(Json::as_str))?;
-    goal_commands::note_moved_ids(&app, &call)?;
-    run_command(&app, &call)
+    run_command(&App::new(&call)?, &call)
 }
 
 fn run_command(app: &App, call: &Call) -> Result<u8, Error> {
     if call.path == "mcp" {
-        return serve_mcp(app);
+        return mcp::serve(app.directory()).map(|()| 0);
     }
     if goal_commands::run(app, call)? || app_commands::run(app, call)? || share_commands::run(app, call)? {
         return Ok(0);
     }
     install_commands::run(app, call)?.ok_or_else(|| format!("Goaal has no command {}.", call.path).into())
-}
-
-fn serve_mcp(app: &App) -> Result<u8, Error> {
-    // Some setups have no background app, and let this process serve the web app.
-    if std::env::var("GOAAL_APP_SERVER").is_ok_and(|value| value == "1") {
-        match port_or_default(None) {
-            Ok(port) => serve_beside(app.directory().to_owned(), port, VERSION),
-            Err(error) => eprintln!("Goaal app server could not start: {error}"),
-        }
-    }
-    goaal_mcp::serve(app.directory(), VERSION)?;
-    Ok(0)
 }
 
 /// For the parts that wait for the network.

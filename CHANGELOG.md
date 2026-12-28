@@ -13,6 +13,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The `goaal` command works with Goaal's server.** The command no longer opens your goals itself. It starts the server on your computer when needed, and asks it. This needs Node.js. Your goals stay where they are.
+- Each `goaal mcp` now uses about 2 MB, and the program is about 1 MB. The one server that they share uses more memory than before.
 - A small icon in the header shows when Goaal is syncing, or when the connection is broken. It replaces the connection error messages. If Goaal cannot save to your goals file, it still says so in words.
 
 ### Fixed
