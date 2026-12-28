@@ -153,7 +153,7 @@ test('nobody becomes a guest when guests are off, and those there were go away',
 test('one home counts as one address', () => {
   for (const [address, network] of [
     ['203.0.113.7', '203.0.113.7'], ['::ffff:203.0.113.7', '203.0.113.7'],
-    ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2'], ['2001:0DB8:0001:0002::9', '2001:db8:1:2'], ['2001:db8::1', '2001:db8:0:0'], ['::1', '0:0:0:0'], ['unknown', 'unknown'],
+    ['2001:db8:1:1202:3:4:5:6', '2001:db8:1:1200'], ['2001:0DB8:0001:12ff::9', '2001:db8:1:1200'], ['2001:db8:1:1300::9', '2001:db8:1:1300'], ['2001:db8::1', '2001:db8:0:0'], ['::1', '0:0:0:0'], ['unknown', 'unknown'],
   ] as const) assert.equal(networkOf(address), network, address);
 });
 
@@ -194,8 +194,10 @@ test('settings that are unsafe or can not be right are refused, without showing 
   // Guests never get more than someone who signed in, and there are none without sign-in.
   assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_GOALS: '2', GOAAL_GUEST_MAX_GOALS: '9' }).guests.limits.goals, 2);
   assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_DATA_MB: '0.25' }).guests.limits.dataBytes, 256 * 1024);
-  assert.equal(readSettings({}).limits.dataBytes, Infinity);
+  assert.deepEqual([readSettings({}).limits.dataBytes, readSettings({}).limits.goalBytes], [Infinity, Infinity]);
   refused({ GOAAL_MAX_WORKSPACES: '0' }, /GOAAL_MAX_WORKSPACES must be a/);
+  // One address can have about 400 guests at once, and a Cloudflare shard holds 10 GB.
+  assert.equal(readSettings({ ...SIGN_IN, GOAAL_GUEST_MAX_DATA_MB: '' }).guests.limits.dataBytes, 2 * 1024 * 1024);
   assert.deepEqual([readSettings(SIGN_IN).guests.days, readSettings({}).guests.days], [7, 0]);
 });
 

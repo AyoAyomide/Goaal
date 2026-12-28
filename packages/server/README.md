@@ -54,6 +54,8 @@ On Cloudflare each of them is a Durable Object.
 - A deleted goal is hidden at once, and removed after 30 days (`GOAAL_DELETED_DAYS`). Only the newest 100 are kept
   (`GOAAL_MAX_DELETED_GOALS`).
 - Each goal keeps its last 20 earlier versions (`GOAAL_MAX_VERSIONS`).
+- With sign-in, all goals of a workspace together can be 7.2 MB, without images: 90% of `GOAAL_MAX_BODY_MB`. The web
+  app sends them all when it saves, so with more, people could not even delete anymore.
 - With sign-in, a workspace can store 100 MB of goals, history and chats together (`GOAAL_MAX_DATA_MB`). Deleted goals
   count too. The database counts it by itself, in `shard_workspaces.data_bytes`. On disk it can be more, because of
   the text search and the indexes. When it is full:
@@ -75,7 +77,8 @@ everyone else.
   a day, so they can stay up to a day longer. After that date the token stops at once, and the goals are
   removed within a day, with their files, chats and history.
 - A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS`, `GOAAL_GUEST_MAX_DATA_MB` and
-  `GOAAL_GUEST_MAX_FILES_MB`.
+  `GOAAL_GUEST_MAX_FILES_MB`. Goals, history and chats together can be 2 MB. One address can have about 400 guests at
+  once, so all of them full take about 3 GB at most.
 - One address can start 50 guests a day (`GOAAL_GUESTS_PER_ADDRESS`). The database keeps a hash of the address
   until the day is over, and never the address itself.
 - When a guest signs in, the web app sends the guest's token to `POST /api/guest/keep`, before anything else:

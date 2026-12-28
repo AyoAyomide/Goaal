@@ -24,8 +24,11 @@ const MAX_SHARDS = 1000;
 // Who signs the sign-in tokens, for which app, and the public keys that prove them (a JWKS): their
 // address, or the keys themselves as JSON.
 export interface SignIn { issuer: string; audience: string; keysUrl?: string; keys?: string }
-// For each workspace. `dataBytes`: goals, their history, and chats together. `fileBytes`: images.
-export interface GoalLimits { goals: number; tasks: number; dataBytes: number; fileBytes: number }
+// For each workspace. `goalBytes`: all goals as they are now. `dataBytes`: goals, their history, and chats together.
+// `fileBytes`: images.
+export interface GoalLimits { goals: number; tasks: number; goalBytes: number; dataBytes: number; fileBytes: number }
+// Someone at a limit can still edit, tick off and finish work. That may take this much more, as a part of the limit.
+export const RESERVE = 0.05;
 // How much of the past stays: earlier versions of each goal, and deleted goals in each workspace, for how many days.
 export interface Kept { versions: number; deletedGoals: number; deletedDays: number }
 
@@ -120,7 +123,11 @@ export function readSettings(values: object): Settings {
     if (unused) throw new Error(`${unused} is set, but sign-in is off. Set GOAAL_AUTH=openid, or remove ${unused}.`);
   }
   const limit = (name: SettingName, withSignIn: number): number => number(name, auth === 'openid' ? withSignIn : Infinity);
-  const limits = { goals: limit('GOAAL_MAX_GOALS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), dataBytes: limit('GOAAL_MAX_DATA_MB', 100) * MB, fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB };
+  const maxBodyBytes = number('GOAAL_MAX_BODY_MB', auth === 'openid' ? 8 : MAX_WORKSPACE_BYTES / MB) * MB;
+  // The web app sends all goals when it saves. If agents could add more than fits in that, the person could not
+  // even delete anymore. A part is left for the reserve, and for what is sent around the goals.
+  const goalBytes = auth === 'openid' ? maxBodyBytes * 0.9 : Infinity;
+  const limits = { goalBytes, goals: limit('GOAAL_MAX_GOALS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), dataBytes: limit('GOAAL_MAX_DATA_MB', 100) * MB, fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB };
   const guestDays = Number(text('GOAAL_GUEST_DAYS') ?? 7);
   if (!Number.isSafeInteger(guestDays) || guestDays < 0) throw new Error('GOAAL_GUEST_DAYS must be a whole number of days, or 0 for no guests.');
   const guests: Guests = {
@@ -128,9 +135,10 @@ export function readSettings(values: object): Settings {
     perAddress: whole('GOAAL_GUESTS_PER_ADDRESS', 50),
     // Never more than someone who signed in.
     limits: {
+      goalBytes,
       goals: Math.min(limits.goals, number('GOAAL_GUEST_MAX_GOALS', 20)),
       tasks: Math.min(limits.tasks, number('GOAAL_GUEST_MAX_TASKS', 1000)),
-      dataBytes: Math.min(limits.dataBytes, number('GOAAL_GUEST_MAX_DATA_MB', 10) * MB),
+      dataBytes: Math.min(limits.dataBytes, number('GOAAL_GUEST_MAX_DATA_MB', 2) * MB),
       fileBytes: Math.min(limits.fileBytes, number('GOAAL_GUEST_MAX_FILES_MB', 10) * MB),
     },
   };
@@ -154,7 +162,7 @@ export function readSettings(values: object): Settings {
     kept: { versions: whole('GOAAL_MAX_VERSIONS', 20), deletedGoals: whole('GOAAL_MAX_DELETED_GOALS', 100), deletedDays: whole('GOAAL_DELETED_DAYS', 30) },
     shards,
     files: text('GOAAL_FILES'),
-    maxBodyBytes: number('GOAAL_MAX_BODY_MB', auth === 'openid' ? 8 : MAX_WORKSPACE_BYTES / MB) * MB,
+    maxBodyBytes,
     logRequests: text('GOAAL_LOG_REQUESTS') === '1',
     backupDays,
     backgroundSync: text('GOAAL_BACKGROUND_SYNC') !== '0',

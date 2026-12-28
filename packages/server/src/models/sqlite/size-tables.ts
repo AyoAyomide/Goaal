@@ -3,12 +3,11 @@
 //
 // A full workspace first loses its oldest history, and then the goals that were deleted first. Only when that is
 // not enough, something new is refused.
+import { RESERVE } from '../../config.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import type { SqlDatabase } from './database.ts';
 
 const MB = 1024 * 1024;
-// Someone at the limit can still edit, tick off and finish work. That may take this much more, as a part of the limit.
-const RESERVE = 0.05;
 
 // What a row takes: its texts, and about what SQLite needs for the IDs and indexes around them (measured).
 // Tasks are not here: they are counted as part of their goal, and have a limit of their own.

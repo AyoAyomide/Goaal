@@ -1,13 +1,14 @@
 // Reads and saves the goals of one workspace in a shard. The rules are in goal-rules.ts.
 import ChangedError from '../errors/changedError.ts';
 import RefusedError from '../errors/refusedError.ts';
-import { acceptSave, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
+import { acceptSave, goalBytes, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
 import type { Before, GoalRepository, GoalState, SavedWorkspace } from './goal-rules.ts';
 import { openVersion } from './goal-versions.ts';
 import type { WorkspaceTables } from './sqlite/shard-tables.ts';
 import type { WorkspaceFiles } from './workspace-files.ts';
 import { MAX_GOAL_BYTES } from '../shared/attachments.ts';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
+import { RESERVE } from '../config.ts';
 import type { GoalLimits, Kept } from '../config.ts';
 
 export interface ShardRepository extends GoalRepository {
@@ -26,6 +27,7 @@ export interface Copies {
 }
 
 const MAX_TRIES = 20;
+const MB = 1024 * 1024;
 
 export function createShardRepository({ goals, versions }: Pick<WorkspaceTables, 'goals' | 'versions'>, files: WorkspaceFiles, { limits, kept: { versions: keptVersions } }: { limits: GoalLimits; kept: Kept }, copies: Copies = {}): ShardRepository {
   function readState(): GoalState {
@@ -60,6 +62,15 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     if (taskCount > limits.tasks && taskCount > before.ids.size - before.order.length) throw new RefusedError(413, `You can have ${limits.tasks} tasks here. Delete some to add more.`);
   }
 
+  function checkSize(tabs: Tab[], before: Before, adds: boolean): void {
+    if (limits.goalBytes === Infinity) return;
+    const sum = (goals: Tab[]): number => goals.reduce((bytes, { tree }) => bytes + goalBytes(tree), 0);
+    const size = sum(tabs);
+    if (size > limits.goalBytes * (adds ? 1 : 1 + RESERVE) && size > sum([...before.goals.values()].map(json => JSON.parse(json) as Tab))) {
+      throw new RefusedError(413, `All your goals together can be ${(limits.goalBytes / MB).toFixed(1)} MB, without images. Delete goals or tasks you no longer need to make room.`);
+    }
+  }
+
   async function write(saved: SavedWorkspace, before: Before, history = true): Promise<void> {
     if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, and task trees.');
     checkLimits(saved.workspace, before);
@@ -70,6 +81,7 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
       saved.revision = before.revision;
       return;
     }
+    checkSize(saved.workspace.tabs, before, [...nodeIds(saved.workspace)].some(id => !before.ids.has(id)));
     if (before.revision) {
       await copies.beforeSave?.();
       const next = nodeIds(saved.workspace);
