@@ -8,11 +8,13 @@ import { readSettings } from '../../src/config.ts';
 import { createGateway } from '../../src/models/gateway.ts';
 import { createShard } from '../../src/models/shard.ts';
 import type { Shard } from '../../src/models/shard.ts';
+import type { FileContents } from '../../src/models/workspace-files.ts';
 import { createControlTables } from '../../src/models/sqlite/control-tables.ts';
 import type { ControlTables } from '../../src/models/sqlite/control-tables.ts';
 import { openDatabase } from '../../src/models/sqlite/database.ts';
 import type { SqlDatabase } from '../../src/models/sqlite/database.ts';
 import { KEPT_DELETED_GOALS } from '../../src/models/sqlite/shard-tables.ts';
+import { image, imageRecord } from '../goal-suite.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const person = (subject: string, provider = 'https://sign-in.test') => ({ provider, subject });
@@ -28,9 +30,15 @@ function setUp(t: TestContext, shardCount = 1, change: (control: ControlTables) 
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   });
   const settings = readSettings({ GOAAL_MAX_GOALS: '500' });
+  const stored = new Map<string, Uint8Array>();
+  const files: FileContents = {
+    put: async (key, bytes) => { stored.set(key, bytes); },
+    get: async key => stored.get(key) ?? null,
+    delete: async key => { stored.delete(key); },
+  };
   const tables = createControlTables(open('control'), shardCount);
   const shards: Record<string, Shard> = {};
-  const shard = (id: string) => shards[id] ??= createShard(open(id), settings);
+  const shard = (id: string) => shards[id] ??= createShard(open(id), settings, files);
   const gateway = createGateway({ control: () => ({ ...tables, ...change(tables) }), shard });
   const call = async (who: typeof ann, method: string, body?: object, workspaceId?: string) => {
     const response = await gateway.answer(who, new Request('http://goaal.test/api/workspace', {
@@ -38,6 +46,11 @@ function setUp(t: TestContext, shardCount = 1, change: (control: ControlTables) 
     }), workspaceId);
     return { status: response.status, body: await response.json() };
   };
+  const upload = async (who: typeof ann, bytes: Uint8Array<ArrayBuffer>, workspaceId?: string) => {
+    const response = await gateway.answer(who, new Request('http://goaal.test/api/attachments', { method: 'POST', body: bytes, headers: { 'Content-Type': 'application/octet-stream' } }), workspaceId);
+    return { status: response.status, ...await response.json() as { sha256: string } };
+  };
+  const download = async (who: typeof ann, sha256: string, workspaceId?: string) => (await gateway.answer(who, new Request(`http://goaal.test/api/attachments/${sha256}`), workspaceId)).status;
   const save = (who: typeof ann, revision: number, tabs: object[], changes?: object, workspaceId?: string) => call(who, 'PUT', { revision, workspace: { tabs }, changes }, workspaceId);
   const read = async (who: typeof ann, workspaceId?: string) => (await call(who, 'GET', undefined, workspaceId)).body;
   const workspaceOf = (who: typeof ann): string => {
@@ -45,7 +58,7 @@ function setUp(t: TestContext, shardCount = 1, change: (control: ControlTables) 
     assert.ok(place.no === undefined);
     return place.access.workspaceId;
   };
-  return { gateway, tables, shard, open, call, save, read, workspaceOf };
+  return { gateway, tables, shard, open, call, save, read, upload, download, files, stored, workspaceOf };
 }
 const refused = (status: number) => (error: Error & { status?: number }) => error.status === status;
 
@@ -148,14 +161,14 @@ test('a deleted goal is kept for 30 days, and then nothing of it is left', async
   database.run("INSERT INTO claims VALUES (?, ?, ?, 'claim_1', 'agent', 1, 1)", ...work);
   database.run("INSERT INTO messages VALUES (?, ?, ?, 1, 'message_1', 'request_1', 'agent', 'agent', 'note', 1, NULL, '')", ...work);
   await save(ann, 2, [tab('b')]);
-  shard('shard_0').cleanUp(Date.now() + 29 * DAY);
+  await shard('shard_0').cleanUp(Date.now() + 29 * DAY);
   assert.deepEqual(['goals', 'versions', 'work', 'claims', 'messages'].map(count), [2, 1, 1, 1, 1]);
   // Not while it is being copied to another shard.
   database.run("UPDATE shard_workspaces SET status = 'moving'");
-  shard('shard_0').cleanUp(Date.now() + 31 * DAY);
+  await shard('shard_0').cleanUp(Date.now() + 31 * DAY);
   assert.equal(count('goals'), 2);
   database.run("UPDATE shard_workspaces SET status = 'active'");
-  shard('shard_0').cleanUp(Date.now() + 31 * DAY);
+  await shard('shard_0').cleanUp(Date.now() + 31 * DAY);
   assert.deepEqual(['goals', 'versions', 'work', 'claims', 'messages'].map(count), [1, 0, 0, 0, 0]);
   // A page that was closed since before the deletion can not bring the goal back by accident.
   assert.equal((await save(ann, 2, [tab('a', 'Old page'), tab('b')], { goals: ['tab_a'], order: false })).status, 409);
@@ -168,4 +181,99 @@ test('only the newest deleted goals are kept', async t => {
   await save(ann, 1, [tab('kept')]);
   assert.equal(open('shard_0').all('SELECT id FROM goals WHERE deleted_at IS NOT NULL').length, KEPT_DELETED_GOALS);
   assert.deepEqual(open('shard_0').all('SELECT oldest_seq FROM shard_workspaces').map(row => row.oldest_seq), [2]);
+});
+
+const withImage = (id: string, sha256: string) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title: id, children: [], attachments: [imageRecord(sha256)] } });
+
+test('a viewer sees the files, and can not store one', async t => {
+  const { open, save, read, upload, download, workspaceOf } = setUp(t, 2);
+  const { sha256 } = await upload(ann, image());
+  await save(ann, 0, [withImage('a', sha256)]);
+  await read(ben);
+  const team = workspaceOf(ann);
+  await assert.rejects(download(ben, sha256, team), refused(404));
+  const [{ user_id: benId }] = open('control').all("SELECT user_id FROM sign_ins WHERE provider_subject = 'ben'");
+  open('control').run("INSERT INTO members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'viewer', 1)", team, benId);
+  assert.deepEqual([await download(ben, sha256, team), await download(ben, sha256)], [200, 404]);
+  assert.equal((await upload(ben, image(), team)).status, 403);
+  open('control').run("UPDATE members SET role = 'member' WHERE user_id = ? AND workspace_id = ?", benId, team);
+  assert.equal((await upload(ben, image(), team)).status, 200);
+});
+
+test('a file is removed a day after its last use, and not while anything can bring it back', async t => {
+  const { open, shard, save, upload, download, stored, workspaceOf } = setUp(t);
+  const [now, clean] = [Date.now(), (time: number) => shard('shard_0').cleanUp(time)];
+  const [unused, removed, deleted] = await Promise.all([upload(ann, image()), upload(ann, image()), upload(ann, image())]);
+  const kept = await upload(ben, image());
+  await save(ben, 0, [withImage('b', kept.sha256)]);
+  await save(ann, 0, [withImage('a', removed.sha256), withImage('b', deleted.sha256), tab('c')]);
+  await clean(now + DAY / 2);
+  assert.equal(stored.size, 4);
+  await save(ann, 1, [tab('a'), tab('c')]);
+  await clean(now + 2 * DAY);
+  assert.equal(await download(ann, unused.sha256), 404);
+  assert.equal(stored.size, 3, 'an earlier version and a deleted goal still have theirs');
+
+  open('shard_0').run('DELETE FROM versions WHERE workspace_id = ?', workspaceOf(ann));
+  await clean(now + 3 * DAY);
+  assert.equal(stored.size, 3, 'from now on it is not used');
+  await clean(now + 4 * DAY);
+  assert.deepEqual([await download(ann, removed.sha256), await download(ann, deleted.sha256)], [404, 200]);
+  await clean(now + 31 * DAY);
+  await clean(now + 32 * DAY);
+  assert.deepEqual([...stored.keys()], [`${workspaceOf(ben)}/${kept.sha256}`]);
+  assert.equal(open('shard_0').all('SELECT * FROM files').length, 1);
+});
+
+test('a removal that fails is tried again, and never takes a file that is stored again', async t => {
+  const { shard, save, upload, download, files, stored } = setUp(t);
+  const [now, picture] = [Date.now(), image()];
+  const { sha256 } = await upload(ann, picture);
+  const other = await upload(ann, image());
+  const remove = files.delete;
+  files.delete = async key => { if (key.endsWith(sha256)) throw new Error('down'); await remove(key); };
+  await assert.rejects(shard('shard_0').cleanUp(now + 2 * DAY), /down/);
+  assert.deepEqual([await download(ann, sha256), stored.size], [404, 1], 'the other one is removed');
+  assert.equal(await download(ann, other.sha256), 404);
+  // A goal can not use what is half removed, until it is stored again.
+  assert.equal((await save(ann, 0, [withImage('a', sha256)])).status, 422);
+
+  // Someone stores it while it is being removed.
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let started = () => {};
+  const removing = new Promise<void>(resolve => { started = resolve; });
+  files.delete = async key => { started(); await held; await remove(key); };
+  const cleaning = shard('shard_0').cleanUp(now + 2 * DAY);
+  await removing;
+  const again = upload(ann, picture);
+  release();
+  await cleaning;
+  assert.equal((await again).status, 200);
+  assert.equal(await download(ann, sha256), 200);
+  assert.equal((await save(ann, 0, [withImage('a', sha256)])).status, 200);
+});
+
+test('an upload that stopped halfway is not a file, and the next one is', async t => {
+  const { save, upload, download, files } = setUp(t);
+  const [picture, put] = [image(), files.put];
+  t.mock.method(console, 'error', () => {});
+  let sha256 = '';
+  files.put = async key => { sha256 = key.split('/')[1]!; throw new Error('down'); };
+  assert.equal((await upload(ann, picture)).status, 500);
+  assert.equal(await download(ann, sha256), 404);
+  assert.equal((await save(ann, 0, [withImage('a', sha256)])).status, 422);
+  files.put = put;
+  assert.equal((await upload(ann, picture)).status, 200);
+  assert.equal(await download(ann, sha256), 200);
+});
+
+test('files wait while their workspace is moving', async t => {
+  const { open, shard, upload, download, stored } = setUp(t);
+  const { sha256 } = await upload(ann, image());
+  open('shard_0').run("UPDATE shard_workspaces SET status = 'moving'");
+  assert.equal(await download(ann, sha256).catch((error: { status: number }) => error.status), 503);
+  assert.equal(await upload(ann, image()).then(answer => answer.status, (error: { status: number }) => error.status), 503);
+  await shard('shard_0').cleanUp(Date.now() + 2 * DAY);
+  assert.equal(stored.size, 1);
 });

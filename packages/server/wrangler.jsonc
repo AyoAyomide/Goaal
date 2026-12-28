@@ -13,6 +13,8 @@
     { "name": "SHARDS", "class_name": "ShardDatabase" }
   ] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ControlDatabase", "ShardDatabase"] }],
+  // The contents of files. Make the bucket first: npx wrangler r2 bucket create goaal-files
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "goaal-files" }],
   "ratelimits": [
     // namespace_id is any number unique in your account.
     // For each address, before the sign-in is checked:
@@ -30,8 +32,10 @@
     "GOAAL_AUTH_KEYS": "",
     "GOAAL_ALLOWED_ORIGINS": "",
     "GOAAL_SHARDS": "1",
+    "GOAAL_FILES": "r2",
     "GOAAL_MAX_GOALS": "100",
     "GOAAL_MAX_TASKS": "5000",
+    "GOAAL_MAX_FILES_MB": "100",
     "GOAAL_MAX_BODY_MB": "8",
     "GOAAL_LOG_REQUESTS": "1"
   }

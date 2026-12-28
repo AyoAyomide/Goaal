@@ -20,8 +20,12 @@ export interface Users {
   mayTry?(request: Request): boolean | Promise<boolean>;
 }
 
-const GOAL_PATHS = [routePath.workspace, routePath.goalHistory].map(path => ROUTE_PREFIX + path);
+const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attachments, routePath.attachment].map(path => ROUTE_PREFIX + path);
 const INFO_PATH = ROUTE_PREFIX + routePath.info;
+
+// The route as the log shows it: `:sha256`, and not which file.
+const LOGGED = [INFO_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logRequests }: Settings, signIn: SignIn, users: Users): void {
   const tooMany = () => new RefusedError(429, 'Too many requests. Wait a minute and try again.');
@@ -36,12 +40,12 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
     if (origin && allowedOrigins.includes(origin)) {
       c.header('Access-Control-Allow-Origin', origin);
       if (method === 'OPTIONS') {
-        c.header('Access-Control-Allow-Methods', 'GET, PUT');
+        c.header('Access-Control-Allow-Methods', 'GET, POST, PUT');
         c.header('Access-Control-Allow-Headers', 'Authorization, Content-Type');
         c.header('Access-Control-Max-Age', '86400');
       }
     }
-    if (logRequests) console.log(JSON.stringify({ route: path === INFO_PATH || GOAL_PATHS.includes(path) ? path : 'other', method, status: c.res.status, ms: Date.now() - started }));
+    if (logRequests) console.log(JSON.stringify({ route: loggedRoute(path), method, status: c.res.status, ms: Date.now() - started }));
   };
 
   const originMD: MiddlewareHandler<AppEnv> = async (c, next) => {

@@ -1,6 +1,8 @@
 // The start of each set of /api routes, in Hono. The same routes run on Node.js and on Cloudflare.
 import { Hono } from 'hono';
 import errorHandler from '../errors/errorHandler.ts';
+import RefusedError from '../errors/refusedError.ts';
+import type { Logger } from '../helpers/@logger.ts';
 import Echo from '../helpers/@response.ts';
 import type { Caller, Env, GoalEnv, Handler, HonoEnv, Middleware, OnError } from '../types/_interface.ts';
 import { ROUTE_PREFIX } from './path.ts';
@@ -19,6 +21,13 @@ export const onError = (answer: OnError): Middleware<GoalEnv> => (c, next) => {
   c.set('onError', answer);
   return next();
 };
+
+// The same for goals and files. `logger`: what the log may say about an error nobody expected.
+export const failedWith = (logger: Logger, message: string): Middleware<GoalEnv> => onError((error, path) => {
+  if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
+  logger.error(path, error);
+  return Echo.Error(500, message);
+});
 
 // Last for a path: what it answers to a method it has no route for.
 export const wrongMethod = (message: string): Handler<GoalEnv> => () => Echo.Error(405, message);

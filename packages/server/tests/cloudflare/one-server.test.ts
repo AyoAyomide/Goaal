@@ -3,7 +3,7 @@ import { SELF, env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker, { gatewayOf } from '../../src/cloudflare/index.ts';
 import type { WorkerEnv } from '../../src/cloudflare/index.ts';
-import { goalTests, identityOf, request, signedIn, signInTests } from '../goal-suite.ts';
+import { goalTests, identityOf, image, request, signedIn, signInTests } from '../goal-suite.ts';
 import type { SignInServer } from '../goal-suite.ts';
 
 const control = env.CONTROL.get(env.CONTROL.idFromName('control'));
@@ -36,6 +36,8 @@ describe('on Cloudflare', () => {
     for (const name of ['GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS'] as const) expect(await statusWith({ [name]: '' }), name).toBe(503);
     const off = { GOAAL_AUTH: 'none', GOAAL_AUTH_ISSUER: '', GOAAL_AUTH_AUDIENCE: '', GOAAL_AUTH_KEYS: '' };
     for (const auth of ['none', '', 'opnid']) expect(await statusWith({ ...off, GOAAL_AUTH: auth }), auth).toBe(503);
+    for (const files of ['', 'files']) expect(await statusWith({ GOAAL_FILES: files }), files).toBe(503);
+    expect(await statusWith({ FILES: undefined })).toBe(503);
   });
 
   it('spreads new people over the shards', async () => {
@@ -56,6 +58,20 @@ describe('on Cloudflare', () => {
     expect(await runDurableObjectAlarm(stubOf(place.shardId))).toBe(true);
     expect(await sam.sql("SELECT id FROM goals WHERE workspace_id = ':workspace'")).toHaveLength(1);
     expect(await runInDurableObject(stubOf(place.shardId), (_, state) => state.storage.getAlarm())).not.toBeNull();
+  });
+
+  it('removes files that nothing uses from the bucket, every day', async () => {
+    const sam = await signedIn(server);
+    const [old, recent] = [image(), image()];
+    const names = [];
+    for (const bytes of [old, recent]) names.push((await sam.api('POST', 'attachments', bytes)).body.sha256);
+    await sam.sql(`UPDATE files SET unused_since = 1 WHERE workspace_id = ':workspace' AND sha256 = '${names[0]}'`);
+    const place = await control.find(identityOf(sam.user));
+    if (place.no !== undefined) throw new Error(place.no);
+    expect(await runDurableObjectAlarm(stubOf(place.shardId))).toBe(true);
+    const { objects } = await env.FILES!.list({ prefix: `${place.access.workspaceId}/` });
+    expect(objects.map(file => file.key)).toEqual([`${place.access.workspaceId}/${names[1]}`]);
+    expect(await sam.sql("SELECT sha256 FROM files WHERE workspace_id = ':workspace'")).toEqual([{ sha256: names[1] }]);
   });
 
   it('does not call a sign-in wrong when its keys cannot be loaded', async () => {

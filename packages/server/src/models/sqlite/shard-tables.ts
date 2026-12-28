@@ -2,6 +2,8 @@
 // models/shard.ts uses them, after the gateway has checked who asks, and every question here names the
 // workspace. All times are milliseconds since 1970.
 import type { SqlDatabase } from './database.ts';
+import { createFileTables } from './file-tables.ts';
+import type { FileTables } from './file-tables.ts';
 import type { GoalIndex, GoalTables } from './goal-tables.ts';
 import { prepareSchema } from './schema.ts';
 import type { VersionTables } from './version-tables.ts';
@@ -20,7 +22,8 @@ export const KEPT_DELETED_GOALS = 100;
 // when anything did, also its place or that it was deleted. Both count the saves of the workspace
 // (shard_workspaces.seq), so "what changed since save 41" is one question. `order_seq` is the last save that
 // moved, added or deleted a goal. A browser from before `oldest_seq` may have missed a deletion.
-// tasks and task_search are made from the goal, for lists and lookups.
+// tasks, task_search and attachments are made from the goal, for lists and lookups.
+// files: see file-tables.ts.
 const SHARD_SCHEMA = `
   CREATE TABLE shard_workspaces (
     workspace_id TEXT PRIMARY KEY,
@@ -80,6 +83,15 @@ const SHARD_SCHEMA = `
     goal BLOB NOT NULL,
     UNIQUE (workspace_id, goal_id, id),
     FOREIGN KEY (workspace_id, goal_id) REFERENCES goals (workspace_id, id) ON DELETE CASCADE
+  ) STRICT;
+
+  CREATE TABLE files (
+    workspace_id TEXT NOT NULL REFERENCES shard_workspaces (workspace_id) ON DELETE CASCADE,
+    sha256 TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    ready INTEGER NOT NULL DEFAULT 0 CHECK (ready IN (0, 1)),
+    unused_since INTEGER,
+    PRIMARY KEY (workspace_id, sha256)
   ) STRICT;
 
   CREATE TABLE attachments (
@@ -162,6 +174,7 @@ const SHARD_SCHEMA = `
 export interface WorkspaceTables {
   goals: GoalTables;
   versions: Pick<VersionTables, 'list' | 'read' | 'add'>;
+  files: Omit<FileTables, 'saveGoal'>;
 }
 
 export interface ShardTables {
@@ -173,6 +186,8 @@ export interface ShardTables {
   workspace(workspaceId: string): WorkspaceTables;
   // Removes the goals that were deleted too long ago.
   removeOldGoals(now: number): void;
+  // The workspaces with files that are not being moved or deleted.
+  withFiles(): string[];
 }
 
 interface Task { short_id: string | null; title: string; state: string; assignee: string | null; deadline: string | null; notes: string }
@@ -236,6 +251,8 @@ export function createShardTables(database: SqlDatabase): ShardTables {
       for (const id of old.keys()) database.run('DELETE FROM tasks WHERE workspace_id = ? AND goal_id = ? AND id = ?', workspaceId, goalId, id);
     }
 
+    const { saveGoal: saveFiles, ...files } = createFileTables(database, workspaceId, () => { current(); });
+
     const goals: GoalTables = {
       read: () => database.transaction('read', () => {
         const { seq, order_seq: orderChanged, oldest_seq: oldest } = current();
@@ -264,7 +281,9 @@ export function createShardTables(database: SqlDatabase): ShardTables {
             database.run(`INSERT INTO goals (workspace_id, id, code, position, data, revision, seq, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT (workspace_id, id) DO UPDATE SET code = excluded.code, position = excluded.position, data = excluded.data, revision = excluded.revision, seq = excluded.seq, saved_at = excluded.saved_at, deleted_at = NULL`,
             workspaceId, id, plain(tree.code), position, JSON.stringify(tree), revision, index.revision, Date.parse(savedAt));
-            saveTasks(id, before ? JSON.parse(before.data) as GoalNode : null, tree);
+            const oldTree = before ? JSON.parse(before.data) as GoalNode : null;
+            saveTasks(id, oldTree, tree);
+            saveFiles(id, oldTree, tree);
           } else if (!old || old.deleted) throw new Error(`Goal ${id} is new, but its tasks were not given.`);
           else if (old.position !== position) database.run('UPDATE goals SET position = ?, seq = ? WHERE workspace_id = ? AND id = ?', position, index.revision, workspaceId, id);
         });
@@ -282,6 +301,7 @@ export function createShardTables(database: SqlDatabase): ShardTables {
 
     return {
       goals,
+      files,
       versions: {
         list: goalId => database.all<Omit<GoalVersion, 'savedAt'> & { savedAt: number }>('SELECT id, title, saved_at AS savedAt, tasks FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC', workspaceId, goalId)
           .map(row => ({ ...row, savedAt: time(row.savedAt) })),
@@ -302,5 +322,6 @@ export function createShardTables(database: SqlDatabase): ShardTables {
     removeOldGoals: now => database.transaction('write', () => forget(database.all<{ workspaceId: string; id: string; seq: number }>(`
       SELECT goals.workspace_id AS workspaceId, id, goals.seq FROM goals JOIN shard_workspaces ON shard_workspaces.workspace_id = goals.workspace_id
       WHERE deleted_at <= ? AND status = 'active'`, now - KEPT_DELETED_DAYS * DAY))),
+    withFiles: () => database.all<{ id: string }>("SELECT workspace_id AS id FROM shard_workspaces WHERE status = 'active' AND EXISTS (SELECT 1 FROM files WHERE files.workspace_id = shard_workspaces.workspace_id)").map(row => row.id),
   };
 }

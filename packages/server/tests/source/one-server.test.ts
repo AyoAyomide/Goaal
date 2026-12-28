@@ -18,8 +18,9 @@ import { createWorkspaceRepository } from '../../src/models/workspace-repository
 import { createAppHandler } from '../../src/node/app-server.ts';
 import type { AppHandlerOptions } from '../../src/node/app-server.ts';
 import { createUsers, REQUESTS_A_MINUTE } from '../../src/node/databases.ts';
+import { callAttachmentTool, isAttachmentToolName } from '../../src/tools/attachment-tools.ts';
 import { callGoalTool } from '../../src/tools/goal-tools.ts';
-import { goalTests, identityOf, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
+import { goalTests, identityOf, image, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
 import type { Person, SignInServer } from '../goal-suite.ts';
 
 const pairs = await Promise.all([1, 2].map(() => generateKeyPair('ES256', { extractable: true })));
@@ -55,7 +56,7 @@ async function withoutSignIn(t: TestContext): Promise<Person> {
   t.after(() => repository.close());
   return {
     api: (method, path, body, headers) => request(fetch, url, null, method, path, body, headers),
-    tool: (name, args = {}) => callGoalTool(repository, name, args),
+    tool: (name, args = {}) => (isAttachmentToolName(name) ? callAttachmentTool : callGoalTool)(repository, name, args),
     sql: async text => sqlOn(join(directory, 'goaal.db'), text),
   };
 }
@@ -90,10 +91,25 @@ test('users are rows in a few private files, and odd names stay apart', async t 
   for (const user of users) assert.equal((await server.call(await tokenFor(server, user), 'GET', 'workspace')).body.workspace.tabs[0].tree.title, user);
   const files = await readdir(server.directory);
   assert.deepEqual(files.filter(name => name.endsWith('.db')).sort(), ['control.db', 'shard_0.db', 'shard_1.db']);
-  if (process.platform !== 'win32') for (const name of files) assert.equal((await stat(join(server.directory, name))).mode & 0o777, 0o600, name);
+  if (process.platform !== 'win32') for (const name of files) assert.equal((await stat(join(server.directory, name))).mode & 0o777, name === 'files' ? 0o700 : 0o600, name);
   // Asking without a good token makes nothing.
   await server.call(await tokenFor(server, 'stranger', { key: keys.other }), 'GET', 'workspace');
   assert.equal(sqlOn(join(server.directory, 'control.db'), 'SELECT * FROM users').length, users.length);
+});
+
+test('files are private files, in a folder for each workspace', async t => {
+  const server = await withSignIn(t);
+  const { body: { sha256 } } = await (await signedIn(server)).api('POST', 'attachments', image());
+  const [workspaceId] = await readdir(join(server.directory, 'files'));
+  const path = join(server.directory, 'files', workspaceId!);
+  assert.deepEqual(await readdir(path), [sha256]);
+  if (process.platform !== 'win32') assert.deepEqual(await Promise.all([path, join(path, sha256)].map(async name => (await stat(name)).mode & 0o777)), [0o700, 0o600]);
+});
+
+test('does not start when files have no folder', async t => {
+  const directory = await folder(t);
+  await writeFile(join(directory, 'taken'), '');
+  for (const [files, message] of [['r2', /Cloudflare only/], ['taken', /EEXIST/]] as const) assert.throws(() => createUsers(directory, readSettings({ ...SIGN_IN, GOAAL_FILES: files })), message);
 });
 
 test('many users at once keep their own goals', async t => {

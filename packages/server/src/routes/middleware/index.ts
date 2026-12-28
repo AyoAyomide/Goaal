@@ -26,7 +26,7 @@ const routeMD = {
   taskWorkMD: [readChatsQueryMD],
   taskSendBackMD: [sameOriginMD, requireJsonMD, parseJsonBodyMD(MAX_SMALL_BODY), validateSendBackBodyMD],
   attachmentReadMD: none,
-  attachmentSaveMD: [sameOriginMD, requireBytesMD, readImageMD],
+  attachmentSaveMD: [sameOriginMD, requireBytesMD, readImageMD] as Middleware<GoalEnv>[],
   shareStatusMD: none,
   shareActionMD: [sameOriginMD, requireJsonMD, parseJsonBodyMD(MAX_SHARE_BODY)],
 } satisfies Record<string, Middleware[] | ((maxBytes: number) => Middleware<GoalEnv>[])>;

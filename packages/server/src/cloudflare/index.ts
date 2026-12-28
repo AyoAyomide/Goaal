@@ -3,13 +3,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createApp } from '../app.ts';
 import { readSettings } from '../config.ts';
-import type { SettingName } from '../config.ts';
+import type { SettingName, Settings } from '../config.ts';
 import Echo from '../helpers/@response.ts';
 import { createGateway } from '../models/gateway.ts';
 import { createShard } from '../models/shard.ts';
 import type { Shard, ToolAnswer } from '../models/shard.ts';
 import { createControlTables } from '../models/sqlite/control-tables.ts';
 import type { Access, ControlTables, Identity, Place } from '../models/sqlite/control-tables.ts';
+import type { FileContents } from '../models/workspace-files.ts';
+import { createBucket } from './bucket.ts';
 import { openDatabase } from './database.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -18,8 +20,14 @@ const DAY = 24 * 60 * 60 * 1000;
 export interface WorkerEnv extends Partial<Record<SettingName, string>> {
   CONTROL: DurableObjectNamespace<ControlDatabase>;
   SHARDS: DurableObjectNamespace<ShardDatabase>;
+  FILES?: R2Bucket;
   REQUEST_LIMITER?: RateLimit;
   USER_LIMITER?: RateLimit;
+}
+
+function filesOf({ FILES }: WorkerEnv, { files }: Settings): FileContents {
+  if (files !== 'r2' || !FILES) throw new Error('Set GOAAL_FILES=r2, and add an R2 bucket with the binding FILES.');
+  return createBucket(FILES);
 }
 
 export class ControlDatabase extends DurableObject<WorkerEnv> {
@@ -40,7 +48,8 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
-    this.shard = createShard(openDatabase(ctx.storage), readSettings(env));
+    const settings = readSettings(env);
+    this.shard = createShard(openDatabase(ctx.storage), settings, filesOf(env, settings));
     void ctx.blockConcurrencyWhile(async () => {
       if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now() + DAY);
     });
@@ -54,7 +63,7 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
   override async alarm(): Promise<void> {
     // First, so that a cleaning that fails does not end the daily ones.
     await this.ctx.storage.setAlarm(Date.now() + DAY);
-    this.shard.cleanUp();
+    await this.shard.cleanUp();
   }
 }
 
@@ -66,11 +75,16 @@ export const gatewayOf = (env: WorkerEnv) => createGateway({
 
 const passes = async (limiter: RateLimit | undefined, key: string): Promise<boolean> => !limiter || (await limiter.limit({ key })).success;
 
-const start = (env: WorkerEnv) => createApp(readSettings(env), { users: {
-  answer: gatewayOf(env).answer,
-  mayAsk: ({ provider, subject }) => passes(env.USER_LIMITER, JSON.stringify([provider, subject])),
-  mayTry: request => passes(env.REQUEST_LIMITER, request.headers.get('cf-connecting-ip') ?? 'unknown'),
-} });
+function start(env: WorkerEnv) {
+  const settings = readSettings(env);
+  // Each shard opens the files itself. This says at once when they are not set up.
+  filesOf(env, settings);
+  return createApp(settings, { users: {
+    answer: gatewayOf(env).answer,
+    mayAsk: ({ provider, subject }) => passes(env.USER_LIMITER, JSON.stringify([provider, subject])),
+    mayTry: request => passes(env.REQUEST_LIMITER, request.headers.get('cf-connecting-ip') ?? 'unknown'),
+  } });
+}
 
 // Kept between requests.
 let started: { env: WorkerEnv; app: ReturnType<typeof start> } | undefined;
