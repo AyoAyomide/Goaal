@@ -3,7 +3,6 @@
   "version": "2.0.0",
   "private": true,
   "description": "Goaal is a goal board where you and your AI agents plan, chat and get things done.",
-  "mcpName": "io.github.ayoayomide/goaal",
   "keywords": [
     "goals",
     "tasks",
@@ -50,7 +49,6 @@
     "build:web": "node scripts/build-llms.ts && vite build --config packages/app/vite.config.ts",
     "build:node": "rm -rf build && tsc -p tsconfig.build.json",
     "build:notices": "node scripts/build-notices.ts",
-    "build:npm": "node scripts/build-npm.ts",
     "build:rust": "cargo build --release --locked",
     "record": "node scripts/with-relay.ts node scripts/record/record.ts",
     "measure": "node scripts/record/measure.ts",

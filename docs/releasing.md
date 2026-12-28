@@ -1,11 +1,11 @@
 # Releasing Goaal
 
-One version number is used everywhere: `package.json`, `Cargo.toml` and `server.json`.
+One version number is used everywhere: `package.json` and `Cargo.toml`.
 A version with a dash, such as `2.1.0-beta.1`, is a beta. The installers skip betas unless someone asks for one.
 
 ## Before a release
 
-1. Set the version in the three files, then run `cargo check` and `npm install` so that the lock files follow. The root `package.json` is never published: `npm run build:npm` makes the npm packages.
+1. Set the version in both files, then run `cargo check` and `npm install` so that the lock files follow.
 2. Move the notes in `CHANGELOG.md` from **Unreleased** to the new version.
 3. Run `npm run check`.
 4. Run the **Release** workflow by hand on GitHub. It builds and tests every program, and publishes nothing.
@@ -14,17 +14,9 @@ A version with a dash, such as `2.1.0-beta.1`, is a beta. The installers skip be
 ## Release
 
 1. Push a tag with the same version, such as `v2.1.0`. The workflow builds, tests and publishes the GitHub release.
-2. Publish to npm by hand. Download the `packaged` files of that run, and publish the system packages first:
 
-   ```bash
-   for system in darwin-arm64 darwin-x64 linux-arm64 linux-x64 win32-x64; do
-     npm publish "packages/goaal-cli-$system-2.1.0.tgz" --access public
-   done
-   npm publish packages/goaal-cli-2.1.0.tgz --access public
-   ```
-
-   For a beta, add `--tag beta` to every `npm publish`. Without it, everyone gets the beta.
-3. Publish `server.json` to the MCP registry.
+Goaal is not published on npm any more. The last version there is 1.5.0. Each release needed six packages,
+and npm blocked the name of the Windows one.
 
 ## Go back to an older version
 
