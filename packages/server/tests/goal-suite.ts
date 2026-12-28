@@ -24,8 +24,19 @@ export const SITE = 'https://goaal.app';
 // What the servers with sign-in are started with. Small limits, so the tests can reach them quickly.
 export const SIGN_IN_SETTINGS = {
   GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'goaal-test',
-  GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_SHARDS: '2', GOAAL_MAX_GOALS: '12', GOAAL_MAX_TASKS: '400', GOAAL_MAX_BODY_MB: '3', GOAAL_LOG_REQUESTS: '1',
+  GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_SHARDS: '2', GOAAL_MAX_GOALS: '12', GOAAL_MAX_TASKS: '400', GOAAL_MAX_FILES_MB: '2', GOAAL_MAX_BODY_MB: '3', GOAAL_LOG_REQUESTS: '1',
 };
+
+// The bytes of an image that is not like another.
+export function image(size = 200): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(size);
+  for (let at = 0; at < size; at += 65_536) crypto.getRandomValues(bytes.subarray(at, at + 65_536));
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, ...new TextEncoder().encode('IHDR')]);
+  return bytes;
+}
+const base64 = (bytes: Uint8Array) => btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
+export const imageRecord = (sha256: string, size = 200) => ({ id: 'attachment_1', name: 'a.png', kind: 'image' as const, mime: 'image/png', language: null, encoding: 'base64' as const, sha256, size, createdAt: '2026-01-01T00:00:00.000Z' });
+const store = (person: Person, bytes: Uint8Array) => person.api('POST', 'attachments', bytes);
 
 const goal = (id: string, title = id, children: GoalNode[] = []) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, children } });
 const save = (person: Person, revision: number, workspace: unknown, changes?: unknown) => person.api('PUT', 'workspace', { revision, workspace, changes });
@@ -33,11 +44,13 @@ const read = async (person: Person): Promise<{ revision: number; workspace: Work
 const titles = async (person: Person) => (await read(person)).workspace.tabs.map(tab => tab.tree.title);
 
 export async function request(fetch: (request: Request) => Promise<Response>, url: string, token: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Answer> {
+  const isBytes = body instanceof Uint8Array;
   const response = await fetch(new Request(`${url}/api/${path}`, {
     method,
-    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
-    ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'Content-Type': isBytes ? 'application/octet-stream' : 'application/json' }), ...headers },
+    ...(body === undefined ? {} : { body: isBytes ? body as Uint8Array<ArrayBuffer> : typeof body === 'string' ? body : JSON.stringify(body) }),
   }));
+  if (response.headers.get('content-type')?.startsWith('image/')) return { status: response.status, body: new Uint8Array(await response.arrayBuffer()), headers: response.headers };
   const text = await response.text();
   return { status: response.status, body: text ? JSON.parse(text) : null, headers: response.headers };
 }
@@ -132,6 +145,59 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     assert.deepEqual(answers.map(answer => answer.status).sort(), [200, 409]);
     assert.deepEqual((await read(sam)).workspace.tabs[0]!.tree, preview.tree);
   },
+
+  async 'attaches, reads and removes files with the tools'(newPerson) {
+    const sam = await newPerson();
+    const { tabId } = await sam.tool('create_goal', { title: 'Files' });
+    const { added: { id: targetId } } = await sam.tool('add_task', { title: 'Task' });
+    const [picture, text] = [image(), '\uFEFF# Plan\r\n'];
+    const { attachment } = await sam.tool('add_attachment', { targetId, name: 'a.png', encoding: 'base64', content: base64(picture) });
+    const { attachment: plan } = await sam.tool('add_attachment', { targetId: tabId, name: 'plan.md', content: text });
+    assert.equal((await sam.tool('get_attachment', { targetId, attachmentId: attachment.id })).attachment.content, base64(picture));
+    assert.equal((await sam.tool('get_attachment', { targetId: tabId, attachmentId: plan.id })).attachment.content, text);
+    assert.deepEqual((await sam.tool('list_attachments', { targetId })).attachments.map((file: { name: string }) => file.name), ['a.png']);
+
+    // The goal has only the name of the image, and an export has all of it.
+    const [saved] = (await read(sam)).workspace.tabs[0]!.tree.children![0]!.attachments!;
+    assert.equal(saved!.content, undefined);
+    assert.deepEqual((await sam.api('GET', `attachments/${saved!.sha256}`)).body, picture);
+    const backup = await sam.tool('export_workspace');
+    assert.equal(backup.workspace.tabs[0].tree.children[0].attachments[0].content, base64(picture));
+    await sam.tool('import_workspace', { data: backup });
+    assert.equal((await read(sam)).workspace.tabs[1]!.tree.children![0]!.attachments![0]!.sha256, saved!.sha256);
+
+    await sam.tool('remove_attachment', { targetId, attachmentId: attachment.id });
+    assert.deepEqual((await sam.tool('list_attachments', { targetId })).attachments, []);
+  },
+
+  async 'stores an image for a page, and refuses what is not one'(newPerson) {
+    const sam = await newPerson();
+    const picture = image();
+    const { status, body: { sha256, size } } = await store(sam, picture);
+    assert.deepEqual([status, size], [200, 200]);
+    assert.equal((await store(sam, picture)).body.sha256, sha256);
+    assert.equal((await save(sam, 0, { tabs: [{ id: 'tab_a', tree: { id: 'node_a', title: 'A', attachments: [imageRecord(sha256)] } }] })).status, 200);
+    const answer = await sam.api('GET', `attachments/${sha256}`);
+    assert.deepEqual([answer.status, answer.headers.get('content-type'), answer.body], [200, 'image/png', picture]);
+
+    assert.equal((await store(sam, new TextEncoder().encode('<svg onload="x">'))).status, 400);
+    assert.equal((await store(sam, image(1024 * 1024 + 1))).status, 413);
+    assert.equal((await sam.api('POST', 'attachments', '{}')).status, 415);
+    assert.equal((await sam.api('DELETE', `attachments/${sha256}`)).status, 405);
+    for (const name of ['f'.repeat(64), 'x', '..%2Fgoaal.db']) assert.equal((await sam.api('GET', `attachments/${name}`)).status, 404, name);
+  },
+
+  async 'an earlier version still has the image that was removed'(newPerson) {
+    const sam = await newPerson();
+    const picture = image();
+    const { tabId } = await sam.tool('create_goal', { title: 'Files' });
+    const { attachment } = await sam.tool('add_attachment', { targetId: tabId, name: 'a.png', encoding: 'base64', content: base64(picture) });
+    await sam.tool('remove_attachment', { targetId: tabId, attachmentId: attachment.id });
+    const versions = (await sam.api('GET', `goal-history?goalId=${tabId}`)).body.versions;
+    const { revision } = await read(sam);
+    assert.equal((await sam.api('PUT', 'workspace', { revision, restore: { goalId: tabId, version: versions[0].id } })).status, 200);
+    assert.equal((await sam.tool('get_attachment', { targetId: tabId, attachmentId: attachment.id })).attachment.content, base64(picture));
+  },
 };
 
 export interface TokenOptions { issuer?: string; audience?: string; expires?: number; key?: string }
@@ -171,9 +237,9 @@ export const signInTests: Tests = {
   async 'says what it is without a sign-in, and nothing else'(server) {
     const info = await server.call(null, 'GET', 'info');
     assert.deepEqual([info.status, info.body], [200, { app: 'goaal', apiVersion: 3, signIn: true }]);
-    for (const [method, path] of [['GET', 'workspace'], ['PUT', 'workspace'], ['GET', 'goal-history?goalId=tab_a']] as const) assert.equal((await server.call(null, method, path)).status, 401);
+    for (const [method, path] of [['GET', 'workspace'], ['PUT', 'workspace'], ['GET', 'goal-history?goalId=tab_a'], ['POST', 'attachments'], ['GET', `attachments/${'f'.repeat(64)}`]] as const) assert.equal((await server.call(null, method, path)).status, 401);
     // Only a server without sign-in has these.
-    for (const path of ['shares', 'settings', 'chats?goalId=tab_a', 'attachments', 'events', 'pair', 'workspace/', '../api/workspace/x']) assert.equal((await server.call(null, 'GET', path)).status, 404, path);
+    for (const path of ['shares', 'settings', 'chats?goalId=tab_a', 'attachments/a/b', 'events', 'pair', 'workspace/', '../api/workspace/x']) assert.equal((await server.call(null, 'GET', path)).status, 404, path);
   },
 
   async 'refuses every token that is not a current one from the sign-in service, for this app'(server) {
@@ -255,14 +321,65 @@ export const signInTests: Tests = {
     assert.equal((await read(sam)).revision, 2);
   },
 
-  async 'refuses what needs a chat or a file'(server) {
+  async 'refuses what needs a chat'(server) {
     const sam = await signedIn(server);
     await sam.tool('create_goal', { title: 'One' });
     const { added } = await sam.tool('add_task', { title: 'Task' });
     await assert.rejects(sam.tool('set_task_state', { nodeId: added.id, state: 'open', reason: 'Again' }), /Task chats are not available/);
-    const file = { id: 'attachment_1', name: 'a.md', kind: 'markdown', mime: 'text/markdown', language: 'markdown', encoding: 'utf8', content: 'Hi', size: 2, createdAt: '2026-01-01T00:00:00.000Z' };
-    await assert.rejects(sam.tool('import_workspace', { data: { title: 'With a file', attachments: [file] } }), /Files on tasks/);
-    assert.equal((await sam.tool('list_goals')).goals.length, 1);
+  },
+
+  async 'keeps the files of two workspaces apart, also when they are the same'(server) {
+    const [ann, ben] = [await signedIn(server), await signedIn(server)];
+    const picture = image();
+    const withImage = (sha256: string) => ({ tabs: [{ id: 'tab_a', tree: { id: 'node_a', title: 'A', attachments: [imageRecord(sha256)] } }] });
+    const { body: { sha256 } } = await store(ann, picture);
+    assert.equal((await save(ann, 0, withImage(sha256))).status, 200);
+
+    // Knowing its name is not enough, and does not tell that someone has it.
+    assert.equal((await ben.api('GET', `attachments/${sha256}`)).status, 404);
+    for (const name of [sha256, 'f'.repeat(64)]) {
+      const refused = await save(ben, 0, withImage(name));
+      assert.deepEqual([refused.status, refused.body.error], [422, 'An image in your goals is not stored here. Add it again.']);
+    }
+    assert.equal((await store(ben, picture)).body.sha256, sha256);
+    assert.equal((await save(ben, 0, withImage(sha256))).status, 200);
+    assert.deepEqual((await ben.api('GET', `attachments/${sha256}`)).body, picture);
+
+    // An image that got lost does not stop other changes.
+    await ann.sql("DELETE FROM files WHERE workspace_id = ':workspace'");
+    await ann.tool('rename_goal', { tabId: 'tab_a', title: 'Changed' });
+    assert.equal((await ann.api('GET', `attachments/${sha256}`)).status, 404);
+    assert.equal((await ann.tool('export_workspace')).workspace.tabs[0].tree.attachments[0].sha256, sha256);
+  },
+
+  async 'stops new files at the limit'(server) {
+    const sam = await signedIn(server);
+    const [first, second, third] = [image(900_000), image(900_000), image(900_000)];
+    for (const picture of [first, second]) assert.equal((await store(sam, picture)).status, 200);
+    const refused = await store(sam, third);
+    assert.equal(refused.status, 413);
+    assert.match(refused.body.error, /2 MB of files/);
+    assert.equal((await store(sam, first)).status, 200, 'it is there already');
+    const { tabId } = await sam.tool('create_goal', { title: 'Full' });
+    await assert.rejects(sam.tool('add_attachment', { targetId: tabId, name: 'c.png', encoding: 'base64', content: base64(third) }), /2 MB of files/);
+    await sam.tool('add_attachment', { targetId: tabId, name: 'a.png', encoding: 'base64', content: base64(first) });
+    assert.equal((await store(await signedIn(server), third)).status, 200, 'others have their own limit');
+  },
+
+  async 'knows which tasks show an image, and a deleted goal comes back with its images'(server) {
+    const sam = await signedIn(server);
+    const shown = () => sam.sql("SELECT goal_id, task_id, size FROM attachments WHERE workspace_id = ':workspace' ORDER BY task_id");
+    const { body: { sha256 } } = await store(sam, image());
+    const withImages = (...ids: string[]) => ({ tabs: [goal('b'), goal('a', 'A', ids.map(id => ({ id: `node_${id}`, title: id, attachments: [imageRecord(sha256)] })))] });
+    const { body: { workspace } } = await save(sam, 0, withImages('x', 'y'));
+    const row = (id: string) => ({ goal_id: 'tab_a', task_id: `node_${id}`, size: 200 });
+    assert.deepEqual((await shown()).map(found => ({ ...found })), [row('x'), row('y')]);
+    await sam.tool('delete_node', { nodeId: 'node_x' });
+    assert.deepEqual((await shown()).map(found => ({ ...found })), [row('y')]);
+    await sam.tool('close_goal', { tabId: 'tab_a' });
+    assert.equal((await save(sam, 3, workspace)).status, 200);
+    assert.deepEqual((await shown()).map(found => ({ ...found })), [row('x'), row('y')]);
+    assert.equal((await sam.api('GET', `attachments/${sha256}`)).status, 200);
   },
 
   async 'hides a deleted goal at once, and gives it its history back when it returns'(server) {
@@ -299,6 +416,7 @@ export const signInTests: Tests = {
     const preflight = await server.call(null, 'OPTIONS', 'workspace', undefined, headers);
     assert.equal(preflight.status, 204);
     assert.match(preflight.headers.get('access-control-allow-headers')!, /Authorization/);
+    assert.match(preflight.headers.get('access-control-allow-methods')!, /POST/);
     assert.equal(allowed(await sam.api('GET', 'workspace', undefined, headers)), SITE);
     // A page can also read why it was refused.
     assert.equal(allowed(await server.call(null, 'GET', 'workspace', undefined, headers)), SITE);
@@ -315,7 +433,10 @@ export const signInTests: Tests = {
     const real = kinds.map(kind => console[kind]);
     for (const kind of kinds) console[kind] = (...parts: unknown[]) => { lines.push(parts.map(String).join(' ')); };
     const sam = await signedIn(server);
+    let sha256 = '';
     try {
+      ({ body: { sha256 } } = await store(sam, image()));
+      await sam.api('GET', `attachments/${sha256}`);
       await save(sam, 0, { tabs: [goal('private', 'Very private')] });
       await sam.api('GET', 'goal-history?goalId=tab_private');
       await sam.api('GET', `secret-${sam.user}`);
@@ -327,6 +448,7 @@ export const signInTests: Tests = {
     const all = lines.join('\n');
     assert.ok(all.includes('"route":"/api/workspace"'), all);
     assert.ok(all.includes('GET /api/workspace failed: SyntaxError'), all);
-    for (const secret of [sam.user, sam.token, 'private']) assert.ok(!all.includes(secret), secret);
+    assert.ok(all.includes('"route":"/api/attachments/:sha256"'), all);
+    for (const secret of [sam.user, sam.token, sha256, 'private']) assert.ok(!all.includes(secret), secret);
   },
 };

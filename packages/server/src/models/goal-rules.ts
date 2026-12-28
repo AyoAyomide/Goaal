@@ -13,6 +13,7 @@ import { validReview } from '../shared/task-state.ts';
 import type { GoalNode, GoalVersion, Tab, Workspace } from '../shared/types.ts';
 import { newVersion } from './goal-versions.ts';
 import type { GoalIndex } from './sqlite/goal-tables.ts';
+import type { FileStore } from './stored-images.ts';
 import type { NewVersion } from './sqlite/version-tables.ts';
 
 export const GOAL_FORMAT = 'goaal-goal';
@@ -50,7 +51,7 @@ export interface GoalRepository {
   compareAndSwap(revision: number, workspace: Workspace, changes?: WorkspaceChanges | null): Promise<CompareAndSwapResult>;
   goalHistory(id: string, version?: string): Promise<{ versions: GoalVersion[] } | { version: string; revision: number; tree: GoalNode } | null>;
   restoreGoal(id: string, version: string, revision: number): Promise<SavedWorkspace | null>;
-  attachments: { inlineWorkspace(workspace: Workspace): Promise<Workspace> };
+  attachments: FileStore;
 }
 
 export interface GoalState extends WorkspaceSnapshot {

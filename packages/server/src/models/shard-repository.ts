@@ -1,10 +1,11 @@
 // Reads and saves the goals of one workspace in a shard. It follows the same rules as the goals in
-// goaal.db (goal-rules.ts), with no files.
+// goaal.db (goal-rules.ts).
 import RefusedError from '../errors/refusedError.ts';
 import { acceptSave, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
 import type { Before, GoalRepository, GoalState, SavedWorkspace } from './goal-rules.ts';
 import { KEPT_VERSIONS, openVersion } from './goal-versions.ts';
 import type { WorkspaceTables } from './sqlite/shard-tables.ts';
+import type { WorkspaceFiles } from './workspace-files.ts';
 import type { GoalNode, Workspace } from '../shared/types.ts';
 import type { GoalLimits } from '../config.ts';
 
@@ -12,9 +13,12 @@ import type { GoalLimits } from '../config.ts';
 // its history.
 const MAX_SHARD_GOAL_BYTES = 1.5 * 1024 * 1024;
 
-const hasFiles = (node: GoalNode): boolean => Boolean(node.attachments?.length) || (node.children ?? []).some(hasFiles);
+export interface ShardRepository extends GoalRepository {
+  // Removes the files that nothing used for a day. A file that could not be removed is tried again the next time.
+  removeUnusedFiles(now: number): Promise<void>;
+}
 
-export function createShardRepository({ goals, versions }: WorkspaceTables, limits: GoalLimits): GoalRepository {
+export function createShardRepository({ goals, versions }: Pick<WorkspaceTables, 'goals' | 'versions'>, files: WorkspaceFiles, limits: GoalLimits): ShardRepository {
   function readState(): GoalState {
     const { tabs, ...index } = goals.read();
     if (!index.revision) return { revision: 0, workspace: null, index: null };
@@ -41,12 +45,13 @@ export function createShardRepository({ goals, versions }: WorkspaceTables, limi
     if (goalCount > limits.goals && goalCount > before.order.length) throw new RefusedError(413, `You can have ${limits.goals} goals here. Delete one to add another.`);
     const taskCount = nodeIds(workspace).size - goalCount;
     if (taskCount > limits.tasks && taskCount > before.ids.size - before.order.length) throw new RefusedError(413, `You can have ${limits.tasks} tasks here. Delete some to add more.`);
-    if (workspace.tabs.some(tab => hasFiles(tab.tree))) throw new RefusedError(422, 'Files on tasks are not available in the cloud yet. Remove them first.');
   }
 
   async function write(saved: SavedWorkspace, before: Before): Promise<void> {
     if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, and task trees.');
     checkLimits(saved.workspace, before);
+    await files.externalize(saved.workspace);
+    files.checkNew(saved.workspace, before);
     const plan = planSave(saved.workspace, before, MAX_SHARD_GOAL_BYTES);
     if (plan.sameOrder && !plan.changed.length) {
       saved.revision = before.revision;
@@ -67,8 +72,14 @@ export function createShardRepository({ goals, versions }: WorkspaceTables, limi
   }
 
   return {
-    // Files can't be saved here yet, so there is nothing to put back.
-    attachments: { inlineWorkspace: async workspace => workspace },
+    // In the queue, so that a file is never stored and removed at the same time.
+    attachments: { save: bytes => inOrder(() => files.save(bytes)), read: files.read, inline: files.inline, inlineWorkspace: files.inlineWorkspace },
+    async removeUnusedFiles(now) {
+      let failed: unknown;
+      // Each file is one step in the queue, so that nobody waits long.
+      for (const sha256 of await inOrder(() => files.unused(now))) await inOrder(() => files.remove(sha256, now)).catch(error => { failed ??= error; });
+      if (failed) throw failed;
+    },
     read: () => inOrder(() => {
       const { revision, workspace } = readState();
       return { revision, workspace };

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Attachment, GoalNode, Workspace } from '../shared/types.ts';
-import type { WorkspaceRepository } from '../models/workspace-repository.ts';
+import type { GoalRepository } from '../models/goal-rules.ts';
 import { resolveNodeId } from '../shared/short-ids.ts';
 import { FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
 import { createAttachment, MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from '../shared/attachments.ts';
@@ -43,9 +43,9 @@ function target(workspace: Workspace | null, value: string): GoalNode {
   return node;
 }
 
-export async function callAttachmentTool(repository: WorkspaceRepository, name: 'get_attachment', input: unknown): Promise<{ nodeId: string; attachment: InlineAttachment }>;
-export async function callAttachmentTool(repository: WorkspaceRepository, name: string, input: unknown): Promise<Record<string, unknown>>;
-export async function callAttachmentTool(repository: WorkspaceRepository, name: string, input: unknown): Promise<Record<string, unknown>> {
+export async function callAttachmentTool(repository: GoalRepository, name: 'get_attachment', input: unknown): Promise<{ nodeId: string; attachment: InlineAttachment }>;
+export async function callAttachmentTool(repository: GoalRepository, name: string, input: unknown): Promise<Record<string, unknown>>;
+export async function callAttachmentTool(repository: GoalRepository, name: string, input: unknown): Promise<Record<string, unknown>> {
   if (!isAttachmentToolName(name)) throw new Error(`Unknown attachment tool: ${name}`);
   const tool = ATTACHMENT_TOOLS[name];
   const args: AttachmentArgs = tool.schema.parse(input);

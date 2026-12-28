@@ -6,7 +6,8 @@ import { MAX_WORKSPACE_BYTES } from './shared/attachments.ts';
 export const SETTING_NAMES = [
   'GOAAL_HOST', 'GOAAL_APP_PORT',
   'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS',
-  'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
+  'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
   'GOAAL_HOSTED_URL', 'GOAAL_RELAY_URL', 'GOAAL_BACKGROUND_SYNC',
 ] as const;
 export type SettingName = typeof SETTING_NAMES[number];
@@ -21,7 +22,7 @@ const MAX_SHARDS = 1000;
 // Who signs the sign-in tokens, for which app, and the public keys that prove them (a JWKS): their
 // address, or the keys themselves as JSON.
 export interface SignIn { issuer: string; audience: string; keysUrl?: string; keys?: string }
-export interface GoalLimits { goals: number; tasks: number }
+export interface GoalLimits { goals: number; tasks: number; fileBytes: number }
 
 export interface Settings {
   host: '127.0.0.1' | '0.0.0.0';
@@ -33,6 +34,9 @@ export interface Settings {
   limits: GoalLimits;
   // With sign-in: how many databases the goals are spread over.
   shards: number;
+  // With sign-in: where the contents of files are. A folder on Node.js, and r2 on Cloudflare. Each
+  // checks that it can use it.
+  files?: string;
   // The largest body of a save.
   maxBodyBytes: number;
   logRequests: boolean;
@@ -99,8 +103,9 @@ export function readSettings(values: object): Settings {
     port: parsePort(text('GOAAL_APP_PORT') ?? DEFAULT_APP_PORT),
     ...(auth === 'openid' ? { signIn: signIn() } : {}),
     allowedOrigins,
-    limits: { goals: number('GOAAL_MAX_GOALS', 100), tasks: number('GOAAL_MAX_TASKS', 5000) },
+    limits: { goals: number('GOAAL_MAX_GOALS', 100), tasks: number('GOAAL_MAX_TASKS', 5000), fileBytes: number('GOAAL_MAX_FILES_MB', 100) * MB },
     shards,
+    files: text('GOAAL_FILES'),
     maxBodyBytes: number('GOAAL_MAX_BODY_MB', auth === 'openid' ? 8 : MAX_WORKSPACE_BYTES / MB) * MB,
     logRequests: text('GOAAL_LOG_REQUESTS') === '1',
     backgroundSync: text('GOAAL_BACKGROUND_SYNC') !== '0',
