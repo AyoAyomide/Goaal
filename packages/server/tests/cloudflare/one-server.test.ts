@@ -9,6 +9,7 @@ import type { SignInServer } from '../goal-suite.ts';
 import { moveTests, setUpMove } from '../move-suite.ts';
 import type { MoveServer } from '../move-suite.ts';
 
+const twoShards = env.GOAAL_SHARDS === '2';
 const control = env.CONTROL.get(env.CONTROL.idFromName('control'));
 const stubOf = (shardId: string) => env.SHARDS.get(env.SHARDS.idFromName(shardId));
 async function sql(user: string, text: string) {
@@ -37,10 +38,10 @@ describe('goals and chats', () => { for (const [name, run] of Object.entries({ .
 describe('sign-in', () => { for (const [name, run] of Object.entries(signInTests)) it(name, () => run(server)); });
 
 // Some move a workspace about 50 times.
-describe('moving to another shard', () => { for (const [name, run] of Object.entries(moveTests)) it(name, () => run(moveServer), 60_000); });
+describe.runIf(twoShards)('moving to another shard', () => { for (const [name, run] of Object.entries(moveTests)) it(name, () => run(moveServer), 60_000); });
 
 describe('on Cloudflare', () => {
-  it('finishes a move that stopped, after an hour', async () => {
+  it.runIf(twoShards)('finishes a move that stopped, after an hour', async () => {
     const sam = await (await setUpMove(moveServer)).person();
     const from = await sam.place();
     const to = from === 'shard_0' ? 'shard_1' : 'shard_0';
@@ -68,7 +69,7 @@ describe('on Cloudflare', () => {
     expect(await statusWith({ FILES: undefined })).toBe(503);
   });
 
-  it('spreads new people over the shards', async () => {
+  it.runIf(twoShards)('spreads new people over the shards', async () => {
     const people = await Promise.all(Array.from({ length: 6 }, () => signedIn(server)));
     for (const { api } of people) expect((await api('GET', 'workspace')).status).toBe(200);
     const shards = await Promise.all(people.map(async ({ user }) => { const place = await control.find(identityOf(user)); return place.no === undefined && place.shardId; }));

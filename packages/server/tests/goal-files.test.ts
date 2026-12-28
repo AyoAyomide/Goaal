@@ -196,6 +196,10 @@ for (const name of ['control.db', 'shard_0.db']) test(`a missing or broken ${nam
   assert.match(await readFile(join(directory, name), 'utf8'), /^not a database/);
   // With a good copy in its place, the same server goes on.
   await rm(join(directory, name));
+  // A copy starts as an empty file. That must not become a new database, under the copy that follows.
+  await writeFile(join(directory, name), '');
+  await assert.rejects(call('list_goals'), /Missing database/);
+  assert.equal((await readFile(join(directory, name))).length, 0);
   await writeFile(join(directory, name), saved);
   assert.equal((await one.read()).workspace.tabs.length, 2);
 });

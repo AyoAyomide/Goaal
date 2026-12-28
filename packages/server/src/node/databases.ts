@@ -67,8 +67,9 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
     const path = join(folder, `${name}.db`);
     const identity = identityOf(path);
     const found = opened.get(name) as Open<T> | undefined;
-    if (!identity && (found || isUsed())) throw missingDatabase(path);
     if (identity && found?.identity === identity) return found;
+    // Empty: someone is copying a backup to it right now. SQLite would make a new database of it.
+    if ((!identity || !statSync(path).size) && (found || isUsed())) throw missingDatabase(path);
     if (found) {
       found.database.close();
       opened.delete(name);
