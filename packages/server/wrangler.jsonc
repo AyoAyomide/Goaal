@@ -44,7 +44,8 @@
     "GOAAL_HISTORY_DELAY_MINUTES": "10",
     "GOAAL_MAX_DELETED_GOALS": "100",
     "GOAAL_DELETED_DAYS": "30",
-    "GOAAL_GUEST_DAYS": "7",
+    // Longer than the default of 7, because a guest can't sign in yet to keep the goals.
+    "GOAAL_GUEST_DAYS": "30",
     "GOAAL_GUEST_MAX_GOALS": "20",
     "GOAAL_GUEST_MAX_TASKS": "1000",
     "GOAAL_GUEST_MAX_DATA_MB": "2",

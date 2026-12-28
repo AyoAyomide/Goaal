@@ -505,3 +505,71 @@ test('a workspace can be deleted or moved while its history is being stored', as
   await Promise.all([deleting, storing]);
   assert.deepEqual([...stored.keys()].filter(key => key.startsWith(place.access.workspaceId)), []);
 });
+
+const SIGN_IN = { GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}' };
+
+test('two requests to keep the same empty guest leave a workspace that works', async t => {
+  let release = (): void => {};
+  const firstIsDone = new Promise<void>(done => { release = done; });
+  let asked = 0;
+  const { gateway, save, read } = setUp(t, 1, control => ({
+    // The second request finds the guest before the first is done, and the account after it.
+    find: ((who: Parameters<ControlTables['find']>[0], workspaceId?: string) => {
+      const place = control.find(who, workspaceId);
+      return 'tokenHash' in who && ++asked === 2 ? firstIsDone.then(() => place) : place;
+    }) as unknown as ControlTables['find'],
+  }), SIGN_IN);
+  const { token } = await gateway.addGuest('1.1.1.1');
+  const first = gateway.keepGuest(ann, token);
+  const second = gateway.keepGuest(ann, token);
+  await first;
+  release();
+  await second;
+  assert.equal((await read(ann)).workspace, null);
+  assert.equal((await save(ann, 0, [tab('a')])).status, 200);
+});
+
+test('a guest keeps the limits of a guest while old files are being removed', async t => {
+  const { gateway, tables, shard, open, files } = setUp(t, 1, undefined, { ...SIGN_IN, GOAAL_GUEST_MAX_GOALS: '3' });
+  const { token } = await gateway.addGuest('1.1.1.1');
+  const who = { tokenHash: hashToken(token) };
+  const ask = async (path: string, method: string, body: BodyInit, type: string): Promise<number> =>
+    (await gateway.answer(who, new Request(`http://goaal.test/api/${path}`, { method, body, headers: { 'Content-Type': type } }))).status;
+  assert.equal(await ask('attachments', 'POST', image(), 'application/octet-stream'), 200);
+  open('shard_0').run('UPDATE files SET unused_since = 1');
+  const remove = files.delete;
+  let go = (): void => {};
+  const removing = new Promise<void>(started => {
+    files.delete = async key => { await new Promise<void>(done => { go = done; started(); }); await remove(key); };
+  });
+  const cleaning = shard('shard_0').cleanUp();
+  await removing;
+  const saving = ask('workspace', 'PUT', JSON.stringify({ revision: 0, workspace: { tabs: ['a', 'b', 'c', 'd'].map(id => tab(id)) } }), 'application/json');
+  // Let it get to the workspace while the clean-up has it.
+  await new Promise(done => setImmediate(done));
+  go();
+  await cleaning;
+  assert.equal(await saving, 413);
+  assert.equal(tables.find(who).no, undefined);
+});
+
+for (const [name, values] of [['history', { GOAAL_MAX_HISTORY_MB: '1' }], ['data', { GOAAL_MAX_DATA_MB: '1' }]] as const) {
+  test(`with full ${name}, overwriting a goal from long ago keeps what it was`, async t => {
+    const { gateway, open, save, read } = setUp(t, 1, undefined, { ...SIGN_IN, ...values });
+    // Text that does not get smaller when it is packed.
+    const long = (id: string, title: string) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, notes: Buffer.from(crypto.getRandomValues(new Uint8Array(15_000))).toString('base64').slice(0, 19_000), children: [] } });
+    const old = long('old', 'Important');
+    await save(ann, 0, [old, long('busy', '0')]);
+    open('shard_0').run("UPDATE goals SET saved_at = saved_at - ? WHERE id = 'tab_old'", DAY);
+    const others = (index: number) => ['b1', 'b2', 'b3', 'b4'].map(id => long(id, String(index)));
+    const { revision } = await read(ann);
+    let at = revision;
+    for (let index = 0; index < 20; index++) at = (await save(ann, at, [old, long('busy', String(index)), ...others(index)])).body.revision;
+    const versions = async (id: string): Promise<{ title: string }[]> => (await (await gateway.answer(ann, new Request(`http://goaal.test/api/goal-history?goalId=${id}`))).json() as { versions: { title: string }[] }).versions;
+    const { tabs } = (await read(ann)).workspace;
+    assert.equal((await save(ann, at, [long('old', 'Overwritten'), ...tabs.slice(1)])).status, 200);
+    assert.deepEqual((await versions('tab_old')).map(version => version.title), ['Important']);
+    const kept = (await Promise.all(['busy', 'b1', 'b2', 'b3', 'b4'].map(id => versions(`tab_${id}`)))).flat().length;
+    assert.ok(kept > 0 && kept < 95, `it was full: ${kept} of 95 are left`);
+  });
+}

@@ -127,12 +127,13 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
     // First, so that something that fails does not end the later ones.
     await storage.setAlarm(isDaily ? now + DAY : cleanUpAt);
     let failed: unknown;
-    if (isDaily) await this.shard.cleanUp().then(() => storage.put('cleanUpAt', now + DAY), error => { failed = error; });
     try { if (await this.shard.storeHistory()) await wakeWithin(storage, 1000); }
     catch (error) {
       console.error('Could not move all history to files:', (error as Error).name);
       await wakeWithin(storage, this.historyDelay);
     }
+    // After the history: there may be more images to remove than one run can ask R2 for.
+    if (isDaily) await this.shard.cleanUp().then(() => storage.put('cleanUpAt', now + DAY), error => { failed = error; });
     // Cloudflare then calls this again.
     if (failed) throw failed;
   }

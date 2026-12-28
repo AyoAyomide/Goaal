@@ -8,6 +8,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Start online, without an account.** At [goaal.app](https://goaal.app), choose **Start now**, also on a phone or in Safari. Your goals are on Goaal's server, and the people who run it can read them. They are deleted when nobody uses them for some days; the header shows the date. **Guest > Download a copy** keeps them. Agents and sharing still need Goaal on your computer. Your goals on your computer stay there.
 - **Invite links.** Send a link such as `https://goaal.app/#join=GOAAL-…`. It opens Goaal with the join form filled in. If Goaal is not running yet, the invite waits until it is. Share codes still work.
 - **Members.** **More > Share goal** is now **More > Members**. It has a **People** tab and an **Agents** tab, with the invite link below.
 
@@ -18,6 +19,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - **A goal can be 1.5 MB, without its images.** It was 5 MB. A bigger goal still opens, but it only saves changes that make it smaller.
 - **Goal history keeps the last 20 earlier versions of each goal.** It was 100. `GOAAL_MAX_VERSIONS` changes it. They are now in the `files/` folder, so the database stays small. When your goals move to the new databases, older versions stay only in the backup.
 - A deleted goal is kept for 30 days, with its chats. The `deleted/` folder is gone.
+- [goaal.app](https://goaal.app) looks for Goaal on your computer only after you choose **Use Goaal on this computer**. So your browser doesn't ask about apps on your computer before that. If Goaal opened in this browser before, it still opens by itself.
 - An open page only loads the goals that changed.
 - Each `goaal mcp` now uses about 2 MB, and the program is about 1 MB. The one server that they share uses more memory than before.
 - A small icon in the header shows when Goaal is syncing, or when the connection is broken. It replaces the connection error messages. If Goaal cannot save to your goals file, it still says so in words.

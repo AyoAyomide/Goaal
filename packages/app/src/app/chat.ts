@@ -11,7 +11,7 @@
 //   searchPosts(text).
 import { APP_OFFLINE } from './connection-problem.ts';
 import { reactive, watch } from 'vue';
-import { apiFetch } from '../local-api.ts';
+import { apiFetch, pollEvery } from '../local-api.ts';
 import type { ChatHistory, ChatHistoryThread, ChatOnCall } from '../../../server/src/shared/types.ts';
 import { activeTab } from './store.ts';
 
@@ -82,7 +82,7 @@ async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
       if (!isCurrent()) return;
       chat.error = (error as Error).message;
     }
-    if (asked === query()) await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, POLL_MS); });
+    if (asked === query()) await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, pollEvery(POLL_MS)); });
   }
 }
 

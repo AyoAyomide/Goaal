@@ -17,10 +17,17 @@ const base = process.env.GOAAL_BASE || '/';
 // Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
 // works as a header: see public/_headers.
 // connect-src and img-src allow this computer's goaal app, which the hosted site talks to.
+// GOAAL_CLOUD_URL: a Goaal server where visitors can keep goals without installing anything, such as
+// https://api.example.com. Without it, the site only works with the goaal app on someone's own computer.
+const cloud = process.env.GOAAL_CLOUD_URL?.trim() ? new URL(process.env.GOAAL_CLOUD_URL.trim()).origin : '';
+const cloudAddress = (): Plugin => ({
+  name: 'goaal-cloud',
+  transformIndexHtml: html => html.replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`),
+});
 const LOCAL_APP = 'http://127.0.0.1:* http://localhost:*';
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' blob: data: ${LOCAL_APP}`, "font-src 'self'", `connect-src 'self' ${LOCAL_APP}`,
+  `img-src 'self' blob: data: ${LOCAL_APP}`, "font-src 'self'", `connect-src 'self' ${LOCAL_APP}${cloud && ` ${cloud}`}`,
   "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 const contentSecurityPolicy = (): Plugin => ({
@@ -69,6 +76,7 @@ export default defineConfig({
     vue(),
     goalApi(),
     contentSecurityPolicy(),
+    cloudAddress(),
     VitePWA({
       registerType: 'prompt',
       // A deferred script, so registering the service worker never holds up the first paint.

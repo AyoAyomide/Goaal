@@ -75,17 +75,22 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
 
   // Kept only while someone uses it. These do one change at a time, so everyone who uses a workspace at
   // the same moment must have the same ones.
-  const inUse = new Map<string, { place: ShardPlace; users: number }>();
+  const inUse = new Map<string, { place: ShardPlace; users: number; limits: GoalLimits }>();
 
   function open(workspaceId: string, limits: GoalLimits): ShardPlace {
     const { files, chats, ...goals } = tables.workspace(workspaceId, limits);
-    const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits.fileBytes), { limits, kept }, copies);
+    const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits), { limits, kept }, copies);
     return { repository, chats: createShardChats(repository, chats), changes: () => ({ revision: goals.goals.revision(), chats: chats.changes() }) };
   }
 
-  async function hold<T>(workspaceId: string, action: (place: ShardPlace) => Promise<T>, most = limits): Promise<T> {
-    const entry = inUse.get(workspaceId) ?? { place: open(workspaceId, most), users: 0 };
-    inUse.set(workspaceId, entry);
+  async function hold<T>(workspaceId: string, action: (place: ShardPlace) => Promise<T>, most?: GoalLimits): Promise<T> {
+    let entry = inUse.get(workspaceId);
+    if (!entry) {
+      const own = { ...limits };
+      inUse.set(workspaceId, entry = { place: open(workspaceId, own), users: 0, limits: own });
+    }
+    // Of the last request: the clean-up does not know whose workspace it is, and a guest can sign in.
+    if (most) Object.assign(entry.limits, most);
     entry.users++;
     try { return await action(entry.place); }
     finally { if (!--entry.users) inUse.delete(workspaceId); }

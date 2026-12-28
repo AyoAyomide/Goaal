@@ -25,7 +25,7 @@ export const SITE = 'https://goaal.app';
 export const SIGN_IN_SETTINGS = {
   GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'goaal-test',
   GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_SHARDS: '2', GOAAL_MAX_GOALS: '12', GOAAL_MAX_TASKS: '400', GOAAL_MAX_FILES_MB: '2', GOAAL_MAX_BODY_MB: '3', GOAAL_LOG_REQUESTS: '1',
-  GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUEST_MAX_TASKS: '10', GOAAL_GUEST_MAX_FILES_MB: '1', GOAAL_GUEST_MAX_DATA_MB: '0.5', GOAAL_GUEST_MAX_HISTORY_MB: '1', GOAAL_MAX_WORKSPACES: '3', GOAAL_GUESTS_PER_ADDRESS: '4', GOAAL_ADDRESS_HEADER: 'CF-Connecting-IP',
+  GOAAL_GUEST_DAYS: '7', GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUEST_MAX_TASKS: '10', GOAAL_GUEST_MAX_FILES_MB: '1', GOAAL_GUEST_MAX_DATA_MB: '0.5', GOAAL_GUEST_MAX_HISTORY_MB: '1', GOAAL_MAX_WORKSPACES: '3', GOAAL_GUESTS_PER_ADDRESS: '4', GOAAL_ADDRESS_HEADER: 'CF-Connecting-IP',
 };
 
 // The bytes of an image that is not like another.
@@ -260,7 +260,7 @@ export async function signedIn(server: SignInServer): Promise<Person & { user: s
 export const signInTests: Tests = {
   async 'says what it is without a sign-in, and nothing else'(server) {
     const info = await server.call(null, 'GET', 'info');
-    assert.deepEqual([info.status, info.body], [200, { app: 'goaal', apiVersion: 3, signIn: true, guests: true }]);
+    assert.deepEqual([info.status, info.body], [200, { app: 'goaal', apiVersion: 3, signIn: true, guests: true, guestDays: 7 }]);
     for (const [method, path] of [['GET', 'workspace'], ['PUT', 'workspace'], ['GET', 'goal-history?goalId=tab_a'], ['POST', 'attachments'], ['GET', `attachments/${'f'.repeat(64)}`], ['GET', 'chats?goalId=tab_a'], ['POST', 'chats'], ['GET', 'work?goalId=tab_a'], ['GET', 'account'], ['POST', 'guest/keep']] as const) assert.equal((await server.call(null, method, path)).status, 401);
     // Only a server without sign-in has these.
     for (const path of ['shares', 'settings', 'attachments/a/b', 'events', 'pair', 'workspace/', '../api/workspace/x']) assert.equal((await server.call(null, 'GET', path)).status, 404, path);

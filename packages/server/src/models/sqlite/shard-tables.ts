@@ -191,6 +191,7 @@ export interface ShardTables {
   closeWorkspace(workspaceId: string): void;
   // The goals of one workspace, in the form that the rest of the server knows. They refuse a workspace
   // that this shard does not hold, or that is being moved or deleted. `most`: how much it can store.
+  // `most` can change while this is in use.
   workspace(workspaceId: string, most?: Pick<GoalLimits, 'dataBytes' | 'historyBytes'>): WorkspaceTables;
   history: HistoryTables;
   // Removes the goals that were deleted too long ago.
@@ -233,8 +234,8 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
     }
   }
 
-  function workspace(workspaceId: string, { dataBytes, historyBytes } = { dataBytes: Infinity, historyBytes: Infinity }): WorkspaceTables {
-    const room = createRoom(database, workspaceId, dataBytes, ({ id, seq }) => forget([{ workspaceId, id, seq }]));
+  function workspace(workspaceId: string, limits: Pick<GoalLimits, 'dataBytes' | 'historyBytes'> = { dataBytes: Infinity, historyBytes: Infinity }): WorkspaceTables {
+    const room = createRoom(database, workspaceId, limits, ({ id, seq }) => forget([{ workspaceId, id, seq }]));
 
     function current(): { seq: number; order_seq: number; oldest_seq: number } {
       const [row] = database.all<{ seq: number; order_seq: number; oldest_seq: number }>("SELECT seq, order_seq, oldest_seq FROM shard_workspaces WHERE workspace_id = ? AND status = 'active'", workspaceId);
@@ -341,10 +342,11 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
         add({ goalId, id, title, savedAt, tasks, images, goal }, kept) {
           database.run('INSERT OR IGNORE INTO versions (workspace_id, goal_id, id, title, saved_at, tasks, images, goal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', workspaceId, goalId, id, plain(title), Date.parse(savedAt), tasks, JSON.stringify(images), goal);
           database.run('DELETE FROM versions WHERE number IN (SELECT number FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC LIMIT -1 OFFSET ?)', workspaceId, goalId, kept);
-          // Of all goals together, the oldest ones go first.
+          // Of all goals together, those that were made first go first: never the one of this save.
+          const { historyBytes } = limits;
           if (historyBytes !== Infinity) {
             database.run(`DELETE FROM versions WHERE number IN (SELECT number FROM (
-              SELECT number, sum(coalesce(octet_length(goal), size, 0)) OVER (ORDER BY saved_at DESC, number DESC) AS total
+              SELECT number, sum(coalesce(octet_length(goal), size, 0)) OVER (ORDER BY number DESC) AS total
               FROM versions LEFT JOIN history_files USING (workspace_id, file) WHERE workspace_id = ?) WHERE total > ?)`, workspaceId, historyBytes);
           }
         },

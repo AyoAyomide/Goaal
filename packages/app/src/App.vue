@@ -8,6 +8,7 @@ import GoalMap from './components/map/GoalMap.vue';
 import LocalConnect from './components/shell/LocalConnect.vue';
 import { chat, closeChat } from './app/chat.ts';
 import { connection } from './app/local-connect.ts';
+import { guest } from './app/guest.ts';
 import { pwaBadge } from './app/pwa.ts';
 import { closeAllNodeDetails, redo, state, undo } from './app/store.ts';
 import { openSearch, taskSearch } from './app/task-search.ts';
@@ -22,6 +23,7 @@ const AgentDialog = defineAsyncComponent(() => import('./components/dialogs/Agen
 const ManualDialog = defineAsyncComponent(() => import('./components/dialogs/ManualDialog.vue'));
 const SettingsDialog = defineAsyncComponent(() => import('./components/dialogs/SettingsDialog.vue'));
 const GoalHistoryDialog = defineAsyncComponent(() => import('./components/dialogs/GoalHistoryDialog.vue'));
+const GuestDialog = defineAsyncComponent(() => import('./components/dialogs/GuestDialog.vue'));
 const ShareDialog = defineAsyncComponent(() => import('./components/sharing/ShareDialog.vue'));
 const JoinDialog = defineAsyncComponent(() => import('./components/sharing/JoinDialog.vue'));
 const ChatHistory = defineAsyncComponent(() => import('./components/chat/ChatHistory.vue'));
@@ -91,7 +93,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 
 <template>
   <!-- Behind the connection card the app is out of reach for the keyboard and screen readers. -->
-  <div class="contents" :inert="connection.status !== 'ready'">
+  <div class="contents" :inert="connection.status !== 'ready' || guest.ended">
     <GoalMap />
     <AppHeader />
     <ChatHistory v-if="opened.idle || opened.chat" />
@@ -103,6 +105,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     <ManualDialog v-if="shown('manual')" />
     <SettingsDialog v-if="shown('settings')" />
     <GoalHistoryDialog v-if="state.ui.dialog === 'history'" />
+    <GuestDialog v-if="state.ui.dialog === 'guest' || opened.dialogs.has('guest')" />
     <ShareDialog v-if="shown('share')" />
     <JoinDialog v-if="shown('join')" />
     <SearchDialog v-if="opened.idle || opened.search" />

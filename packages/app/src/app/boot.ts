@@ -4,6 +4,7 @@ import { ensureViewInitialized, initTheme, startSync } from './store.ts';
 import { installAgentStub, preloadAgentApi } from './agent-api.ts';
 import { removeDevelopmentWorkers, setupPWA } from './pwa.ts';
 import { holdInvite } from './invite.ts';
+import { followGuest } from './guest.ts';
 import { startSharing } from './sharing.ts';
 import { startTaskWork } from './task-work.ts';
 import { connectLocal } from './local-connect.ts';
@@ -25,6 +26,7 @@ export async function startApp(): Promise<void> {
     await connectLocal();
     removeEventListener('hashchange', holdInvite);
     await startSync();
+    followGuest();
     startSharing();
     startTaskWork();
     ensureViewInitialized();

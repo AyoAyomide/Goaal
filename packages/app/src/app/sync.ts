@@ -5,6 +5,7 @@
 // legacy src/main.ts. The store (store.ts) owns the state; this module has no state of its own
 // beyond the view state read once at start-up.
 import { createWorkspaceSync, readSyncCache, sharedWorkspace, SYNC_KEY } from '../workspace-sync.ts';
+import { inCloud, storageKey } from '../local-api.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
 import { assignShortIds } from '../../../server/src/shared/short-ids.ts';
 import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../../../server/src/shared/templates.ts';
@@ -15,7 +16,7 @@ import type { Workspace } from '../../../server/src/shared/types.ts';
 // Older builds cached the whole workspace here; it is read once, then removed.
 export const WORKSPACE_STORAGE_KEY = 'goal_organogram_workspace_v2';
 // Per-device camera positions and selected goal. Goals themselves live in the sync cache.
-export const VIEW_STORAGE_KEY = 'goal_organogram_view_v1';
+export const VIEW_STORAGE_KEY = storageKey('goal_organogram_view_v1');
 export const LEGACY_STORAGE_KEY = 'goal_organogram_data_v1';
 
 // The old full-workspace cache, read once on start-up.
@@ -37,7 +38,8 @@ export interface StoredView {
 // The workspace to start with: the old full cache, the even older single-tree cache, or the
 // "webapp" template. (The sync cache, if any, is applied on top by the store.)
 export function loadInitialWorkspace(): AppWorkspace {
-    try {
+    // What an older build left here belongs to this computer.
+    if (!inCloud) try {
         const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
         if (raw) {
             const parsed: LegacyWorkspace | null = JSON.parse(raw);
@@ -85,7 +87,7 @@ export function loadInitialWorkspace(): AppWorkspace {
 }
 
 // Whether this browser held goals from an older build (they migrate into the file once).
-export const hasLocalWorkspace = Boolean(localStorage.getItem(WORKSPACE_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY));
+export const hasLocalWorkspace = !inCloud && Boolean(localStorage.getItem(WORKSPACE_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY));
 
 // The view state saved on this device, read once at start-up.
 export const storedView: StoredView = (() => {
@@ -143,6 +145,6 @@ export async function startWorkspaceSync({ getWorkspace, applyWorkspace, isEditi
     });
     await workspaceSync.start();
     // The sync cache now holds the goals, so the old full copy only wastes quota.
-    if (localStorage.getItem(SYNC_KEY) !== null) localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    if (!inCloud && localStorage.getItem(SYNC_KEY) !== null) localStorage.removeItem(WORKSPACE_STORAGE_KEY);
     return workspaceSync;
 }

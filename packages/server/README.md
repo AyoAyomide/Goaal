@@ -175,7 +175,7 @@ another.
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/info` | `{ app, apiVersion, signIn: true, guests }`. `guests`: whether people can start without a sign-in |
+| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses |
 | `POST /api/guest` | A new guest: `{ token, expiresAt }`. 429: too many from this address today |
 | `POST /api/guest/keep` | `{ token }`, the one of the guest, sent with a sign-in -> `{ kept: true }` |
 | `GET /api/account` | `{ guest, expiresAt, workspaces: [{ id, name, role }] }`. `expiresAt`: when a guest's goals are deleted. The first workspace is the one that is used without the header |
@@ -218,6 +218,28 @@ npm run --silent cloudflare -w @goaal/server -- --token sam   # a sign-in for th
 - Back up `control.db`, every `shard_*.db` and the folder with files (`files` in the data folder), together. Use
   SQLite's own backup, or stop the server first. Copy the files last. With sign-in, the server makes no copies itself.
 - Run one server for each data folder.
+
+## Host it on Cloudflare
+
+Sign in with `npx wrangler login`. Then, in `packages/server`:
+
+```bash
+npx wrangler r2 bucket create goaal-files
+```
+
+```bash
+npx wrangler deploy --domain api.example.com \
+  --var GOAAL_AUTH_ISSUER:https://example.com --var GOAAL_AUTH_AUDIENCE:goaal --var 'GOAAL_AUTH_KEYS:{"keys":[]}' \
+  --var GOAAL_ALLOWED_ORIGINS:https://example.com
+```
+
+With this empty list of keys only guests can use the server, and nobody can sign in. With a sign-in service, set
+`GOAAL_AUTH_ISSUER`, `GOAAL_AUTH_AUDIENCE` and `GOAAL_AUTH_KEYS_URL` instead.
+
+Give all of these settings with every deploy: one without them makes the server refuse everyone. The goals stay.
+
+`npx wrangler tail goaal-server` shows requests while they happen. Goals and tokens are not in it, but the addresses of
+people are. Cloudflare keeps only the server's own lines: route, status and time.
 
 ## Tests
 

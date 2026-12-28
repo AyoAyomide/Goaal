@@ -6,15 +6,21 @@
 // #pair=<code>&port=<port>. The fragment never reaches the web server; the code is traded
 // with the local app for a token kept in this browser, then removed from the address bar.
 import { reactive } from 'vue';
-import { apiFetch, forgetPairing, hosted, localOrigin, MIN_API_VERSION, pairingToken, savePairing, savePort, whenUnpaired } from '../local-api.ts';
+import { askCloud, guest } from './guest.ts';
+import { waitingInvite } from './invite.ts';
+import { apiFetch, forgetPairing, hosted, inCloud, localOrigin, setHome, MIN_API_VERSION, pairingToken, savePairing, savePort, takeComputerChoice, whenUnpaired } from '../local-api.ts';
 
-export type ConnectionStatus = 'checking' | 'not-running' | 'update-needed' | 'not-paired' | 'ready';
+// opening: before the first card. welcome: the choice between online and this computer. ask: only this computer.
+// checking: looking for Goaal on this computer, which can make the browser ask the person.
+export type ConnectionStatus = 'opening' | 'welcome' | 'ask' | 'checking' | 'not-running' | 'update-needed' | 'not-paired' | 'ready';
 export type Platform = 'mac' | 'windows' | 'linux' | 'mobile';
 
 interface LocalInfo { app: string; version: string; apiVersion: number; paired: boolean }
 
 export const connection = reactive({
-  status: (hosted ? 'checking' : 'ready') as ConnectionStatus,
+  status: (hosted && !inCloud ? 'opening' : 'ready') as ConnectionStatus,
+  // The person wants to see how to use Goaal online, instead of on this computer.
+  online: false,
   version: '',
   pairError: '',
   pairing: false,
@@ -125,21 +131,59 @@ const pause = (ms: number): Promise<void> => new Promise(resolve => {
   wake = () => { clearTimeout(timer); resolve(); };
 });
 
+let choose: (() => void) | null = null;
+// The person wants Goaal on this computer.
+export function chooseComputer(): void {
+  connection.online = false;
+  choose?.();
+  choose = null;
+}
+
+// Looking for Goaal on this computer makes the browser ask if this site may use apps there. So the page waits until
+// the person chooses it, unless Goaal has opened in this browser before. Safari never asks: it always refuses.
+async function welcome(): Promise<void> {
+  const asked = askCloud();
+  const chosen = takeComputerChoice();
+  if (connectedBefore() || chosen) return;
+  await asked;
+  const online = guest.allowed && !waitingInvite.value;
+  if (!online && blocksLocalApps()) return;
+  // A pairing in another tab, while this one waited for the answer.
+  if (connectedBefore()) return;
+  connection.status = online ? 'welcome' : 'ask';
+  await new Promise<void>(resolve => { choose = resolve; });
+}
+
 // Resolves once the local app is running, new enough, and paired.
 export async function connectLocal(): Promise<void> {
   if (!hosted) return;
+  if (inCloud) {
+    // `goaal start --hosted` opened its link in this tab.
+    addEventListener('hashchange', () => { if (location.hash.startsWith('#pair=')) location.reload(); });
+    return;
+  }
   const fragment = takePairingFragment();
-  if (fragment) await pairWithCode(fragment.code, fragment.port);
-  // Another tab may pair; check again when it saves the token.
   if (!listening) {
-    addEventListener('storage', event => { if (event.key?.startsWith('goaal.pairing')) retryNow(); });
+    // Another tab may pair; check again when it saves the token.
+    addEventListener('storage', event => {
+      if (!event.key?.startsWith('goaal.pairing')) return;
+      if (event.newValue) chooseComputer();
+      retryNow();
+    });
     // A pairing link opened in a tab that already shows this page only changes the fragment.
     addEventListener('hashchange', () => {
       const link = takePairingFragment();
-      if (link) void pairWithCode(link.code, link.port);
+      if (link) void pairWithCode(link.code, link.port).then(chooseComputer);
     });
   }
   listening = true;
+  if (fragment) {
+    // Next time too, for someone who also has goals online.
+    try { setHome('computer'); } catch { /* storage unavailable */ }
+    void askCloud();
+  } else await welcome();
+  connection.status = 'checking';
+  if (fragment) await pairWithCode(fragment.code, fragment.port);
   for (;;) {
     const local = await info();
     if (!local) connection.status = 'not-running';
@@ -152,7 +196,7 @@ export async function connectLocal(): Promise<void> {
 
 // Called when the local app rejects this browser's token (for example after goaal unpair).
 function lostPairing(): void {
-  if (!hosted || connection.status !== 'ready') return;
+  if (!hosted || inCloud || connection.status !== 'ready') return;
   forgetPairing();
   connection.status = 'not-paired';
   void connectLocal();

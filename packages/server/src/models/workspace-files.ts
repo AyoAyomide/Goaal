@@ -2,6 +2,7 @@
 // folder or a bucket holds their contents. Two workspaces never share contents, also when they are the
 // same: so nobody can find out what others have, and moving a workspace to another shard moves no files.
 import { createHash } from 'node:crypto';
+import type { GoalLimits } from '../config.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { imageMime, isStoredImage, MAX_IMAGE_BYTES, SHA256_PATTERN } from '../shared/attachments.ts';
 import type { Workspace } from '../shared/types.ts';
@@ -31,15 +32,15 @@ export const historyKey = (workspaceId: string, file: string): string => `${work
 export type WorkspaceFiles = ReturnType<typeof createWorkspaceFiles>;
 
 // Two changes must not run at once: shard-repository.ts puts them in the workspace's queue.
-export function createWorkspaceFiles(workspaceId: string, table: Omit<FileTables, 'saveGoal'>, contents: FileContents, maxBytes: number) {
+export function createWorkspaceFiles(workspaceId: string, table: Omit<FileTables, 'saveGoal'>, contents: FileContents, limits: Pick<GoalLimits, 'fileBytes'>) {
   const key = (sha256: string): string => `${workspaceId}/${sha256}`;
 
   async function save(bytes: Uint8Array): Promise<string> {
     if (bytes.length > MAX_IMAGE_BYTES) throw new RefusedError(413, 'Image is too large (1 MB maximum).');
     if (!imageMime(bytes)) throw new RefusedError(400, 'Unsupported image. Use PNG, JPEG, GIF, or WebP.');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    const isStored = table.begin(sha256, bytes.length, maxBytes, Date.now());
-    if (isStored === null) throw new RefusedError(413, `You can store ${maxBytes / MB} MB of files here, and this one does not fit. Files you delete make room later, once no earlier version of a goal uses them.`);
+    const isStored = table.begin(sha256, bytes.length, limits.fileBytes, Date.now());
+    if (isStored === null) throw new RefusedError(413, `You can store ${limits.fileBytes / MB} MB of files here, and this one does not fit. Files you delete make room later, once no earlier version of a goal uses them.`);
     if (!isStored) {
       await contents.put(key(sha256), bytes);
       table.setReady(sha256);

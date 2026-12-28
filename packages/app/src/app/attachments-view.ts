@@ -2,7 +2,7 @@
 // reading picked files into attachments (uploading images to /api/attachments), inlining
 // image bytes for backups, downloads, size labels, and SAFE HTML for previews:
 // Safe preview HTML comes from rich-text.ts, which loads only when a preview opens.
-import { apiFetch, apiUrl } from '../local-api.ts';
+import { apiFetch, apiUrl, inCloud } from '../local-api.ts';
 import { attachmentFormat, attachmentBytes, createAttachment, imagePath, inlineImage, isStoredImage, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, storedImage, validAttachments, attachmentLoaded, ATTACHMENT_ACCEPT } from '../../../server/src/shared/attachments.ts';
 import type { Attachment, GoalNode, Workspace } from '../../../server/src/shared/types.ts';
 
@@ -13,20 +13,29 @@ export const escapeHtml = (text: unknown): string => String(text).replace(/[&<>"
 // "script-language · 1.2 KB", "image · 300 B", "markdown · 4.0 KB"
 export const attachmentLabel = (file: Attachment): string => `${file.kind === 'script' ? file.language : file.kind} · ${file.size < 1024 ? `${file.size} B` : `${(file.size / 1024).toFixed(1)} KB`}`;
 
-export function downloadAttachment(file: Attachment): void {
-  const url = isStoredImage(file) ? apiUrl(imagePath(file.sha256)) : URL.createObjectURL(new Blob([attachmentBytes(file)], { type: 'application/octet-stream' }));
+// Online, an image needs the guest's token, which <img> and links can't send.
+async function cloudImage(sha256: string, mime: string): Promise<Blob> {
+  const response = await apiFetch(imagePath(sha256), { signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error(`Image request failed (${response.status}).`);
+  return new Blob([await response.arrayBuffer()], { type: mime });
+}
+
+export async function downloadAttachment(file: Attachment): Promise<void> {
+  const isLink = isStoredImage(file) && !inCloud;
+  const url = isLink ? apiUrl(imagePath(file.sha256!)) : URL.createObjectURL(isStoredImage(file)
+    ? await cloudImage(file.sha256, 'application/octet-stream') : new Blob([attachmentBytes(file)], { type: 'application/octet-stream' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = file.name;
   link.click();
-  if (!isStoredImage(file)) setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (!isLink) setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // An object URL for showing an image attachment, and how to release it. Stored images use
-// their /api/attachments/<sha256> path (nothing to release).
-export function attachmentImageUrl(file: Attachment): { url: string; revoke: () => void } {
-  if (isStoredImage(file)) return { url: apiUrl(imagePath(file.sha256)), revoke: () => {} };
-  const url = URL.createObjectURL(new Blob([attachmentBytes(file)], { type: file.mime }));
+// their /api/attachments/<sha256> path (nothing to release), except online.
+export async function attachmentImageUrl(file: Attachment): Promise<{ url: string; revoke: () => void }> {
+  if (isStoredImage(file) && !inCloud) return { url: apiUrl(imagePath(file.sha256)), revoke: () => {} };
+  const url = URL.createObjectURL(isStoredImage(file) ? await cloudImage(file.sha256, file.mime) : new Blob([attachmentBytes(file)], { type: file.mime }));
   return { url, revoke: () => URL.revokeObjectURL(url) };
 }
 
@@ -93,7 +102,8 @@ export async function inlineImages(workspace: Workspace): Promise<Workspace> {
     node.attachments = await Promise.all(node.attachments!.map(async attachment => {
       if (!isStoredImage(attachment)) return attachment;
       const response = await apiFetch(imagePath(attachment.sha256));
-      if (response.status === 404) return attachment;
+      // 401: the goals of a guest were deleted, and this is the copy in the browser.
+      if (response.status === 404 || (inCloud && response.status === 401)) return attachment;
       if (!response.ok) throw new Error(`Could not read ${attachment.name} for the backup.`);
       return inlineImage(attachment, toBase64(new Uint8Array(await response.arrayBuffer())));
     }));
