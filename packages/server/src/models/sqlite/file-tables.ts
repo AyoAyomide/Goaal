@@ -30,8 +30,9 @@ function rowsOf(tree: GoalNode | null): Map<string, Row> {
     [`${node.id}/${details.id}`, { task_id: node.id, id: details.id, sha256, size: details.size, details: JSON.stringify(details) }] as const)));
 }
 
-const IS_USED = `(sha256 IN (SELECT sha256 FROM attachments WHERE workspace_id = files.workspace_id)
-  OR sha256 IN (SELECT value FROM versions, json_each(versions.images) WHERE workspace_id = files.workspace_id))`;
+// Takes the workspace twice. Not `files.workspace_id`: SQLite would then read every version again for each file.
+const IS_USED = `(sha256 IN (SELECT sha256 FROM attachments WHERE workspace_id = ?)
+  OR sha256 IN (SELECT value FROM versions, json_each(versions.images) WHERE workspace_id = ?))`;
 
 // `check` refuses a workspace that is being moved or deleted.
 export function createFileTables(database: SqlDatabase, workspaceId: string, check: () => void): FileTables {
@@ -52,12 +53,12 @@ export function createFileTables(database: SqlDatabase, workspaceId: string, che
       return database.all('SELECT 1 FROM files WHERE workspace_id = ? AND sha256 = ? AND ready = 1', workspaceId, sha256).length > 0;
     },
     unused: (now, before) => change(() => {
-      database.run(`UPDATE files SET unused_since = NULL WHERE workspace_id = ? AND unused_since IS NOT NULL AND ${IS_USED}`, workspaceId);
-      database.run(`UPDATE files SET unused_since = ? WHERE workspace_id = ? AND unused_since IS NULL AND NOT ${IS_USED}`, now, workspaceId);
+      database.run(`UPDATE files SET unused_since = NULL WHERE workspace_id = ? AND unused_since IS NOT NULL AND ${IS_USED}`, workspaceId, workspaceId, workspaceId);
+      database.run(`UPDATE files SET unused_since = ? WHERE workspace_id = ? AND unused_since IS NULL AND NOT ${IS_USED}`, now, workspaceId, workspaceId, workspaceId);
       return database.all<{ sha256: string }>('SELECT sha256 FROM files WHERE workspace_id = ? AND unused_since <= ?', workspaceId, before).map(row => row.sha256);
     }),
     beginRemoval: (sha256, before) => change(() => {
-      const [file] = database.all(`SELECT 1 FROM files WHERE workspace_id = ? AND sha256 = ? AND unused_since <= ? AND NOT ${IS_USED}`, workspaceId, sha256, before);
+      const [file] = database.all(`SELECT 1 FROM files WHERE workspace_id = ? AND sha256 = ? AND unused_since <= ? AND NOT ${IS_USED}`, workspaceId, sha256, before, workspaceId, workspaceId);
       if (file) database.run('UPDATE files SET ready = 0 WHERE workspace_id = ? AND sha256 = ?', workspaceId, sha256);
       return Boolean(file);
     }),

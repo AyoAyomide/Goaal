@@ -12,7 +12,7 @@ import type { FileContents } from '../../src/models/workspace-files.ts';
 import { createControlTables } from '../../src/models/sqlite/control-tables.ts';
 import type { ControlTables } from '../../src/models/sqlite/control-tables.ts';
 import { openDatabase } from '../../src/models/sqlite/database.ts';
-import type { SqlDatabase } from '../../src/models/sqlite/database.ts';
+import type { SqlDatabase, SqlInput } from '../../src/models/sqlite/database.ts';
 import { KEPT_DELETED_GOALS } from '../../src/models/sqlite/shard-tables.ts';
 import { image, imageRecord } from '../goal-suite.ts';
 
@@ -261,6 +261,25 @@ test('a file is removed a day after its last use, and not while anything can bri
   await clean(now + 32 * DAY);
   assert.deepEqual([...stored.keys()], [`${workspaceOf(ben)}/${kept.sha256}`]);
   assert.equal(open('shard_0').all('SELECT * FROM files').length, 1);
+});
+
+// With many versions and files, reading all versions again for each file took more than 20 seconds.
+test('looking for files that nothing uses reads the versions once, and not again for each file', async t => {
+  const { open, shard, upload } = setUp(t);
+  await upload(ann, image());
+  const database = open('shard_0');
+  const asked = new Set<string>();
+  for (const name of ['run', 'all'] as const) {
+    const original = database[name] as (sql: string, ...values: SqlInput[]) => unknown;
+    t.mock.method(database, name, (sql: string, ...values: SqlInput[]) => { asked.add(sql); return original(sql, ...values); });
+  }
+  await shard('shard_0').cleanUp(Date.now() + 2 * DAY);
+  const queries = [...asked].filter(sql => sql.includes('versions.images'));
+  assert.equal(queries.length, 3);
+  for (const sql of queries) {
+    const plan = database.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...Array(sql.split('?').length - 1).fill(null)).map(row => row.detail).join('\n');
+    assert.doesNotMatch(plan, /CORRELATED/, sql);
+  }
 });
 
 test('a removal that fails is tried again, and never takes a file that is stored again', async t => {
