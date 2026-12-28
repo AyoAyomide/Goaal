@@ -191,8 +191,10 @@ export interface WorkspaceTables {
 
 export interface ShardTables {
   addWorkspace(workspaceId: string): void;
-  // Removes a workspace that nothing was ever saved in.
-  dropUnused(workspaceId: string): void;
+  // Removes a workspace that nothing was ever saved in. False: there is something in it.
+  dropUnused(workspaceId: string): boolean;
+  // Nobody can use it from now on.
+  closeWorkspace(workspaceId: string): void;
   // The goals of one workspace, in the form that the rest of the server knows. They refuse a workspace
   // that this shard does not hold, or that is being moved or deleted.
   workspace(workspaceId: string): WorkspaceTables;
@@ -340,7 +342,11 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
 
   return {
     addWorkspace: workspaceId => database.run('INSERT INTO shard_workspaces (workspace_id) VALUES (?)', workspaceId),
-    dropUnused: workspaceId => database.run('DELETE FROM shard_workspaces WHERE workspace_id = ? AND seq = 0', workspaceId),
+    dropUnused: workspaceId => database.transaction('write', () => {
+      database.run('DELETE FROM shard_workspaces WHERE workspace_id = ? AND seq = 0 AND NOT EXISTS (SELECT 1 FROM files WHERE files.workspace_id = shard_workspaces.workspace_id)', workspaceId);
+      return !database.all('SELECT 1 FROM shard_workspaces WHERE workspace_id = ?', workspaceId).length;
+    }),
+    closeWorkspace: workspaceId => database.run("UPDATE shard_workspaces SET status = 'deleting' WHERE workspace_id = ?", workspaceId),
     workspace,
     // A workspace that is being moved is left alone, so that the copy stays the same.
     removeOldGoals: now => database.transaction('write', () => forget(database.all<{ workspaceId: string; id: string; seq: number }>(`

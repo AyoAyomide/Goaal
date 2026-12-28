@@ -1,6 +1,6 @@
 // One shard, as the gateway uses it. The same on Node.js (node/databases.ts) and on Cloudflare
 // (cloudflare/index.ts). Everything asked of it names a workspace and a role that the gateway has checked.
-import type { Settings } from '../config.ts';
+import type { GoalLimits, Settings } from '../config.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { privateLogger } from '../helpers/@logger.ts';
 import { addChatRoutes } from '../routes/chatRoutes.ts';
@@ -29,7 +29,9 @@ export type ToolAnswer = { result: string; error?: undefined } | { result?: unde
 
 export interface Shard extends MoveTables {
   addWorkspace(workspaceId: string): void;
-  dropUnused(workspaceId: string): void;
+  dropUnused(workspaceId: string): boolean;
+  // Removes everything of a workspace, files too. It can stop anywhere, and be run again.
+  deleteWorkspace(workspaceId: string): Promise<void>;
   // Answers a goal, file or chat route.
   answer(access: Access, request: Request): Promise<Response>;
   // The tools that agents use. An error is an answer too: Cloudflare logs one that
@@ -59,7 +61,7 @@ function readOnly({ repository, chats, changes }: Place): Place {
   return { repository: workspace, chats: { ...chats, workspace, change: refuse }, changes };
 }
 
-export function createShard(database: SqlDatabase, { limits, kept, maxBodyBytes }: Settings, contents: FileContents, copies: Copies = {}): LocalShard {
+export function createShard(database: SqlDatabase, { limits, guests, kept, maxBodyBytes }: Settings, contents: FileContents, copies: Copies = {}): LocalShard {
   const tables = createShardTables(database, kept);
   const routes = createRouter<ChatEnv>();
   addGoalRoutes(routes as unknown as Routes<GoalEnv>, { maxBodyBytes, logger: privateLogger });
@@ -70,27 +72,34 @@ export function createShard(database: SqlDatabase, { limits, kept, maxBodyBytes 
   // the same moment must have the same ones.
   const inUse = new Map<string, { place: ShardPlace; users: number }>();
 
-  function open(workspaceId: string): ShardPlace {
+  function open(workspaceId: string, limits: GoalLimits): ShardPlace {
     const { files, chats, ...goals } = tables.workspace(workspaceId);
     const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits.fileBytes), { limits, kept }, copies);
     return { repository, chats: createShardChats(repository, chats), changes: () => ({ revision: goals.goals.revision(), chats: chats.changes() }) };
   }
 
-  async function hold<T>(workspaceId: string, action: (place: ShardPlace) => Promise<T>): Promise<T> {
-    const entry = inUse.get(workspaceId) ?? { place: open(workspaceId), users: 0 };
+  async function hold<T>(workspaceId: string, action: (place: ShardPlace) => Promise<T>, most = limits): Promise<T> {
+    const entry = inUse.get(workspaceId) ?? { place: open(workspaceId, most), users: 0 };
     inUse.set(workspaceId, entry);
     entry.users++;
     try { return await action(entry.place); }
     finally { if (!--entry.users) inUse.delete(workspaceId); }
   }
-  const use = <T>({ workspaceId, role }: Access, action: (place: Place) => Promise<T>): Promise<T> =>
-    hold(workspaceId, place => action(role === 'viewer' ? readOnly(place) : place));
+  const use = <T>({ workspaceId, role, guest }: Access, action: (place: Place) => Promise<T>): Promise<T> =>
+    hold(workspaceId, place => action(role === 'viewer' ? readOnly(place) : place), guest ? guests.limits : limits);
+  const moves = createMoveTables(database);
 
   return {
-    ...createMoveTables(database),
+    ...moves,
     use,
     addWorkspace: tables.addWorkspace,
     dropUnused: tables.dropUnused,
+    async deleteWorkspace(workspaceId) {
+      // After what is being saved now, so that no file is stored behind it.
+      await hold(workspaceId, ({ repository }) => repository.inOrder(() => tables.closeWorkspace(workspaceId)));
+      await contents.deleteAll(workspaceId);
+      moves.dropWorkspace(workspaceId, Number.MAX_SAFE_INTEGER);
+    },
     answer: (access, request) => use(access, async ({ repository, chats }) =>
       routes.fetch(request, bindings<ChatEnv>({ repository, chats, inOrder: action => action() }, { paired: true, trusted: true }))),
     callTool: (access, name, args = {}) => use(access, async place => {

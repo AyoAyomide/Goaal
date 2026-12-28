@@ -2,9 +2,10 @@
 // this is, which workspace they may use and in which role, and where that workspace is. Only then does it
 // ask that shard. Nothing else may use a shard.
 import RefusedError from '../errors/refusedError.ts';
+import { hashToken, newAccessToken } from '../helpers/@accessToken.ts';
 import { createMover } from './move.ts';
 import { newId } from './sqlite/control-tables.ts';
-import type { Access, ControlTables, Identity, Place } from './sqlite/control-tables.ts';
+import type { Access, Account, ControlTables, Identity, Place, Who } from './sqlite/control-tables.ts';
 import type { Shard, ToolAnswer } from './shard.ts';
 
 // On Cloudflare each database is somewhere else, so every answer may take a moment.
@@ -17,11 +18,19 @@ export interface Databases {
 }
 
 export interface Gateway {
-  // Where someone's goals are. Someone new gets a workspace.
-  find(identity: Identity, workspaceId?: string): Promise<{ access: Access; shardId: string }>;
-  // Without a workspace ID: the person's own workspace. The identity must come from access/token.ts.
-  answer(identity: Identity, request: Request, workspaceId?: string): Promise<Response>;
-  callTool(identity: Identity, name: string, args?: Record<string, unknown>, workspaceId?: string): Promise<ToolAnswer>;
+  // Where someone's goals are. Someone new who signed in gets a workspace.
+  find(who: Who, workspaceId?: string): Promise<{ access: Access; shardId: string }>;
+  // Without a workspace ID: the person's own workspace. `who` must come from access/token.ts.
+  answer(who: Who, request: Request, workspaceId?: string): Promise<Response>;
+  callTool(who: Who, name: string, args?: Record<string, unknown>, workspaceId?: string): Promise<ToolAnswer>;
+
+  account(who: Who): Promise<Account>;
+  // A guest: someone with goals and a token, but no sign-in. `address`: see access/address.ts.
+  addGuest(address: string): Promise<{ token: string; expiresAt: number }>;
+  // Someone who was a guest signed in. The goals become theirs, and the guest's token ends.
+  keepGuest(identity: Identity, token: string): Promise<void>;
+  // Deletes guests whose time is over, with their goals. True: there are more.
+  removeGuests(): Promise<boolean>;
 
   // For whoever runs the server, and not for a route. People can't use the workspace while it moves.
   moveWorkspace(workspaceId: string, toShardId: string): Promise<void>;
@@ -29,10 +38,13 @@ export interface Gateway {
   finishMoves(startedBefore?: number): Promise<void>;
 }
 
+const GUESTS_AT_ONCE = 100;
+
 const REFUSED: Record<Exclude<Place['no'], undefined>, [status: number, message: string]> = {
   new: [404, 'Workspace not found.'],
   // The same answer whether it does not exist or belongs to someone else.
   'not-found': [404, 'Workspace not found.'],
+  ended: [401, 'This access has ended. Goals without a sign-in are deleted when nobody uses them for some days.'],
   gone: [403, 'This account or workspace is closed.'],
   moving: [503, 'Your goals are being moved. Try again soon.'],
 };
@@ -42,17 +54,22 @@ export function createGateway(databases: Databases): Gateway {
 
   // The workspace is in its shard before the control database names it. So a shard never has to guess
   // whether a workspace it does not know is new, or has moved away.
-  async function addPerson(identity: Identity): Promise<void> {
+  async function addWorkspace(): Promise<{ workspaceId: string; shardId: string }> {
     const [workspaceId, shardId] = [newId('w'), await control().shardForNew()];
     await shard(shardId).addWorkspace(workspaceId);
+    return { workspaceId, shardId };
+  }
+
+  async function addPerson(identity: Identity): Promise<void> {
+    const { workspaceId, shardId } = await addWorkspace();
     if (!await control().add(identity, workspaceId, shardId)) await shard(shardId).dropUnused(workspaceId);
   }
 
-  async function find(identity: Identity, workspaceId?: string) {
-    let place = await control().find(identity, workspaceId);
-    if (place.no === 'new' && workspaceId === undefined) {
-      await addPerson(identity);
-      place = await control().find(identity);
+  async function find(who: Who, workspaceId?: string) {
+    let place = await control().find(who, workspaceId);
+    if (place.no === 'new' && workspaceId === undefined && !('tokenHash' in who)) {
+      await addPerson(who);
+      place = await control().find(who);
     }
     if (place.no !== undefined) throw new RefusedError(...REFUSED[place.no]);
     return place;
@@ -60,13 +77,45 @@ export function createGateway(databases: Databases): Gateway {
 
   return {
     find,
-    async answer(identity, request, workspaceId) {
-      const { access, shardId } = await find(identity, workspaceId);
+    async answer(who, request, workspaceId) {
+      const { access, shardId } = await find(who, workspaceId);
       return shard(shardId).answer(access, request);
     },
-    async callTool(identity, name, args, workspaceId) {
-      const { access, shardId } = await find(identity, workspaceId);
+    async callTool(who, name, args, workspaceId) {
+      const { access, shardId } = await find(who, workspaceId);
       return shard(shardId).callTool(access, name, args);
+    },
+    async account(who) {
+      await find(who);
+      return control().account(who);
+    },
+    async addGuest(address) {
+      const no = await control().countGuest(address);
+      if (no === 'off') throw new RefusedError(401, 'Sign in first.');
+      if (no) throw new RefusedError(429, 'Too many people started here without a sign-in today. Sign in, or try again tomorrow.');
+      const { workspaceId, shardId } = await addWorkspace();
+      const token = newAccessToken();
+      return { token, expiresAt: await control().addGuest(hashToken(token), workspaceId, shardId) };
+    },
+    async keepGuest(identity, token) {
+      const tokenHash = hashToken(token);
+      const [guest, account] = [await control().find({ tokenHash }), await control().find(identity)];
+      // Someone who opens Goaal and then signs in to an account should not get an empty workspace each time.
+      const isEmpty = guest.no === undefined && account.no !== 'new' && account.no !== 'gone' && await shard(guest.shardId).dropUnused(guest.access.workspaceId);
+      const no = await control().keepGuest(identity, tokenHash, isEmpty);
+      if (no) throw new RefusedError(...REFUSED[no]);
+    },
+    async removeGuests() {
+      let removed = 0;
+      for (const { workspaceId, shardId } of await control().closeGuests(GUESTS_AT_ONCE)) {
+        // One that fails is tried again the next day, and must not stop the others.
+        try {
+          await shard(shardId).deleteWorkspace(workspaceId);
+          await control().removeWorkspace(workspaceId);
+          removed++;
+        } catch (error) { console.error(`Could not delete workspace ${workspaceId}: ${(error as Error).name}`); }
+      }
+      return removed === GUESTS_AT_ONCE;
     },
     ...createMover(databases),
   };

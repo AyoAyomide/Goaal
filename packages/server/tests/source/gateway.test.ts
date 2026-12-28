@@ -13,6 +13,7 @@ import { createControlTables } from '../../src/models/sqlite/control-tables.ts';
 import type { ControlTables } from '../../src/models/sqlite/control-tables.ts';
 import { openDatabase } from '../../src/models/sqlite/database.ts';
 import type { SqlDatabase, SqlInput } from '../../src/models/sqlite/database.ts';
+import { hashToken } from '../../src/helpers/@accessToken.ts';
 import { image, imageRecord } from '../goal-suite.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -28,14 +29,15 @@ function setUp(t: TestContext, shardCount = 1, change: (control: ControlTables) 
     for (const database of Object.values(databases)) database.close();
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   });
-  const settings = readSettings({ GOAAL_MAX_GOALS: '500', ...values });
+  const settings = readSettings({ GOAAL_MAX_GOALS: '500', GOAAL_SHARDS: String(shardCount), ...values });
   const stored = new Map<string, Uint8Array>();
   const files: FileContents = {
     put: async (key, bytes) => { stored.set(key, bytes); },
     get: async key => stored.get(key) ?? null,
     delete: async key => { stored.delete(key); },
+    deleteAll: async workspaceId => { for (const key of stored.keys()) if (key.startsWith(`${workspaceId}/`)) stored.delete(key); },
   };
-  const tables = createControlTables(open('control'), shardCount);
+  const tables = createControlTables(open('control'), settings);
   const shards: Record<string, Shard> = {};
   const shard = (id: string) => shards[id] ??= createShard(open(id), settings, files);
   const gateway = createGateway({ control: () => ({ ...tables, ...change(tables) }), shard });
@@ -346,4 +348,34 @@ test('files wait while their workspace is moving', async t => {
   assert.equal(await upload(ann, image()).then(answer => answer.status, (error: { status: number }) => error.status), 503);
   await shard('shard_0').cleanUp(Date.now() + 2 * DAY);
   assert.equal(stored.size, 1);
+});
+
+test('an old guest whose workspace is being moved waits for that, and one that fails does not stop the others', async t => {
+  t.mock.method(console, 'error', () => {});
+  const signIn = { GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}' };
+  const { gateway, tables, shard, open, save } = setUp(t, 2, undefined, signIn);
+  const guests = [];
+  for (const address of ['a', 'b', 'c']) {
+    const { token } = await gateway.addGuest(address);
+    const who = { tokenHash: hashToken(token) };
+    await save(who as never, 0, [tab(address)]);
+    const { shardId, access: { workspaceId } } = await gateway.find(who);
+    guests.push({ shardId, workspaceId });
+  }
+  const left = () => open('control').all<{ id: string }>('SELECT id FROM workspaces ORDER BY created_at, id').map(row => row.id);
+  const [moving, failing, plain] = guests as [typeof guests[0], typeof guests[0], typeof guests[0]];
+  const move = tables.startMove(moving.workspaceId, moving.shardId === 'shard_0' ? 'shard_1' : 'shard_0');
+  assert.ok(move && 'run' in move);
+  open('control').run('UPDATE users SET expires_at = 1');
+  const real = shard(failing.shardId).deleteWorkspace;
+  shard(failing.shardId).deleteWorkspace = async id => { if (id === failing.workspaceId) throw new Error('disk'); return real(id); };
+
+  await gateway.removeGuests();
+  assert.deepEqual(left().sort(), [moving.workspaceId, failing.workspaceId].sort());
+  assert.ok(!left().includes(plain.workspaceId));
+  shard(failing.shardId).deleteWorkspace = real;
+  await gateway.finishMoves();
+  await gateway.removeGuests();
+  assert.deepEqual([left(), open('control').all('SELECT id FROM users'), open('control').all('SELECT run FROM moves')], [[], [], []]);
+  for (const name of ['shard_0', 'shard_1']) assert.deepEqual(open(name).all('SELECT id FROM goals'), []);
 });

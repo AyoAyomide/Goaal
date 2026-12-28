@@ -1,12 +1,17 @@
 // The control database: who people are, which workspaces they may use, and which shard holds each one.
 // There is one for the whole server. It holds no goals. All times are milliseconds since 1970.
+import { createHash } from 'node:crypto';
+import type { Settings } from '../../config.ts';
 import type { SqlDatabase } from './database.ts';
 import { prepareSchema } from './schema.ts';
 
 const SCHEMA_VERSION = 1;
+const DAY = 24 * 60 * 60 * 1000;
 
 // moves: the workspaces that are on their way to another shard, until the old shard has forgotten them. Each
 // try has a new number, higher than every one before.
+// new_guests: how many guests began today at each address. Addresses are only here as a hash with the salt of
+// that day, and both are removed after it. So nobody can find out later who was here.
 const CONTROL_SCHEMA = `
   CREATE TABLE users (
     id TEXT PRIMARY KEY,
@@ -100,31 +105,63 @@ const CONTROL_SCHEMA = `
     created_at INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX share_codes_workspace ON share_codes (workspace_id);
+
+  CREATE TABLE guest_days (day INTEGER PRIMARY KEY, salt TEXT NOT NULL) STRICT;
+  CREATE TABLE new_guests (
+    day INTEGER NOT NULL REFERENCES guest_days (day) ON DELETE CASCADE,
+    address_hash TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (day, address_hash)
+  ) STRICT;
 `;
 
 // Who a sign-in service says someone is: the address of the service, and their ID there. Never an email.
 export interface Identity { provider: string; subject: string }
+// Who a request is from: someone who signed in, or whoever has one of Goaal's own tokens, such as a guest and
+// their agents.
+export type Who = Identity | { tokenHash: string };
+export const keyOf = (who: Who): string => 'tokenHash' in who ? who.tokenHash : JSON.stringify([who.provider, who.subject]);
 export type Role = 'owner' | 'admin' | 'member' | 'viewer';
-// Checked here, and only then given to a shard.
-export interface Access { workspaceId: string; role: Role }
+// Checked here, and only then given to a shard. A guest can keep less.
+export interface Access { workspaceId: string; role: Role; guest?: true }
 // What the control database says about a request. It says no with a word and not an error, because
 // Cloudflare logs an error that is thrown from one database to the other.
 export type Place =
   | { access: Access; shardId: string; no?: undefined }
-  // new: this person was never here. moving: ask again soon.
-  | { no: 'new' | 'gone' | 'moving' | 'not-found' };
+  // new: this person was never here. ended: the token does not work anymore. moving: ask again soon.
+  | { no: 'new' | 'ended' | 'gone' | 'moving' | 'not-found' };
+
+// `expiresAt`: when the goals of a guest are deleted, unless someone uses them before. The first workspace is
+// the one that is used when a request names none.
+export interface Account { expiresAt: number | null; workspaces: { id: string; name: string; role: Role }[] }
 
 // copied: people use the copy already, and only the old shard must still forget the workspace.
 export interface Move { run: number; workspaceId: string; from: string; to: string; copied: boolean }
 
 export interface ControlTables {
-  // Without a workspace ID: the person's own workspace.
-  find(identity: Identity, workspaceId?: string): Place;
+  // Without a workspace ID: the person's own workspace. It also moves the end date of a guest, at most once a day.
+  find(who: Who, workspaceId?: string): Place;
+  // Only after `find` found them.
+  account(who: Who): Account;
   // The shard for the next new workspace.
   shardForNew(): string;
   // Adds a person with their own workspace, which must be in the shard already. False: they were added
   // a moment ago by another request, and nothing changed.
   add(identity: Identity, workspaceId: string, shardId: string): boolean;
+
+  // Counts a new guest from this address, or says why there can't be one.
+  countGuest(address: string): 'off' | 'too-many' | null;
+  // The workspace must be in the shard already. Answers when the guest's goals will be deleted.
+  addGuest(tokenHash: string, workspaceId: string, shardId: string): number;
+  // Gives the goals of a guest to the person who signed in, and ends the guest's token. `isEmpty`: there are no
+  // goals, so an account that exists gets nothing. Fine to ask twice.
+  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean): 'ended' | 'gone' | null;
+  hasGuests(): boolean;
+  // Closes the guests whose time is over. Answers with workspaces to clear in their shard, at most `count`: also
+  // those that an earlier try did not finish.
+  closeGuests(count: number): { workspaceId: string; shardId: string }[];
+  // Once its shard has forgotten it. The last workspace of a closed person takes that person along.
+  removeWorkspace(workspaceId: string): void;
 
   // Starts to move a workspace, or tries again. Null: it is there already. Only models/move.ts uses these.
   startMove(workspaceId: string, toShardId: string): Move | { no: string } | null;
@@ -136,7 +173,7 @@ export interface ControlTables {
 }
 
 // An ID is one word for the text search, so that looking in one workspace stays quick.
-export const newId = (letter: 'u' | 'w' | 's'): string => letter + crypto.randomUUID().replaceAll('-', '');
+export const newId = (letter: 'u' | 'w' | 's' | 't'): string => letter + crypto.randomUUID().replaceAll('-', '');
 
 // Whether the goals of anyone are in this shard. Then its database must be there.
 export const usesShard = (database: SqlDatabase, shardId: string): boolean => database.all('SELECT 1 FROM workspaces WHERE shard_id = ? LIMIT 1', shardId).length > 0;
@@ -144,30 +181,55 @@ export const usesShard = (database: SqlDatabase, shardId: string): boolean => da
 // Also one that is closed or being moved.
 export const hasWorkspace = (database: SqlDatabase, workspaceId: string): boolean => database.all('SELECT 1 FROM workspaces WHERE id = ?', workspaceId).length > 0;
 
-export function createControlTables(database: SqlDatabase, shardCount: number): ControlTables {
+export function createControlTables(database: SqlDatabase, { shards, guests }: Pick<Settings, 'shards' | 'guests'>): ControlTables {
   prepareSchema(database, SCHEMA_VERSION, CONTROL_SCHEMA);
   database.transaction('write', () => {
-    for (let number = 0; number < shardCount; number++) {
+    for (let number = 0; number < shards; number++) {
       database.run('INSERT OR IGNORE INTO shards (id, created_at) VALUES (?, ?)', `shard_${number}`, Date.now());
     }
   });
 
-  const userOf = ({ provider, subject }: Identity) => database.all<{ id: string; status: string }>(
-    'SELECT users.id, users.status FROM sign_ins JOIN users ON users.id = sign_ins.user_id WHERE provider = ? AND provider_subject = ?', provider, subject)[0];
+  interface User { id: string; status: string; expiresAt: number | null }
+  const userOf = ({ provider, subject }: Identity) => database.all<User>(
+    'SELECT users.id, users.status, expires_at AS expiresAt FROM sign_ins JOIN users ON users.id = sign_ins.user_id WHERE provider = ? AND provider_subject = ?', provider, subject)[0];
+  // Only while the token works. A guest is gone as soon as their time is over, also when nothing is removed yet.
+  const holderOf = (tokenHash: string, now: number) => database.all<User>(`
+    SELECT users.id, users.status, users.expires_at AS expiresAt FROM access_tokens JOIN users ON users.id = user_id
+    WHERE token_hash = ? AND revoked_at IS NULL AND status = 'active'
+      AND (access_tokens.expires_at IS NULL OR access_tokens.expires_at > ?) AND (users.expires_at IS NULL OR users.expires_at > ?)`, tokenHash, now, now)[0];
+
+  // A day more than the setting, because the date moves only once a day: so the goals always stay at least that long.
+  const endOf = (now: number): number => now + (guests.days + 1) * DAY;
+
+  function addOwner(userId: string, workspaceId: string, shardId: string, now: number): void {
+    database.run("INSERT INTO workspaces (id, kind, name, shard_id, created_at) VALUES (?, 'personal', '', ?, ?)", workspaceId, shardId, now);
+    database.run("INSERT INTO members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", workspaceId, userId, now);
+  }
 
   return {
-    find(identity, workspaceId) {
-      const user = userOf(identity);
-      if (!user) return { no: 'new' };
+    find(who, workspaceId) {
+      const now = Date.now();
+      const user = 'tokenHash' in who ? holderOf(who.tokenHash, now) : userOf(who);
+      if (!user) return { no: 'tokenHash' in who ? 'ended' : 'new' };
       if (user.status !== 'active') return { no: 'gone' };
+      if (user.expiresAt !== null && guests.days && user.expiresAt < endOf(now) - DAY) database.run('UPDATE users SET expires_at = ? WHERE id = ? AND is_guest = 1', endOf(now), user.id);
       const [workspace] = database.all<{ id: string; status: string; shardId: string; role: Role }>(`
         SELECT workspaces.id, workspaces.status, workspaces.shard_id AS shardId, members.role
         FROM members JOIN workspaces ON workspaces.id = members.workspace_id
         WHERE members.user_id = ? AND ${workspaceId === undefined ? "kind = 'personal' AND role = 'owner'" : 'workspaces.id = ?'}
-        ORDER BY workspaces.created_at, workspaces.id LIMIT 1`, user.id, ...(workspaceId === undefined ? [] : [workspaceId]));
+        ORDER BY joined_at, workspaces.id LIMIT 1`, user.id, ...(workspaceId === undefined ? [] : [workspaceId]));
       if (!workspace) return { no: 'not-found' };
       if (workspace.status !== 'active') return { no: workspace.status === 'moving' ? 'moving' : 'gone' };
-      return { access: { workspaceId: workspace.id, role: workspace.role }, shardId: workspace.shardId };
+      return { access: { workspaceId: workspace.id, role: workspace.role, ...(user.expiresAt === null ? {} : { guest: true }) }, shardId: workspace.shardId };
+    },
+    account(who) {
+      const user = 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
+      return {
+        expiresAt: user?.expiresAt ?? null,
+        // A person's own ones first, and in the order of `find`.
+        workspaces: database.all<Account['workspaces'][number]>(`SELECT workspaces.id, name, role FROM members JOIN workspaces ON workspaces.id = workspace_id
+          WHERE user_id = ? AND status IN ('active', 'moving') ORDER BY kind = 'personal' AND role = 'owner' DESC, joined_at, workspaces.id`, user?.id ?? ''),
+      };
     },
     shardForNew() {
       const [shard] = database.all<{ id: string }>(`SELECT id FROM shards WHERE accepts_new = 1
@@ -180,9 +242,68 @@ export function createControlTables(database: SqlDatabase, shardCount: number): 
       const [userId, now] = [newId('u'), Date.now()];
       database.run("INSERT INTO users (id, display_name, created_at) VALUES (?, '', ?)", userId, now);
       database.run('INSERT INTO sign_ins (id, user_id, provider, provider_subject, created_at) VALUES (?, ?, ?, ?, ?)', newId('s'), userId, identity.provider, identity.subject, now);
-      database.run("INSERT INTO workspaces (id, kind, name, shard_id, created_at) VALUES (?, 'personal', '', ?, ?)", workspaceId, shardId, now);
-      database.run("INSERT INTO members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", workspaceId, userId, now);
+      addOwner(userId, workspaceId, shardId, now);
       return true;
+    }),
+    countGuest: address => database.transaction('write', () => {
+      if (!guests.days) return 'off';
+      const day = Math.floor(Date.now() / DAY);
+      database.run('DELETE FROM guest_days WHERE day < ?', day);
+      database.run('INSERT OR IGNORE INTO guest_days (day, salt) VALUES (?, ?)', day, crypto.randomUUID());
+      const [{ salt }] = database.all<{ salt: string }>('SELECT salt FROM guest_days WHERE day = ?', day);
+      const hash = createHash('sha256').update(`${salt} ${address}`).digest('hex');
+      const [found] = database.all<{ count: number }>('SELECT count FROM new_guests WHERE day = ? AND address_hash = ?', day, hash);
+      if (found && found.count >= guests.perAddress) return 'too-many';
+      database.run('INSERT INTO new_guests (day, address_hash, count) VALUES (?, ?, 1) ON CONFLICT (day, address_hash) DO UPDATE SET count = count + 1', day, hash);
+      return null;
+    }),
+    addGuest: (tokenHash, workspaceId, shardId) => database.transaction('write', () => {
+      const [userId, now] = [newId('u'), Date.now()];
+      database.run("INSERT INTO users (id, display_name, is_guest, expires_at, created_at) VALUES (?, '', 1, ?, ?)", userId, endOf(now), now);
+      database.run("INSERT INTO access_tokens (id, user_id, name, token_hash, created_at) VALUES (?, ?, 'Guest', ?, ?)", newId('t'), userId, tokenHash, now);
+      addOwner(userId, workspaceId, shardId, now);
+      return endOf(now);
+    }),
+    keepGuest: (identity, tokenHash, isEmpty) => database.transaction('write', () => {
+      const now = Date.now();
+      const account = userOf(identity);
+      if (account && account.status !== 'active') return 'gone';
+      // An earlier try did it, and its answer got lost.
+      if (account && database.all('SELECT 1 FROM access_tokens WHERE token_hash = ? AND user_id = ?', tokenHash, account.id).length) return null;
+      const guest = holderOf(tokenHash, now);
+      if (!guest || guest.expiresAt === null) return 'ended';
+      // It was made for someone unknown, and could be anywhere.
+      database.run('UPDATE access_tokens SET revoked_at = ?, user_id = ? WHERE user_id = ?', now, account?.id ?? guest.id, guest.id);
+      if (!account) {
+        database.run('UPDATE users SET is_guest = 0, expires_at = NULL WHERE id = ?', guest.id);
+        database.run('INSERT INTO sign_ins (id, user_id, provider, provider_subject, created_at) VALUES (?, ?, ?, ?, ?)', newId('s'), guest.id, identity.provider, identity.subject, now);
+      } else if (isEmpty) {
+        database.run('UPDATE users SET expires_at = ? WHERE id = ?', now, guest.id);
+      } else {
+        // Last in the list, so the person's own goals stay the first ones.
+        database.run("UPDATE workspaces SET name = 'Guest goals' WHERE name = '' AND id IN (SELECT workspace_id FROM members WHERE user_id = ?)", guest.id);
+        database.run('UPDATE members SET user_id = ?, joined_at = ? WHERE user_id = ?', account.id, now, guest.id);
+        database.run('DELETE FROM users WHERE id = ?', guest.id);
+      }
+      return null;
+    }),
+    hasGuests: () => database.all('SELECT 1 FROM users WHERE is_guest = 1 LIMIT 1').length > 0,
+    closeGuests: count => database.transaction('write', () => {
+      const now = Date.now();
+      database.run('DELETE FROM guest_days WHERE day < ?', Math.floor(now / DAY));
+      // One that is being moved waits until that is over.
+      database.run(`UPDATE users SET status = 'deleting' WHERE is_guest = 1 AND expires_at <= ? AND status = 'active'
+        AND id NOT IN (SELECT user_id FROM members JOIN workspaces ON workspaces.id = workspace_id WHERE workspaces.status = 'moving')`, now);
+      database.run(`UPDATE workspaces SET status = 'deleting' WHERE kind = 'personal' AND status = 'active'
+        AND id IN (SELECT workspace_id FROM members JOIN users ON users.id = user_id WHERE role = 'owner' AND users.status = 'deleting')`);
+      // After a move, the old shard may still have to forget it.
+      return database.all<{ workspaceId: string; shardId: string }>(`SELECT id AS workspaceId, shard_id AS shardId FROM workspaces
+        WHERE status = 'deleting' AND id NOT IN (SELECT workspace_id FROM moves) ORDER BY created_at LIMIT ?`, count);
+    }),
+    removeWorkspace: workspaceId => database.transaction('write', () => {
+      const owners = database.all<{ id: string }>("SELECT user_id AS id FROM members WHERE workspace_id = ? AND role = 'owner'", workspaceId);
+      database.run("DELETE FROM workspaces WHERE id = ? AND status = 'deleting'", workspaceId);
+      for (const { id } of owners) database.run("DELETE FROM users WHERE id = ? AND status = 'deleting' AND id NOT IN (SELECT user_id FROM members WHERE role = 'owner')", id);
     }),
     startMove: (workspaceId, to) => database.transaction('write', () => {
       const [workspace] = database.all<{ shardId: string; status: string }>('SELECT shard_id AS shardId, status FROM workspaces WHERE id = ?', workspaceId);

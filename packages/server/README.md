@@ -7,7 +7,7 @@ use it.
 
 | | Without sign-in (`GOAAL_AUTH=none`) | With sign-in (`GOAAL_AUTH=openid`) |
 | --- | --- | --- |
-| For | One person, on this computer | Many people, each with their own goals |
+| For | One person, on this computer | Many people, each with their own goals. Guests too |
 | Runs on | Node.js | Node.js or Cloudflare |
 | Goals are in | The control and shard databases | The same |
 | Files are in | A folder | A folder, or R2 on Cloudflare |
@@ -56,6 +56,28 @@ On Cloudflare each of them is a Durable Object.
 - Each goal keeps its last 20 earlier versions (`GOAAL_MAX_VERSIONS`).
 - The chats and the work on tasks go with their goal: a deleted goal keeps them, read-only, and gets them back when
   it returns.
+
+## Guests
+
+With sign-in on, people can also start without one. A guest is a user with an end date, in the same tables as
+everyone else.
+
+- `POST /api/guest` makes one, and answers with a token. It works like a sign-in token, for the guest and for their
+  agents. The control database keeps only its hash.
+- The goals of a guest are deleted when nobody used them for 7 days (`GOAAL_GUEST_DAYS`). The date moves at most once
+  a day, so they can stay up to a day longer. After that date the token stops at once, and the goals are
+  removed within a day, with their files, chats and history.
+- A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS` and `GOAAL_GUEST_MAX_FILES_MB`.
+- One address can start 50 guests a day (`GOAAL_GUESTS_PER_ADDRESS`). The database keeps a hash of the address
+  until the day is over, and never the address itself.
+- When a guest signs in, the web app sends the guest's token to `POST /api/guest/keep`, before anything else:
+
+  | Who signs in | What happens |
+  | --- | --- |
+  | Someone new | The guest becomes a user. The goals stay where they are |
+  | Someone with an account | The account gets the guest's workspace, as a second one. Without goals in it, it is removed |
+
+  No goals are copied. The guest's token ends, so agents need new access. It is fine to ask twice.
 
 ## Files
 
@@ -111,11 +133,18 @@ text search is made again from the goals.
 
 ## Routes with sign-in
 
-Every route except `info` needs `Authorization: Bearer <token>`. Errors are `{ error }`.
+Every route except `info` and `guest` needs `Authorization: Bearer <token>`: a token of the sign-in service, or of a guest.
+Errors are `{ error }`.
+
+Someone can have more than one workspace. A request is about their own one, unless the header `Goaal-Workspace` has the ID of
+another.
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/info` | `{ app, apiVersion, signIn: true }` |
+| `GET /api/info` | `{ app, apiVersion, signIn: true, guests }`. `guests`: whether people can start without a sign-in |
+| `POST /api/guest` | A new guest: `{ token, expiresAt }`. 429: too many from this address today |
+| `POST /api/guest/keep` | `{ token }`, the one of the guest, sent with a sign-in -> `{ kept: true }` |
+| `GET /api/account` | `{ guest, expiresAt, workspaces: [{ id, name, role }] }`. `expiresAt`: when a guest's goals are deleted. The first workspace is the one that is used without the header |
 | `GET /api/workspace` | `{ revision, workspace }` |
 | `GET /api/workspace?since=<revision>` | Only what changed after it: `{ revision, since, order, changed }`. `order` has the ID of every goal, so one that is missing was deleted. The full answer when the server can't tell |
 | `PUT /api/workspace` | The saved goals. 409: someone saved first, with what is saved |
@@ -126,7 +155,7 @@ Every route except `info` needs `Authorization: Bearer <token>`. Errors are `{ e
 | `POST /api/chats` | `{ reopened }`: the user sent a task back from Review |
 | `GET /api/work?goalId` | `{ work }`: who works on the goal's tasks now |
 
-401: sign in again. 403: the account is closed, or may only look. 413: too large, or over a limit. 422: a goal
+401: sign in again, or the goals of this guest were deleted. 403: the account is closed, or may only look. 413: too large, or over a limit. 422: a goal
 has an image that is not stored. 429: too many requests. 503: the sign-in could not be checked, or the goals are being moved.
 
 A goal can be 1.5 MB, and so can the saved progress of one task, because Cloudflare stores at most 2 MB in one value.
@@ -150,14 +179,15 @@ npm run --silent cloudflare -w @goaal/server -- --token sam   # a sign-in for th
 ## Host it on Node.js
 
 - Put a proxy with HTTPS in front of it. The proxy must also limit requests by address: the server only
-  limits each signed-in user.
+  limits each user. Set `GOAAL_ADDRESS_HEADER` to the header in which the proxy writes the address, or all
+  guests count as one address.
 - Back up `control.db`, every `shard_*.db` and the folder with files (`files` in the data folder), together. Use
   SQLite's own backup, or stop the server first. Copy the files last. With sign-in, the server makes no copies itself.
 - Run one server for each data folder.
 
 ## Tests
 
-`tests/goal-suite.ts` and `tests/chat-suite.ts` run in three setups: on Node.js without sign-in, on Node.js with it, and on Cloudflare's
+`tests/guest-suite.ts` runs on Node.js with sign-in and on Cloudflare's runtime. `tests/goal-suite.ts` and `tests/chat-suite.ts` run in three setups: on Node.js without sign-in, on Node.js with it, and on Cloudflare's
 runtime. Put a test there when it is about goals, chats or sign-in.
 
 ```sh

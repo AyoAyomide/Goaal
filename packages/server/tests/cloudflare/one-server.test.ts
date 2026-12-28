@@ -5,7 +5,8 @@ import worker, { gatewayOf } from '../../src/cloudflare/index.ts';
 import type { ControlDatabase, ShardDatabase, WorkerEnv } from '../../src/cloudflare/index.ts';
 import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, signedIn, signInTests } from '../goal-suite.ts';
-import type { SignInServer } from '../goal-suite.ts';
+import { guestTests } from '../guest-suite.ts';
+import type { GuestServer } from '../guest-suite.ts';
 import { moveTests, setUpMove } from '../move-suite.ts';
 import type { MoveServer } from '../move-suite.ts';
 
@@ -17,10 +18,15 @@ async function sql(user: string, text: string) {
   if (place.no !== undefined) throw new Error(place.no);
   return runInDurableObject(stubOf(place.shardId), (_, state) => state.storage.sql.exec(text.replaceAll(':workspace', place.access.workspaceId)).toArray());
 }
-const server: SignInServer = {
+const server: GuestServer = {
   keys: { trusted: env.TEST_PRIVATE_KEY, other: env.OTHER_PRIVATE_KEY },
   call: (...parts) => request(asked => SELF.fetch(asked), 'https://goaal.test', ...parts),
   tool: (user, name, args) => gatewayOf(env).callTool(identityOf(user), name, args),
+  toolWith: (who, name, args) => gatewayOf(env).callTool(who, name, args),
+  database: (name, text) => moveServer.sql(name, text),
+  fileNames: async workspaceId => (await env.FILES!.list({ prefix: `${workspaceId}/` })).objects.map(file => file.key.split('/')[1]!),
+  // As the server does it by itself, every day.
+  removeGuests: async () => { expect(await runDurableObjectAlarm(control)).toBe(true); },
   sql,
 };
 const moveServer: MoveServer = {
@@ -36,6 +42,8 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('goals and chats', () => { for (const [name, run] of Object.entries({ ...goalTests, ...chatTests })) it(name, () => run(() => signedIn(server))); });
 describe('sign-in', () => { for (const [name, run] of Object.entries(signInTests)) it(name, () => run(server)); });
+
+describe('guests', () => { for (const [name, run] of Object.entries(guestTests)) it(name, () => run(server)); });
 
 // Some move a workspace about 50 times.
 describe.runIf(twoShards)('moving to another shard', () => { for (const [name, run] of Object.entries(moveTests)) it(name, () => run(moveServer), 60_000); });
@@ -54,9 +62,24 @@ describe('on Cloudflare', () => {
     await moveServer.sql('control', 'UPDATE moves SET started_at = 1');
     expect(await runDurableObjectAlarm(control)).toBe(true);
     await sam.settled(to, before);
-    // The last alarm finds nothing to do.
+    // The next one finds no move, and is then not needed within the hour anymore.
     expect(await runDurableObjectAlarm(control)).toBe(true);
-    expect(await runDurableObjectAlarm(control)).toBe(false);
+    const alarm = await runInDurableObject(control, (_, state) => state.storage.getAlarm());
+    expect(alarm === null || alarm > Date.now() + 23 * 60 * 60 * 1000).toBe(true);
+  });
+
+  it('looks for old guests every day, as long as there are any', async () => {
+    await SELF.fetch('https://goaal.test/api/guest', { method: 'POST', headers: { 'CF-Connecting-IP': '10.9.9.9' } });
+    const alarm = () => runInDurableObject(control, (_, state) => state.storage.getAlarm());
+    expect(await alarm()).toBeLessThanOrEqual(Date.now() + 24 * 60 * 60 * 1000);
+    expect(await runDurableObjectAlarm(control)).toBe(true);
+    expect(await alarm()).toBeGreaterThan(Date.now());
+    await moveServer.sql('control', 'UPDATE users SET expires_at = 1 WHERE is_guest = 1');
+    expect(await runDurableObjectAlarm(control)).toBe(true);
+    // More than 100 would need another one, soon.
+    expect(await moveServer.sql('control', 'SELECT 1 FROM users WHERE is_guest = 1')).toEqual([]);
+    await runDurableObjectAlarm(control);
+    expect(await alarm()).toBeNull();
   });
 
   it('answers nobody while sign-in is off or not set up', async () => {

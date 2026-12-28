@@ -1,10 +1,12 @@
 // The one place that decides who a request is from. It always comes from here, never from
 // the request itself. It works with any sign-in service that signs its tokens with a public key.
+// A token of Goaal itself is only read here: the control database says if it works, and whose it is.
 import { createLocalJWKSet, createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { JWTVerifyGetKey } from 'jose';
 import RefusedError from '../errors/refusedError.ts';
 import type { SignIn } from '../config.ts';
-import type { Identity } from '../models/sqlite/control-tables.ts';
+import { hashToken, isAccessToken } from '../helpers/@accessToken.ts';
+import type { Who } from '../models/sqlite/control-tables.ts';
 
 // Kept between requests, so that the keys are not loaded for each one.
 let keys: { from: string; get: JWTVerifyGetKey } | undefined;
@@ -19,10 +21,11 @@ function keysOf({ keys: own, keysUrl }: SignIn): JWTVerifyGetKey {
 const isOutage = (error: unknown): boolean =>
   !(error instanceof errors.JOSEError) || ['ERR_JOSE_GENERIC', 'ERR_JWKS_TIMEOUT', 'ERR_JWKS_INVALID'].includes(error.code);
 
-export async function identityOf(request: Request, signIn: SignIn): Promise<Identity> {
+export async function identityOf(request: Request, signIn: SignIn): Promise<Who> {
   const { issuer, audience } = signIn;
   const token = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   if (!token) throw new RefusedError(401, 'Sign in first.');
+  if (isAccessToken(token)) return { tokenHash: hashToken(token) };
   let subject: string | undefined;
   try {
     const { payload } = await jwtVerify(token, keysOf(signIn), { issuer, audience, algorithms: ['RS256', 'ES256'], requiredClaims: ['sub', 'exp', 'iat'], clockTolerance: 5 });

@@ -1,7 +1,6 @@
 // The control and shard databases on Node.js: control.db, shard_0.db and so on, in the data folder, and the
 // folder with files.
 import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Users } from '../access/signed-in.ts';
 import type { Settings } from '../config.ts';
@@ -9,8 +8,8 @@ import { createGateway } from '../models/gateway.ts';
 import type { Gateway } from '../models/gateway.ts';
 import { createShard } from '../models/shard.ts';
 import type { LocalShard } from '../models/shard.ts';
-import { createControlTables, hasWorkspace, usesShard } from '../models/sqlite/control-tables.ts';
-import type { ControlTables, Identity } from '../models/sqlite/control-tables.ts';
+import { createControlTables, hasWorkspace, keyOf, usesShard } from '../models/sqlite/control-tables.ts';
+import type { ControlTables, Who } from '../models/sqlite/control-tables.ts';
 import { openDatabase } from '../models/sqlite/database.ts';
 import type { SqlDatabase } from '../models/sqlite/database.ts';
 import type { FileContents } from '../models/workspace-files.ts';
@@ -41,9 +40,7 @@ export interface OpenDatabases {
   // The database of a shard itself.
   database(shardId: string): SqlDatabase;
   contents: FileContents;
-  // Removes the contents of every file of a workspace.
-  removeFiles(workspaceId: string): Promise<void>;
-  // Now, and then once a day: finishes moves that stopped, and removes what was kept long enough.
+  // Now, and then once a day: finishes moves that stopped, and removes what was kept long enough, guests too.
   tidyDaily(): void;
   close(): void;
 }
@@ -54,8 +51,7 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
   const folder = resolve(directory);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   if (settings.files === 'r2') throw new Error('GOAAL_FILES=r2 works on Cloudflare only. Set it to a folder.');
-  const filesFolder = resolve(folder, settings.files ?? 'files');
-  const contents = createFileFolder(filesFolder);
+  const contents = createFileFolder(resolve(folder, settings.files ?? 'files'));
 
   let closed = false;
   let daily: NodeJS.Timeout | undefined;
@@ -88,7 +84,7 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
     }
   }
 
-  const control = (): Open<ControlTables> => open('control', () => readdirSync(folder).some(name => /^shard_\d+\.db$/.test(name)), database => createControlTables(database, settings.shards));
+  const control = (): Open<ControlTables> => open('control', () => readdirSync(folder).some(name => /^shard_\d+\.db$/.test(name)), database => createControlTables(database, settings));
   const openShard = (shardId: string): Open<LocalShard> => open(shardId, () => usesShard(control().database, shardId), database => {
     const shard = createShard(database, settings, contents, {
       // A full disk must not stop the save itself.
@@ -107,7 +103,11 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
 
   const shard = (shardId: string): LocalShard => openShard(shardId).tables;
   const gateway = createGateway({ control: () => control().tables, shard });
+  async function removeGuests(): Promise<void> {
+    while (!closed && await gateway.removeGuests()) { /* There are more. */ }
+  }
   function tidy(): void {
+    if (settings.signIn) removeGuests().catch(error => { if (!closed) console.error('Could not remove old guests:', (error as Error).name); });
     gateway.finishMoves().catch(error => { if (!closed) console.error('Could not finish moving workspaces:', (error as Error).name); });
     for (const [name, { tables }] of opened) if (name !== 'control') cleanUp(name, tables as LocalShard);
   }
@@ -119,7 +119,6 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
     control: () => control().tables,
     isKnown: workspaceId => hasWorkspace(control().database, workspaceId),
     database: shardId => openShard(shardId).database,
-    removeFiles: workspaceId => rm(join(filesFolder, workspaceId), { recursive: true, force: true }),
     tidyDaily() {
       tidy();
       daily ??= setInterval(tidy, DAY).unref();
@@ -133,7 +132,7 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
   };
 }
 
-export interface NodeUsers extends Pick<Gateway, 'answer' | 'callTool'>, Pick<Users, 'mayAsk'> { close(): void }
+export interface NodeUsers extends Gateway, Pick<Users, 'mayAsk'> { close(): void }
 
 export function createUsers(directory: string, settings: Settings): NodeUsers {
   const { gateway, tidyDaily, close } = openDatabases(directory, settings);
@@ -144,12 +143,11 @@ export function createUsers(directory: string, settings: Settings): NodeUsers {
 
   return {
     close,
-    answer: gateway.answer,
-    callTool: gateway.callTool,
-    mayAsk({ provider, subject }: Identity) {
+    ...gateway,
+    mayAsk(who: Who) {
       const now = Math.floor(Date.now() / 60_000);
       if (now !== minute) [minute, asked] = [now, new Map()];
-      const key = JSON.stringify([provider, subject]);
+      const key = keyOf(who);
       const count = (asked.get(key) ?? 0) + 1;
       asked.set(key, count);
       return count <= REQUESTS_A_MINUTE;

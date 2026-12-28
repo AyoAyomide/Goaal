@@ -8,6 +8,7 @@ export const SETTING_NAMES = [
   'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS',
   'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
   'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
   'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS',
   'GOAAL_BACKUPS', 'GOAAL_HOSTED_URL', 'GOAAL_RELAY_URL', 'GOAAL_BACKGROUND_SYNC',
 ] as const;
@@ -27,6 +28,10 @@ export interface GoalLimits { goals: number; tasks: number; fileBytes: number }
 // How much of the past stays: earlier versions of each goal, and deleted goals in each workspace, for how many days.
 export interface Kept { versions: number; deletedGoals: number; deletedDays: number }
 
+// People who did not sign in. `days`: how long their goals stay when nobody uses them. 0: no guests.
+// `perAddress`: how many new ones a day from one address.
+export interface Guests { days: number; perAddress: number; limits: GoalLimits }
+
 export interface Settings {
   host: '127.0.0.1' | '0.0.0.0';
   port: number;
@@ -37,6 +42,10 @@ export interface Settings {
   // What each user can keep. Without sign-in there is no limit, unless one is set.
   limits: GoalLimits;
   kept: Kept;
+  // With sign-in only.
+  guests: Guests;
+  // The header in which a proxy in front says where a request comes from.
+  addressHeader?: string;
   // How many databases the goals are spread over.
   shards: number;
   // Where the contents of files are. A folder on Node.js, and r2 on Cloudflare. Each
@@ -108,6 +117,21 @@ export function readSettings(values: object): Settings {
     if (unused) throw new Error(`${unused} is set, but sign-in is off. Set GOAAL_AUTH=openid, or remove ${unused}.`);
   }
   const limit = (name: SettingName, withSignIn: number): number => number(name, auth === 'openid' ? withSignIn : Infinity);
+  const limits = { goals: limit('GOAAL_MAX_GOALS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB };
+  const guestDays = Number(text('GOAAL_GUEST_DAYS') ?? 7);
+  if (!Number.isSafeInteger(guestDays) || guestDays < 0) throw new Error('GOAAL_GUEST_DAYS must be a whole number of days, or 0 for no guests.');
+  const guests: Guests = {
+    days: auth === 'openid' ? guestDays : 0,
+    perAddress: whole('GOAAL_GUESTS_PER_ADDRESS', 50),
+    // Never more than someone who signed in.
+    limits: {
+      goals: Math.min(limits.goals, number('GOAAL_GUEST_MAX_GOALS', 20)),
+      tasks: Math.min(limits.tasks, number('GOAAL_GUEST_MAX_TASKS', 1000)),
+      fileBytes: Math.min(limits.fileBytes, number('GOAAL_GUEST_MAX_FILES_MB', 10) * MB),
+    },
+  };
+  const addressHeader = text('GOAAL_ADDRESS_HEADER');
+  if (addressHeader && !/^[A-Za-z0-9-]+$/.test(addressHeader)) throw new Error('GOAAL_ADDRESS_HEADER must be the name of a header, such as X-Forwarded-For.');
   const backupDays = Number(text('GOAAL_BACKUPS') ?? (auth === 'openid' ? 0 : 7));
   if (!Number.isInteger(backupDays) || backupDays < 0) throw new Error('GOAAL_BACKUPS must be a whole number of days, or 0 for no copies.');
   const allowedOrigins = (text('GOAAL_ALLOWED_ORIGINS') ?? '').split(',').map(origin => origin.trim()).filter(Boolean);
@@ -119,7 +143,9 @@ export function readSettings(values: object): Settings {
     port: parsePort(text('GOAAL_APP_PORT') ?? DEFAULT_APP_PORT),
     ...(auth === 'openid' ? { signIn: signIn() } : {}),
     allowedOrigins,
-    limits: { goals: limit('GOAAL_MAX_GOALS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB },
+    limits,
+    guests,
+    addressHeader,
     kept: { versions: whole('GOAAL_MAX_VERSIONS', 20), deletedGoals: whole('GOAAL_MAX_DELETED_GOALS', 100), deletedDays: whole('GOAAL_DELETED_DAYS', 30) },
     shards,
     files: text('GOAAL_FILES'),

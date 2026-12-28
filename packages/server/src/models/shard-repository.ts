@@ -13,6 +13,8 @@ import type { GoalLimits, Kept } from '../config.ts';
 export interface ShardRepository extends GoalRepository {
   // Removes the files that nothing used for a day. A file that could not be removed is tried again the next time.
   removeUnusedFiles(now: number): Promise<void>;
+  // After the changes that wait already, and before later ones.
+  inOrder<T>(action: () => T | Promise<T>): Promise<T>;
 }
 
 // Copies that the server makes around a save: see node/databases.ts.
@@ -90,6 +92,7 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
   }
 
   return {
+    inOrder,
     // In the queue, so that a file is never stored and removed at the same time.
     attachments: { save: bytes => inOrder(() => files.save(bytes)), read: files.read, inline: files.inline, inlineWorkspace: files.inlineWorkspace },
     async removeUnusedFiles(now) {

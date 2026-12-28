@@ -19,6 +19,8 @@ export interface FileContents {
   get(key: string): Promise<Uint8Array | null>;
   // Fine when it is not there.
   delete(key: string): Promise<void>;
+  // Everything of one workspace.
+  deleteAll(workspaceId: string): Promise<void>;
   // The most image bytes that fit in one export, if there is a limit.
   maxExportBytes?: number;
 }

@@ -29,7 +29,7 @@ function setUp(t: TestContext): MoveServer & { folder: string } {
     for (const database of Object.values(databases)) database.close();
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   });
-  const control = createControlTables(open('control'), 2);
+  const control = createControlTables(open('control'), settings);
   const shards: Record<string, Shard> = {};
   const shard = (id: string) => shards[id] ??= createShard(open(id), settings, createFileFolder(join(folder, 'files')));
   return { folder, databases: { control: () => control, shard }, sql: async (name, text) => open(name).all(text) };

@@ -8,14 +8,15 @@ import Echo from '../helpers/@response.ts';
 import { createGateway } from '../models/gateway.ts';
 import { createShard } from '../models/shard.ts';
 import type { Shard, ToolAnswer } from '../models/shard.ts';
-import { createControlTables } from '../models/sqlite/control-tables.ts';
-import type { Access, ControlTables, Identity, Move, Place } from '../models/sqlite/control-tables.ts';
+import { createControlTables, keyOf } from '../models/sqlite/control-tables.ts';
+import type { Access, Account, ControlTables, Identity, Move, Place, Who } from '../models/sqlite/control-tables.ts';
 import type { PageCheck, PagePlace, RowPage } from '../models/sqlite/move-tables.ts';
 import type { FileContents } from '../models/workspace-files.ts';
 import { createBucket } from './bucket.ts';
 import { openDatabase } from './database.ts';
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 // The bindings and vars of wrangler.jsonc.
@@ -37,16 +38,33 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
-    this.tables = createControlTables(openDatabase(ctx.storage), readSettings(env).shards);
+    this.tables = createControlTables(openDatabase(ctx.storage), readSettings(env));
   }
 
-  find(identity: Identity, workspaceId?: string): Place { return this.tables.find(identity, workspaceId); }
+  // Sees to it that alarm() runs within this time.
+  private async wakeWithin(time: number): Promise<void> {
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > Date.now() + time) await this.ctx.storage.setAlarm(Date.now() + time);
+  }
+
+  find(who: Who, workspaceId?: string): Place { return this.tables.find(who, workspaceId); }
+  account(who: Who): Account { return this.tables.account(who); }
   shardForNew(): string { return this.tables.shardForNew(); }
   add(identity: Identity, workspaceId: string, shardId: string): boolean { return this.tables.add(identity, workspaceId, shardId); }
 
+  countGuest(address: string): 'off' | 'too-many' | null { return this.tables.countGuest(address); }
+  async addGuest(tokenHash: string, workspaceId: string, shardId: string): Promise<number> {
+    await this.wakeWithin(DAY);
+    return this.tables.addGuest(tokenHash, workspaceId, shardId);
+  }
+  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean): 'ended' | 'gone' | null { return this.tables.keepGuest(identity, tokenHash, isEmpty); }
+  closeGuests(count: number): { workspaceId: string; shardId: string }[] { return this.tables.closeGuests(count); }
+  removeWorkspace(workspaceId: string): void { this.tables.removeWorkspace(workspaceId); }
+  hasGuests(): boolean { return this.tables.hasGuests(); }
+
   async startMove(workspaceId: string, toShardId: string): Promise<Move | { no: string } | null> {
     // To finish it if it stops halfway.
-    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + HOUR);
+    await this.wakeWithin(HOUR);
     return this.tables.startMove(workspaceId, toShardId);
   }
   useCopy(run: number): boolean { return this.tables.useCopy(run); }
@@ -56,10 +74,14 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
 
   override async alarm(): Promise<void> {
     const now = Date.now();
-    if (!this.tables.unfinishedMoves(now).length) return;
-    await this.ctx.storage.setAlarm(now + HOUR);
+    const [isMoving, hasGuests] = [this.tables.unfinishedMoves(now).length > 0, this.tables.hasGuests()];
+    if (!isMoving && !hasGuests) return;
+    // First, so that an error does not end the later ones.
+    await this.ctx.storage.setAlarm(now + (isMoving ? HOUR : DAY));
+    const gateway = createGateway({ control: () => this, shard: shardOf(this.env) });
     // A move that began less than an hour ago may still be running.
-    await createGateway({ control: () => this, shard: shardOf(this.env) }).finishMoves(now - HOUR);
+    if (isMoving) await gateway.finishMoves(now - HOUR);
+    if (hasGuests && await gateway.removeGuests()) await this.ctx.storage.setAlarm(Date.now() + MINUTE);
   }
 }
 
@@ -76,7 +98,8 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
   }
 
   addWorkspace(workspaceId: string): void { this.shard.addWorkspace(workspaceId); }
-  dropUnused(workspaceId: string): void { this.shard.dropUnused(workspaceId); }
+  dropUnused(workspaceId: string): boolean { return this.shard.dropUnused(workspaceId); }
+  deleteWorkspace(workspaceId: string): Promise<void> { return this.shard.deleteWorkspace(workspaceId); }
   answer(access: Access, request: Request): Promise<Response> { return this.shard.answer(access, request); }
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer> { return this.shard.callTool(access, name, args); }
 
@@ -108,13 +131,14 @@ export const gatewayOf = (env: WorkerEnv) => createGateway({
 const passes = async (limiter: RateLimit | undefined, key: string): Promise<boolean> => !limiter || (await limiter.limit({ key })).success;
 
 function start(env: WorkerEnv) {
-  const settings = readSettings(env);
+  // Cloudflare always writes this header itself, so nobody can fake it.
+  const settings = { ...readSettings(env), addressHeader: 'CF-Connecting-IP' };
   // Each shard opens the files itself. This says at once when they are not set up.
   filesOf(env, settings);
   return createApp(settings, { users: {
-    answer: gatewayOf(env).answer,
-    mayAsk: ({ provider, subject }) => passes(env.USER_LIMITER, JSON.stringify([provider, subject])),
-    mayTry: request => passes(env.REQUEST_LIMITER, request.headers.get('cf-connecting-ip') ?? 'unknown'),
+    ...gatewayOf(env),
+    mayAsk: who => passes(env.USER_LIMITER, keyOf(who)),
+    mayTry: address => passes(env.REQUEST_LIMITER, address),
   } });
 }
 

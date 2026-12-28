@@ -68,7 +68,7 @@ function newHome(directory: string, databases: OpenDatabases, kept: Kept, say: (
       if (!moving) return;
       if (!databases.isKnown(moving.workspaceId)) {
         databases.shard(moving.shardId).dropWorkspace(moving.workspaceId, 0);
-        await databases.removeFiles(moving.workspaceId);
+        await databases.contents.deleteAll(moving.workspaceId);
       }
       await rm(note, { force: true });
     },

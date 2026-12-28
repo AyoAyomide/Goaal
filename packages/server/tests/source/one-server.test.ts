@@ -19,9 +19,12 @@ import type { AppHandlerOptions } from '../../src/node/app-server.ts';
 import { createUsers, REQUESTS_A_MINUTE } from '../../src/node/databases.ts';
 import { openOwnGoals } from '../../src/node/own-goals.ts';
 import { runTool } from '../../src/tools/run-tool.ts';
+import { networkOf } from '../../src/access/address.ts';
 import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
 import type { Person, SignInServer } from '../goal-suite.ts';
+import { guestTests } from '../guest-suite.ts';
+import type { GuestServer } from '../guest-suite.ts';
 
 const pairs = await Promise.all([1, 2].map(() => generateKeyPair('ES256', { extractable: true })));
 const jwk = async (key: CryptoKey) => ({ ...await exportJWK(key), alg: 'ES256', kid: 'test' });
@@ -61,7 +64,7 @@ async function withoutSignIn(t: TestContext): Promise<Person> {
   };
 }
 
-async function withSignIn(t: TestContext, shards = 2): Promise<SignInServer & { directory: string; url: string }> {
+async function withSignIn(t: TestContext, shards = 2): Promise<GuestServer & { directory: string; url: string }> {
   const directory = await folder(t);
   const settings = readSettings({ ...SIGN_IN, GOAAL_SHARDS: String(shards) });
   const users = createUsers(directory, settings);
@@ -71,6 +74,10 @@ async function withSignIn(t: TestContext, shards = 2): Promise<SignInServer & { 
     keys, directory, url,
     call: (...parts) => request(fetch, url, ...parts),
     tool: (user, name, args) => users.callTool(identityOf(user), name, args),
+    toolWith: (who, name, args) => users.callTool(who, name, args),
+    database: async (name, text) => sqlOn(join(directory, `${name}.db`), text),
+    fileNames: async workspaceId => readdir(join(directory, 'files', workspaceId)).catch(() => []),
+    removeGuests: async () => { await users.removeGuests(); },
     async sql(user, text) {
       const [{ id, shard }] = sqlOn(join(directory, 'control.db'), `SELECT workspaces.id, shard_id AS shard FROM workspaces
         JOIN members ON workspace_id = workspaces.id JOIN sign_ins ON sign_ins.user_id = members.user_id WHERE provider_subject = '${user}'`);
@@ -84,6 +91,8 @@ describe('goals and chats, without sign-in', () => { for (const [name, run] of O
 for (const shards of [1, 2]) describe(`goals and chats, with sign-in and ${shards} shard(s)`, () => { for (const [name, run] of Object.entries(tests)) test(name, async t => { const server = await withSignIn(t, shards); await run(() => signedIn(server)); }); });
 // One at a time: one of these reads the log.
 describe('sign-in', { concurrency: false }, () => { for (const [name, run] of Object.entries(signInTests)) test(name, async t => run(await withSignIn(t))); });
+
+for (const shards of [1, 2]) describe(`guests, with ${shards} shard(s)`, () => { for (const [name, run] of Object.entries(guestTests)) test(name, async t => run(await withSignIn(t, shards))); });
 
 test('users are rows in a few private files, and odd names stay apart', async t => {
   const server = await withSignIn(t);
@@ -120,6 +129,33 @@ test('many users at once keep their own goals', async t => {
   for (const person of people) assert.deepEqual((await person.tool('list_goals')).goals.map((goal: { title: string }) => goal.title), [person.user]);
 });
 
+test('nobody becomes a guest when guests are off, and those there were go away', async t => {
+  const directory = await folder(t);
+  const start = async (days: string) => {
+    const settings = readSettings({ ...SIGN_IN, GOAAL_GUEST_DAYS: days });
+    const users = createUsers(directory, settings);
+    return { users, url: await listen(t, { settings, users }) };
+  };
+  const on = await start('7');
+  const { body: { token } } = await request(fetch, on.url, null, 'POST', 'guest');
+  on.users.close();
+  const off = await start('0');
+  t.after(() => off.users.close());
+  assert.equal((await request(fetch, off.url, null, 'GET', 'info')).body.guests, false);
+  assert.equal((await request(fetch, off.url, null, 'POST', 'guest')).status, 401);
+  // Until the end that they were told, and it does not move.
+  const before = sqlOn(join(directory, 'control.db'), 'UPDATE users SET expires_at = expires_at - 172800000 RETURNING expires_at');
+  assert.equal((await request(fetch, off.url, token, 'GET', 'workspace')).status, 200);
+  assert.deepEqual(sqlOn(join(directory, 'control.db'), 'SELECT expires_at FROM users'), before);
+});
+
+test('one home counts as one address', () => {
+  for (const [address, network] of [
+    ['203.0.113.7', '203.0.113.7'], ['::ffff:203.0.113.7', '203.0.113.7'],
+    ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2'], ['2001:0DB8:0001:0002::9', '2001:db8:1:2'], ['2001:db8::1', '2001:db8:0:0'], ['::1', '0:0:0:0'], ['unknown', 'unknown'],
+  ] as const) assert.equal(networkOf(address), network, address);
+});
+
 test('a user who asks too often waits, and others do not', async t => {
   const server = await withSignIn(t);
   const [ann, ben] = [await signedIn(server), await signedIn(server)];
@@ -151,7 +187,12 @@ test('settings that are unsafe or can not be right are refused, without showing 
   for (const name of ['GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS']) {
     for (const value of ['0', '1.5', 'all']) refused({ [name]: value }, new RegExp(`${name} must be a`));
   }
+  for (const value of ['-1', '1.5', 'week']) refused({ ...SIGN_IN, GOAAL_GUEST_DAYS: value }, /GOAAL_GUEST_DAYS must be a whole number/);
+  refused({ GOAAL_ADDRESS_HEADER: 'X Forwarded' }, /GOAAL_ADDRESS_HEADER must be/);
   refused({ GOAAL_APP_PORT: '99999' }, /Port must be/);
+  // Guests never get more than someone who signed in, and there are none without sign-in.
+  assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_GOALS: '2', GOAAL_GUEST_MAX_GOALS: '9' }).guests.limits.goals, 2);
+  assert.deepEqual([readSettings(SIGN_IN).guests.days, readSettings({}).guests.days], [7, 0]);
 });
 
 test('the same program runs with or without sign-in, as .env in the data folder says', async t => {

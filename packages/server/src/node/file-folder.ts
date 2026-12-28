@@ -1,6 +1,6 @@
 // The contents of files in a folder, with a folder for each workspace. See models/workspace-files.ts.
 import { mkdirSync } from 'node:fs';
-import { mkdir, readFile, unlink } from 'node:fs/promises';
+import { mkdir, readFile, rm, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { errorCode, writeAtomic } from '../models/files.ts';
 import type { FileContents } from '../models/workspace-files.ts';
@@ -21,5 +21,9 @@ export function createFileFolder(folder: string): FileContents {
     },
     get: key => readFile(pathOf(key)).catch(orMissing),
     delete: async key => { await unlink(pathOf(key)).catch(orMissing); },
+    async deleteAll(workspaceId) {
+      if (!/^[A-Za-z0-9_-]+$/.test(workspaceId)) throw new Error('Invalid workspace ID.');
+      await rm(join(folder, workspaceId), { recursive: true, force: true });
+    },
   };
 }
