@@ -238,7 +238,8 @@ With this empty list of keys only guests can use the server, and nobody can sign
 
 Give all of these settings with every deploy: one without them makes the server refuse everyone. The goals stay.
 
-`npx wrangler tail goaal-server` shows the requests, without goals or tokens.
+`npx wrangler tail goaal-server` shows requests while they happen. Goals and tokens are not in it, but the addresses of
+people are. Cloudflare keeps only the server's own lines: route, status and time.
 
 ## Tests
 
