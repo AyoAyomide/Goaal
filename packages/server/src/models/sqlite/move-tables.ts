@@ -37,7 +37,7 @@ export interface MoveTables {
 
 interface Table {
   name: string;
-  // Without the workspace ID, and without what differs between two shards.
+  // Without the workspace ID, and without what differs between two shards or is counted there again.
   columns: string[];
   // What puts the rows of one workspace in order.
   key: string[];
@@ -54,7 +54,7 @@ function findTables(database: SqlDatabase): Table[] {
     const key = all.filter(({ pk }) => pk).sort((a, b) => a.pk - b.pk);
     // A number that this database gave the row. The copy gets a new one, in the same order.
     const ownNumber = key.length === 1 && key[0]!.type === 'INTEGER' ? key[0]!.name : null;
-    const skipped = ['workspace_id', ownNumber, ...(name === 'shard_workspaces' ? ['status', 'move_run'] : [])];
+    const skipped = ['workspace_id', ownNumber, ...(name === 'shard_workspaces' ? ['status', 'move_run', 'data_bytes'] : [])];
     found.set(name, { name, columns: all.map(column => column.name).filter(column => !skipped.includes(column)), key: key.map(column => column.name).filter(column => column !== 'workspace_id') });
   };
   names.forEach(add);

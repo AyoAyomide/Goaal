@@ -57,7 +57,7 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
     await this.wakeWithin(DAY);
     return this.tables.addGuest(tokenHash, workspaceId, shardId);
   }
-  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean): 'ended' | 'gone' | null { return this.tables.keepGuest(identity, tokenHash, isEmpty); }
+  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean): 'ended' | 'gone' | 'full' | null { return this.tables.keepGuest(identity, tokenHash, isEmpty); }
   closeGuests(count: number): { workspaceId: string; shardId: string }[] { return this.tables.closeGuests(count); }
   removeWorkspace(workspaceId: string): void { this.tables.removeWorkspace(workspaceId); }
   hasGuests(): boolean { return this.tables.hasGuests(); }

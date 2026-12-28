@@ -54,6 +54,13 @@ On Cloudflare each of them is a Durable Object.
 - A deleted goal is hidden at once, and removed after 30 days (`GOAAL_DELETED_DAYS`). Only the newest 100 are kept
   (`GOAAL_MAX_DELETED_GOALS`).
 - Each goal keeps its last 20 earlier versions (`GOAAL_MAX_VERSIONS`).
+- With sign-in, a workspace can store 100 MB of goals, history and chats together (`GOAAL_MAX_DATA_MB`). Deleted goals
+  count too. The database counts it by itself, in `shard_workspaces.data_bytes`. On disk it can be more, because of
+  the text search and the indexes. When it is full:
+  1. The oldest history is removed, of any goal.
+  2. Then the goals that were deleted first are removed for good, with their chats.
+  3. Only then new goals, tasks, chats and images are refused, with a 413 that says why. People can still read, edit,
+     delete and finish work. Edits can go 5% over the limit.
 - The chats and the work on tasks go with their goal: a deleted goal keeps them, read-only, and gets them back when
   it returns.
 
@@ -67,7 +74,8 @@ everyone else.
 - The goals of a guest are deleted when nobody used them for 7 days (`GOAAL_GUEST_DAYS`). The date moves at most once
   a day, so they can stay up to a day longer. After that date the token stops at once, and the goals are
   removed within a day, with their files, chats and history.
-- A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS` and `GOAAL_GUEST_MAX_FILES_MB`.
+- A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS`, `GOAAL_GUEST_MAX_DATA_MB` and
+  `GOAAL_GUEST_MAX_FILES_MB`.
 - One address can start 50 guests a day (`GOAAL_GUESTS_PER_ADDRESS`). The database keeps a hash of the address
   until the day is over, and never the address itself.
 - When a guest signs in, the web app sends the guest's token to `POST /api/guest/keep`, before anything else:
@@ -76,6 +84,9 @@ everyone else.
   | --- | --- |
   | Someone new | The guest becomes a user. The goals stay where they are |
   | Someone with an account | The account gets the guest's workspace, as a second one. Without goals in it, it is removed |
+
+  Someone can have 5 workspaces of their own (`GOAAL_MAX_WORKSPACES`), and each has its own limits. An account that has
+  them all gets a 413, and the guest keeps the goals and the token.
 
   No goals are copied. The guest's token ends, so agents need new access. It is fine to ask twice.
 

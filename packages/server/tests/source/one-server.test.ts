@@ -24,6 +24,7 @@ import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
 import type { Person, SignInServer } from '../goal-suite.ts';
 import { guestTests } from '../guest-suite.ts';
+import { storageTests } from '../storage-suite.ts';
 import type { GuestServer } from '../guest-suite.ts';
 
 const pairs = await Promise.all([1, 2].map(() => generateKeyPair('ES256', { extractable: true })));
@@ -92,7 +93,7 @@ for (const shards of [1, 2]) describe(`goals and chats, with sign-in and ${shard
 // One at a time: one of these reads the log.
 describe('sign-in', { concurrency: false }, () => { for (const [name, run] of Object.entries(signInTests)) test(name, async t => run(await withSignIn(t))); });
 
-for (const shards of [1, 2]) describe(`guests, with ${shards} shard(s)`, () => { for (const [name, run] of Object.entries(guestTests)) test(name, async t => run(await withSignIn(t, shards))); });
+for (const shards of [1, 2]) describe(`guests, with ${shards} shard(s)`, () => { for (const [name, run] of Object.entries({ ...guestTests, ...storageTests })) test(name, async t => run(await withSignIn(t, shards))); });
 
 test('users are rows in a few private files, and odd names stay apart', async t => {
   const server = await withSignIn(t);
@@ -192,6 +193,9 @@ test('settings that are unsafe or can not be right are refused, without showing 
   refused({ GOAAL_APP_PORT: '99999' }, /Port must be/);
   // Guests never get more than someone who signed in, and there are none without sign-in.
   assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_GOALS: '2', GOAAL_GUEST_MAX_GOALS: '9' }).guests.limits.goals, 2);
+  assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_DATA_MB: '0.25' }).guests.limits.dataBytes, 256 * 1024);
+  assert.equal(readSettings({}).limits.dataBytes, Infinity);
+  refused({ GOAAL_MAX_WORKSPACES: '0' }, /GOAAL_MAX_WORKSPACES must be a/);
   assert.deepEqual([readSettings(SIGN_IN).guests.days, readSettings({}).guests.days], [7, 0]);
 });
 

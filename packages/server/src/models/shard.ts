@@ -73,7 +73,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
   const inUse = new Map<string, { place: ShardPlace; users: number }>();
 
   function open(workspaceId: string, limits: GoalLimits): ShardPlace {
-    const { files, chats, ...goals } = tables.workspace(workspaceId);
+    const { files, chats, ...goals } = tables.workspace(workspaceId, limits.dataBytes);
     const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits.fileBytes), { limits, kept }, copies);
     return { repository, chats: createShardChats(repository, chats), changes: () => ({ revision: goals.goals.revision(), chats: chats.changes() }) };
   }

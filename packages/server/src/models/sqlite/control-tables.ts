@@ -154,8 +154,9 @@ export interface ControlTables {
   // The workspace must be in the shard already. Answers when the guest's goals will be deleted.
   addGuest(tokenHash: string, workspaceId: string, shardId: string): number;
   // Gives the goals of a guest to the person who signed in, and ends the guest's token. `isEmpty`: there are no
-  // goals, so an account that exists gets nothing. Fine to ask twice.
-  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean): 'ended' | 'gone' | null;
+  // goals, so an account that exists gets nothing. full: the account has too many workspaces, and nothing changed.
+  // Fine to ask twice.
+  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean): 'ended' | 'gone' | 'full' | null;
   hasGuests(): boolean;
   // Closes the guests whose time is over. Answers with workspaces to clear in their shard, at most `count`: also
   // those that an earlier try did not finish.
@@ -181,7 +182,7 @@ export const usesShard = (database: SqlDatabase, shardId: string): boolean => da
 // Also one that is closed or being moved.
 export const hasWorkspace = (database: SqlDatabase, workspaceId: string): boolean => database.all('SELECT 1 FROM workspaces WHERE id = ?', workspaceId).length > 0;
 
-export function createControlTables(database: SqlDatabase, { shards, guests }: Pick<Settings, 'shards' | 'guests'>): ControlTables {
+export function createControlTables(database: SqlDatabase, { shards, guests, maxWorkspaces }: Pick<Settings, 'shards' | 'guests' | 'maxWorkspaces'>): ControlTables {
   prepareSchema(database, SCHEMA_VERSION, CONTROL_SCHEMA);
   database.transaction('write', () => {
     for (let number = 0; number < shards; number++) {
@@ -272,6 +273,11 @@ export function createControlTables(database: SqlDatabase, { shards, guests }: P
       if (account && database.all('SELECT 1 FROM access_tokens WHERE token_hash = ? AND user_id = ?', tokenHash, account.id).length) return null;
       const guest = holderOf(tokenHash, now);
       if (!guest || guest.expiresAt === null) return 'ended';
+      if (account && !isEmpty) {
+        // Each workspace has its own limits, so without this someone could store any amount.
+        const [{ own }] = database.all<{ own: number }>("SELECT count(*) AS own FROM members WHERE user_id = ? AND role = 'owner'", account.id);
+        if (own >= maxWorkspaces) return 'full';
+      }
       // It was made for someone unknown, and could be anywhere.
       database.run('UPDATE access_tokens SET revoked_at = ?, user_id = ? WHERE user_id = ?', now, account?.id ?? guest.id, guest.id);
       if (!account) {

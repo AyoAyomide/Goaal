@@ -103,6 +103,7 @@ export function createGateway(databases: Databases): Gateway {
       // Someone who opens Goaal and then signs in to an account should not get an empty workspace each time.
       const isEmpty = guest.no === undefined && account.no !== 'new' && account.no !== 'gone' && await shard(guest.shardId).dropUnused(guest.access.workspaceId);
       const no = await control().keepGuest(identity, tokenHash, isEmpty);
+      if (no === 'full') throw new RefusedError(413, 'This account has too many workspaces to add these goals. They are still here as long as you do not sign in.');
       if (no) throw new RefusedError(...REFUSED[no]);
     },
     async removeGuests() {

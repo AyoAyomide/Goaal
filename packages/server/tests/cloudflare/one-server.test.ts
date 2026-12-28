@@ -6,6 +6,7 @@ import type { ControlDatabase, ShardDatabase, WorkerEnv } from '../../src/cloudf
 import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, signedIn, signInTests } from '../goal-suite.ts';
 import { guestTests } from '../guest-suite.ts';
+import { storageTests } from '../storage-suite.ts';
 import type { GuestServer } from '../guest-suite.ts';
 import { moveTests, setUpMove } from '../move-suite.ts';
 import type { MoveServer } from '../move-suite.ts';
@@ -43,7 +44,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('goals and chats', () => { for (const [name, run] of Object.entries({ ...goalTests, ...chatTests })) it(name, () => run(() => signedIn(server))); });
 describe('sign-in', () => { for (const [name, run] of Object.entries(signInTests)) it(name, () => run(server)); });
 
-describe('guests', () => { for (const [name, run] of Object.entries(guestTests)) it(name, () => run(server)); });
+describe('guests', () => { for (const [name, run] of Object.entries({ ...guestTests, ...storageTests })) it(name, () => run(server)); });
 
 // Some move a workspace about 50 times.
 describe.runIf(twoShards)('moving to another shard', () => { for (const [name, run] of Object.entries(moveTests)) it(name, () => run(moveServer), 60_000); });
