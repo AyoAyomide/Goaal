@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import type { Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -10,16 +10,16 @@ import ts from 'typescript';
 import tailwindConfig from './tailwind.config.ts';
 import { goalApi } from '../server/src/node/vite-api.ts';
 
-// The hosted site is served from a sub-path (GOAAL_BASE=/sub-path/);
-// goaal's own copy is served from /.
-const base = process.env.GOAAL_BASE || '/';
+// The settings of the website: see .env.example. A value in the environment wins over one in .env.
+// On Cloudflare Pages, .env.<project name> counts too: goaal.app has .env.goaal.
+const pagesProject = /([\w-]+)\.pages\.dev\/?$/.exec(process.env.CF_PAGES_URL ?? '')?.[1];
+const settings = loadEnv(pagesProject ?? 'production', fileURLToPath(new URL('./', import.meta.url)), 'GOAAL_');
+const base = settings.GOAAL_BASE || '/';
 
 // Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
 // works as a header: see public/_headers.
 // connect-src and img-src allow this computer's goaal app, which the hosted site talks to.
-// GOAAL_CLOUD_URL: a Goaal server where visitors can keep goals without installing anything, such as
-// https://api.example.com. Without it, the site only works with the goaal app on someone's own computer.
-const cloud = process.env.GOAAL_CLOUD_URL?.trim() ? new URL(process.env.GOAAL_CLOUD_URL.trim()).origin : '';
+const cloud = settings.GOAAL_CLOUD_URL?.trim() ? new URL(settings.GOAAL_CLOUD_URL.trim()).origin : '';
 const cloudAddress = (): Plugin => ({
   name: 'goaal-cloud',
   transformIndexHtml: html => html.replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`),

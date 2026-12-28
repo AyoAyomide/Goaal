@@ -20,8 +20,12 @@ and npm blocked the name of the Windows one.
 
 ## The website and the server online
 
-goaal.app is built from `main`. Set `GOAAL_CLOUD_URL` to the address of the server, such as `https://api.goaal.app`, where
-the site is built. Then visitors can start online. Without it, the site only works with Goaal on someone's own computer.
+goaal.app is built from `main`. Its settings are in [`packages/app/.env.goaal`](../packages/app/.env.goaal), such as the address of
+the server where visitors can start online.
+
+To host the site yourself, copy [`packages/app/.env.example`](../packages/app/.env.example) to `packages/app/.env`, set
+`GOAAL_CLOUD_URL` to the address of your server, and build it. Without that, the site only works with Goaal on someone's
+own computer.
 
 Put the server online first: see [its README](../packages/server/README.md). It must allow the site's address in
 `GOAAL_ALLOWED_ORIGINS`. While the site can't reach the server, it doesn't offer to start online.
