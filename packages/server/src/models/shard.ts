@@ -30,6 +30,7 @@ export type ToolAnswer = { result: string; error?: undefined } | { result?: unde
 export interface Shard extends MoveTables {
   addWorkspace(workspaceId: string): void;
   dropUnused(workspaceId: string): boolean;
+  hasGoals(workspaceId: string): boolean;
   // Removes everything of a workspace, files too. It can stop anywhere, and be run again.
   deleteWorkspace(workspaceId: string): Promise<void>;
   // Answers a goal, file or chat route.
@@ -94,6 +95,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
     use,
     addWorkspace: tables.addWorkspace,
     dropUnused: tables.dropUnused,
+    hasGoals: tables.hasGoals,
     async deleteWorkspace(workspaceId) {
       // After what is being saved now, so that no file is stored behind it.
       await hold(workspaceId, ({ repository }) => repository.inOrder(() => tables.closeWorkspace(workspaceId)));

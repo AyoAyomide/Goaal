@@ -193,6 +193,8 @@ export interface ShardTables {
   addWorkspace(workspaceId: string): void;
   // Removes a workspace that nothing was ever saved in. False: there is something in it.
   dropUnused(workspaceId: string): boolean;
+  // Deleted ones do not count.
+  hasGoals(workspaceId: string): boolean;
   // Nobody can use it from now on.
   closeWorkspace(workspaceId: string): void;
   // The goals of one workspace, in the form that the rest of the server knows. They refuse a workspace
@@ -346,6 +348,7 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
       database.run('DELETE FROM shard_workspaces WHERE workspace_id = ? AND seq = 0 AND NOT EXISTS (SELECT 1 FROM files WHERE files.workspace_id = shard_workspaces.workspace_id)', workspaceId);
       return !database.all('SELECT 1 FROM shard_workspaces WHERE workspace_id = ?', workspaceId).length;
     }),
+    hasGoals: workspaceId => database.all('SELECT 1 FROM goals WHERE workspace_id = ? AND deleted_at IS NULL LIMIT 1', workspaceId).length > 0,
     closeWorkspace: workspaceId => database.run("UPDATE shard_workspaces SET status = 'deleting' WHERE workspace_id = ?", workspaceId),
     workspace,
     // A workspace that is being moved is left alone, so that the copy stays the same.

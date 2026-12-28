@@ -154,14 +154,17 @@ export interface ControlTables {
   // The workspace must be in the shard already. Answers when the guest's goals will be deleted.
   addGuest(tokenHash: string, workspaceId: string, shardId: string): number;
   // Gives the goals of a guest to the person who signed in, and ends the guest's token. `isEmpty`: there are no
-  // goals, so an account that exists gets nothing. Fine to ask twice.
-  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean): 'ended' | 'gone' | null;
+  // goals, so an account that exists gets nothing. `first`: the account has no goals, so these become the ones it
+  // opens with. Fine to ask twice.
+  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean, first: boolean): 'ended' | 'gone' | null;
   hasGuests(): boolean;
   // Closes the guests whose time is over. Answers with workspaces to clear in their shard, at most `count`: also
   // those that an earlier try did not finish.
   closeGuests(count: number): { workspaceId: string; shardId: string }[];
   // Once its shard has forgotten it. The last workspace of a closed person takes that person along.
   removeWorkspace(workspaceId: string): void;
+  // One that nothing was ever saved in, once its shard has dropped it. Its owner stays.
+  removeUnused(workspaceId: string): void;
 
   // Starts to move a workspace, or tries again. Null: it is there already. Only models/move.ts uses these.
   startMove(workspaceId: string, toShardId: string): Move | { no: string } | null;
@@ -264,7 +267,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests }: P
       addOwner(userId, workspaceId, shardId, now);
       return endOf(now);
     }),
-    keepGuest: (identity, tokenHash, isEmpty) => database.transaction('write', () => {
+    keepGuest: (identity, tokenHash, isEmpty, first) => database.transaction('write', () => {
       const now = Date.now();
       const account = userOf(identity);
       if (account && account.status !== 'active') return 'gone';
@@ -280,9 +283,10 @@ export function createControlTables(database: SqlDatabase, { shards, guests }: P
       } else if (isEmpty) {
         database.run('UPDATE users SET expires_at = ? WHERE id = ?', now, guest.id);
       } else {
-        // Last in the list, so the person's own goals stay the first ones.
-        database.run("UPDATE workspaces SET name = 'Guest goals' WHERE name = '' AND id IN (SELECT workspace_id FROM members WHERE user_id = ?)", guest.id);
-        database.run('UPDATE members SET user_id = ?, joined_at = ? WHERE user_id = ?', account.id, now, guest.id);
+        // The person's own goals stay the first ones in the list, unless there are none. The first has no name.
+        const [{ joined }] = database.all<{ joined: number }>('SELECT coalesce(min(joined_at), 0) AS joined FROM members WHERE user_id = ?', account.id);
+        database.run("UPDATE workspaces SET name = ? WHERE name = '' AND id IN (SELECT workspace_id FROM members WHERE user_id = ?)", first ? 'Earlier goals' : 'Guest goals', first ? account.id : guest.id);
+        database.run('UPDATE members SET user_id = ?, joined_at = ? WHERE user_id = ?', account.id, first ? joined - 1 : now, guest.id);
         database.run('DELETE FROM users WHERE id = ?', guest.id);
       }
       return null;
@@ -296,15 +300,17 @@ export function createControlTables(database: SqlDatabase, { shards, guests }: P
         AND id NOT IN (SELECT user_id FROM members JOIN workspaces ON workspaces.id = workspace_id WHERE workspaces.status = 'moving')`, now);
       database.run(`UPDATE workspaces SET status = 'deleting' WHERE kind = 'personal' AND status = 'active'
         AND id IN (SELECT workspace_id FROM members JOIN users ON users.id = user_id WHERE role = 'owner' AND users.status = 'deleting')`);
-      // After a move, the old shard may still have to forget it.
+      // After a move, the old shard may still have to forget it. In any order, so that those that fail each time
+      // do not keep the others waiting.
       return database.all<{ workspaceId: string; shardId: string }>(`SELECT id AS workspaceId, shard_id AS shardId FROM workspaces
-        WHERE status = 'deleting' AND id NOT IN (SELECT workspace_id FROM moves) ORDER BY created_at LIMIT ?`, count);
+        WHERE status = 'deleting' AND id NOT IN (SELECT workspace_id FROM moves) ORDER BY random() LIMIT ?`, count);
     }),
     removeWorkspace: workspaceId => database.transaction('write', () => {
       const owners = database.all<{ id: string }>("SELECT user_id AS id FROM members WHERE workspace_id = ? AND role = 'owner'", workspaceId);
       database.run("DELETE FROM workspaces WHERE id = ? AND status = 'deleting'", workspaceId);
       for (const { id } of owners) database.run("DELETE FROM users WHERE id = ? AND status = 'deleting' AND id NOT IN (SELECT user_id FROM members WHERE role = 'owner')", id);
     }),
+    removeUnused: workspaceId => database.run("DELETE FROM workspaces WHERE id = ? AND status = 'active'", workspaceId),
     startMove: (workspaceId, to) => database.transaction('write', () => {
       const [workspace] = database.all<{ shardId: string; status: string }>('SELECT shard_id AS shardId, status FROM workspaces WHERE id = ?', workspaceId);
       if (!workspace) return { no: 'Workspace not found.' };

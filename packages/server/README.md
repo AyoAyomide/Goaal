@@ -75,7 +75,10 @@ everyone else.
   | Who signs in | What happens |
   | --- | --- |
   | Someone new | The guest becomes a user. The goals stay where they are |
-  | Someone with an account | The account gets the guest's workspace, as a second one. Without goals in it, it is removed |
+  | Someone with goals in their account | The account gets the guest's workspace, as a second one |
+  | Someone with an account without goals | The guest's workspace becomes the first one, so the goals are there at once |
+
+  A workspace that nothing was ever saved in is removed, whoever it was from.
 
   No goals are copied. The guest's token ends, so agents need new access. It is fine to ask twice.
 

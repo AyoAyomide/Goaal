@@ -379,3 +379,27 @@ test('an old guest whose workspace is being moved waits for that, and one that f
   assert.deepEqual([left(), open('control').all('SELECT id FROM users'), open('control').all('SELECT run FROM moves')], [[], [], []]);
   for (const name of ['shard_0', 'shard_1']) assert.deepEqual(open(name).all('SELECT id FROM goals'), []);
 });
+
+test('old guests that can not be removed do not keep the others from going', async t => {
+  t.mock.method(console, 'error', () => {});
+  const signIn = { GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}' };
+  const { gateway, shard, open } = setUp(t, 1, undefined, signIn);
+  for (let index = 0; index < 250; index++) await gateway.addGuest(`address ${index}`);
+  open('control').run('UPDATE users SET expires_at = 1');
+  const left = () => open('control').all<{ id: string }>('SELECT id FROM workspaces ORDER BY created_at, id').map(row => row.id);
+  const stuck = left().slice(0, 2);
+  const real = shard('shard_0').deleteWorkspace;
+  let tries = 0;
+  shard('shard_0').deleteWorkspace = async id => { tries++; if (stuck.includes(id)) throw new Error('disk'); return real(id); };
+  // As the server does each day. It must also come to an end.
+  while (await gateway.removeGuests()) assert.ok(tries < 1000);
+  assert.deepEqual(left(), stuck);
+  // All of them fail, such as when the storage is down.
+  for (let index = 0; index < 150; index++) await gateway.addGuest(`other ${index}`);
+  open('control').run('UPDATE users SET expires_at = 1');
+  shard('shard_0').deleteWorkspace = async () => { throw new Error('disk'); };
+  assert.equal(await gateway.removeGuests(), false);
+  shard('shard_0').deleteWorkspace = real;
+  while (await gateway.removeGuests()) { /* There are more. */ }
+  assert.deepEqual(left(), []);
+});

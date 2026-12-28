@@ -173,6 +173,27 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.equal((await guest.api('GET', 'workspace')).status, 401);
   },
 
+  async 'a guest who signs in to an account without goals sees their goals at once'(server) {
+    // Signed in on a phone before, and saved nothing.
+    const [guest, user] = [await guestOf(server), await newUser(server)];
+    const [{ id: unused }] = (await user.api('GET', 'account')).body.workspaces;
+    await guest.save(0, goal('a', 'Trip'));
+    for (let index = 0; index < 2; index++) assert.equal((await user.api('POST', 'guest/keep', { token: guest.token })).status, 200);
+    assert.deepEqual(await titles(user), ['Trip']);
+    assert.deepEqual((await user.api('GET', 'account')).body.workspaces, [{ id: guest.workspaceId, name: '', role: 'owner' }]);
+    assert.equal((await user.api('GET', 'workspace', undefined, { 'Goaal-Workspace': unused })).status, 404);
+    for (const shard of await server.database('control', 'SELECT id FROM shards')) assert.deepEqual(await server.database(shard.id, `SELECT 1 FROM shard_workspaces WHERE workspace_id = '${unused}'`), []);
+
+    // Something is in this one, such as an image for a goal that is not saved yet. It stays, as the second one.
+    const [later, other] = [await guestOf(server), await newUser(server)];
+    assert.equal((await other.api('POST', 'attachments', image())).status, 200);
+    const [{ id: old }] = (await other.api('GET', 'account')).body.workspaces;
+    await later.save(0, goal('a', 'New'));
+    assert.equal((await other.api('POST', 'guest/keep', { token: later.token })).status, 200);
+    assert.deepEqual(await titles(other), ['New']);
+    assert.deepEqual((await other.api('GET', 'account')).body.workspaces, [{ id: later.workspaceId, name: '', role: 'owner' }, { id: old, name: 'Earlier goals', role: 'owner' }]);
+  },
+
   async 'a guest without goals leaves nothing behind in the account'(server) {
     const [guest, user] = [await guestOf(server), await newUser(server)];
     await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a', 'My own')] } });

@@ -102,20 +102,26 @@ export function createGateway(databases: Databases): Gateway {
       const [guest, account] = [await control().find({ tokenHash }), await control().find(identity)];
       // Someone who opens Goaal and then signs in to an account should not get an empty workspace each time.
       const isEmpty = guest.no === undefined && account.no !== 'new' && account.no !== 'gone' && await shard(guest.shardId).dropUnused(guest.access.workspaceId);
-      const no = await control().keepGuest(identity, tokenHash, isEmpty);
+      // Or sees an empty page, because they signed in somewhere before and saved nothing: then these goals come first.
+      const own = guest.no !== 'ended' && account.no === undefined && !isEmpty && !await shard(account.shardId).hasGoals(account.access.workspaceId) ? account : null;
+      const no = await control().keepGuest(identity, tokenHash, isEmpty, own !== null);
       if (no) throw new RefusedError(...REFUSED[no]);
+      // Only now, so that the person always has a workspace, also when this stops halfway.
+      if (own && await shard(own.shardId).dropUnused(own.access.workspaceId)) await control().removeUnused(own.access.workspaceId);
     },
     async removeGuests() {
       let removed = 0;
-      for (const { workspaceId, shardId } of await control().closeGuests(GUESTS_AT_ONCE)) {
-        // One that fails is tried again the next day, and must not stop the others.
+      const old = await control().closeGuests(GUESTS_AT_ONCE);
+      for (const { workspaceId, shardId } of old) {
+        // One that fails is tried again later, and must not stop the others.
         try {
           await shard(shardId).deleteWorkspace(workspaceId);
           await control().removeWorkspace(workspaceId);
           removed++;
         } catch (error) { console.error(`Could not delete workspace ${workspaceId}: ${(error as Error).name}`); }
       }
-      return removed === GUESTS_AT_ONCE;
+      // When all of them fail, the next day is soon enough.
+      return old.length === GUESTS_AT_ONCE && removed > 0;
     },
     ...createMover(databases),
   };

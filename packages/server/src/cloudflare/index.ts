@@ -57,9 +57,10 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
     await this.wakeWithin(DAY);
     return this.tables.addGuest(tokenHash, workspaceId, shardId);
   }
-  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean): 'ended' | 'gone' | null { return this.tables.keepGuest(identity, tokenHash, isEmpty); }
+  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean, first: boolean): 'ended' | 'gone' | null { return this.tables.keepGuest(identity, tokenHash, isEmpty, first); }
   closeGuests(count: number): { workspaceId: string; shardId: string }[] { return this.tables.closeGuests(count); }
   removeWorkspace(workspaceId: string): void { this.tables.removeWorkspace(workspaceId); }
+  removeUnused(workspaceId: string): void { this.tables.removeUnused(workspaceId); }
   hasGuests(): boolean { return this.tables.hasGuests(); }
 
   async startMove(workspaceId: string, toShardId: string): Promise<Move | { no: string } | null> {
@@ -99,6 +100,7 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
 
   addWorkspace(workspaceId: string): void { this.shard.addWorkspace(workspaceId); }
   dropUnused(workspaceId: string): boolean { return this.shard.dropUnused(workspaceId); }
+  hasGoals(workspaceId: string): boolean { return this.shard.hasGoals(workspaceId); }
   deleteWorkspace(workspaceId: string): Promise<void> { return this.shard.deleteWorkspace(workspaceId); }
   answer(access: Access, request: Request): Promise<Response> { return this.shard.answer(access, request); }
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer> { return this.shard.callTool(access, name, args); }
