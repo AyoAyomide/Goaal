@@ -7,7 +7,7 @@ export default class ShareChats {
   constructor(c: RouteContext) { this.c = c; }
 
   async execute(): Promise<Response> {
-    const { env: { shares }, body } = this.c;
+    const { env: { shares }, var: { body = {} } } = this.c;
     if (typeof body.on !== 'boolean') return Echo.Error(400, 'Say whether chats are shared: on true or false.');
     return Echo.Passed(await shares.setChats(textOf(body.tabId), body.on));
   }

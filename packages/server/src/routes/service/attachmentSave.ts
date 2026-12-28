@@ -6,7 +6,7 @@ export default class AttachmentSave {
   constructor(c: RouteContext) { this.c = c; }
 
   async execute(): Promise<Response> {
-    const bytes = this.c.locals.bytes!;
+    const bytes = this.c.var.bytes!;
     return Echo.Passed({ sha256: await this.c.env.repository.attachments.save(Buffer.from(bytes.buffer)), size: bytes.length });
   }
 }

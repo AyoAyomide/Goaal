@@ -7,7 +7,7 @@ export default class TaskWork {
   constructor(c: RouteContext) { this.c = c; }
 
   async execute(): Promise<Response> {
-    const { env: { chats }, locals: { goalId } } = this.c;
+    const { env: { chats }, var: { goalId } } = this.c;
     return Echo.Passed({ work: goalId ? await goalWork(chats, goalId) : [] });
   }
 }

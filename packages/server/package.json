@@ -9,6 +9,7 @@
     "hosted:test": "vitest run"
   },
   "dependencies": {
+    "hono": "^4.13.28",
     "jose": "^6.2.19"
   },
   "devDependencies": {

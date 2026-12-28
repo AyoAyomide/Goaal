@@ -1,6 +1,8 @@
 // Serves the built app (dist/) and the /api routes (routes/) on the port the installed PWA
 // uses, so goals changed through MCP reach the app without running Vite. Checks who may ask.
 // Started by packages/cli/bin/mcp.ts. stdout belongs to MCP, so this file logs to stderr only.
+import { Hono } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -11,7 +13,9 @@ import type { JsonEvents } from './json-events.ts';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { fromRoot } from './paths.ts';
 import { createPairing } from './pairing.ts';
-import { createApi, createEnv } from './api.ts';
+import { answerNode, createEnv } from './api.ts';
+import readBytes from '../routes/middleware/body/readBytes.ts';
+import { bindings } from '../routes/router.ts';
 import createRoutes from '../routes/routes.ts';
 import type { Caller } from '../types/_interface.ts';
 
@@ -48,6 +52,11 @@ const TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+// What the app server works on: Node's own request and answer, and who asks.
+type AppEnv = { Bindings: { req: IncomingMessage; res: ServerResponse }; Variables: { caller?: Caller } };
+type AppContext = Context<AppEnv>;
+type AppMiddleware = MiddlewareHandler<AppEnv>;
+
 export type AppHandler = (req: IncomingMessage, res: ServerResponse) => void;
 
 export interface AppHandlerOptions {
@@ -73,122 +82,108 @@ type ListenResult = { server: Server; error?: undefined } | { server?: undefined
 
 export function createAppHandler({ directory, distDirectory = DIST_DIRECTORY, port = DEFAULT_APP_PORT, events }: AppHandlerOptions = {}): AppHandler {
   const env = createEnv(directory);
-  const routes = createApi(createRoutes(), env);
+  const routes = createRoutes();
   const { settings } = env;
   const pairing = createPairing(env.repository.directory);
   const root = normalize(distDirectory.endsWith(sep) ? distDirectory : distDirectory + sep);
   const allowedHosts = new Set<string | undefined>(['localhost', '127.0.0.1', '[::1]'].map(host => `${host}:${port}`));
 
-  async function sendFile(res: ServerResponse, file: string, method: string | undefined): Promise<void> {
-    const body = await readFile(file);
-    const name = file.slice(root.length);
+  async function file(path: string): Promise<Response> {
+    const body = await readFile(path);
     // The service worker and page must revalidate so app updates are found; hashed assets can cache.
-    const cache = name.startsWith(`assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache';
-    res.writeHead(200, {
-      'Content-Type': TYPES[extname(file)] || 'application/octet-stream',
-      'Cache-Control': cache,
-      ...SECURITY_HEADERS,
+    const cache = path.slice(root.length).startsWith(`assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache';
+    return new Response(new Uint8Array(body), {
+      headers: { 'Content-Type': TYPES[extname(path)] || 'application/octet-stream', 'Cache-Control': cache, ...SECURITY_HEADERS },
     });
-    res.end(method === 'HEAD' ? undefined : body);
   }
 
-  async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { Allow: 'GET, HEAD' });
-      return res.end();
-    }
+  // The web app. Hono drops the body of an answer to HEAD.
+  async function webApp(c: AppContext): Promise<Response> {
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
     let pathname: string;
-    // node:http always sets url on server requests.
-    try { pathname = decodeURIComponent(new URL(req.url!, 'http://localhost').pathname); }
-    catch { res.writeHead(400); return res.end(); }
-    const file = normalize(join(root, pathname));
-    if (!file.startsWith(root)) { res.writeHead(404); return res.end(); }
+    try { pathname = decodeURIComponent(new URL(c.req.url).pathname); }
+    catch { return new Response(null, { status: 400 }); }
+    const path = normalize(join(root, pathname));
+    if (!path.startsWith(root)) return new Response(null, { status: 404 });
     try {
-      if ((await stat(file)).isFile()) return await sendFile(res, file, req.method);
+      if ((await stat(path)).isFile()) return await file(path);
     } catch { /* fall through to the app shell */ }
     // Unknown routes without a file extension get the app shell, like `vite preview`.
-    if (extname(pathname)) { res.writeHead(404); return res.end(); }
-    try { return await sendFile(res, join(root, 'index.html'), req.method); }
-    catch {
-      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Goaal app is not built. Run `npm run build` in the Goaal folder.');
-    }
+    if (extname(pathname)) return new Response(null, { status: 404 });
+    try { return await file(join(root, 'index.html')); }
+    catch { return text(503, 'Goaal app is not built. Run `npm run build` in the Goaal folder.'); }
   }
 
-  const json = (res: ServerResponse, status: number, value: unknown): void => {
-    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(value));
+  const text = (status: number, message: string): Response => new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  const json = (status: number, value: unknown): Response => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+
+  // Only answer loopback host names, so other sites cannot reach the workspace via DNS rebinding.
+  const hostMD: AppMiddleware = async (c, next) => {
+    if (!allowedHosts.has(c.env.req.headers.host)) return text(421, 'Host not allowed.');
+    await next();
   };
-  async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
-    let text = '';
-    for await (const chunk of req) {
-      text += chunk;
-      if (text.length > 4096) throw new Error('Request too large.');
-    }
-    const value: unknown = JSON.parse(text || '{}');
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  }
-  const bearer = (req: IncomingMessage): string | undefined => /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
-
-  // The local API, for this computer's own pages and (once paired) the hosted site.
-  async function api(req: IncomingMessage, res: ServerResponse, path: string | undefined, caller: Caller): Promise<unknown> {
-    if (path !== '/api/events') return routes(req, res, caller);
-    return events ? events.handle(req, res) : res.writeHead(503).end('Event stream unavailable.');
-  }
 
   // Requests from another site. Only the hosted Goaal site may call the API, and only
   // with a pairing token, apart from /api/info (is Goaal running?) and /api/pair.
-  async function crossOrigin(req: IncomingMessage, res: ServerResponse, path: string | undefined, origin: string): Promise<unknown> {
-    if (origin !== await settings.hostedOrigin() || !path?.startsWith('/api/')) {
-      return json(res, 403, { error: 'This site may not use Goaal on this computer.' });
-    }
+  const originMD: AppMiddleware = async (c, next) => {
+    const { req: { path, method }, env: { res } } = c;
+    const origin = c.req.header('origin');
+    // Browsers send Origin on cross-site requests (and same-site writes); this computer's own pages pass.
+    if (!origin || allowedHosts.has(origin.replace(/^http:\/\//, ''))) return next();
+    if (origin !== await settings.hostedOrigin() || !path.startsWith('/api/')) return json(403, { error: 'This site may not use Goaal on this computer.' });
+    // On Node's own answer, so that every answer gets them, also the event stream.
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    if (req.method === 'OPTIONS') {
-      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-      res.setHeader('Access-Control-Max-Age', '600');
-      // Chrome asks before a public site may reach this computer (Private Network Access).
-      if (req.headers['access-control-request-private-network'] === 'true') res.setHeader('Access-Control-Allow-Private-Network', 'true');
-      res.writeHead(204);
-      return res.end();
+    if (method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT',
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+          'Access-Control-Max-Age': '600',
+          // Chrome asks before a public site may reach this computer (Private Network Access).
+          ...(c.req.header('access-control-request-private-network') === 'true' ? { 'Access-Control-Allow-Private-Network': 'true' } : {}),
+        },
+      });
     }
-    if (path === '/api/pair') {
-      if (req.method !== 'POST') return json(res, 405, { error: 'Use POST.' });
-      const { code } = await body(req);
-      const token = typeof code === 'string' ? await pairing.redeem(code, origin) : null;
-      return token ? json(res, 200, { token }) : json(res, 403, { error: 'That pairing code is wrong or has expired. Run goaal pair for a new one.' });
-    }
-    const paired = await pairing.verify(bearer(req));
-    if (path === '/api/info') return api(req, res, path, { paired, trusted: false });
-    if (!paired) return json(res, 401, { error: 'not-paired' });
-    return api(req, res, path, { paired: true, trusted: true });
+    if (path === '/api/pair') return pair(c, origin);
+    const paired = await pairing.verify(/^Bearer (\S+)$/.exec(c.req.header('authorization') ?? '')?.[1]);
+    if (!paired && path !== '/api/info') return json(401, { error: 'not-paired' });
+    c.set('caller', { paired, trusted: paired && path !== '/api/info' });
+    await next();
+  };
+
+  async function pair(c: AppContext, origin: string): Promise<Response> {
+    if (c.req.method !== 'POST') return json(405, { error: 'Use POST.' });
+    const bytes = await readBytes(c.req.raw, 4096);
+    if (!bytes) throw new Error('Request too large.');
+    const { code } = (JSON.parse(new TextDecoder().decode(bytes) || '{}') ?? {}) as { code?: unknown };
+    const token = typeof code === 'string' ? await pairing.redeem(code, origin) : null;
+    return token ? json(200, { token }) : json(403, { error: 'That pairing code is wrong or has expired. Run goaal pair for a new one.' });
   }
 
-  return (req, res) => {
-    // Only answer loopback host names, so other sites cannot reach the workspace via DNS rebinding.
-    if (!allowedHosts.has(req.headers.host)) {
-      res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8' });
-      return res.end('Host not allowed.');
-    }
-    const path = req.url?.split('?')[0];
-    const origin = req.headers.origin;
-    const failed = (error: Error) => {
-      console.error('Goaal app server failed:', error.message);
-      if (!res.headersSent) json(res, error instanceof SyntaxError ? 400 : 500, { error: error instanceof SyntaxError ? 'Invalid JSON.' : 'Goaal could not answer.' });
-      else res.end();
-    };
-    // Browsers send Origin on cross-site requests (and same-site writes); this computer's own pages pass.
-    if (origin && !allowedHosts.has(origin.replace(/^http:\/\//, ''))) {
-      crossOrigin(req, res, path, origin).catch(failed);
-      return;
-    }
-    if (path?.startsWith('/api/')) {
-      api(req, res, path, { paired: true, trusted: false }).catch(failed);
-      return;
-    }
-    serveStatic(req, res).catch(failed);
-  };
+  const app = new Hono<AppEnv>();
+
+  app.use(hostMD, originMD);
+
+  app.all('/api/events', ({ env: { req, res } }) => {
+    if (!events) return new Response('Event stream unavailable.', { status: 503 });
+    // Writes to Node's answer until the listener leaves, so this one is not sent.
+    events.handle(req, res);
+    return new Response(null);
+  });
+
+  // The local API, for this computer's own pages and (once paired) the hosted site.
+  app.all('/api/*', c => routes.fetch(c.req.raw, bindings(env, c.get('caller') ?? { paired: true, trusted: false })));
+
+  app.all('*', webApp);
+
+  app.onError(error => {
+    console.error('Goaal app server failed:', error.message);
+    return error instanceof SyntaxError ? json(400, { error: 'Invalid JSON.' }) : json(500, { error: 'Goaal could not answer.' });
+  });
+
+  return (req, res) => { void answerNode(req, res, request => app.fetch(request, { req, res })); };
 }
 
 // Listens on loopback only. Several MCP processes may run at once: the first one

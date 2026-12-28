@@ -1,6 +1,7 @@
 // The goals, chats and images part of the API, for Vite's dev and preview servers.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import { hasPath } from '../routes/router.ts';
 import { goalRoutes } from '../routes/routes.ts';
 import { createApi, createEnv } from './api.ts';
 
@@ -14,10 +15,10 @@ export interface GoalApiOptions {
 // Connect-style: other paths go on to `next`.
 export function createGoalMiddleware({ directory }: GoalApiOptions = {}): { middleware: Middleware; dataDirectory: string } {
   const env = createEnv(directory);
-  const router = goalRoutes();
-  const api = createApi(router, env);
+  const routes = goalRoutes();
+  const api = createApi(routes, env);
   return {
-    middleware: (req, res, next) => (router.has(req.url!.split('?')[0]) ? api(req, res, { paired: true, trusted: false }) : next()),
+    middleware: (req, res, next) => (hasPath(routes, req.url!.split('?')[0]) ? api(req, res, { paired: true, trusted: false }) : next()),
     dataDirectory: env.repository.directory,
   };
 }

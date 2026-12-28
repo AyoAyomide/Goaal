@@ -8,6 +8,6 @@ export default class SettingsSave {
 
   // The hosted address is not changeable from a web page, only from the CLI.
   async execute(): Promise<Response> {
-    return Echo.Passed(await this.c.env.settings.write({ open: this.c.body.open as OpenPreference }));
+    return Echo.Passed(await this.c.env.settings.write({ open: this.c.var.body!.open as OpenPreference }));
   }
 }

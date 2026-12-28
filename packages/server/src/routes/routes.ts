@@ -1,9 +1,10 @@
-import { Router } from './router.ts';
-import { ROUTE_PREFIX, routePath } from './path.ts';
+import { createRouter, onError, wrongMethod } from './router.ts';
+import type { Routes } from './router.ts';
+import { routePath } from './path.ts';
 import routeMD from './middleware/index.ts';
 import errorHandler from '../errors/errorHandler.ts';
 import Echo from '../helpers/@response.ts';
-import type { Handler, OnError } from '../types/_interface.ts';
+import type { Handler } from '../types/_interface.ts';
 import Info from './service/info.ts';
 import SettingsRead from './service/settingsRead.ts';
 import SettingsSave from './service/settingsSave.ts';
@@ -40,65 +41,65 @@ const shareActions = new Map<unknown, Handler>([
   ['dismiss', c => new ShareDismiss(c).execute()],
 ]);
 
-const failed = (message: string): OnError => (error, route) => errorHandler(error, route, message);
+const failed = (message: string) => onError((error, route) => errorHandler(error, route, message));
 // Sharing says what went wrong, such as a code that is not valid.
-const explain: OnError = error => Echo.Error(400, (error as Error).message);
+const explain = onError(error => Echo.Error(400, (error as Error).message));
 
 // Goals, chats and images: what Vite's dev server also answers.
-export function goalRoutes(route = new Router(ROUTE_PREFIX)): Router {
+export function goalRoutes(): Routes {
+  const route = createRouter();
   const workspaceFailed = failed('Could not read or save the workspace file.');
   const imageFailed = failed('Could not read or save the image.');
 
-  route.get(routePath.workspace, routeMD.workspaceReadMD, c => new WorkspaceRead(c).execute(), workspaceFailed);
+  route.get(routePath.workspace, workspaceFailed, ...routeMD.workspaceReadMD, c => new WorkspaceRead(c).execute());
 
-  route.put(routePath.workspace, routeMD.workspaceSaveMD, c => (c.body.restore === undefined ? new WorkspaceSave(c) : new WorkspaceRestore(c)).execute(), workspaceFailed);
+  route.put(routePath.workspace, workspaceFailed, ...routeMD.workspaceSaveMD, c => (c.var.body!.restore === undefined ? new WorkspaceSave(c) : new WorkspaceRestore(c)).execute());
 
-  route.other(routePath.workspace, 'Use GET or PUT.');
+  route.all(routePath.workspace, wrongMethod('Use GET or PUT.'));
 
-  route.get(routePath.goalHistory, routeMD.goalHistoryMD, c => new GoalHistory(c).execute(), failed('Could not read this goal version.'));
+  route.get(routePath.goalHistory, failed('Could not read this goal version.'), ...routeMD.goalHistoryMD, c => new GoalHistory(c).execute());
 
-  route.other(routePath.goalHistory, 'Use GET.');
+  route.all(routePath.goalHistory, wrongMethod('Use GET.'));
 
-  route.get(routePath.chats, routeMD.chatHistoryMD, c => new ChatHistory(c).execute(), failed('Could not read the chats on this computer.'));
+  route.get(routePath.chats, failed('Could not read the chats on this computer.'), ...routeMD.chatHistoryMD, c => new ChatHistory(c).execute());
 
-  route.post(routePath.chats, routeMD.taskSendBackMD, c => new TaskSendBack(c).execute(), failed('Could not reopen the chat.'));
+  route.post(routePath.chats, failed('Could not reopen the chat.'), ...routeMD.taskSendBackMD, c => new TaskSendBack(c).execute());
 
-  route.other(routePath.chats, 'Use GET or POST.');
+  route.all(routePath.chats, wrongMethod('Use GET or POST.'));
 
-  route.get(routePath.work, routeMD.taskWorkMD, c => new TaskWork(c).execute(), failed('Could not read the work on this computer.'));
+  route.get(routePath.work, failed('Could not read the work on this computer.'), ...routeMD.taskWorkMD, c => new TaskWork(c).execute());
 
-  route.other(routePath.work, 'Use GET.');
+  route.all(routePath.work, wrongMethod('Use GET.'));
 
-  route.post(routePath.attachments, routeMD.attachmentSaveMD, c => new AttachmentSave(c).execute(), imageFailed);
+  route.post(routePath.attachments, imageFailed, ...routeMD.attachmentSaveMD, c => new AttachmentSave(c).execute());
 
   for (const path of [routePath.attachments, routePath.attachment]) {
-    route.get(path, routeMD.attachmentReadMD, c => new AttachmentRead(c).execute(), imageFailed);
+    route.get(path, imageFailed, ...routeMD.attachmentReadMD, c => new AttachmentRead(c).execute());
 
-    route.head(path, routeMD.attachmentReadMD, c => new AttachmentRead(c).execute(), imageFailed);
-
-    route.other(path, 'Use POST /api/attachments or GET /api/attachments/<sha256>.');
+    route.all(path, wrongMethod('Use POST /api/attachments or GET /api/attachments/<sha256>.'));
   }
 
   return route;
 }
 
 // The whole local API.
-export default (): Router => {
+export default (): Routes => {
   const route = goalRoutes();
+  const unexpected = failed('Goaal could not answer.');
 
-  route.any(routePath.info, routeMD.infoMD, c => new Info(c).execute());
+  route.all(routePath.info, unexpected, ...routeMD.infoMD, c => new Info(c).execute());
 
-  route.get(routePath.settings, routeMD.settingsReadMD, c => new SettingsRead(c).execute());
+  route.get(routePath.settings, unexpected, ...routeMD.settingsReadMD, c => new SettingsRead(c).execute());
 
-  route.put(routePath.settings, routeMD.settingsSaveMD, c => new SettingsSave(c).execute());
+  route.put(routePath.settings, unexpected, ...routeMD.settingsSaveMD, c => new SettingsSave(c).execute());
 
-  route.other(routePath.settings, 'Use GET or PUT.');
+  route.all(routePath.settings, wrongMethod('Use GET or PUT.'));
 
-  route.get(routePath.shares, routeMD.shareStatusMD, c => new ShareStatus(c).execute(), explain);
+  route.get(routePath.shares, explain, ...routeMD.shareStatusMD, c => new ShareStatus(c).execute());
 
-  route.post(routePath.shares, routeMD.shareActionMD, c => shareActions.get(c.body.action)?.(c) ?? Echo.Error(400, 'Unknown action.'), explain);
+  route.post(routePath.shares, explain, ...routeMD.shareActionMD, c => shareActions.get(c.var.body!.action)?.(c) ?? Echo.Error(400, 'Unknown action.'));
 
-  route.other(routePath.shares, 'Use GET or POST.');
+  route.all(routePath.shares, wrongMethod('Use GET or POST.'));
 
   return route;
 };

@@ -8,7 +8,7 @@ export default class ShareJoin {
   constructor(c: RouteContext) { this.c = c; }
 
   async execute(): Promise<Response> {
-    const { env: { shares }, body } = this.c;
+    const { env: { shares }, var: { body = {} } } = this.c;
     return Echo.Passed(await reachRelay(() => shares.join(textOf(body.code) || textOf(body.link), body.profile)));
   }
 }

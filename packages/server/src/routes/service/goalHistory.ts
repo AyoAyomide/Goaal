@@ -6,7 +6,7 @@ export default class GoalHistory {
   constructor(c: RouteContext<GoalEnv>) { this.c = c; }
 
   async execute(): Promise<Response> {
-    const { env: { repository }, locals: { goalId, version } } = this.c;
+    const { env: { repository }, var: { goalId, version } } = this.c;
     const data = await repository.goalHistory(goalId!, version);
     return data ? Echo.Passed(data) : Echo.Error(404, 'Goal or version not found.');
   }

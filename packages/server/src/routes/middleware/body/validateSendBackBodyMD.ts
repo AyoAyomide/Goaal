@@ -1,9 +1,13 @@
-import type { RouteContext } from '../../../types/_interface.ts';
+import type { Middleware } from '../../../types/_interface.ts';
 import Echo from '../../../helpers/@response.ts';
 import { isSafeId } from '../../../helpers/@rules.ts';
 
-export default (c: RouteContext) => {
-  const { goalId, sendBack } = c.body;
+const check: Middleware = async (c, next) => {
+  const { goalId, sendBack } = c.var.body!;
   if (!isSafeId(goalId) || !isSafeId(sendBack)) return Echo.Error(400, 'Invalid ID.');
-  Object.assign(c.locals, { goalId, taskId: sendBack });
+  c.set('goalId', goalId);
+  c.set('taskId', sendBack);
+  await next();
 };
+
+export default check;

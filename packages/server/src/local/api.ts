@@ -4,7 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createChatRepository } from '../models/chat-repository.ts';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import errorHandler from '../errors/errorHandler.ts';
-import type { Router } from '../routes/router.ts';
+import { bindings } from '../routes/router.ts';
+import type { Routes } from '../routes/router.ts';
 import type { Caller, Env } from '../types/_interface.ts';
 import { API_VERSION, createSettings } from './settings.ts';
 import { createShares } from './share-sync.ts';
@@ -63,16 +64,26 @@ function toRequest(req: IncomingMessage): Request {
 }
 
 async function send(res: ServerResponse, response: Response): Promise<void> {
+  // The event stream answers by itself: see app-server.ts.
+  if (res.headersSent) return;
   const body = response.body && Buffer.from(await response.arrayBuffer());
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(body ?? undefined);
 }
 
-export type Api = (req: IncomingMessage, res: ServerResponse, caller: Caller) => Promise<void>;
-
-export const createApi = (router: Router, env: Env): Api => async (req, res, caller) => {
+// Answers one of Node's requests with a function that takes a standard one, such as a Hono app.
+export async function answerNode(req: IncomingMessage, res: ServerResponse, fetch: (request: Request) => Response | Promise<Response>): Promise<void> {
+  let request: Request;
+  // An address or a method that no browser sends.
+  try { request = toRequest(req); }
+  catch { res.writeHead(400).end(); return; }
   let response: Response;
-  try { response = await router.handle(toRequest(req), env, caller); }
+  try { response = await fetch(request); }
   catch (error) { response = errorHandler(error, 'api'); }
   await send(res, response);
-};
+}
+
+export type Api = (req: IncomingMessage, res: ServerResponse, caller: Caller) => Promise<void>;
+
+export const createApi = (routes: Routes, env: Env): Api => (req, res, caller) =>
+  answerNode(req, res, request => routes.fetch(request, bindings(env, caller)));

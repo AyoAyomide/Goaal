@@ -6,7 +6,7 @@ export default class WorkspaceRestore {
   constructor(c: RouteContext<GoalEnv>) { this.c = c; }
 
   async execute(): Promise<Response> {
-    const { env: { inOrder, repository }, body } = this.c;
+    const { env: { inOrder, repository }, var: { body = {} } } = this.c;
     const { revision, restore: { goalId, version } } = body as { revision: number; restore: { goalId: string; version: string } };
     return inOrder(async () => {
       const saved = await repository.restoreGoal(goalId, version, revision);

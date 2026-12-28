@@ -2,7 +2,8 @@
 // (index.ts) can reach it, after it has checked who the user is.
 import { DurableObject } from 'cloudflare:workers';
 import type { GoalRepository } from '../models/goal-rules.ts';
-import type { Router } from '../routes/router.ts';
+import { bindings } from '../routes/router.ts';
+import type { Routes } from '../routes/router.ts';
 import { callGoalTool } from '../tools/goal-tools.ts';
 import type { GoalEnv } from '../types/_interface.ts';
 import { goalLimits, maxBodyBytes } from './config.ts';
@@ -16,18 +17,18 @@ export type ToolAnswer = { result: string; error?: undefined } | { result?: unde
 
 export class UserGoals extends DurableObject<HostedEnv> {
   private readonly repository: GoalRepository;
-  private readonly router: Router<GoalEnv>;
+  private readonly routes: Routes<GoalEnv>;
 
   constructor(ctx: DurableObjectState, env: HostedEnv) {
     super(ctx, env);
     this.repository = createHostedRepository(openHostedDatabase(ctx.storage), goalLimits(env));
-    this.router = hostedRoutes(maxBodyBytes(env));
+    this.routes = hostedRoutes(maxBodyBytes(env));
   }
 
   override async fetch(request: Request): Promise<Response> {
     // The repository does one thing at a time by itself.
     const env: GoalEnv = { repository: this.repository, inOrder: action => action() };
-    return this.router.handle(request, env, { paired: true, trusted: true });
+    return this.routes.fetch(request, bindings(env, { paired: true, trusted: true }));
   }
 
   // The goal, task and note tools that agents use. The MCP server will call it. An error is an answer

@@ -2,7 +2,7 @@
 
 The hosted Goaal server, for people who install nothing. It runs on Cloudflare Workers and keeps the goals of
 each signed-in user. It follows the same goal rules as Goaal on a computer (`../models/goal-rules.ts`) and
-answers the same `/api` addresses.
+answers the same `/api` addresses. Both use [Hono](https://hono.dev) for their routes (`../routes/router.ts`).
 
 **It is not live yet.** Do not deploy it before a sign-in service is ready: without one it refuses every request.
 

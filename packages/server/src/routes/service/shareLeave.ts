@@ -7,7 +7,7 @@ export default class ShareLeave {
   constructor(c: RouteContext) { this.c = c; }
 
   async execute(): Promise<Response> {
-    const { env: { shares }, body } = this.c;
+    const { env: { shares }, var: { body = {} } } = this.c;
     return Echo.Passed(await shares.leave(textOf(body.tabId)));
   }
 }

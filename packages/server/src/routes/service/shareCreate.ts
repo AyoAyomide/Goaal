@@ -7,7 +7,7 @@ export default class ShareCreate {
   constructor(c: RouteContext) { this.c = c; }
 
   async execute(): Promise<Response> {
-    const { env: { shares }, body } = this.c;
+    const { env: { shares }, var: { body = {} } } = this.c;
     return Echo.Passed(await shares.share(textOf(body.tabId), textOf(body.relay) || undefined, { chats: body.chats !== false }));
   }
 }

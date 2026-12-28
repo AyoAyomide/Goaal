@@ -11,7 +11,7 @@ export default class WorkspaceSave {
   // Optional `changes` ({ goals: [ids], order }) lets a save from an older revision succeed when
   // nobody else changed those goals.
   async execute(): Promise<Response> {
-    const { env: { inOrder, repository }, body } = this.c;
+    const { env: { inOrder, repository }, var: { body = {} } } = this.c;
     const { revision, workspace, changes } = body as { revision: number; workspace: Workspace; changes?: WorkspaceChanges | null };
     try {
       const { conflict, saved } = await inOrder(() => repository.compareAndSwap(revision, workspace, changes));

@@ -1,4 +1,5 @@
 // Types shared by the routes, their middleware and services.
+import type { Next } from 'hono';
 import type { createChatRepository } from '../models/chat-repository.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
 import type { WorkspaceRepository } from '../models/workspace-repository.ts';
@@ -31,28 +32,39 @@ export interface Caller {
   trusted: boolean;
 }
 
-// Checked values that middleware hands to the service.
+// Values that middleware hands to the service: the JSON body, and checked parts of the request.
 export interface Locals {
+  body: Record<string, unknown>;
   goalId: string;
   version: string | undefined;
   historyPage: HistoryPage;
   taskId: string;
-  tabId: string;
   bytes: Uint8Array<ArrayBuffer>;
+  onError: OnError;
 }
 
+// `c.env` holds what the routes work on, and who asks. `c.var` holds the values above.
+export interface HonoEnv<E extends GoalEnv = Env> {
+  Bindings: E & { caller: Caller };
+  Variables: Partial<Locals>;
+}
+// The part of Hono's context that the routes use. Hono's own type fits one set of routes only, and
+// these also run on the hosted Goaal, which has less in `env`.
 export interface RouteContext<E extends GoalEnv = Env> {
-  request: Request;
-  url: URL;
-  env: E;
-  caller: Caller;
-  params: Record<string, string>;
-  body: Record<string, unknown>;
-  locals: Partial<Locals>;
+  readonly env: E & { caller: Caller };
+  readonly var: Readonly<Partial<Locals>>;
+  readonly req: {
+    raw: Request;
+    method: string;
+    path: string;
+    header(name: string): string | undefined;
+    query(name: string): string | undefined;
+    param(name: string): string | undefined;
+  };
+  set<K extends keyof Locals>(name: K, value: Locals[K] | undefined): void;
 }
-
-// A middleware returns a Response to stop the chain, or nothing to go on.
-export type Middleware<E extends GoalEnv = Env> = (c: RouteContext<E>) => Response | void | Promise<Response | void>;
+// A middleware returns a Response to stop the chain, or calls next() to go on.
+export type Middleware<E extends GoalEnv = Env> = (c: RouteContext<E>, next: Next) => Promise<Response | void>;
 export type Handler<E extends GoalEnv = Env> = (c: RouteContext<E>) => Response | Promise<Response>;
 // Answers an error that a route's middleware or service threw.
 export type OnError = (error: unknown, route: string) => Response;

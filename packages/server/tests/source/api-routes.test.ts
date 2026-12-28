@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -10,8 +10,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApi, createEnv } from '../../src/local/api.ts';
+import { createAppHandler } from '../../src/local/app-server.ts';
 import createRoutes, { goalRoutes } from '../../src/routes/routes.ts';
-import { Router } from '../../src/routes/router.ts';
+import { bindings, createRouter, hasPath } from '../../src/routes/router.ts';
 import Echo from '../../src/helpers/@response.ts';
 
 async function setup(t: TestContext, trusted = false) {
@@ -71,15 +72,40 @@ test('another site may write only when the server trusts it', async t => {
 test('an unexpected error is logged, and its details are not sent', async t => {
   const logged = t.mock.method(console, 'error', () => {});
   const { env } = await setup(t);
-  const route = new Router('/api').get('/broken', [], () => { throw new Error('secret path'); }).post('/ok', [() => Echo.Error(403, 'Stop.')], () => Echo.Passed({}));
-  const answer = await route.handle(new Request('http://localhost/api/broken'), env, { paired: true, trusted: false });
+  const route = createRouter();
+  route.get('/broken', () => { throw new Error('secret path'); });
+  route.post('/ok', async () => Echo.Error(403, 'Stop.'), () => Echo.Passed({}));
+  const all = bindings(env, { paired: true, trusted: false });
+  const answer = await route.fetch(new Request('http://localhost/api/broken'), all);
   assert.deepEqual([answer.status, await answer.json()], [500, { error: 'Goaal could not answer.' }]);
   assert.equal(logged.mock.callCount(), 1);
-  assert.equal((await route.handle(new Request('http://localhost/api/ok', { method: 'POST' }), env, { paired: true, trusted: false })).status, 403);
+  assert.equal((await route.fetch(new Request('http://localhost/api/ok', { method: 'POST' }), all)).status, 403);
+});
+
+test('the app server checks the host and the site before any route, however the address is written', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'goaal-app-'));
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  server.on('request', createAppHandler({ directory, distDirectory: directory, port }));
+  t.after(async () => { server.closeAllConnections(); server.close(); await rm(directory, { recursive: true, force: true }); });
+  // Sent as they are: fetch would tidy the address first.
+  const status = (path: string, headers: Record<string, string> = {}) => new Promise<number>((resolve, reject) => {
+    httpRequest({ port, host: '127.0.0.1', path, headers }, answer => { answer.resume(); resolve(answer.statusCode!); }).on('error', reject).end();
+  });
+  for (const path of ['/api/workspace', '/x/../api/workspace', '/api/%77orkspace', '//evil.example/api/workspace', 'http://evil.example/api/workspace']) {
+    assert.equal(await status(path), 200, path);
+    assert.equal(await status(path, { Host: `evil.example:${port}` }), 421, path);
+    assert.equal(await status(path, { Origin: 'https://evil.example' }), 403, path);
+    assert.equal(await status(path, { Origin: 'https://goaal.app' }), 401, path);
+  }
+  assert.equal(await status('/api/info', { Origin: 'https://goaal.app' }), 200);
+  assert.equal(await status('//'), 400);
 });
 
 test('Vite serves only goals, chats and images', () => {
   const route = goalRoutes();
-  for (const path of ['/api/workspace', '/api/chats', '/api/goal-history', '/api/attachments', '/api/attachments/x']) assert.ok(route.has(path), path);
-  for (const path of ['/api/shares', '/api/settings', '/api/info', '/src/main.ts', '/']) assert.ok(!route.has(path), path);
+  for (const path of ['/api/workspace', '/api/chats', '/api/goal-history', '/api/attachments', '/api/attachments/x']) assert.ok(hasPath(route, path), path);
+  for (const path of ['/api/shares', '/api/settings', '/api/info', '/src/main.ts', '/']) assert.ok(!hasPath(route, path), path);
 });
