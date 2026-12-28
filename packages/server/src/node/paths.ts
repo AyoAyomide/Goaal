@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 // The folder of the whole goaal package: the nearest one above this file with a package.json,
 // other than those of the parts in packages/. Source runs from packages/server/src/node/, the
-// compiled server from build/server/src/node/.
+// npm package goaal-server from server/.
 function packageRoot(): string {
   let folder = dirname(fileURLToPath(import.meta.url));
   const isRoot = (): boolean => {

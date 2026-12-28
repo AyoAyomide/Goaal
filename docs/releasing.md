@@ -13,10 +13,20 @@ A version with a dash, such as `2.1.0-beta.1`, is a beta. The installers skip be
 
 ## Release
 
-1. Push a tag with the same version, such as `v2.1.0`. The workflow builds, tests and publishes the GitHub release.
+1. Push a tag with the same version, such as `v2.1.0`. The workflow builds and tests everything. Then it publishes the server
+   on npm as `goaal-server`, and after that the GitHub release.
 
-Goaal is not published on npm any more. The last version there is 1.5.0. Each release needed six packages,
-and npm blocked the name of the Windows one.
+The programs need the server of their own version, so npm comes first. The program itself is not on npm any more:
+`goaal-cli` stays at 1.5.0.
+
+### Once, before the first release with the server
+
+npm can only trust this workflow for a package that exists. So publish the first version by hand, from a clean checkout:
+
+1. Run `npm ci && npm run build:web && npm run build:notices && npm run build:server -- --pack`.
+2. Run `npm login`, then `npm publish ./build/goaal-server-<version>.tgz --access public`. For a beta, add `--tag beta`.
+3. On npmjs.com, open the settings of `goaal-server`. Under **Trusted publisher**, choose GitHub Actions, the repository
+   `AyoAyomide/Goaal` and the workflow `release.yml`.
 
 ## The website and the server online
 

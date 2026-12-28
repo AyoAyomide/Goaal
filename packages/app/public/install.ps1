@@ -1,4 +1,5 @@
-# Install or update Goaal on Windows. No Node or npm needed.
+# Install or update Goaal on Windows: the goaal command, and its server from npm.
+# It needs Node.js 22.13 or newer: https://nodejs.org
 #
 #   irm https://goaal.app/install.ps1 | iex
 #
@@ -7,6 +8,7 @@
 #   GOAAL_INSTALL_DIR   where goaal.exe goes (default: %LOCALAPPDATA%\Programs\goaal)
 #   GOAAL_NO_MODIFY_PATH=1   do not add the folder to your user PATH
 #   GOAAL_DOWNLOAD_URL  download from this folder instead of GitHub Releases (mirrors, tests)
+#   GOAAL_SERVER_PACKAGE  the npm package to install as the server (default: goaal-server, in the same version)
 # Works in Windows PowerShell 5.1 and PowerShell 7.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -58,8 +60,26 @@ try {
     Move-Item -LiteralPath $Target -Destination $Old -Force
   }
   Move-Item -LiteralPath $Download -Destination $Target -Force
-  Write-Host "Installed Goaal $(& $Target --version) to $Target"
-  if ($WasRunning) { & $Target start --no-open | Out-Null; Write-Host 'Restarted the Goaal app.' }
+  $Installed = "$(& $Target --version)".Trim()
+  Write-Host "Installed Goaal $Installed to $Target"
+
+  # The server keeps the goals. Goaal 2.0 and older have it inside.
+  $Missing = ''
+  if ($Installed -notmatch '^([01]\.|2\.0\.)') {
+    $Package = if ($env:GOAAL_SERVER_PACKAGE) { $env:GOAAL_SERVER_PACKAGE } else { "goaal-server@$Installed" }
+    # npm.cmd, because Windows often refuses to run npm.ps1.
+    $Npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
+    $Node = if (Get-Command node -ErrorAction SilentlyContinue) { "$(node --version)".Trim().TrimStart('v') -replace '-.*' } else { '0.0' }
+    if (-not $Npm -or [Version]$Node -lt [Version]'22.13') {
+      $Missing = 'Goaal needs Node.js 22.13 or newer. Install it from https://nodejs.org, open a new PowerShell window, then run this installer again.'
+    } else {
+      Write-Host "Installing Goaal's server with npm..."
+      & $Npm.Source install -g --no-fund --no-audit --loglevel=error $Package | Out-Null
+      if ($LASTEXITCODE -eq 0) { Write-Host "Installed Goaal's server." }
+      else { $Missing = "npm could not install Goaal's server. Run this yourself: npm install -g $Package" }
+    }
+  }
+  if ($WasRunning -and -not $Missing) { & $Target start --no-open | Out-Null; Write-Host 'Restarted the Goaal app.' }
 
   $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   $Parts = @($UserPath -split ';' | Where-Object { $_ })
@@ -70,6 +90,7 @@ try {
   }
 
   Write-Host ''
+  if ($Missing) { throw $Missing }
   Write-Host 'Next steps:'
   Write-Host '  goaal start            open the Goaal app'
   Write-Host '  goaal connect claude   let Claude use your goals (also: cursor, codex)'

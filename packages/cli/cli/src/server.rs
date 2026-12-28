@@ -20,7 +20,7 @@ use crate::http;
 
 /// What this program needs from the server: COMMANDS_VERSION in packages/server/src/constants.
 const COMMANDS: i64 = 1;
-const INSTALL: &str = "Goaal needs its server to keep goals on this computer. Install Node.js from https://nodejs.org, then run: npm install -g goaal-server";
+const INSTALL: &str = "Goaal needs its server to keep goals on this computer. Install Node.js from https://nodejs.org, then run: npm install -g goaal-server. Start it once with: goaal-server";
 /// Only one that hangs takes this long.
 const LONGEST_STATUS: Duration = Duration::from_secs(10);
 

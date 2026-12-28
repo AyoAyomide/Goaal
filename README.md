@@ -18,7 +18,7 @@ Just want to look? Start online at [goaal.app](https://goaal.app), with nothing 
 
 ## Quick start
 
-**1. Install** (no Node.js needed):
+**1. Install** [Node.js](https://nodejs.org) 22.13 or newer, then Goaal:
 
 ```sh
 curl -fsSL https://goaal.app/install.sh | sh      # macOS, Linux
@@ -41,7 +41,9 @@ goaal start             # open the app to watch your goals
 
 The goal shows up in the app as a map. Tick tasks off yourself, or let the agent do it as it works.
 
-Run the installer again to update, then restart your AI apps so they use the new version too. `goaal uninstall` removes Goaal and keeps your goals.
+The installer also installs Goaal's server, the npm package `goaal-server`. It runs in the background and keeps your goals.
+
+Run the installer again to update both, then restart your AI apps so they use the new version too. `goaal uninstall` removes Goaal and keeps your goals. It tells you how to remove the server.
 
 > **Updating from 1.4 or older?** Your goals move to a database the first time 1.5 opens them, after a full backup. Older versions can't open them after that, so update every copy you use.
 
@@ -137,7 +139,7 @@ Read [.github/SECURITY.md](.github/SECURITY.md) before reporting a problem.
 You need Node.js and [Rust](https://rustup.rs).
 
 ```sh
-npm ci && npm run build         # builds the web app and checks the server
+npm ci && npm run build         # builds the web app and the npm package of the server
 npm run build:rust              # builds the goaal command in target/release
 export GOAAL_SERVER="$PWD/packages/server/src/node/start.ts"   # the server that the command starts
 npm run check                   # type check and all tests

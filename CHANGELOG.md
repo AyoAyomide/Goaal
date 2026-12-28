@@ -14,7 +14,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **The `goaal` command works with Goaal's server.** The command no longer opens your goals itself. It starts the server on your computer when needed, and asks it. This needs Node.js.
+- **The `goaal` command works with Goaal's server.** The command no longer opens your goals itself. It starts the server on your computer when needed, and asks it. This needs Node.js 22.13 or newer. The installer gets the server from npm, where it is called `goaal-server`.
 - **Your goals move to new databases**, `control.db` and `shard_0.db`, in the same data folder. The first start after the update does it, and keeps a full copy in `backups/before-shards-<date>/`. If something goes wrong, nothing changes and Goaal says why. Older versions of Goaal can't open the new databases: see [Your data](docs/commands.md#your-data) for how to go back.
 - **A goal can be 1.5 MB, without its images.** It was 5 MB. A bigger goal still opens, but it only saves changes that make it smaller.
 - **Goal history keeps the last 20 earlier versions of each goal.** It was 100. `GOAAL_MAX_VERSIONS` changes it. They are now in the `files/` folder, so the database stays small. When your goals move to the new databases, older versions stay only in the backup.

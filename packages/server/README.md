@@ -156,7 +156,7 @@ runs, everyone in that workspace gets a 503. Other workspaces go on.
 It can stop anywhere. The `moves` table has every move that is not finished. Node.js finishes them when the server
 starts and once a day, and Cloudflare an hour after they began.
 
-On Node.js, stop the server and run this from the Goaal folder:
+On Node.js, stop the server and run this from the Goaal folder. In the npm package it is `server/move-workspace.js`:
 
 ```sh
 node packages/server/scripts/move-workspace.ts --data-dir <folder> --workspace <id> --to shard_1
@@ -202,6 +202,11 @@ Goals are not end-to-end encrypted: whoever runs the server can read them.
 
 ## Run it
 
+People install it from npm, as `goaal-server`: see [its README there](npm-readme.md). `npm run build:server` makes that package in
+`build/goaal-server`: one JavaScript file for each way to start it, with the libraries in it, and the web app.
+
+From the source:
+
 ```sh
 npm start        # from the Goaal folder, after `npm run build`
 npm stop
@@ -225,14 +230,19 @@ npm run --silent cloudflare -w @goaal/server -- --token sam   # a sign-in for th
 
 ## Host it on Cloudflare
 
-Sign in with `npx wrangler login`. Then, in `packages/server`:
+Sign in with `npx wrangler login`. Then, in the Goaal folder, make the package and the bucket for images. Later, only make
+the package again.
+
+```bash
+npm ci && npm run build
+```
 
 ```bash
 npx wrangler r2 bucket create goaal-files
 ```
 
 ```bash
-npx wrangler deploy --domain api.example.com \
+npx wrangler deploy --config build/goaal-server/wrangler.jsonc --domain api.example.com \
   --var GOAAL_AUTH_ISSUER:https://example.com --var GOAAL_AUTH_AUDIENCE:goaal --var 'GOAAL_AUTH_KEYS:{"keys":[]}' \
   --var GOAAL_ALLOWED_ORIGINS:https://example.com
 ```
