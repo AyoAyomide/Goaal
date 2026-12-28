@@ -20,7 +20,7 @@ export interface Users {
   mayTry?(request: Request): boolean | Promise<boolean>;
 }
 
-const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attachments, routePath.attachment].map(path => ROUTE_PREFIX + path);
+const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attachments, routePath.attachment, routePath.chats, routePath.work].map(path => ROUTE_PREFIX + path);
 const INFO_PATH = ROUTE_PREFIX + routePath.info;
 
 // The route as the log shows it: `:sha256`, and not which file.

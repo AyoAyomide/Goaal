@@ -4,17 +4,15 @@ import { routePath } from './path.ts';
 import routeMD from './middleware/index.ts';
 import errorHandler from '../errors/errorHandler.ts';
 import Echo from '../helpers/@response.ts';
-import type { GoalEnv, Handler } from '../types/_interface.ts';
+import type { ChatEnv, GoalEnv, Handler } from '../types/_interface.ts';
 import { MAX_WORKSPACE_BYTES } from '../shared/attachments.ts';
 import { logger } from '../helpers/@logger.ts';
+import { addChatRoutes } from './chatRoutes.ts';
 import { addFileRoutes } from './fileRoutes.ts';
 import { addGoalRoutes } from './goalRoutes.ts';
 import Info from './service/info.ts';
 import SettingsRead from './service/settingsRead.ts';
 import SettingsSave from './service/settingsSave.ts';
-import ChatHistory from './service/chatHistory.ts';
-import TaskWork from './service/taskWork.ts';
-import TaskSendBack from './service/taskSendBack.ts';
 import ShareStatus from './service/shareStatus.ts';
 import ShareCreate from './service/shareCreate.ts';
 import ShareChats from './service/shareChats.ts';
@@ -43,23 +41,14 @@ const failed = (message: string) => onError((error, route) => errorHandler(error
 // Sharing says what went wrong, such as a code that is not valid.
 const explain = onError(error => Echo.Error(400, (error as Error).message));
 
-// Goals, chats and images: what Vite's dev server also answers. Chats need this computer's data folder, so
-// they are not there with sign-in.
+// Goals, chats and images: what Vite's dev server also answers.
 export function boardRoutes(): Routes {
   const route = createRouter();
 
   addGoalRoutes(route as unknown as Routes<GoalEnv>, { maxBodyBytes: MAX_WORKSPACE_BYTES, logger });
   addFileRoutes(route as unknown as Routes<GoalEnv>, { logger });
 
-  route.get(routePath.chats, failed('Could not read the chats on this computer.'), ...routeMD.chatHistoryMD, c => new ChatHistory(c).execute());
-
-  route.post(routePath.chats, failed('Could not reopen the chat.'), ...routeMD.taskSendBackMD, c => new TaskSendBack(c).execute());
-
-  route.all(routePath.chats, wrongMethod('Use GET or POST.'));
-
-  route.get(routePath.work, failed('Could not read the work on this computer.'), ...routeMD.taskWorkMD, c => new TaskWork(c).execute());
-
-  route.all(routePath.work, wrongMethod('Use GET.'));
+  addChatRoutes(route as unknown as Routes<ChatEnv>, { logger });
 
   return route;
 }

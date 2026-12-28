@@ -13,7 +13,6 @@ import {
 } from './chat-team.ts';
 import type { OnCallEntry, Team } from './chat-team.ts';
 import { statusView } from './chat-shared.ts';
-import { mayHoldOthersTasks } from '../node/share-sync.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import type { ChatThread } from './chat-schema.ts';
 import type { GoalNode, Workspace } from '../shared/types.ts';
@@ -157,7 +156,7 @@ export async function inbox(repository: ChatRepository, args: { agentId?: string
   const results = [];
   for (const goalId of goals) {
     const tree = workspace?.tabs.find(tab => tab.id === goalId)?.tree;
-    results.push(await goalInbox(repository, goalId, agentId, known, tree, await mayHoldOthersTasks(repository.workspace.directory, { id: goalId, tree })));
+    results.push(await goalInbox(repository, goalId, agentId, known, tree, await repository.mayHoldOthersTasks({ id: goalId, tree })));
   }
   const live = results.filter(result => !result.ended);
   const ended = results.filter(result => result.ended).map(result => result.goalId);

@@ -3,15 +3,15 @@
 import { parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
 import type { ChatHistory, GoalNode, TaskWorkState } from '../shared/types.ts';
 import { hasChat } from './chat-schema.ts';
-import type { createChatRepository } from './chat-repository.ts';
+import type { ChatRepository } from './chat-repository.ts';
 import { emptyShared, memberOf, startedByMember, statusView } from './chat-shared.ts';
 import { chatAgents, emptyTeam, missingSkills, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
+import type { GoalRepository } from './goal-rules.ts';
 import type { MessagePage } from './sqlite/chat-tables.ts';
-import type { WorkspaceRepository } from './workspace-repository.ts';
 
 // Who works on the goal's tasks, with or without a chat. Finished work is only there when it
 // answered rules; cancelled work is left out.
-export async function goalWork(chats: ReturnType<typeof createChatRepository>, goalId: string): Promise<TaskWorkState[]> {
+export async function goalWork(chats: ChatRepository, goalId: string): Promise<TaskWorkState[]> {
   const threads = await chats.readGoal(goalId);
   const shared = await chats.readGoalShared(goalId);
   return threads.flatMap((thread): TaskWorkState[] => {
@@ -31,7 +31,7 @@ export type HistoryPage = Partial<MessagePage>;
 const EVERYTHING = 1_000_000;
 
 // Without a goal, the history is empty.
-export async function readChatHistory(chats: ReturnType<typeof createChatRepository>, repository: WorkspaceRepository, goalId: string | undefined, { newest = EVERYTHING, ...page }: HistoryPage = {}): Promise<ChatHistory> {
+export async function readChatHistory(chats: ChatRepository, repository: GoalRepository, goalId: string | undefined, { newest = EVERYTHING, ...page }: HistoryPage = {}): Promise<ChatHistory> {
   const saved = goalId ? await chats.readPage(goalId, { newest, ...page }) : null;
   const threads = saved?.threads.filter(hasChat) ?? [];
   const team = saved?.team ?? emptyTeam('none');

@@ -237,9 +237,9 @@ export const signInTests: Tests = {
   async 'says what it is without a sign-in, and nothing else'(server) {
     const info = await server.call(null, 'GET', 'info');
     assert.deepEqual([info.status, info.body], [200, { app: 'goaal', apiVersion: 3, signIn: true }]);
-    for (const [method, path] of [['GET', 'workspace'], ['PUT', 'workspace'], ['GET', 'goal-history?goalId=tab_a'], ['POST', 'attachments'], ['GET', `attachments/${'f'.repeat(64)}`]] as const) assert.equal((await server.call(null, method, path)).status, 401);
+    for (const [method, path] of [['GET', 'workspace'], ['PUT', 'workspace'], ['GET', 'goal-history?goalId=tab_a'], ['POST', 'attachments'], ['GET', `attachments/${'f'.repeat(64)}`], ['GET', 'chats?goalId=tab_a'], ['POST', 'chats'], ['GET', 'work?goalId=tab_a']] as const) assert.equal((await server.call(null, method, path)).status, 401);
     // Only a server without sign-in has these.
-    for (const path of ['shares', 'settings', 'chats?goalId=tab_a', 'attachments/a/b', 'events', 'pair', 'workspace/', '../api/workspace/x']) assert.equal((await server.call(null, 'GET', path)).status, 404, path);
+    for (const path of ['shares', 'settings', 'attachments/a/b', 'events', 'pair', 'workspace/', '../api/workspace/x']) assert.equal((await server.call(null, 'GET', path)).status, 404, path);
   },
 
   async 'refuses every token that is not a current one from the sign-in service, for this app'(server) {
@@ -276,6 +276,36 @@ export const signInTests: Tests = {
     // The same goal ID in two accounts is two goals.
     assert.equal((await save(ben, 0, { tabs: [goal('secret', 'Mine')] })).status, 200);
     assert.deepEqual(await titles(ann), ['Secret plan 2']);
+  },
+
+  async 'keeps the chats and work of two users apart, also with the same IDs'(server) {
+    const [ann, ben] = [await signedIn(server), await signedIn(server)];
+    for (const person of [ann, ben]) await save(person, 0, { tabs: [goal('a', 'A', [{ id: 'node_x', title: 'Task' }])] });
+    const start = (person: Person, request: string) => person.tool('goaal_chat_create_thread', { taskId: 'node_x', userId: 'me', request, acceptanceCriteria: ['Done'] });
+    const { thread } = await start(ann, 'The secret of Ann');
+    const { agentId, claim } = await ann.tool('claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'max' });
+    const chats = async (person: Person) => (await person.api('GET', 'chats?goalId=tab_a')).body.threads;
+
+    assert.deepEqual([await chats(ben), (await ben.api('GET', 'work?goalId=tab_a')).body.work], [[], []]);
+    assert.deepEqual((await ben.tool('goaal_chat_list_threads')).threads, []);
+    assert.deepEqual((await ben.tool('goaal_chat_search', { query: 'secret' })).messages, []);
+    for (const taskId of ['node_x', thread.id]) await assert.rejects(ben.tool('goaal_chat_get_thread', { taskId }), /not found/i);
+    await assert.rejects(ben.tool('renew_claim', { taskId: 'node_x', agentId, claimId: claim.id }), /Nobody has started/);
+    await start(ben, 'The plan of Ben');
+    await ben.tool('claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'max' });
+    for (const [person, text] of [[ann, 'The secret of Ann'], [ben, 'The plan of Ben']] as const) assert.deepEqual((await chats(person)).map((chat: { messages: { body: string }[] }) => chat.messages[0]!.body), [text]);
+    // Nobody is told where the server keeps its files.
+    assert.ok(!JSON.stringify([thread, await ann.sql("SELECT context FROM work WHERE workspace_id = ':workspace'")]).includes('dataDirectory'));
+  },
+
+  async 'refuses work that does not fit in one row, and keeps what was there'(server) {
+    const sam = await signedIn(server);
+    await save(sam, 0, { tabs: [goal('a', 'A', [{ id: 'node_x', title: 'Task' }])] });
+    const { agentId, claim } = await sam.tool('claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'max' });
+    const progress = { taskId: 'node_x', agentId, claimId: claim.id, nextStep: 'More' };
+    await sam.tool('save_progress', { ...progress, summary: 'Fits' });
+    await assert.rejects(sam.tool('save_progress', { ...progress, summary: 'Too much', decisions: Array(90).fill('x'.repeat(20_000)) }), /too large to save/);
+    assert.equal((await sam.tool('get_task_work', { taskId: 'node_x' })).progress.summary, 'Fits');
   },
 
   async 'ignores a user named anywhere but in the token'(server) {
@@ -319,13 +349,6 @@ export const signInTests: Tests = {
     assert.match(refused.body.error, /exceeds 1.5 MB/);
     assert.equal((await save(sam, 2, { tabs: [goal('a'), goal('b', 'x'.repeat(3 * 1024 * 1024))] })).status, 413);
     assert.equal((await read(sam)).revision, 2);
-  },
-
-  async 'refuses what needs a chat'(server) {
-    const sam = await signedIn(server);
-    await sam.tool('create_goal', { title: 'One' });
-    const { added } = await sam.tool('add_task', { title: 'Task' });
-    await assert.rejects(sam.tool('set_task_state', { nodeId: added.id, state: 'open', reason: 'Again' }), /Task chats are not available/);
   },
 
   async 'keeps the files of two workspaces apart, also when they are the same'(server) {
@@ -439,6 +462,7 @@ export const signInTests: Tests = {
       await sam.api('GET', `attachments/${sha256}`);
       await save(sam, 0, { tabs: [goal('private', 'Very private')] });
       await sam.api('GET', 'goal-history?goalId=tab_private');
+      await sam.api('GET', 'chats?goalId=tab_private&search=private');
       await sam.api('GET', `secret-${sam.user}`);
       await assert.rejects(sam.tool('get_goal_map', { tabId: 'private_goal' }), /private_goal/);
       // Damaged goals: an error nobody expected.
@@ -447,6 +471,7 @@ export const signInTests: Tests = {
     } finally { kinds.forEach((kind, index) => { console[kind] = real[index]!; }); }
     const all = lines.join('\n');
     assert.ok(all.includes('"route":"/api/workspace"'), all);
+    assert.ok(all.includes('"route":"/api/chats"'), all);
     assert.ok(all.includes('GET /api/workspace failed: SyntaxError'), all);
     assert.ok(all.includes('"route":"/api/attachments/:sha256"'), all);
     for (const secret of [sam.user, sam.token, sha256, 'private']) assert.ok(!all.includes(secret), secret);

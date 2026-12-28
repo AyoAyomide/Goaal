@@ -3,6 +3,7 @@ import { SELF, env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker, { gatewayOf } from '../../src/cloudflare/index.ts';
 import type { WorkerEnv } from '../../src/cloudflare/index.ts';
+import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, signedIn, signInTests } from '../goal-suite.ts';
 import type { SignInServer } from '../goal-suite.ts';
 
@@ -26,7 +27,7 @@ const statusWith = async (changes: Partial<WorkerEnv>): Promise<number> => {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('goals', () => { for (const [name, run] of Object.entries(goalTests)) it(name, () => run(() => signedIn(server))); });
+describe('goals and chats', () => { for (const [name, run] of Object.entries({ ...goalTests, ...chatTests })) it(name, () => run(() => signedIn(server))); });
 describe('sign-in', () => { for (const [name, run] of Object.entries(signInTests)) it(name, () => run(server)); });
 
 describe('on Cloudflare', () => {

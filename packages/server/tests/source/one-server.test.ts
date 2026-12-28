@@ -14,12 +14,12 @@ import { promisify } from 'node:util';
 import { exportJWK, generateKeyPair } from 'jose';
 import { readSettings } from '../../src/config.ts';
 import { openDatabase } from '../../src/models/sqlite/database.ts';
-import { createWorkspaceRepository } from '../../src/models/workspace-repository.ts';
+import { createChatRepository } from '../../src/models/chat-store.ts';
 import { createAppHandler } from '../../src/node/app-server.ts';
 import type { AppHandlerOptions } from '../../src/node/app-server.ts';
 import { createUsers, REQUESTS_A_MINUTE } from '../../src/node/databases.ts';
-import { callAttachmentTool, isAttachmentToolName } from '../../src/tools/attachment-tools.ts';
-import { callGoalTool } from '../../src/tools/goal-tools.ts';
+import { runTool } from '../../src/tools/run-tool.ts';
+import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
 import type { Person, SignInServer } from '../goal-suite.ts';
 
@@ -52,11 +52,11 @@ function sqlOn(path: string, text: string): any[] {
 async function withoutSignIn(t: TestContext): Promise<Person> {
   const directory = await folder(t);
   const url = await listen(t, { directory });
-  const repository = createWorkspaceRepository(directory);
-  t.after(() => repository.close());
+  const chats = createChatRepository(directory);
+  t.after(() => chats.workspace.close());
   return {
     api: (method, path, body, headers) => request(fetch, url, null, method, path, body, headers),
-    tool: (name, args = {}) => (isAttachmentToolName(name) ? callAttachmentTool : callGoalTool)(repository, name, args),
+    tool: (name, args = {}) => runTool({ repository: chats.workspace, chats }, name, args),
     sql: async text => sqlOn(join(directory, 'goaal.db'), text),
   };
 }
@@ -79,8 +79,9 @@ async function withSignIn(t: TestContext, shards = 2): Promise<SignInServer & { 
   };
 }
 
-describe('goals, without sign-in', () => { for (const [name, run] of Object.entries(goalTests)) test(name, t => run(() => withoutSignIn(t))); });
-for (const shards of [1, 2]) describe(`goals, with sign-in and ${shards} shard(s)`, () => { for (const [name, run] of Object.entries(goalTests)) test(name, async t => { const server = await withSignIn(t, shards); await run(() => signedIn(server)); }); });
+const tests = { ...goalTests, ...chatTests };
+describe('goals and chats, without sign-in', () => { for (const [name, run] of Object.entries(tests)) test(name, t => run(() => withoutSignIn(t))); });
+for (const shards of [1, 2]) describe(`goals and chats, with sign-in and ${shards} shard(s)`, () => { for (const [name, run] of Object.entries(tests)) test(name, async t => { const server = await withSignIn(t, shards); await run(() => signedIn(server)); }); });
 // One at a time: one of these reads the log.
 describe('sign-in', { concurrency: false }, () => { for (const [name, run] of Object.entries(signInTests)) test(name, async t => run(await withSignIn(t))); });
 

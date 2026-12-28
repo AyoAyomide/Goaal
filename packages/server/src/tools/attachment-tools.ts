@@ -5,6 +5,11 @@ import { resolveNodeId } from '../shared/short-ids.ts';
 import { FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
 import { createAttachment, MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from '../shared/attachments.ts';
 
+// A place that also stores the files on tasks.
+export interface FileRepository extends GoalRepository {
+  attachments: GoalRepository['attachments'] & { inline(attachment: Attachment): Promise<Attachment> };
+}
+
 const targetId = z.string().min(1).describe('Goal tab ID, full task/root node ID, or private or shared short ID.');
 const attachmentId = z.string().min(1);
 const define = <Fields extends z.ZodRawShape>(description: string, fields: Fields, readOnly = false, destructive = false) => ({ description, schema: z.object(fields).strict(), readOnly, destructive });

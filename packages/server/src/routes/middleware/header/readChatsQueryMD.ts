@@ -1,9 +1,9 @@
-import type { Middleware } from '../../../types/_interface.ts';
+import type { GoalEnv, Middleware } from '../../../types/_interface.ts';
 import Echo from '../../../helpers/@response.ts';
 import { isSafeId } from '../../../helpers/@rules.ts';
 
 // ?goalId&limit&post&search. A goal ID that no goal can have is answered like a goal without chats.
-const check: Middleware = async (c, next) => {
+const check: Middleware<GoalEnv> = async (c, next) => {
   const goalId = c.req.query('goalId');
   if (!goalId) return Echo.Error(400, 'goalId is required.');
   c.set('goalId', isSafeId(goalId) ? goalId : undefined);

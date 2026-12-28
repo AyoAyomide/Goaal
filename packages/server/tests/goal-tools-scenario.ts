@@ -62,6 +62,7 @@ export async function runScenario(call: CallTool): Promise<Step[]> {
   await step('agree_to_rules', { nodeId: shoes.id, ruleIds: ['rule_unknown'] });
   await step('toggle_task', { nodeId: shoes.id, completed: true, by: 'agent:claude:max' });
   await step('set_task_state', { nodeId: shoes.id, state: 'review' });
+  await step('set_task_state', { nodeId: shoes.id, state: 'review', by: 'person:Sam' });
   await step('set_review_step', { tabId: trip.tabId, on: true });
   await step('set_task_state', { nodeId: shoes.id, state: 'review', by: 'person:Sam' });
   await step('set_task_state', { nodeId: shoes.id, state: 'open' });

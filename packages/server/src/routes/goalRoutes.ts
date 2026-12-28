@@ -3,7 +3,7 @@ import type { Logger } from '../helpers/@logger.ts';
 import type { GoalEnv } from '../types/_interface.ts';
 import routeMD from './middleware/index.ts';
 import { routePath } from './path.ts';
-import { failedWith, wrongMethod } from './router.ts';
+import { failWith, wrongMethod } from './router.ts';
 import type { Routes } from './router.ts';
 import GoalHistory from './service/goalHistory.ts';
 import WorkspaceRead from './service/workspaceRead.ts';
@@ -11,7 +11,8 @@ import WorkspaceRestore from './service/workspaceRestore.ts';
 import WorkspaceSave from './service/workspaceSave.ts';
 
 export function addGoalRoutes(route: Routes<GoalEnv>, { maxBodyBytes, logger }: { maxBodyBytes: number; logger: Logger }): void {
-  const workspaceFailed = failedWith(logger, 'Could not read or save your goals.');
+  const failed = failWith(logger);
+  const workspaceFailed = failed('Could not read or save your goals.');
 
   route.get(routePath.workspace, workspaceFailed, ...routeMD.workspaceReadMD, c => new WorkspaceRead(c).execute());
 
@@ -19,7 +20,7 @@ export function addGoalRoutes(route: Routes<GoalEnv>, { maxBodyBytes, logger }: 
 
   route.all(routePath.workspace, wrongMethod('Use GET or PUT.'));
 
-  route.get(routePath.goalHistory, failedWith(logger, 'Could not read this goal version.'), ...routeMD.goalHistoryMD, c => new GoalHistory(c).execute());
+  route.get(routePath.goalHistory, failed('Could not read this goal version.'), ...routeMD.goalHistoryMD, c => new GoalHistory(c).execute());
 
   route.all(routePath.goalHistory, wrongMethod('Use GET.'));
 }

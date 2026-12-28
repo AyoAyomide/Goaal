@@ -1,10 +1,10 @@
-import type { RouteContext } from '../../types/_interface.ts';
+import type { ChatEnv, RouteContext } from '../../types/_interface.ts';
 import Echo from '../../helpers/@response.ts';
 import { readChatHistory } from '../../models/chat-history.ts';
 
 export default class ChatHistory {
-  readonly c: RouteContext;
-  constructor(c: RouteContext) { this.c = c; }
+  readonly c: RouteContext<ChatEnv>;
+  constructor(c: RouteContext<ChatEnv>) { this.c = c; }
 
   async execute(): Promise<Response> {
     const { env: { chats, repository }, var: { goalId, historyPage } } = this.c;

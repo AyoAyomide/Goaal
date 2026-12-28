@@ -110,8 +110,26 @@ test('only members reach a workspace, and a viewer can not change it', async t =
   assert.equal((await read(ben, team)).workspace.tabs[0].tree.title, 'Team plan');
   assert.equal((await save(ben, 1, [tab('a', 'Changed')], undefined, team)).status, 403);
   assert.match((await gateway.callTool(ben, 'rename_goal', { title: 'Changed' }, team)).error!, /not change/);
+
+  // A viewer reads the chats and the work, and changes none of it.
+  const ask = async (who: typeof ann, name: string, args: object = {}) => {
+    const { result, error } = await gateway.callTool(who, name, { ...args }, team);
+    return error ?? JSON.parse(result!);
+  };
+  const max = { taskId: 'node_a', providerHandle: 'claude', agentName: 'max' };
+  await ask(ann, 'goaal_chat_create_thread', { taskId: 'node_a', userId: 'ann', request: 'Do it', acceptanceCriteria: ['Done'] });
+  const { agentId } = await ask(ann, 'claim_task', max);
+  assert.equal((await ask(ben, 'goaal_chat_get_thread', { taskId: 'node_a' })).thread.messages.length, 2);
+  assert.equal((await ask(ben, 'get_task_work', { taskId: 'node_a' })).workingNow, 'max');
+  for (const [name, args] of [
+    ['claim_task', max], ['set_work_status', { taskId: 'node_a', status: 'paused', reason: 'Wait' }], ['goaal_chat_join', max],
+    ['goaal_chat_append_message', { taskId: 'node_a', authorKind: 'user', authorId: 'ben', clientRequestId: 'r', body: 'Hi' }],
+    ['goaal_chat_inbox', { agentId, goalId: 'tab_a' }], ['goaal_chat_on_call', { ...max, taskId: undefined, action: 'start', goalId: 'tab_a' }],
+  ] as const) assert.match(await ask(ben, name, args), /not change/, name);
+  assert.equal((await ask(ann, 'goaal_chat_get_thread', { taskId: 'node_a' })).thread.messages.length, 2);
   open('control').run("UPDATE members SET role = 'member' WHERE user_id = ? AND workspace_id = ?", benId, team);
-  assert.equal((await save(ben, 1, [tab('a', 'Changed')], undefined, team)).status, 200);
+  const { revision } = await read(ben, team);
+  assert.equal((await save(ben, revision, [tab('a', 'Changed')], undefined, team)).status, 200);
   assert.equal((await read(ben)).workspace, null, 'their own workspace is still the one without a name');
   // Out at once.
   open('control').run('DELETE FROM members WHERE user_id = ? AND workspace_id = ?', benId, team);

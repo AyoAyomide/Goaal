@@ -1,14 +1,14 @@
 // Runs any of Goaal's tools by name: for agents (local/mcp.ts) and for the goaal command (local/commands.ts).
 import type { ChatRepository } from '../models/chat-repository.ts';
-import type { WorkspaceRepository } from '../models/workspace-repository.ts';
 import { isShortId, movedIdNotes } from '../shared/short-ids.ts';
 import { ATTACHMENT_TOOLS, callAttachmentTool } from './attachment-tools.ts';
+import type { FileRepository } from './attachment-tools.ts';
 import { callChatTool, callGoalToolWithChats, CHAT_TOOLS } from './chat-tools.ts';
 import { GOAL_TOOLS } from './goal-tools.ts';
 import { callWorkTool, isWorkToolName, WORK_TOOLS } from './work-tools.ts';
 
 export const TOOLS = { ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS };
-export interface ToolEnv { repository: WorkspaceRepository; chats: ChatRepository }
+export interface ToolEnv { repository: FileRepository; chats: ChatRepository }
 
 export async function runTool({ repository, chats }: ToolEnv, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (isWorkToolName(name)) return callWorkTool(chats, name, args);
