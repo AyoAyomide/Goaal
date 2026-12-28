@@ -79,7 +79,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
 
   app.use(`${ROUTE_PREFIX}/*`, answerMD, originMD, tryMD);
 
-  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, signIn: true, guests: guests.days > 0 }));
+  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, signIn: true, guests: guests.days > 0, guestDays: guests.days }));
 
   const isoTime = (time: number | null): string | null => time === null ? null : new Date(time).toISOString();
   app.post(GUEST_PATH, async c => {

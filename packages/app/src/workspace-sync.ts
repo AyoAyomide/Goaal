@@ -1,10 +1,11 @@
-import { apiFetch } from './local-api.ts';
+import { apiFetch, inCloud, pollEvery, storageKey } from './local-api.ts';
 import { isTimeout } from './app/connection-problem.ts';
 import { mergeWorkspace } from '../../server/src/shared/merge.ts';
 import { settleSavedIds } from '../../server/src/shared/short-ids.ts';
 import type { GoalPreview, Workspace } from '../../server/src/shared/types.ts';
 
-export const SYNC_KEY = 'goal_organogram_file_sync_v1';
+export const SYNC_KEY = storageKey('goal_organogram_file_sync_v1');
+const SAVED = inCloud ? 'Saved' : 'Saved to file';
 const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 // Which goals differ from the last saved copy, and whether goals were reordered, so the
@@ -134,6 +135,8 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   // Whether the last request got no full answer, and whether the last sync failed.
   let lost = false;
   let failed = false;
+  // Why the server online refused the last save, when the person can do something about it.
+  let refused = '';
   // What the last read gave. Never the cache, which leaves out attachment bodies, or `base`, which is this
   // page's own copy after a save. Nothing may change these goals in place.
   let known: ServerCopy | undefined;
@@ -157,6 +160,8 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
     lost = true;
     const response = await apiFetch(`/api/workspace${query}`, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
     lost = false;
+    refused = '';
+    if (inCloud && [403, 413, 422].includes(response.status)) refused = (await response.json().catch(() => ({})) as { error?: string }).error ?? '';
     if (!response.ok && response.status !== 409) throw new Error(`Storage returned ${response.status}`);
     const data: WorkspaceResponse & Partial<WorkspaceDelta> = await response.json().catch(error => { lost = !(error instanceof SyntaxError); throw error; });
     if (!Number.isSafeInteger(data.revision) || (data.workspace && !Array.isArray(data.workspace.tabs))) {
@@ -194,7 +199,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       // An older Goaal on this computer writes task IDs its own way. Sending the same again
       // would never end, so leave it once it has answered.
       if (answered && equal(current, answered.sent) && equal(remote.workspace, answered.kept)) {
-        onStatus('Saved to file', 'saved');
+        onStatus(SAVED, 'saved');
         return;
       }
       let merged = remote.workspace
@@ -229,7 +234,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         if (answered) schedule();
       }
       failed = false;
-      if (equal(getWorkspace(), base)) onStatus('Saved to file', 'saved');
+      if (equal(getWorkspace(), base)) onStatus(SAVED, 'saved');
       else schedule();
     } catch (error) {
       migrateLocal = true;
@@ -238,7 +243,8 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       // Goaal may come back with other goals, such as from a backup.
       known = undefined;
       if (!navigator.onLine) onStatus('Offline — saved on this device', 'offline');
-      else if (lost || isTimeout(error)) onStatus('File save pending — saved on this device', 'offline');
+      else if (lost || isTimeout(error)) onStatus(inCloud ? 'Not saved online yet — saved on this device' : 'File save pending — saved on this device', 'offline');
+      else if (inCloud) onStatus(`${refused || 'Goaal could not save your goals.'} Your changes are kept in this browser.`, 'error');
       else onStatus('Goaal could not save to your goals file. Your changes are kept in this browser. Trying again…', 'error');
       console.warn('Workspace sync pending:', (error as Error).message);
     }
@@ -285,7 +291,10 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
     },
     async start() {
       await sync();
-      setInterval(sync, 2000);
+      setInterval(() => {
+        // A page in the background still saves, but does not ask for news.
+        if (!inCloud || !document.hidden || !equal(getWorkspace(), base)) void sync();
+      }, pollEvery(2000));
       window.addEventListener('online', sync);
       window.addEventListener('focus', sync);
       window.addEventListener('storage', event => {

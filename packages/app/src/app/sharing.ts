@@ -21,7 +21,7 @@
 //   SHARE_TEXT (static copy used by the dialog).
 import { memberProfile } from '../../../server/src/shared/member-profile.ts';
 import type { MemberProfile } from '../../../server/src/shared/member-profile.ts';
-import { apiFetch } from '../local-api.ts';
+import { apiFetch, inCloud } from '../local-api.ts';
 import { computed, reactive } from 'vue';
 import { APP_OFFLINE, isConnectionProblem, isTimeout, TOO_SLOW } from './connection-problem.ts';
 import { inviteCode, takeInvite } from './invite.ts';
@@ -337,6 +337,12 @@ let started = false;
 export function startSharing(): void {
   if (started) return;
   started = true;
+  if (inCloud) {
+    const refuse = (): void => { if (takeInvite()) showToast('Shared goals don’t work online yet. Open the invite in Goaal on a computer.'); };
+    refuse();
+    addEventListener('hashchange', refuse);
+    return;
+  }
   openWhenSeen();
   addEventListener('hashchange', openInvite);
   void refreshSharing();

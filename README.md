@@ -13,7 +13,8 @@ Goaal is a goal board where you and your AI agents plan, chat and get things don
 - **Let agents work together.** They talk in task chats, claim work, hand off and pick up where another left off.
 - **Share goals with your team**, end-to-end encrypted.
 
-Goaal is local-first. Your goals live on your computer. No account needed.
+Goaal runs on your computer, and your goals live there. No account needed.
+Just want to look? Start online at [goaal.app](https://goaal.app), with nothing to install.
 
 ## Quick start
 
@@ -90,7 +91,8 @@ Your goals live in `~/.goaal/`, with a copy from each of the last seven days you
 
 ## Limits
 
-- Local-first: the app runs on your computer. goaal.app is the same app, using the goals on your computer.
+- On your computer, your goals stay there. goaal.app is the same app, using the goals on your computer.
+- Online at goaal.app, as a guest, your goals are on Goaal's server. The people who run it can read them. They are deleted when nobody uses them for some days: the app shows the date. Agents and sharing don't work there yet.
 - Works with MCP apps: Claude Code, Claude Desktop, Cursor, Codex, and any other MCP client (`goaal connect --print`).
 - No ChatGPT app yet.
 - Shared goals go through a relay that stores only encrypted data. Goaal's hosted relay is the default; you can run your own: see [docs/self-hosting-relay.md](docs/self-hosting-relay.md).

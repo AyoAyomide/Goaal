@@ -48,9 +48,12 @@ watch(() => props.file, async file => {
   imageFailed.value = false;
   preview.value = next;
   if (next.kind === 'image') {
-    const image = attachmentImageUrl(file);
-    imageUrl.value = image.url;
-    revokeImage = image.revoke;
+    try {
+      const image = await attachmentImageUrl(file);
+      if (props.file !== file) { image.revoke(); return; }
+      imageUrl.value = image.url;
+      revokeImage = image.revoke;
+    } catch { imageFailed.value = props.file === file; }
   }
 }, { immediate: true });
 
@@ -96,7 +99,7 @@ function copy(): void {
 }
 
 function download(): void {
-  if (preview.value) downloadAttachment(preview.value.file);
+  if (preview.value) downloadAttachment(preview.value.file).catch(error => showToast((error as Error).message));
 }
 </script>
 

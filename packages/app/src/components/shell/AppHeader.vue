@@ -13,6 +13,8 @@ import {
     startRenameTab, state, undo,
 } from '../../app/store.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
+import { deleteDate, guest } from '../../app/guest.ts';
+import { inCloud } from '../../local-api.ts';
 import SyncIcon from './SyncIcon.vue';
 import { openSearch, taskSearch } from '../../app/task-search.ts';
 
@@ -292,6 +294,15 @@ function onImportChange(event: Event): void {
             :hidden="!shareIndicator"
             :title="shareIndicator?.title"
           >{{ shareIndicator?.text }}</span>
+          <button
+            v-if="inCloud"
+            id="btn-guest"
+            type="button"
+            class="shrink-0 rounded-md border border-slate-200 dark:border-neutral-700 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-neutral-300 whitespace-nowrap hover:bg-slate-100 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+            aria-haspopup="dialog"
+            title="When your goals are deleted, and how to keep them"
+            @click="openDialog('guest')"
+          >Guest<span v-if="guest.expiresAt" class="hidden sm:inline"> · kept until {{ deleteDate('short') }}</span></button>
           <SyncIcon />
         </div>
         <div class="flex items-center gap-1 shrink-0">
@@ -360,6 +371,7 @@ function onImportChange(event: Event): void {
                 <CalendarClock class="w-3.5 h-3.5" aria-hidden="true" /><span>Goal deadline</span>
               </Button>
               <Button
+                v-if="!inCloud"
                 id="btn-share"
                 text
                 severity="secondary"
@@ -371,6 +383,7 @@ function onImportChange(event: Event): void {
                 <Users class="w-3.5 h-3.5" aria-hidden="true" /><span>Members</span>
               </Button>
               <Button
+                v-if="!inCloud"
                 id="btn-join-share"
                 text
                 severity="secondary"
@@ -406,7 +419,7 @@ function onImportChange(event: Event): void {
                 severity="secondary"
                 class="workspace-menu-action"
                 aria-haspopup="dialog"
-                title="Dark mode, wheel zoom, Allow Review, and MCP / CLI"
+                :title="inCloud ? 'Dark mode, wheel zoom, and Allow Review' : 'Dark mode, wheel zoom, Allow Review, and MCP / CLI'"
                 @click="openDialog('settings')"
               >
                 <Settings class="w-3.5 h-3.5" aria-hidden="true" /><span>Settings</span>

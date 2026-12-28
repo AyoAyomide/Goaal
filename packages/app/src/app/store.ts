@@ -36,7 +36,7 @@
  *                                           newest sits on top: z-index 30 + index). Many can be open.
  *   state.ui.editingTabId: string | null    tab whose title is being renamed inline.
  *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' |
- *                                           'history' | 'settings'.
+ *                                           'history' | 'settings' | 'guest'.
  *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
  *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel } — show a confirm dialog;
  *                                           call confirmAccept() / confirmCancel().
@@ -165,7 +165,7 @@ import { inlineImages, readAttachment } from './attachments-view.ts';
 // Types
 // ---------------------------------------------------------------------------
 
-export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings';
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest';
 
 export interface ConfirmRequest {
     id: number;

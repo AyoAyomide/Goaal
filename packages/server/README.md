@@ -175,7 +175,7 @@ another.
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/info` | `{ app, apiVersion, signIn: true, guests }`. `guests`: whether people can start without a sign-in |
+| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses |
 | `POST /api/guest` | A new guest: `{ token, expiresAt }`. 429: too many from this address today |
 | `POST /api/guest/keep` | `{ token }`, the one of the guest, sent with a sign-in -> `{ kept: true }` |
 | `GET /api/account` | `{ guest, expiresAt, workspaces: [{ id, name, role }] }`. `expiresAt`: when a guest's goals are deleted. The first workspace is the one that is used without the header |

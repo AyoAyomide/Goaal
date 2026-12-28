@@ -1,8 +1,10 @@
 // Tells a lost or slow connection from other errors. A lost connection is shown as a small icon,
 // because Goaal tries again on its own. Other errors keep their words: someone must act on them.
+import { inCloud } from '../local-api.ts';
+
 const RELAY_OFFLINE = 'The relay cannot be reached.';
 export const TOO_SLOW = 'This took too long.';
-export const APP_OFFLINE = 'Could not reach Goaal on this computer.';
+export const APP_OFFLINE = inCloud ? 'Could not reach Goaal.' : 'Could not reach Goaal on this computer.';
 
 export const isTimeout = (error: unknown): boolean => error instanceof DOMException && error.name === 'TimeoutError';
 

@@ -18,6 +18,14 @@ A version with a dash, such as `2.1.0-beta.1`, is a beta. The installers skip be
 Goaal is not published on npm any more. The last version there is 1.5.0. Each release needed six packages,
 and npm blocked the name of the Windows one.
 
+## The website and the server online
+
+goaal.app is built from `main`. Set `GOAAL_CLOUD_URL` to the address of the server, such as `https://api.goaal.app`, where
+the site is built. Then visitors can start online. Without it, the site only works with Goaal on someone's own computer.
+
+Put the server online first: see [its README](../packages/server/README.md). It must allow the site's address in
+`GOAAL_ALLOWED_ORIGINS`. While the site can't reach the server, it doesn't offer to start online.
+
 ## Go back to an older version
 
 Goaal 2.0 saves goals in the same format as 1.5. To go back, stop Goaal and install the older version over it:

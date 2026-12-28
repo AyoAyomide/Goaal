@@ -1,14 +1,16 @@
-<!-- Hosted site only: covers the app until this computer's goaal app is running, new enough,
-     and paired with this browser (src/app/local-connect.ts). Never shown on localhost. -->
+<!-- Hosted site only: covers the app until someone starts online as a guest (src/app/guest.ts), or this computer's
+     goaal app is running, new enough, and paired with this browser (src/app/local-connect.ts). Never shown on localhost. -->
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import { Copy, Check, RefreshCw } from '@lucide/vue';
 import {
-    agentPrompt, blocksLocalApps, connectedBefore, connection, detectPlatform, firstInstallCommand,
+    agentPrompt, blocksLocalApps, chooseComputer, connectedBefore, connection, detectPlatform, firstInstallCommand,
     installCommand, pairWithCode, retryNow,
 } from '../../app/local-connect.ts';
+import { guest, hasGuest, startAgain, startOnline } from '../../app/guest.ts';
+import { exportWorkspaceFile } from '../../app/store.ts';
 import { inviteLink, waitingInvite } from '../../app/invite.ts';
 import { localOrigin } from '../../local-api.ts';
 
@@ -25,6 +27,10 @@ const safari = blocksLocalApps();
 const invite = computed(() => waitingInvite.value && inviteLink(waitingInvite.value));
 // Safari may open this address, although this page may not call it.
 const localInvite = computed(() => `${localOrigin()}/#join=${waitingInvite.value}`);
+
+const online = computed(() => connection.status === 'welcome' || (guest.allowed && connection.online));
+const returning = hasGuest();
+const unused = computed(() => guest.days ? `when nobody uses them for ${guest.days} ${guest.days === 1 ? 'day' : 'days'}` : 'when nobody uses them');
 
 // The two tabs shown while Goaal isn't running (WAI-ARIA tabs pattern).
 const tabs = [
@@ -55,7 +61,7 @@ async function pair(): Promise<void> {
 
 <template>
   <div
-    v-if="connection.status !== 'ready'"
+    v-if="connection.status !== 'ready' || guest.ended"
     id="local-connect"
     role="dialog"
     aria-modal="true"
@@ -65,7 +71,29 @@ async function pair(): Promise<void> {
     <div class="m-auto w-full max-w-md rounded-2xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-5 sm:p-6 shadow-xl">
       <img :src="`${baseUrl}icons/icon.svg`" width="48" height="48" alt="" class="rounded-xl shadow-sm">
 
-      <template v-if="connection.status === 'checking'">
+      <template v-if="guest.ended">
+        <h2 id="local-connect-title" class="mt-4 text-base font-semibold">These goals are not on our server anymore</h2>
+        <p class="mt-1.5 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Goals of a guest are deleted {{ unused }}. This browser may still have a copy. Download it first if you want to keep it: starting again removes it. You can import it after that.</p>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <Button id="guest-copy" type="button" size="small" severity="secondary" label="Download my copy" @click="exportWorkspaceFile()" />
+          <Button id="guest-again" type="button" size="small" label="Start again" :loading="guest.starting" @click="startAgain()" />
+        </div>
+        <p v-if="guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ guest.error }}</p>
+      </template>
+
+      <template v-else-if="online">
+        <h2 id="local-connect-title" class="mt-4 text-base font-semibold">{{ returning ? 'Welcome back' : 'Plan your goals with Goaal' }}</h2>
+        <p class="mt-1.5 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">{{ returning ? 'Your online goals are still here.' : 'Break a big goal into small steps, and tick them off. No account, nothing to install.' }}</p>
+        <Button id="start-online" type="button" class="mt-4 w-full" :label="returning ? 'Open my goals' : 'Start now'" :loading="guest.starting" @click="startOnline()" />
+        <p v-if="guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ guest.error }}</p>
+        <p class="mt-3 text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">Your goals are saved on Goaal’s server, and only this browser can open them. They are deleted {{ unused }}. The people who run the server can read them, so don’t put passwords in them.</p>
+        <div v-if="platform !== 'mobile'" class="mt-5 border-t border-slate-200 dark:border-neutral-700 pt-4">
+          <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Do you want to plan with AI agents, or keep your goals on your own computer?</p>
+          <Button id="use-computer" type="button" size="small" severity="secondary" class="mt-2" label="Use Goaal on this computer" @click="chooseComputer()" />
+        </div>
+      </template>
+
+      <template v-else-if="connection.status === 'checking'">
         <h2 id="local-connect-title" class="mt-4 text-base font-semibold">Looking for Goaal on this computer…</h2>
       </template>
 
@@ -184,7 +212,7 @@ async function pair(): Promise<void> {
         <p class="mt-3 text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">Tip: <code class="font-mono">goaal start --hosted</code> opens this page already paired.</p>
       </template>
 
-      <div v-if="invite && connection.status !== 'checking'" id="local-connect-invite" class="mt-4 rounded-lg border border-slate-200 dark:border-neutral-700 p-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
+      <div v-if="invite && !guest.ended && !online && connection.status !== 'checking'" id="local-connect-invite" class="mt-4 rounded-lg border border-slate-200 dark:border-neutral-700 p-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
         <p class="font-semibold text-slate-900 dark:text-neutral-50">You were invited to a goal</p>
         <p v-if="platform === 'mobile'" class="mt-1">Copy the invite link and open it on your computer.</p>
         <p v-else-if="safari" class="mt-1">Once Goaal is running, <a :href="localInvite" class="font-semibold text-indigo-600 dark:text-indigo-300 underline">open the invite in Goaal</a>. Or copy the link, and paste it in More &gt; Join shared goal.</p>
@@ -192,7 +220,11 @@ async function pair(): Promise<void> {
         <Button type="button" size="small" severity="secondary" class="mt-2" :label="copied === invite ? 'Copied' : 'Copy invite link'" @click="copy(invite)" />
       </div>
 
-      <div v-if="connection.status !== 'checking' && platform !== 'mobile'" class="mt-5 flex items-center justify-between gap-3">
+      <p v-if="guest.allowed && !guest.ended && !online && connection.status !== 'checking'" class="mt-4 text-xs text-slate-600 dark:text-neutral-300">
+        <button id="go-online" type="button" class="rounded font-medium text-indigo-600 dark:text-indigo-300 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="connection.online = true">Use Goaal online instead</button>, with nothing to install.
+      </p>
+
+      <div v-if="!guest.ended && !online && connection.status !== 'checking' && platform !== 'mobile'" class="mt-5 flex items-center justify-between gap-3">
         <p class="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
           <template v-if="connection.status === 'not-running'"><RefreshCw class="w-3 h-3 shrink-0 animate-spin" aria-hidden="true" />Checking again every few seconds.</template>
         </p>
