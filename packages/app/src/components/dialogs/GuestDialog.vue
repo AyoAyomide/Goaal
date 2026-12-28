@@ -1,14 +1,19 @@
-<!-- What it means to use Goaal as a guest: when the goals are deleted, and how to keep them. -->
+<!-- What it means to use Goaal as a guest: when the goals are deleted, how to keep them, and how to delete them now. -->
 <script setup lang="ts">
 import { computed } from 'vue';
 import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import { UserRound } from '@lucide/vue';
-import { closeDialog, exportWorkspaceFile, state } from '../../app/store.ts';
-import { deleteDate, useThisComputer } from '../../app/guest.ts';
+import { closeDialog, exportWorkspaceFile, requestConfirm, state } from '../../app/store.ts';
+import { deleteDate, deleteOnline, guest, useThisComputer } from '../../app/guest.ts';
 
 const visible = computed(() => state.ui.dialog === 'guest');
 const date = computed(() => deleteDate('long'));
+const privacy = `${import.meta.env.BASE_URL}privacy/`;
+
+function askDelete(): void {
+    requestConfirm('Delete your online goals?', 'All of them are deleted from Goaal’s server and from this browser, with their images, chats and history. You can’t undo this. Goals on your computer stay.', () => void deleteOnline(), 'Delete my goals');
+}
 
 function onVisible(value: boolean): void {
     if (!value) closeDialog();
@@ -39,8 +44,12 @@ function onVisible(value: boolean): void {
     <div class="space-y-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
       <p v-if="date">Your goals are deleted on <strong id="guest-delete-date" class="text-slate-900 dark:text-neutral-50">{{ date }}</strong> if you don’t use Goaal before then. Using it moves this date.</p>
       <p>Only this browser can open them. If you clear its data, you lose your goals.</p>
-      <p>Your goals are on Goaal’s server, and the people who run it can read them. Don’t put passwords in them.</p>
+      <p>Your goals are on Goaal’s server, and the people who run it can read them. Don’t put passwords in them. <a id="guest-privacy" :href="privacy" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">Privacy</a></p>
       <p>You can’t sign in yet. To be safe, download a copy. You can import it later, here or in Goaal on your computer.</p>
+      <div class="border-t border-slate-200 dark:border-neutral-700 pt-3">
+        <Button id="guest-delete" type="button" label="Delete my goals now" severity="danger" text size="small" class="-ml-2" :loading="guest.deleting" @click="askDelete()" />
+        <p v-if="guest.error" role="alert" class="mt-1 text-red-600 dark:text-red-400">{{ guest.error }}</p>
+      </div>
     </div>
 
     <template #footer>

@@ -158,6 +158,9 @@ export interface ControlTables {
   // opens with. full: the account has too many workspaces, and nothing changed. Fine to ask twice.
   keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean, first: boolean): 'ended' | 'gone' | 'full' | null;
   hasGuests(): boolean;
+  // Closes one guest now, and ends the token. Answers with their workspaces to clear, as closeGuests does.
+  // ended: the token does not work. user: someone who signed in, and not a guest.
+  closeGuest(tokenHash: string): { workspaceId: string; shardId: string }[] | 'ended' | 'user';
   // Closes the guests whose time is over. Answers with workspaces to clear in their shard, at most `count`: also
   // those that an earlier try did not finish.
   closeGuests(count: number): { workspaceId: string; shardId: string }[];
@@ -207,6 +210,14 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
   function addOwner(userId: string, workspaceId: string, shardId: string, now: number): void {
     database.run("INSERT INTO workspaces (id, kind, name, shard_id, created_at) VALUES (?, 'personal', '', ?, ?)", workspaceId, shardId, now);
     database.run("INSERT INTO members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", workspaceId, userId, now);
+  }
+
+  // Closes everyone whose time is over, with their workspaces. One that is being moved waits until that is over.
+  function closeOld(now: number): void {
+    database.run(`UPDATE users SET status = 'deleting' WHERE is_guest = 1 AND expires_at <= ? AND status = 'active'
+      AND id NOT IN (SELECT user_id FROM members JOIN workspaces ON workspaces.id = workspace_id WHERE workspaces.status = 'moving')`, now);
+    database.run(`UPDATE workspaces SET status = 'deleting' WHERE kind = 'personal' AND status = 'active'
+      AND id IN (SELECT workspace_id FROM members JOIN users ON users.id = user_id WHERE role = 'owner' AND users.status = 'deleting')`);
   }
 
   return {
@@ -297,14 +308,21 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       return null;
     }),
     hasGuests: () => database.all('SELECT 1 FROM users WHERE is_guest = 1 LIMIT 1').length > 0,
+    closeGuest: tokenHash => database.transaction('write', () => {
+      const now = Date.now();
+      const guest = holderOf(tokenHash, now);
+      if (!guest) return 'ended';
+      if (guest.expiresAt === null) return 'user';
+      // From here the token does not work, also when the workspace is being moved and has to wait.
+      database.run('UPDATE users SET expires_at = ? WHERE id = ?', now, guest.id);
+      closeOld(now);
+      return database.all<{ workspaceId: string; shardId: string }>(`SELECT workspaces.id AS workspaceId, shard_id AS shardId FROM workspaces JOIN members ON workspace_id = workspaces.id
+        WHERE user_id = ? AND role = 'owner' AND status = 'deleting' AND workspaces.id NOT IN (SELECT workspace_id FROM moves)`, guest.id);
+    }),
     closeGuests: count => database.transaction('write', () => {
       const now = Date.now();
       database.run('DELETE FROM guest_days WHERE day < ?', Math.floor(now / DAY));
-      // One that is being moved waits until that is over.
-      database.run(`UPDATE users SET status = 'deleting' WHERE is_guest = 1 AND expires_at <= ? AND status = 'active'
-        AND id NOT IN (SELECT user_id FROM members JOIN workspaces ON workspaces.id = workspace_id WHERE workspaces.status = 'moving')`, now);
-      database.run(`UPDATE workspaces SET status = 'deleting' WHERE kind = 'personal' AND status = 'active'
-        AND id IN (SELECT workspace_id FROM members JOIN users ON users.id = user_id WHERE role = 'owner' AND users.status = 'deleting')`);
+      closeOld(now);
       // After a move, the old shard may still have to forget it. In any order, so that those that fail each time
       // do not keep the others waiting.
       return database.all<{ workspaceId: string; shardId: string }>(`SELECT id AS workspaceId, shard_id AS shardId FROM workspaces

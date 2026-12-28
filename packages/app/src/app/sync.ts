@@ -5,7 +5,7 @@
 // legacy src/main.ts. The store (store.ts) owns the state; this module has no state of its own
 // beyond the view state read once at start-up.
 import { createWorkspaceSync, readSyncCache, sharedWorkspace, SYNC_KEY } from '../workspace-sync.ts';
-import { inCloud, storageKey } from '../local-api.ts';
+import { inCloud, mayKeepCopy, storageKey } from '../local-api.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
 import { assignShortIds } from '../../../server/src/shared/short-ids.ts';
 import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../../../server/src/shared/templates.ts';
@@ -96,6 +96,7 @@ export const storedView: StoredView = (() => {
 })();
 
 export function saveViewState(workspace: AppWorkspace): void {
+    if (!mayKeepCopy()) return;
     try {
         localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify({
             activeTabId: workspace.activeTabId,

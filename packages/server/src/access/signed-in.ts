@@ -14,7 +14,7 @@ import { addressOf } from './address.ts';
 import type { AppEnv } from './this-computer.ts';
 import { identityOf } from './token.ts';
 
-export interface Users extends Pick<Gateway, 'answer' | 'account' | 'addGuest' | 'keepGuest'> {
+export interface Users extends Pick<Gateway, 'answer' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest'> {
   // False: too many requests.
   mayAsk(who: Who): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
@@ -45,7 +45,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
     if (origin && allowedOrigins.includes(origin)) {
       c.header('Access-Control-Allow-Origin', origin);
       if (method === 'OPTIONS') {
-        c.header('Access-Control-Allow-Methods', 'GET, POST, PUT');
+        c.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
         c.header('Access-Control-Allow-Headers', `Authorization, Content-Type, ${WORKSPACE_HEADER}`);
         c.header('Access-Control-Max-Age', '86400');
       }
@@ -99,6 +99,10 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
   app.get(ACCOUNT_PATH, signedInMD, async c => {
     const { expiresAt, workspaces } = await users.account(c.get('who')!);
     return Echo.Passed({ guest: expiresAt !== null, expiresAt: isoTime(expiresAt), workspaces });
+  });
+  app.delete(ACCOUNT_PATH, signedInMD, async c => {
+    await users.deleteGuest(c.get('who')!);
+    return Echo.Passed({ deleted: true });
   });
 
   for (const path of GOAL_PATHS) {

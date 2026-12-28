@@ -62,6 +62,7 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
   removeWorkspace(workspaceId: string): void { this.tables.removeWorkspace(workspaceId); }
   removeUnused(workspaceId: string): void { this.tables.removeUnused(workspaceId); }
   hasGuests(): boolean { return this.tables.hasGuests(); }
+  closeGuest(tokenHash: string): { workspaceId: string; shardId: string }[] | 'ended' | 'user' { return this.tables.closeGuest(tokenHash); }
 
   async startMove(workspaceId: string, toShardId: string): Promise<Move | { no: string } | null> {
     // To finish it if it stops halfway.

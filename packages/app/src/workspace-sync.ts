@@ -1,4 +1,4 @@
-import { apiFetch, inCloud, pollEvery, storageKey } from './local-api.ts';
+import { apiFetch, inCloud, mayKeepCopy, pollEvery, storageKey } from './local-api.ts';
 import { isTimeout } from './app/connection-problem.ts';
 import { mergeWorkspace } from '../../server/src/shared/merge.ts';
 import { settleSavedIds } from '../../server/src/shared/short-ids.ts';
@@ -150,7 +150,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       const value = JSON.stringify(equal(local, base)
         ? { revision, baseIsLocal: true, local: withoutSavedContent(local, base) }
         : { base: withoutSavedContent(base, base), revision, local: withoutSavedContent(local, base) });
-      if (localStorage.getItem(SYNC_KEY) !== value) localStorage.setItem(SYNC_KEY, value);
+      if (mayKeepCopy() && localStorage.getItem(SYNC_KEY) !== value) localStorage.setItem(SYNC_KEY, value);
     } catch {
       onStatus('Browser storage full — keep this tab open', 'error');
     }

@@ -380,6 +380,34 @@ test('an old guest whose workspace is being moved waits for that, and one that f
   for (const name of ['shard_0', 'shard_1']) assert.deepEqual(open(name).all('SELECT id FROM goals'), []);
 });
 
+test('a guest who deletes everything is out at once, also while their goals are moved or can not be removed', async t => {
+  t.mock.method(console, 'error', () => {});
+  const signIn = { GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}' };
+  const { gateway, tables, shard, open, save } = setUp(t, 2, undefined, signIn);
+  const guests = [];
+  for (const address of ['a', 'b']) {
+    const who = { tokenHash: hashToken((await gateway.addGuest(address)).token) };
+    await save(who as never, 0, [tab(address)]);
+    const { shardId, access: { workspaceId } } = await gateway.find(who);
+    guests.push({ who, shardId, workspaceId });
+  }
+  const [moving, failing] = guests as [typeof guests[0], typeof guests[0]];
+  tables.startMove(moving.workspaceId, moving.shardId === 'shard_0' ? 'shard_1' : 'shard_0');
+  const real = shard(failing.shardId).deleteWorkspace;
+  shard(failing.shardId).deleteWorkspace = async () => { throw new Error('disk'); };
+  for (const { who } of guests) {
+    await gateway.deleteGuest(who);
+    await assert.rejects(gateway.find(who), { status: 401 });
+    await assert.rejects(gateway.deleteGuest(who), { status: 401 });
+  }
+  assert.equal(open('control').all('SELECT id FROM workspaces').length, 2);
+  shard(failing.shardId).deleteWorkspace = real;
+  await gateway.finishMoves();
+  await gateway.removeGuests();
+  assert.deepEqual([open('control').all('SELECT id FROM workspaces'), open('control').all('SELECT id FROM users')], [[], []]);
+  for (const name of ['shard_0', 'shard_1']) assert.deepEqual(open(name).all('SELECT id FROM goals'), []);
+});
+
 test('old guests that can not be removed do not keep the others from going', async t => {
   t.mock.method(console, 'error', () => {});
   const signIn = { GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}' };

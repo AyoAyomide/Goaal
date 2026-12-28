@@ -130,6 +130,29 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.deepEqual(await titles(user), ['Signed in']);
   },
 
+  async 'a guest can delete everything at once, and only their own'(server) {
+    const [sam, other, user] = [await guestOf(server), await guestOf(server), await newUser(server)];
+    await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Signed in')] } });
+    for (const guest of [sam, other]) {
+      const { body: { sha256 } } = await guest.api('POST', 'attachments', image());
+      await guest.save(0, { id: 'tab_a', tree: { id: 'node_a', title: 'Trip', attachments: [imageRecord(sha256)], children: [{ id: 'node_x', title: 'Pack' }] } });
+      await guest.tool('goaal_chat_create_thread', { taskId: 'node_x', userId: 'me', request: 'Help', acceptanceCriteria: ['Done'] });
+      await guest.tool('rename_goal', { title: 'Trip 2' });
+    }
+    assert.equal((await server.call(null, 'DELETE', 'account')).status, 401);
+    assert.equal((await user.api('DELETE', 'account')).status, 403);
+    const { status, body } = await sam.api('DELETE', 'account');
+    assert.deepEqual([status, body], [200, { deleted: true }]);
+    assert.ok(!await sam.isKnown());
+    assert.ok((await sam.rows()).every(count => count === 0));
+    assert.deepEqual(await server.fileNames(sam.workspaceId), []);
+    for (const [method, path] of [['GET', 'workspace'], ['DELETE', 'account']] as const) assert.equal((await sam.api(method, path)).status, 401);
+    await assert.rejects(sam.tool('list_goals'), refused(401));
+    assert.deepEqual([await titles(other), await titles(user)], [['Trip 2'], ['Signed in']]);
+    assert.equal((await server.fileNames(other.workspaceId)).length, 1);
+    assert.match((await server.call(null, 'OPTIONS', 'account', undefined, { Origin: SITE })).headers.get('access-control-allow-methods')!, /DELETE/);
+  },
+
   async 'a removal that stopped halfway is finished the next time'(server) {
     const [first, second] = [await guestOf(server), await guestOf(server)];
     for (const guest of [first, second]) { await guest.save(0, goal('a')); await guest.waitDays(8); }

@@ -76,6 +76,9 @@ everyone else.
 - The goals of a guest are deleted when nobody used them for 7 days (`GOAAL_GUEST_DAYS`). The date moves at most once
   a day, so they can stay up to a day longer. After that date the token stops at once, and the goals are
   removed within a day, with their files, chats and history.
+- A guest can also delete everything at once, with `DELETE /api/account`. The token stops first. What can't be removed
+  right then, such as when R2 doesn't answer, goes within a day. Cloudflare can still bring a database back to an earlier
+  time for 30 days.
 - A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS`, `GOAAL_GUEST_MAX_DATA_MB`,
   `GOAAL_GUEST_MAX_HISTORY_MB` and `GOAAL_GUEST_MAX_FILES_MB`. Goals and chats together can be 2 MB, history 5 MB and
   images 10 MB. One address can have about 400 guests at once, so all of them full take about 7 GB at most, and less
@@ -179,6 +182,7 @@ another.
 | `POST /api/guest` | A new guest: `{ token, expiresAt }`. 429: too many from this address today |
 | `POST /api/guest/keep` | `{ token }`, the one of the guest, sent with a sign-in -> `{ kept: true }` |
 | `GET /api/account` | `{ guest, expiresAt, workspaces: [{ id, name, role }] }`. `expiresAt`: when a guest's goals are deleted. The first workspace is the one that is used without the header |
+| `DELETE /api/account` | Deletes a guest now, with everything they stored: `{ deleted: true }`. 403 for someone who signed in |
 | `GET /api/workspace` | `{ revision, workspace }` |
 | `GET /api/workspace?since=<revision>` | Only what changed after it: `{ revision, since, order, changed }`. `order` has the ID of every goal, so one that is missing was deleted. The full answer when the server can't tell |
 | `PUT /api/workspace` | The saved goals. 409: someone saved first, with what is saved |

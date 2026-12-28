@@ -39,7 +39,7 @@ const contentSecurityPolicy = (): Plugin => ({
 const here = fileURLToPath(new URL('./', import.meta.url));
 
 // Static pages and files in public/ for search engines and AI agents (see tests/e2e/seo.spec.ts).
-const SITE_PAGES = ['planner-for-ai-agents', 'group-chat-for-ai-agents', 'shared-goals'];
+const SITE_PAGES = ['planner-for-ai-agents', 'group-chat-for-ai-agents', 'shared-goals', 'privacy'];
 const SITE_FILES = new RegExp(`/(${SITE_PAGES.join('|')})(/|$)|/(llms|llms-full|robots)\\.txt$|/sitemap\\.xml$|/install\\.(sh|ps1|md)$|/docs/.+\\.md$`);
 
 // src/theme.ts must run as a plain (non-module) script before the page paints, so it is

@@ -21,6 +21,7 @@ export const guest = reactive({
   // The server does not know this guest anymore.
   ended: false,
   starting: false,
+  deleting: false,
   error: '',
 });
 
@@ -60,6 +61,27 @@ export async function startOnline({ again = false } = {}): Promise<void> {
 // After the goals of a guest were deleted: a new guest, without the old copy in this browser.
 export const startAgain = (): Promise<void> => startOnline({ again: true });
 
+// Deletes everything on the server now, and then the copy in this browser.
+export async function deleteOnline(): Promise<void> {
+  if (guest.deleting) return;
+  guest.deleting = true;
+  guest.error = '';
+  try {
+    const response = await apiFetch('/api/account', { method: 'DELETE', signal: AbortSignal.timeout(30000) });
+    // 401: they are gone already, such as from another tab.
+    if (!response.ok && response.status !== 401) {
+      guest.error = (await response.json().catch(() => ({})) as { error?: string }).error || 'Goaal could not delete your goals. Try again.';
+      guest.deleting = false;
+      return;
+    }
+    forgetGuest();
+    location.reload();
+  } catch {
+    guest.error = 'Could not reach Goaal, so your goals may still be there. Check your connection, then try again.';
+    guest.deleting = false;
+  }
+}
+
 // The guest stays, so the goals are there on the way back.
 export function useThisComputer(): void {
   setHome('computer');
@@ -88,7 +110,7 @@ export function followGuest(): void {
 }
 
 whenGuestEnded(() => {
-  if (guest.ended) return;
+  if (guest.ended || guest.deleting) return;
   guest.ended = true;
   void askCloud();
 });

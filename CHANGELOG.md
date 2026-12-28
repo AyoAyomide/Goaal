@@ -8,7 +8,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Start online, without an account.** At [goaal.app](https://goaal.app), choose **Start now**, also on a phone or in Safari. Your goals are on Goaal's server, and the people who run it can read them. They are deleted when nobody uses them for some days; the header shows the date. **Guest > Download a copy** keeps them. Agents and sharing still need Goaal on your computer. Your goals on your computer stay there.
+- **Start online, without an account.** At [goaal.app](https://goaal.app), choose **Start now**, also on a phone or in Safari. Your goals are on Goaal's server, and the people who run it can read them. They are deleted when nobody uses them for some days; the header shows the date. **Guest > Download a copy** keeps them, and **Guest > Delete my goals now** deletes them at once. The [privacy page](https://goaal.app/privacy/) says what is stored. Agents and sharing still need Goaal on your computer. Your goals on your computer stay there.
 - **Invite links.** Send a link such as `https://goaal.app/#join=GOAAL-…`. It opens Goaal with the join form filled in. If Goaal is not running yet, the invite waits until it is. Share codes still work.
 - **Members.** **More > Share goal** is now **More > Members**. It has a **People** tab and an **Agents** tab, with the invite link below.
 

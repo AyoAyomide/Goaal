@@ -211,6 +211,59 @@ test('after the goals were deleted, a guest can keep the copy and start again', 
   expect(await online(page)).not.toContain('Forgotten goal');
 });
 
+test('a guest deletes everything, on the server and in every tab of the browser', async ({ page, baseURL }) => {
+  await site(page, baseURL!);
+  await expect(page.locator('#start-privacy')).toHaveAttribute('href', '/privacy/');
+  await start(page);
+  await command(page, 'goaal goal create "Secret plan"');
+  await expect.poll(() => online(page)).toContain('Secret plan');
+  const token = await page.evaluate(() => localStorage.getItem('goaal.guest.token'));
+  const second = await page.context().newPage();
+  await site(second, baseURL!);
+  await expect(goal(second, 'Secret plan')).toBeVisible();
+
+  await page.locator('#btn-guest').click();
+  await page.getByRole('button', { name: 'Delete my goals now' }).click();
+  await page.locator('#modal-cancel').click();
+  expect(await online(page)).toContain('Secret plan');
+  await page.getByRole('button', { name: 'Delete my goals now' }).click();
+  await page.locator('#modal-confirm').click();
+  for (const tab of [page, second]) {
+    await expect(tab.getByRole('dialog', { name: 'Plan your goals with Goaal' })).toBeVisible();
+    await expect(tab.locator('#app')).not.toContainText('Secret plan');
+  }
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toMatch(/Secret plan|goaal\.cloud|goaal\.guest/);
+  const status = await page.evaluate(async ([address, old]) => (await fetch(`${address}/api/workspace`, { headers: { Authorization: `Bearer ${old}` } })).status, [cloud, token]);
+  expect(status).toBe(401);
+  // A new start is empty.
+  await start(page);
+  expect(await online(page)).not.toContain('Secret plan');
+});
+
+test('a page that closes while it saves does not write a deleted copy back', async ({ page, baseURL }) => {
+  await site(page, baseURL!);
+  await start(page);
+  await command(page, 'goaal goal create "Secret plan"');
+  await expect.poll(() => online(page)).toContain('Secret plan');
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('goaal.cloud.') || key === 'goaal.guest.token') localStorage.removeItem(key); });
+  await command(page, 'goaal goal create "Late change"');
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toMatch(/Secret plan|Late change/);
+});
+
+test('when deleting fails, the goals stay and the guest reads why', async ({ page, baseURL }) => {
+  await site(page, baseURL!);
+  await start(page);
+  await command(page, 'goaal goal create "Still here"');
+  await expect.poll(() => online(page)).toContain('Still here');
+  await page.route(`${cloud}/api/account`, route => route.request().method() === 'DELETE' ? route.abort() : route.fallback());
+  await page.locator('#btn-guest').click();
+  await page.getByRole('button', { name: 'Delete my goals now' }).click();
+  await page.locator('#modal-confirm').click();
+  await expect(page.locator('#guest-modal').getByRole('alert')).toContainText('may still be there');
+  await expect(goal(page, 'Still here')).toBeVisible();
+});
+
 for (const [name, system] of [['a phone', PHONE], ['Safari', SAFARI]] as const) {
   test(`${name} can start online`, async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 320, height: 640 });
