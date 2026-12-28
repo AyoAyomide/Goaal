@@ -1,10 +1,9 @@
 name: Release
 
 # Push a tag such as v2.1.0 or v2.1.0-beta.1 (matching package.json and Cargo.toml) to build the
-# goaal programs, the npm packages and the Claude Desktop bundle, test them on each system, and
+# goaal programs and the Claude Desktop bundle, test them on each system, and
 # publish a GitHub Release. A version with a dash becomes a pre-release, which install.sh and
 # install.ps1 only download when asked: they take the latest full release.
-# Publishing to npm stays a step by hand (docs/releasing.md).
 # Run it by hand (workflow_dispatch) to build and test without publishing.
 on:
   push:
@@ -145,7 +144,7 @@ jobs:
           if-no-files-found: error
 
   package:
-    name: Make the npm packages and the Claude Desktop bundle
+    name: Make the Claude Desktop bundle
     needs: [prepare, build]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || inputs.programs_from) }}
     # Not on a Mac: GitHub often has none free.
@@ -187,18 +186,12 @@ jobs:
       - run: for file in release/goaal-*; do node scripts/check-size.ts "$file"; done
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends llvm
       - run: node scripts/build-mcpb.ts
-      - run: node scripts/build-npm.ts
-      - name: Pack the npm packages
-        run: |
-          mkdir release/packages
-          for folder in release/npm/*/; do npm pack "./$folder" --pack-destination release/packages; done
       - uses: actions/upload-artifact@v4
         with:
           name: packaged
           path: |
             release/goaal-*
             release/goaal.mcpb
-            release/packages/
           if-no-files-found: error
 
   test:
@@ -211,10 +204,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, asset: goaal-linux-x64, system: linux-x64 }
-          - { os: ubuntu-24.04-arm, asset: goaal-linux-arm64, system: linux-arm64 }
-          - { os: macos-latest, asset: goaal-darwin-arm64, system: darwin-arm64 }
-          - { os: windows-latest, asset: goaal-windows-x64.exe, system: win32-x64 }
+          - { os: ubuntu-latest, asset: goaal-linux-x64 }
+          - { os: ubuntu-24.04-arm, asset: goaal-linux-arm64 }
+          - { os: macos-latest, asset: goaal-darwin-arm64 }
+          - { os: windows-latest, asset: goaal-windows-x64.exe }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -234,14 +227,6 @@ jobs:
         run: |
           chmod +x release/goaal-* || true
           node scripts/smoke-binary.ts "release/${{ matrix.asset }}"
-      - name: Test the npm packages
-        shell: bash
-        run: |
-          mkdir "$RUNNER_TEMP/npm" && cd "$RUNNER_TEMP/npm" && echo '{"private":true}' > package.json
-          packages="$GITHUB_WORKSPACE/release/packages"
-          npm install --offline --no-audit --no-fund "$packages"/goaal-cli-${{ matrix.system }}-*.tgz "$packages"/goaal-cli-[0-9]*.tgz
-          npx --no-install goaal --version
-          npx --no-install goaal connect --print | grep goaal-cli-${{ matrix.system }}
       - name: Test install.sh, update, and uninstall
         if: runner.os != 'Windows'
         run: |

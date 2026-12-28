@@ -20,6 +20,11 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - On a slow connection, the app no longer hides your shared goals and their members. It keeps what it last showed.
 - When sharing takes too long, you no longer see "signal timed out".
 
+### Removed
+
+- **The npm package.** `goaal-cli` stays at 1.5.0 on npm. To move to the current version, run `npm uninstall -g goaal-cli`,
+  install Goaal from [goaal.app](https://goaal.app), then run `goaal connect`. Your goals stay.
+
 ## [2.0.0] - 2026-12-27
 
 Goaal is now written in Rust. It does the same as 1.5, with the same goals, chats and share codes.
