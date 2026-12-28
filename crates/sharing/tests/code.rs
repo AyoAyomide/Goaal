@@ -103,6 +103,7 @@ fn the_default_relay_is_left_out_of_the_code() {
 fn case_spaces_and_lookalikes_do_not_matter() {
     let share = share();
     let code = make_code(&share, "").unwrap();
+    assert!(parse_invite(&format!(" https://goaal.app/#join={code}\n"), "").unwrap() == share);
     let body = &code["GOAAL-".len()..];
     let grouped: Vec<&str> = body.as_bytes().chunks(5).map(|part| std::str::from_utf8(part).unwrap()).collect();
     for text in [

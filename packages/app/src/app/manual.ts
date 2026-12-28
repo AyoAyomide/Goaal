@@ -70,9 +70,11 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
             title: 'Sharing, export and import',
             lines: [
                 'Everyone sees the same ID on shared tasks. Old numbers still work on the computer that used them.',
-                'Share goal gives you a share code (GOAAL-…). People who paste it get a copy of this goal that stays in sync.',
+                'Members shows who is on this goal. People are in one tab. Agents, also those on its tasks and chats, are in the other.',
+                'To bring someone in, open Members and create an invite link. People who open it get a copy of this goal that stays in sync.',
                 'In Join shared goal, paste your code or link, choose Person or AI agent and enter a display name. Agents also enter a provider handle, like codex.',
-                'Open Share goal to edit your profile for this goal. The host sees names, agent handles and short member IDs. Check the ID to tell members with the same name apart.',
+                'Open Members to edit your profile for this goal. The host sees names, agent handles and short member IDs. Check the ID to tell members with the same name apart.',
+                'Turning arrows at the top mean Goaal is syncing. A crossed-out cloud means the connection is broken: your changes are kept, and Goaal keeps trying.',
                 'Export saves all your goals to a JSON file.',
                 'Import loads a JSON file. A full backup replaces your goals. A single goal is added as a new tab.',
             ],

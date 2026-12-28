@@ -42,7 +42,7 @@
  *                                           call confirmAccept() / confirmCancel().
  *   state.ui.toast: Toast | null            { id, message } — the single toast (#toast); auto-clears after
  *                                           2200 ms, a new message replaces the old one. Also onNotify().
- *   state.ui.saveStatus: { message, state } #save-status text; state 'connecting' | 'saved' | 'pending' | 'error'.
+ *   state.ui.saveStatus: { message, state } #save-status text; state 'connecting' | 'saved' | 'pending' | 'offline' | 'error'.
  *                                           Starts as 'Connecting to saved goals…'.
  *   state.ui.attachRequestNodeId            set by requestAttach(): the open editor of that node should click
  *                                           its hidden file input, then call clearAttachRequest().

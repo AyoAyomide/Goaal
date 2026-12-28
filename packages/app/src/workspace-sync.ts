@@ -1,4 +1,5 @@
 import { apiFetch } from './local-api.ts';
+import { isTimeout } from './app/connection-problem.ts';
 import { mergeWorkspace } from '../../core/src/shared/merge.ts';
 import { settleSavedIds } from '../../core/src/shared/short-ids.ts';
 import type { GoalPreview, Workspace } from '../../core/src/shared/types.ts';
@@ -67,7 +68,7 @@ export interface SyncCache {
   baseIsLocal?: boolean;
 }
 
-export type SyncState = 'saved' | 'pending' | 'error';
+export type SyncState = 'saved' | 'pending' | 'offline' | 'error';
 
 export interface WorkspaceSyncOptions {
   getWorkspace: () => Workspace;
@@ -106,6 +107,9 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   let migrateLocal = Boolean(cached || hasLocalData);
   let running: Promise<void> | undefined;
   let restoring = false;
+  // Whether the last request got no full answer, and whether the last sync failed.
+  let lost = false;
+  let failed = false;
   // The last save, when the server kept something else than was sent.
   let answered: { sent: Workspace; kept: Workspace } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -123,9 +127,11 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   }
 
   async function request(options: RequestInit = {}): Promise<{ data: WorkspaceResponse; conflict: boolean }> {
+    lost = true;
     const response = await apiFetch('/api/workspace', { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
+    lost = false;
     if (!response.ok && response.status !== 409) throw new Error(`Storage returned ${response.status}`);
-    const data: WorkspaceResponse = await response.json();
+    const data: WorkspaceResponse = await response.json().catch(error => { lost = !(error instanceof SyntaxError); throw error; });
     if (!Number.isSafeInteger(data.revision) || (data.workspace && !Array.isArray(data.workspace.tabs))) {
       throw new Error('Invalid storage response');
     }
@@ -164,7 +170,8 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
 
       const snapshot = getWorkspace();
       if (!equal(snapshot, base)) {
-        onStatus('Saving…', 'pending');
+        // While saving keeps failing, the message about it stays.
+        if (!failed) onStatus('Saving…', 'pending');
         const result = await request({
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -182,12 +189,16 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         answered = kept && !equal(kept, snapshot) ? { sent: snapshot, kept } : undefined;
         if (answered) schedule();
       }
+      failed = false;
       if (equal(getWorkspace(), base)) onStatus('Saved to file', 'saved');
       else schedule();
     } catch (error) {
       migrateLocal = true;
       persist();
-      onStatus(navigator.onLine ? 'File save pending — saved on this device' : 'Offline — saved on this device', 'pending');
+      failed = true;
+      if (!navigator.onLine) onStatus('Offline — saved on this device', 'offline');
+      else if (lost || isTimeout(error)) onStatus('File save pending — saved on this device', 'offline');
+      else onStatus('Goaal could not save to your goals file. Your changes are kept in this browser. Trying again…', 'error');
       console.warn('Workspace sync pending:', (error as Error).message);
     }
   }

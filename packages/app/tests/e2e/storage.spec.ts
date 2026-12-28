@@ -61,10 +61,12 @@ test('keeps offline edits through reload and sends them to the file after reconn
   await context.setOffline(true);
   await cli(page, `goaal goal create "${title}"`);
   await expect(page.locator('#save-status')).toContainText('Offline');
+  await expect(page.locator('#sync-icon')).toHaveAttribute('data-sync', 'offline');
   await page.reload();
   await expect(page.locator('#tabs-container')).toContainText(title);
   await context.setOffline(false);
   await saved(page);
+  await expect(page.locator('#sync-icon')).toHaveCount(0);
   const disk: { workspace: Workspace } = await (await request.get('/api/workspace')).json();
   expect(disk.workspace.tabs.some(tab => tab.tree.title === title)).toBe(true);
 });
@@ -146,4 +148,18 @@ test('keeps saved attachment bodies out of browser storage and restores them fro
   await details.getByRole('tab', { name: 'Attachments' }).click();
   await details.getByRole('button', { name: 'Preview cached.js', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Preview cached.js', exact: true }).locator('pre code')).toHaveText(body);
+});
+
+test('a save that Goaal refuses is said in words, and goes away once it works', async ({ page }) => {
+  await page.goto('/');
+  await saved(page);
+  let full = true;
+  await page.route('**/api/workspace', route => full && route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: 'No space left' } }) : route.continue());
+  await cli(page, `goaal goal create "Refused ${Date.now()}"`);
+  const status = page.locator('#save-status');
+  await expect(status).toContainText('Goaal could not save to your goals file.');
+  await expect(status).toHaveAttribute('data-state', 'error');
+  await expect(page.locator('#sync-icon')).toHaveCount(0);
+  full = false;
+  await saved(page);
 });

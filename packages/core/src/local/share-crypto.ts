@@ -262,9 +262,12 @@ export function parseCode(code: unknown, defaultRelay = ''): ShareLink {
   return { relay: relayUrl(relay), shareId, key };
 }
 
-// Joining accepts a share code, or a share link from older versions of Goaal.
+// Joining accepts a share code, an invite link (https://goaal.app/#join=GOAAL-…), or a share link
+// from older versions of Goaal.
 export function parseInvite(text: unknown, defaultRelay = ''): ShareLink {
   const value = String(text ?? '').trim();
+  const invite = value.indexOf('#join=');
+  if (invite >= 0) return parseCode(value.slice(invite + '#join='.length), defaultRelay);
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return parseLink(value);
   return parseCode(value, defaultRelay);
 }

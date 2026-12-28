@@ -37,6 +37,9 @@ const LOCK: LockOptions = LockOptions {
     first_wait: Duration::from_millis(50),
     longest_wait: Duration::from_millis(500),
 };
+/// How long the status waits for the member counts. It must be well under the 15 seconds that the
+/// web app waits for the status, or a slow relay hides every share.
+const COUNT_TIME: Duration = Duration::from_secs(5);
 const REMOVED_NOTICE: &str = "The host removed you from this goal. Your copy is kept.";
 const STOPPED_NOTICE: &str = "The host stopped sharing this goal. Your copy is kept.";
 const NOT_SHARED: &str = "This goal is not shared.";
@@ -871,9 +874,9 @@ impl Shares {
         let shares = join_all(state.shares.iter().map(async |entry| {
             let title = tab(&workspace, &entry.tab_id()).map(|tab| tab["tree"]["title"].clone()).unwrap_or_default();
             let mut result = self.summary(entry, &title)?;
-            // When the relay can't be reached, the count is shown as unknown.
+            // When the relay can't be reached, or is slow, the count is shown as unknown.
             if entry.is_host()
-                && let Ok(answer) = self.relay(entry, "members", object! { "shareId": entry.get("shareId") }).await
+                && let Ok(Ok(answer)) = tokio::time::timeout(COUNT_TIME, self.relay(entry, "members", object! { "shareId": entry.get("shareId") })).await
                 && answer.status == 200
             {
                 result.set("members", object! { "joined"?: answer.data.get("joined"), "online"?: answer.data.get("online") });

@@ -193,9 +193,13 @@ pub fn parse_code(code: &str, default_relay: &str) -> Result<ShareLink> {
     Ok(ShareLink { relay: relay_url(&relay)?, share_id, key: to_base64url(key) })
 }
 
-/// Joining accepts a share code, or a share link from older versions of Goaal.
+/// Joining accepts a share code, an invite link (`https://goaal.app/#join=GOAAL-…`), or a share link
+/// from older versions of Goaal.
 pub fn parse_invite(text: &str, default_relay: &str) -> Result<ShareLink> {
     let value = trimmed(text);
+    if let Some((_, code)) = value.split_once("#join=") {
+        return parse_code(code, default_relay);
+    }
     let is_link = value.split_once("://").is_some_and(|(scheme, _)| {
         scheme.starts_with(|first: char| first.is_ascii_alphabetic()) && scheme.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"+.-".contains(&byte))
     });
