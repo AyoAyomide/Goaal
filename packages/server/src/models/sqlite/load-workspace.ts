@@ -3,7 +3,7 @@
 import type { OldData } from '../old-data/read-old-data.ts';
 import type { SqlDatabase } from './database.ts';
 import { createShardTables } from './shard-tables.ts';
-import { KEPT_VERSIONS } from '../goal-versions.ts';
+import type { Kept } from '../../config.ts';
 import type { GoalNode } from '../../shared/types.ts';
 
 export interface StoredFile { sha256: string; size: number }
@@ -25,9 +25,9 @@ function check(what: string, expected: unknown, found: unknown): void {
 
 const count = (node: GoalNode): number => (node.children ?? []).reduce((sum, child) => sum + count(child), 1);
 
-export function loadWorkspace(database: SqlDatabase, workspaceId: string, { index, tabs, deleted, chats, versions }: OldData, files: StoredFile[], now = Date.now()): void {
+export function loadWorkspace(database: SqlDatabase, workspaceId: string, { index, tabs, deleted, chats, versions }: OldData, files: StoredFile[], kept: Kept, now = Date.now()): void {
   database.transaction('write', () => {
-    const shard = createShardTables(inside(database));
+    const shard = createShardTables(inside(database), kept);
     shard.addWorkspace(workspaceId);
     const tables = shard.workspace(workspaceId);
     for (const { sha256, size } of files) {
@@ -42,7 +42,7 @@ export function loadWorkspace(database: SqlDatabase, workspaceId: string, { inde
       tables.files.keepDeleted(id, tree);
     }
     database.run('UPDATE shard_workspaces SET oldest_seq = ? WHERE workspace_id = ?', index.oldest ?? 0, workspaceId);
-    for (const version of versions) tables.versions.add(version, KEPT_VERSIONS);
+    for (const version of versions) tables.versions.add(version, kept.versions);
     for (const chat of chats) tables.chats.load(chat);
 
     // Read back the way that Goaal reads it from now on.
@@ -56,9 +56,9 @@ export function loadWorkspace(database: SqlDatabase, workspaceId: string, { inde
     const [{ tasks }] = database.all<{ tasks: number }>('SELECT count(*) AS tasks FROM tasks WHERE workspace_id = ?', workspaceId);
     check('the tasks', tabs.reduce((sum, tab) => sum + count(tab.tree), 0), tasks);
     for (const [goalId, all] of Map.groupBy(versions, version => version.goalId)) {
-      const kept = tables.versions.list(goalId);
-      check('the history', Math.min(all.length, KEPT_VERSIONS), kept.length);
-      const ids = new Set(kept.map(version => version.id));
+      const found = tables.versions.list(goalId);
+      check('the history', Math.min(all.length, kept.versions), found.length);
+      const ids = new Set(found.map(version => version.id));
       for (const version of all) {
         if (ids.has(version.id) && Buffer.compare(version.goal, tables.versions.read(goalId, version.id)!) !== 0) throw new Error('the copy of the history is not the same');
       }

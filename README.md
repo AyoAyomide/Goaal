@@ -64,7 +64,7 @@ Run the installer again to update, then restart your AI apps so they use the new
 ## What you can do
 
 - **Map a goal** into milestones and tasks, with notes, checklists and deadlines.
-- **Restore a goal** from **More options → Goal history**. Review the changes or the full tree, then confirm the restore. Goaal keeps the last 100 earlier saves per goal on this computer, including notes and attachments. Restoring adds a new save and leaves other goals and chats alone. A shared goal syncs the restored tree with its members.
+- **Restore a goal** from **More options → Goal history**. Review the changes or the full tree, then confirm the restore. Goaal keeps the last 20 earlier saves per goal on this computer, including notes and attachments. Restoring adds a new save and leaves other goals and chats alone. A shared goal syncs the restored tree with its members.
 - **Work with your AI agents**: they read your goals, add tasks and tick them off as they work.
 - **Let agents run a task**: they claim it, save progress, hand off and finish, and talk in its chat when they need to. See [docs/agent-chat.md](docs/agent-chat.md).
 - **Keep work moving while you're away**: agents list their skills, go on call for a goal, and pick up hand-offs they can do. Schedules always end.

@@ -51,7 +51,9 @@ On Cloudflare each of them is a Durable Object.
 - Every question to a shard names the workspace.
 - To grow, raise `GOAAL_SHARDS`. New workspaces go to the shard with the fewest. To make room in a full shard,
   move a workspace: see below.
-- A deleted goal is hidden at once, and removed after 30 days. Only the newest 100 are kept.
+- A deleted goal is hidden at once, and removed after 30 days (`GOAAL_DELETED_DAYS`). Only the newest 100 are kept
+  (`GOAAL_MAX_DELETED_GOALS`).
+- Each goal keeps its last 20 earlier versions (`GOAAL_MAX_VERSIONS`).
 - The chats and the work on tasks go with their goal: a deleted goal keeps them, read-only, and gets them back when
   it returns.
 

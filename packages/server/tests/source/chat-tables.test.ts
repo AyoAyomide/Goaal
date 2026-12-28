@@ -27,11 +27,11 @@ const places: Record<string, (t: TestContext) => Promise<Place>> = {
   async 'a shard'(t) {
     const database = openDatabase(join(await folder(t), 'shard_0.db'));
     t.after(() => database.close());
-    const shard = createShardTables(database);
+    const shard = createShardTables(database, readSettings({}).kept);
     shard.addWorkspace('w_1');
     const workspace = shard.workspace('w_1');
     const files = createWorkspaceFiles('w_1', workspace.files, { put: async () => {}, get: async () => null, delete: async () => {} }, 0);
-    return { chats: createShardChats(createShardRepository(workspace, files, readSettings({}).limits), workspace.chats), tables: () => workspace.chats };
+    return { chats: createShardChats(createShardRepository(workspace, files, readSettings({})), workspace.chats), tables: () => workspace.chats };
   },
 };
 

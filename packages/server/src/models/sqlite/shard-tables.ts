@@ -13,13 +13,10 @@ import ChangedError from '../../errors/changedError.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import { taskStates } from '../../shared/task-state.ts';
 import type { GoalNode, GoalVersion, Tab } from '../../shared/types.ts';
+import type { Kept } from '../../config.ts';
 
 const SCHEMA_VERSION = 1;
 const DAY = 24 * 60 * 60 * 1000;
-// A deleted goal is hidden at once. Its history and chats stay this long, in case it comes back.
-export const KEPT_DELETED_DAYS = 30;
-// The newest ones. Without this, someone could fill the shard by adding and deleting goals.
-export const KEPT_DELETED_GOALS = 100;
 
 // goals: a goal with its tasks is one JSON value. `revision` is when its content last changed, and `seq`
 // when anything did, also its place or that it was deleted. Both count the saves of the workspace
@@ -226,7 +223,9 @@ export function tasksOf(root: GoalNode): Map<string, Task> {
 
 const time = (milliseconds: number): string => new Date(milliseconds).toISOString();
 
-export function createShardTables(database: SqlDatabase): ShardTables {
+// A deleted goal is hidden at once. Its history and chats stay for `deletedDays`, in case it comes back. Only the
+// newest `deletedGoals` stay: without that, someone could fill the shard by adding and deleting goals.
+export function createShardTables(database: SqlDatabase, { deletedGoals, deletedDays }: Omit<Kept, 'versions'>): ShardTables {
   prepareSchema(database, SCHEMA_VERSION, SHARD_SCHEMA);
 
   // Only inside a transaction. The rows of tasks, chats and versions go with the goal.
@@ -317,7 +316,7 @@ export function createShardTables(database: SqlDatabase): ShardTables {
           database.run('UPDATE goals SET deleted_at = ?, seq = ? WHERE workspace_id = ? AND id = ?', Date.now(), index.revision, workspaceId, id);
           database.run('DELETE FROM tasks WHERE workspace_id = ? AND goal_id = ?', workspaceId, id);
         }
-        forget(database.all<{ workspaceId: string; id: string; seq: number }>('SELECT workspace_id AS workspaceId, id, seq FROM goals WHERE workspace_id = ? AND deleted_at IS NOT NULL ORDER BY seq DESC, id LIMIT -1 OFFSET ?', workspaceId, KEPT_DELETED_GOALS));
+        forget(database.all<{ workspaceId: string; id: string; seq: number }>('SELECT workspace_id AS workspaceId, id, seq FROM goals WHERE workspace_id = ? AND deleted_at IS NOT NULL ORDER BY seq DESC, id LIMIT -1 OFFSET ?', workspaceId, deletedGoals));
         database.run('UPDATE shard_workspaces SET seq = ?, order_seq = ? WHERE workspace_id = ?', index.revision, index.orderChanged, workspaceId);
         also?.();
       }),
@@ -346,7 +345,7 @@ export function createShardTables(database: SqlDatabase): ShardTables {
     // A workspace that is being moved is left alone, so that the copy stays the same.
     removeOldGoals: now => database.transaction('write', () => forget(database.all<{ workspaceId: string; id: string; seq: number }>(`
       SELECT goals.workspace_id AS workspaceId, id, goals.seq FROM goals JOIN shard_workspaces ON shard_workspaces.workspace_id = goals.workspace_id
-      WHERE deleted_at <= ? AND status = 'active'`, now - KEPT_DELETED_DAYS * DAY))),
+      WHERE deleted_at <= ? AND status = 'active'`, now - deletedDays * DAY))),
     withFiles: () => database.all<{ id: string }>("SELECT workspace_id AS id FROM shard_workspaces WHERE status = 'active' AND EXISTS (SELECT 1 FROM files WHERE files.workspace_id = shard_workspaces.workspace_id)").map(row => row.id),
   };
 }

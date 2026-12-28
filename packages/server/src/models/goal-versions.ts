@@ -9,7 +9,6 @@ import type { NewVersion } from './sqlite/goal-tables.ts';
 
 const compress = promisify(gzip);
 const expand = promisify(gunzip);
-export const KEPT_VERSIONS = 100;
 
 export interface VersionEntry extends GoalVersion { images: string[] }
 

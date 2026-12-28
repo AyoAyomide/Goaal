@@ -3,12 +3,12 @@ import ChangedError from '../errors/changedError.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { acceptSave, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
 import type { Before, GoalRepository, GoalState, SavedWorkspace } from './goal-rules.ts';
-import { KEPT_VERSIONS, openVersion } from './goal-versions.ts';
+import { openVersion } from './goal-versions.ts';
 import type { WorkspaceTables } from './sqlite/shard-tables.ts';
 import type { WorkspaceFiles } from './workspace-files.ts';
 import { MAX_GOAL_BYTES } from '../shared/attachments.ts';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
-import type { GoalLimits } from '../config.ts';
+import type { GoalLimits, Kept } from '../config.ts';
 
 export interface ShardRepository extends GoalRepository {
   // Removes the files that nothing used for a day. A file that could not be removed is tried again the next time.
@@ -25,7 +25,7 @@ export interface Copies {
 
 const MAX_TRIES = 20;
 
-export function createShardRepository({ goals, versions }: Pick<WorkspaceTables, 'goals' | 'versions'>, files: WorkspaceFiles, limits: GoalLimits, copies: Copies = {}): ShardRepository {
+export function createShardRepository({ goals, versions }: Pick<WorkspaceTables, 'goals' | 'versions'>, files: WorkspaceFiles, { limits, kept: { versions: keptVersions } }: { limits: GoalLimits; kept: Kept }, copies: Copies = {}): ShardRepository {
   function readState(): GoalState {
     const { tabs, ...index } = goals.read();
     if (!index.revision) return { revision: 0, workspace: null, index: null };
@@ -80,7 +80,7 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     const index = nextIndex(saved.revision, plan, before, removed);
     const added = history ? await versionsBefore(plan, before) : [];
     goals.save(before.revision, index, plan.changed.map(({ tab }) => tab), () => {
-      for (const version of added) versions.add(version, KEPT_VERSIONS);
+      for (const version of added) versions.add(version, keptVersions);
     });
   }
 

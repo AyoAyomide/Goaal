@@ -13,7 +13,6 @@ import { createControlTables } from '../../src/models/sqlite/control-tables.ts';
 import type { ControlTables } from '../../src/models/sqlite/control-tables.ts';
 import { openDatabase } from '../../src/models/sqlite/database.ts';
 import type { SqlDatabase, SqlInput } from '../../src/models/sqlite/database.ts';
-import { KEPT_DELETED_GOALS } from '../../src/models/sqlite/shard-tables.ts';
 import { image, imageRecord } from '../goal-suite.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -21,7 +20,7 @@ const person = (subject: string, provider = 'https://sign-in.test') => ({ provid
 const [ann, ben] = [person('ann'), person('ben')];
 const tab = (id: string, title = id) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, children: [] } });
 
-function setUp(t: TestContext, shardCount = 1, change: (control: ControlTables) => Partial<ControlTables> = () => ({})) {
+function setUp(t: TestContext, shardCount = 1, change: (control: ControlTables) => Partial<ControlTables> = () => ({}), values: object = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'goaal-gateway-'));
   const databases: Record<string, SqlDatabase> = {};
   const open = (name: string) => databases[name] ??= openDatabase(join(folder, `${name}.db`));
@@ -29,7 +28,7 @@ function setUp(t: TestContext, shardCount = 1, change: (control: ControlTables) 
     for (const database of Object.values(databases)) database.close();
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   });
-  const settings = readSettings({ GOAAL_MAX_GOALS: '500' });
+  const settings = readSettings({ GOAAL_MAX_GOALS: '500', ...values });
   const stored = new Map<string, Uint8Array>();
   const files: FileContents = {
     put: async (key, bytes) => { stored.set(key, bytes); },
@@ -215,10 +214,24 @@ test('a deleted goal is kept for 30 days, and then nothing of it is left', async
 
 test('only the newest deleted goals are kept', async t => {
   const { open, save } = setUp(t);
-  await save(ann, 0, [tab('kept'), ...Array.from({ length: KEPT_DELETED_GOALS + 5 }, (_, index) => tab(`g${index}`))]);
+  const { deletedGoals } = readSettings({}).kept;
+  await save(ann, 0, [tab('kept'), ...Array.from({ length: deletedGoals + 5 }, (_, index) => tab(`g${index}`))]);
   await save(ann, 1, [tab('kept')]);
-  assert.equal(open('shard_0').all('SELECT id FROM goals WHERE deleted_at IS NOT NULL').length, KEPT_DELETED_GOALS);
+  assert.equal(open('shard_0').all('SELECT id FROM goals WHERE deleted_at IS NOT NULL').length, deletedGoals);
   assert.deepEqual(open('shard_0').all('SELECT oldest_seq FROM shard_workspaces').map(row => row.oldest_seq), [2]);
+});
+
+test('the settings say how many versions and deleted goals are kept, and for how long', async t => {
+  const { open, shard, save } = setUp(t, 1, undefined, { GOAAL_MAX_VERSIONS: '2', GOAAL_MAX_DELETED_GOALS: '1', GOAAL_DELETED_DAYS: '3' });
+  const deleted = () => open('shard_0').all('SELECT id FROM goals WHERE deleted_at IS NOT NULL').length;
+  for (let revision = 0; revision < 5; revision++) await save(ann, revision, [tab('a', `Title ${revision}`), tab('b'), tab('c')]);
+  assert.deepEqual(open('shard_0').all('SELECT title FROM versions ORDER BY number').map(row => row.title), ['Title 2', 'Title 3']);
+  await save(ann, 5, [tab('a', 'Title 4')]);
+  assert.equal(deleted(), 1);
+  await shard('shard_0').cleanUp(Date.now() + 2 * DAY);
+  assert.equal(deleted(), 1);
+  await shard('shard_0').cleanUp(Date.now() + 4 * DAY);
+  assert.equal(deleted(), 0);
 });
 
 const withImage = (id: string, sha256: string) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title: id, children: [], attachments: [imageRecord(sha256)] } });

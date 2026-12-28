@@ -8,6 +8,7 @@ export const SETTING_NAMES = [
   'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS',
   'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
   'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS',
   'GOAAL_BACKUPS', 'GOAAL_HOSTED_URL', 'GOAAL_RELAY_URL', 'GOAAL_BACKGROUND_SYNC',
 ] as const;
 export type SettingName = typeof SETTING_NAMES[number];
@@ -23,6 +24,8 @@ const MAX_SHARDS = 1000;
 // address, or the keys themselves as JSON.
 export interface SignIn { issuer: string; audience: string; keysUrl?: string; keys?: string }
 export interface GoalLimits { goals: number; tasks: number; fileBytes: number }
+// How much of the past stays: earlier versions of each goal, and deleted goals in each workspace, for how many days.
+export interface Kept { versions: number; deletedGoals: number; deletedDays: number }
 
 export interface Settings {
   host: '127.0.0.1' | '0.0.0.0';
@@ -33,6 +36,7 @@ export interface Settings {
   allowedOrigins: string[];
   // What each user can keep. Without sign-in there is no limit, unless one is set.
   limits: GoalLimits;
+  kept: Kept;
   // How many databases the goals are spread over.
   shards: number;
   // Where the contents of files are. A folder on Node.js, and r2 on Cloudflare. Each
@@ -85,6 +89,12 @@ export function readSettings(values: object): Settings {
     return { issuer, audience, keysUrl, keys };
   }
 
+  const whole = (name: SettingName, fallback: number): number => {
+    const value = number(name, fallback);
+    if (!Number.isSafeInteger(value)) throw new Error(`${name} must be a whole number above 0.`);
+    return value;
+  };
+
   const shards = number('GOAAL_SHARDS', 1);
   if (!Number.isInteger(shards) || shards > MAX_SHARDS) throw new Error(`GOAAL_SHARDS must be a whole number from 1 to ${MAX_SHARDS}.`);
   const auth = text('GOAAL_AUTH') ?? 'none';
@@ -110,6 +120,7 @@ export function readSettings(values: object): Settings {
     ...(auth === 'openid' ? { signIn: signIn() } : {}),
     allowedOrigins,
     limits: { goals: limit('GOAAL_MAX_GOALS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB },
+    kept: { versions: whole('GOAAL_MAX_VERSIONS', 20), deletedGoals: whole('GOAAL_MAX_DELETED_GOALS', 100), deletedDays: whole('GOAAL_DELETED_DAYS', 30) },
     shards,
     files: text('GOAAL_FILES'),
     maxBodyBytes: number('GOAAL_MAX_BODY_MB', auth === 'openid' ? 8 : MAX_WORKSPACE_BYTES / MB) * MB,

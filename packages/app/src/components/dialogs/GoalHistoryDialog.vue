@@ -171,7 +171,7 @@ function confirmRestore(): void {
     </div>
     <template #footer>
       <div class="w-full flex flex-wrap justify-between items-center gap-3">
-        <span class="text-xs text-slate-500 dark:text-neutral-400">Up to 100 earlier versions on this computer</span>
+        <span class="text-xs text-slate-500 dark:text-neutral-400">Only the newest versions are kept</span>
         <Button v-if="!error && versions.length" label="Restore version" size="small" :loading="saving" :disabled="!changes.length || saving" @click="confirmRestore">
           <template #icon><RotateCcw class="w-4 h-4" aria-hidden="true" /></template>
         </Button>

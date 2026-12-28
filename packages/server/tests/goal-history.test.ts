@@ -10,12 +10,12 @@ import { goalChanges } from '../../app/src/app/goal-history.ts';
 import { resolveNodeId } from '../src/shared/short-ids.ts';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
 
-const KEPT_VERSIONS = 100;
+const KEPT_VERSIONS = 20;
 const MAX_BYTES = 5 * 1024 * 1024;
 interface History { versions?: { id: string; title: string; savedAt: string; tasks: number }[]; tree?: GoalNode }
 
-function computer(t: TestContext) {
-  const one = goaal(t, { name: 'versions' });
+function computer(t: TestContext, env: Record<string, string> = {}) {
+  const one = goaal(t, { name: 'versions', env });
   return {
     ...one,
     async goalHistory(goalId: string, version?: string): Promise<History | null> {
@@ -79,14 +79,14 @@ test('versions survive restart, ignore no-op saves and protect reused short IDs 
   assert.equal((await restarted.restoreGoal('tab_one', undo.id, revision + 1))!.workspace.tabs[0].tree.notes, '');
 });
 
-test('only the newest 100 saves remain, other goals do not get duplicate versions', async t => {
+test('only the newest 20 saves remain, other goals do not get duplicate versions', async t => {
   const repository = await setup(t);
   for (let i = 0; i < KEPT_VERSIONS + 2; i++) {
     await repository.update(ws => { ws.tabs[0].tree.title = 'Edit ' + i; });
   }
   const entries = (await repository.goalHistory('tab_one'))!.versions!;
   assert.equal(entries.length, KEPT_VERSIONS);
-  assert.equal(entries[0].title, 'Edit 100');
+  assert.equal(entries[0].title, `Edit ${KEPT_VERSIONS}`);
   assert.equal(entries.at(-1)!.title, 'Edit 1');
   assert.deepEqual(sql(repository.directory, 'SELECT count(*) AS count FROM versions'), [{ count: KEPT_VERSIONS }], 'older ones are gone');
   assert.deepEqual((await repository.goalHistory('tab_two'))!.versions, []);
@@ -106,9 +106,10 @@ test('the preview distinguishes moves, edits, deleted branches and inserted sibl
   assert.deepEqual(changes[0].details.map(c => c.label), ['Notes', 'Deadline']);
 });
 
-test('versions from Goaal 1.4 or older move over, also with a damaged list or a damaged version', async t => {
-  for (const damage of ['none', 'list', 'version']) {
-    const repository = computer(t);
+test('versions from Goaal 1.4 or older move over, also with a damaged list or a damaged version, up to the number to keep', async t => {
+  const expected = { none: ['Third', 'Second', 'First'], list: ['Third', 'Second', 'First'], version: ['Third', 'First'], 'too many': ['Third', 'Second'] };
+  for (const [damage, left] of Object.entries(expected)) {
+    const repository = computer(t, damage === 'too many' ? { GOAAL_MAX_VERSIONS: '2' } : {});
     const { directory } = repository;
     const goal = (title: string) => ({ id: 'tab_one', tree: { id: 'node_a', title, children: [{ id: 'node_x', title: 'Task' }] } });
     await writeOldGoals(directory, [goal('Now')]);
@@ -125,9 +126,9 @@ test('versions from Goaal 1.4 or older move over, also with a damaged list or a 
     if (damage === 'version') await writeFile(join(folder, 'version_1.json.gz'), 'broken');
     const { err } = await repository.run(['list']);
     const { versions } = (await repository.goalHistory('tab_one'))!;
-    assert.deepEqual(versions!.map(version => version.title), damage === 'version' ? ['Third', 'First'] : ['Third', 'Second', 'First'], damage);
+    assert.deepEqual(versions!.map(version => version.title), left, damage);
     assert.equal(err.trim() ? err.trim().split('\n').length : 0, damage === 'version' ? 1 : 0, err);
-    assert.equal((await repository.goalHistory('tab_one', 'version_0'))!.tree!.title, 'First');
+    assert.equal((await repository.goalHistory('tab_one', 'version_0'))?.tree?.title, left.includes('First') ? 'First' : undefined);
     const [backup] = (await readdir(join(directory, 'backups'))).filter(name => name.startsWith('before-'));
     assert.equal((await readdir(join(directory, 'backups', backup, 'goals', 'tab_one', 'versions'))).length, 4, 'all files are in the backup');
     assert.ok(!existsSync(join(directory, 'goals')));

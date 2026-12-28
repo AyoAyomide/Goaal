@@ -148,6 +148,9 @@ test('settings that are unsafe or can not be right are refused, without showing 
   for (const origin of ['goaal.app', '*', 'https://goaal.app/', 'http://goaal.app']) refused({ ...SIGN_IN, GOAAL_ALLOWED_ORIGINS: origin }, /GOAAL_ALLOWED_ORIGINS/);
   for (const value of ['0', '-1', 'many']) refused({ GOAAL_MAX_GOALS: value }, /GOAAL_MAX_GOALS must be a number above 0/);
   for (const value of ['0', '1.5', '1001']) refused({ GOAAL_SHARDS: value }, /GOAAL_SHARDS must be/);
+  for (const name of ['GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS']) {
+    for (const value of ['0', '1.5', 'all']) refused({ [name]: value }, new RegExp(`${name} must be a`));
+  }
   refused({ GOAAL_APP_PORT: '99999' }, /Port must be/);
 });
 

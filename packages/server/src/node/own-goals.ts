@@ -3,7 +3,7 @@
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readSettings } from '../config.ts';
-import type { Settings } from '../config.ts';
+import type { Kept, Settings } from '../config.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import { errorCode, exists, writeAtomic } from '../models/files.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
@@ -57,7 +57,7 @@ async function sharedGoals(directory: string): Promise<Set<string>> {
 }
 
 // What a move of older data needs from the new databases.
-function newHome(directory: string, databases: OpenDatabases, say: (message: string) => void): NewHome {
+function newHome(directory: string, databases: OpenDatabases, kept: Kept, say: (message: string) => void): NewHome {
   const note = join(directory, MOVING_FILE);
   let target = '';
   const readNote = async (): Promise<{ workspaceId: string; shardId: string } | null> => JSON.parse(await readFile(note, 'utf8').catch(error => { if (errorCode(error) === 'ENOENT') return 'null'; throw error; }));
@@ -79,7 +79,7 @@ function newHome(directory: string, databases: OpenDatabases, say: (message: str
       return workspaceId;
     },
     contents: databases.contents,
-    load(workspaceId, data, files) { loadWorkspace(databases.database(target), workspaceId, data, files); },
+    load(workspaceId, data, files) { loadWorkspace(databases.database(target), workspaceId, data, files, kept); },
     switchTo(workspaceId) { if (!databases.control().add(OWNER, workspaceId, target)) throw new Error('other goals are there already'); },
     startEmpty: () => databases.gateway.find(OWNER),
     restore: tabs => onOwn(databases, async ({ repository }) => {
@@ -130,7 +130,7 @@ export function createOwnGoals(folder?: string, { settings = readSettings({}), s
       databases = openDatabases(directory, settings);
       databases.tidyDaily();
     }
-    await moveOldData(directory, newHome(directory, databases, say), { say, onStart: onMove, maxGoalBytes: MAX_GOAL_BYTES });
+    await moveOldData(directory, newHome(directory, databases, settings.kept, say), { say, onStart: onMove, maxGoalBytes: MAX_GOAL_BYTES });
     tried = seen = await signature();
   }
   async function open(): Promise<void> {

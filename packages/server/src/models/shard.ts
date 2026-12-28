@@ -59,8 +59,8 @@ function readOnly({ repository, chats, changes }: Place): Place {
   return { repository: workspace, chats: { ...chats, workspace, change: refuse }, changes };
 }
 
-export function createShard(database: SqlDatabase, { limits, maxBodyBytes }: Settings, contents: FileContents, copies: Copies = {}): LocalShard {
-  const tables = createShardTables(database);
+export function createShard(database: SqlDatabase, { limits, kept, maxBodyBytes }: Settings, contents: FileContents, copies: Copies = {}): LocalShard {
+  const tables = createShardTables(database, kept);
   const routes = createRouter<ChatEnv>();
   addGoalRoutes(routes as unknown as Routes<GoalEnv>, { maxBodyBytes, logger: privateLogger });
   addFileRoutes(routes as unknown as Routes<GoalEnv>, { logger: privateLogger });
@@ -72,7 +72,7 @@ export function createShard(database: SqlDatabase, { limits, maxBodyBytes }: Set
 
   function open(workspaceId: string): ShardPlace {
     const { files, chats, ...goals } = tables.workspace(workspaceId);
-    const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits.fileBytes), limits, copies);
+    const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits.fileBytes), { limits, kept }, copies);
     return { repository, chats: createShardChats(repository, chats), changes: () => ({ revision: goals.goals.revision(), chats: chats.changes() }) };
   }
 
