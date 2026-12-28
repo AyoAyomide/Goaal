@@ -3,7 +3,7 @@ import test from 'node:test';
 import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { goaal, relay } from './program.ts';
-import { deriveRoomAuth, generateKey, roomVerifier } from '../src/local/share-crypto.ts';
+import { deriveRoomAuth, generateKey, roomVerifier } from '../src/node/share-crypto.ts';
 import { readFile } from 'node:fs/promises';
 import { returnsStoredContent } from '../src/shared/content-notice.ts';
 

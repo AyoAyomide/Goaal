@@ -110,7 +110,7 @@ export class Computer {
     mkdirSync(bin, { recursive: true });
     // Instead of a browser: writes down what would open.
     for (const command of ['open', 'xdg-open']) this.script(join(bin, command), `echo "$1" >> "${this.home}/opened.txt"`);
-    this.script(join(bin, 'goaal-server'), `exec "${process.execPath}" "${join(import.meta.dirname, '../../packages/server/src/local/start.ts')}" "$@"`);
+    this.script(join(bin, 'goaal-server'), `exec "${process.execPath}" "${join(import.meta.dirname, '../../packages/server/src/node/start.ts')}" "$@"`);
     this.env = {
       // Each scenario says when to sync.
       GOAAL_BACKGROUND_SYNC: '0',

@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { createWorkspaceRepository } from '../../src/models/workspace-repository.ts';
 import type { WorkspaceRepository } from '../../src/models/workspace-repository.ts';
 import { callGoalTool } from '../../src/tools/goal-tools.ts';
-import { createShares, startShareWatcher } from '../../src/local/share-sync.ts';
-import { createSettings } from '../../src/local/settings.ts';
+import { createShares, startShareWatcher } from '../../src/node/share-sync.ts';
+import { createSettings } from '../../src/node/settings.ts';
 import { relay } from '../program.ts';
 
 async function computer(t: TestContext, name: string) {

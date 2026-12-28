@@ -4,17 +4,17 @@ import type { createChatRepository } from '../models/chat-repository.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
 import type { WorkspaceRepository } from '../models/workspace-repository.ts';
 import type { HistoryPage } from '../models/chat-history.ts';
-import type { createShares } from '../local/share-sync.ts';
-import type { SettingsStore } from '../local/settings.ts';
+import type { createShares } from '../node/share-sync.ts';
+import type { SettingsStore } from '../node/settings.ts';
 
-// What the goal routes work on, on this computer and on the hosted Goaal (hosted/user-goals.ts).
+// What the goal routes work on, with and without sign-in (models/user-goals.ts).
 export interface GoalEnv {
   repository: GoalRepository;
   // Runs one save or read of the workspace at a time.
   inOrder<T>(action: () => Promise<T>): Promise<T>;
 }
 
-// What all routes on this computer work on: see local/api.ts.
+// What all routes on this computer work on: see node/api.ts.
 export interface Env extends GoalEnv {
   repository: WorkspaceRepository;
   chats: ReturnType<typeof createChatRepository>;
@@ -24,7 +24,7 @@ export interface Env extends GoalEnv {
   apiVersion: number;
 }
 
-// How the request came in, as checked by the server: see local/app-server.ts.
+// How the request came in, as checked by the server: see node/app-server.ts.
 export interface Caller {
   // This computer's own page, or the hosted site with a pairing token.
   paired: boolean;
@@ -49,7 +49,7 @@ export interface HonoEnv<E extends GoalEnv = Env> {
   Variables: Partial<Locals>;
 }
 // The part of Hono's context that the routes use. Hono's own type fits one set of routes only, and
-// these also run on the hosted Goaal, which has less in `env`.
+// some also run with sign-in, which has less in `env`.
 export interface RouteContext<E extends GoalEnv = Env> {
   readonly env: E & { caller: Caller };
   readonly var: Readonly<Partial<Locals>>;

@@ -138,13 +138,13 @@ You need Node.js and [Rust](https://rustup.rs).
 ```sh
 npm ci && npm run build         # builds the web app and checks the server
 npm run build:rust              # builds the goaal command in target/release
-export GOAAL_SERVER="$PWD/packages/server/src/local/start.ts"   # the server that the command starts
+export GOAAL_SERVER="$PWD/packages/server/src/node/start.ts"   # the server that the command starts
 npm run check                   # type check and all tests
 ```
 
 - `packages/cli/`: the `goaal` command, in Rust. It starts the server when needed and asks it for everything
 - `packages/app/`: the web app
-- `packages/server/`: the server in TypeScript. It keeps the goals and runs the AI tools, on your computer or as the [hosted server](packages/server/src/hosted/README.md) (not live yet)
+- `packages/server/`: the server in TypeScript. It keeps the goals and runs the AI tools. Its [settings](packages/server/README.md) say if it runs for you alone or for many people with sign-in (not ready yet)
 - `packages/relay/`: the hosted sharing relay
 
 See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).

@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import { chatRows, sql } from './old-goals.ts';
 import type { WireChats } from '../src/models/chat-shared.ts';
 import type { ChatCheckpoint, ChatThread } from '../src/models/chat-schema.ts';
-import { decryptGoal, deriveRoomAuth, encryptGoal, parseCode } from '../src/local/share-crypto.ts';
-import type { EncryptedPayload } from '../src/local/share-crypto.ts';
+import { decryptGoal, deriveRoomAuth, encryptGoal, parseCode } from '../src/node/share-crypto.ts';
+import type { EncryptedPayload } from '../src/node/share-crypto.ts';
 import type { GoalNode } from '../src/shared/types.ts';
 
 type Message = ChatThread['messages'][number] & { fromMember?: { id: string; name: string | null } };

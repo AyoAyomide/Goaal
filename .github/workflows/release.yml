@@ -203,7 +203,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
-      GOAAL_SERVER: ${{ github.workspace }}/packages/server/src/local/start.ts
+      GOAAL_SERVER: ${{ github.workspace }}/packages/server/src/node/start.ts
     strategy:
       fail-fast: false
       matrix:

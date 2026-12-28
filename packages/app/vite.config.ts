@@ -8,7 +8,7 @@ import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
 import ts from 'typescript';
 import tailwindConfig from './tailwind.config.ts';
-import { goalApi } from '../server/src/local/vite-api.ts';
+import { goalApi } from '../server/src/node/vite-api.ts';
 
 // The hosted site is served from a sub-path (GOAAL_BASE=/sub-path/);
 // goaal's own copy is served from /.

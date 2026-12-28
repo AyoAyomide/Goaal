@@ -10,10 +10,10 @@ import { promisify } from 'node:util';
 import { createServer, get } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { isOlderVersion, startPreview, stopPreview, previewStatus } from '../../src/local/preview.ts';
+import { isOlderVersion, startPreview, stopPreview, previewStatus } from '../../src/node/preview.ts';
 
 const exec = promisify(execFile);
-const startPath = fileURLToPath(new URL('../../src/local/start.ts', import.meta.url));
+const startPath = fileURLToPath(new URL('../../src/node/start.ts', import.meta.url));
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'goaal preview '));

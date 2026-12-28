@@ -8,7 +8,7 @@ import { measure, usesReview } from '../shared/task-state.ts';
 import { callGoalTool, FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
 import type { GoalToolResult } from './goal-tools.ts';
 import { AGENT_NAME_PATTERN, MEMBER_PREFIX, parseAgentId, parseMemberAuthor, PROVIDER_PATTERN } from '../shared/agent-identity.ts';
-import { fromRoot } from '../local/paths.ts';
+import { fromRoot } from '../node/paths.ts';
 import { hasChat, identifier, text, statusSchema, contextSchema, checkpointInput, ruleAnswersInput, brokenRulesAccepted } from '../models/chat-schema.ts';
 import type { ChatMessage, ChatThread } from '../models/chat-schema.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';

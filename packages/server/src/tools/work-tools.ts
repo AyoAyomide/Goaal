@@ -10,7 +10,7 @@ import { personLabel } from '../shared/task-people.ts';
 import { rulesView } from '../shared/task-rules.ts';
 import { checklistStats } from '../shared/task-notes.ts';
 import type { GoalNode } from '../shared/types.ts';
-import { mayHoldOthersTasks } from '../local/share-sync.ts';
+import { mayHoldOthersTasks } from '../node/share-sync.ts';
 import { brokenRulesAccepted, checkpointFields, contextSchema, hasChat, identifier, ruleAnswersInput, text } from '../models/chat-schema.ts';
 import type { ChatThread, CheckpointInput } from '../models/chat-schema.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';

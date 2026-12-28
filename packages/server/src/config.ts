@@ -1,0 +1,102 @@
+// Every setting of the server. They come from the environment: from `.env` on Node.js (see
+// node/env-file.ts and .env.example), and from the vars in wrangler.jsonc on Cloudflare. The same
+// server runs in both; only these values say how it behaves.
+import { MAX_WORKSPACE_BYTES } from './shared/attachments.ts';
+
+export const SETTING_NAMES = [
+  'GOAAL_HOST', 'GOAAL_APP_PORT',
+  'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS',
+  'GOAAL_ALLOWED_ORIGINS', 'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_HOSTED_URL', 'GOAAL_RELAY_URL', 'GOAAL_BACKGROUND_SYNC',
+] as const;
+export type SettingName = typeof SETTING_NAMES[number];
+const SIGN_IN_NAMES = SETTING_NAMES.filter(name => name.startsWith('GOAAL_AUTH_'));
+
+// Not Vite's default 4173: other local Vite apps installed from that origin would share
+// Goaal's app identity, so installing or opening Goaal could launch one of them instead.
+export const DEFAULT_APP_PORT = 4317;
+const MB = 1024 * 1024;
+
+// Who signs the sign-in tokens, for which app, and the public keys that prove them (a JWKS): their
+// address, or the keys themselves as JSON.
+export interface SignIn { issuer: string; audience: string; keysUrl?: string; keys?: string }
+export interface GoalLimits { goals: number; tasks: number }
+
+export interface Settings {
+  host: '127.0.0.1' | '0.0.0.0';
+  port: number;
+  // Missing: no sign-in, one person, and this computer only.
+  signIn?: SignIn;
+  // With sign-in: the web apps that may call this server, and what each user can keep.
+  allowedOrigins: string[];
+  limits: GoalLimits;
+  // The largest body of a save.
+  maxBodyBytes: number;
+  logRequests: boolean;
+  // Off in tests, which say themselves when to sync.
+  backgroundSync: boolean;
+}
+
+export function parsePort(value: unknown): number {
+  if (!/^\d+$/.test(String(value)) || Number(value) < 1 || Number(value) > 65535) {
+    throw new Error('Port must be a number from 1 to 65535.');
+  }
+  return Number(value);
+}
+
+function isUrl(value: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(value);
+    return protocol === 'https:' || (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname));
+  } catch { return false; }
+}
+
+function hasKeys(value: string): boolean {
+  try { return Array.isArray(JSON.parse(value).keys); } catch { return false; }
+}
+
+// Refuses settings that are unsafe, or that can't be what someone meant. A message names the setting,
+// but not its value.
+export function readSettings(values: object): Settings {
+  const text = (name: SettingName): string | undefined => {
+    const value = (values as Record<string, unknown>)[name];
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  };
+  const number = (name: SettingName, fallback: number): number => {
+    const value = text(name);
+    if (value !== undefined && !(Number.isFinite(Number(value)) && Number(value) > 0)) throw new Error(`${name} must be a number above 0.`);
+    return Number(value ?? fallback);
+  };
+  function signIn(): SignIn {
+    const [issuer, audience, keysUrl, keys] = [text('GOAAL_AUTH_ISSUER'), text('GOAAL_AUTH_AUDIENCE'), text('GOAAL_AUTH_KEYS_URL'), text('GOAAL_AUTH_KEYS')];
+    if (!issuer || !audience || !(keysUrl || keys)) throw new Error('Sign-in is not set up. Set GOAAL_AUTH_ISSUER, GOAAL_AUTH_AUDIENCE, and GOAAL_AUTH_KEYS_URL or GOAAL_AUTH_KEYS.');
+    if (keysUrl && !isUrl(keysUrl)) throw new Error('GOAAL_AUTH_KEYS_URL must be an https:// address.');
+    if (keys && !hasKeys(keys)) throw new Error('GOAAL_AUTH_KEYS must be JSON with a list of keys.');
+    return { issuer, audience, keysUrl, keys };
+  }
+
+  const auth = text('GOAAL_AUTH') ?? 'none';
+  if (auth !== 'none' && auth !== 'openid') throw new Error('GOAAL_AUTH must be none or openid.');
+  const host = text('GOAAL_HOST') ?? '127.0.0.1';
+  if (host !== '127.0.0.1' && host !== '0.0.0.0') throw new Error('GOAAL_HOST must be 127.0.0.1 (only this computer) or 0.0.0.0 (other computers too).');
+  if (auth === 'none') {
+    if (host === '0.0.0.0') throw new Error('With GOAAL_HOST=0.0.0.0 other computers can reach your goals, so it needs sign-in. Set GOAAL_AUTH=openid.');
+    // Someone who set up sign-in expects it to be on.
+    const unused = SIGN_IN_NAMES.find(text);
+    if (unused) throw new Error(`${unused} is set, but sign-in is off. Set GOAAL_AUTH=openid, or remove ${unused}.`);
+  }
+  const allowedOrigins = (text('GOAAL_ALLOWED_ORIGINS') ?? '').split(',').map(origin => origin.trim()).filter(Boolean);
+  for (const origin of allowedOrigins) {
+    if (!isUrl(origin) || new URL(origin).origin !== origin) throw new Error('GOAAL_ALLOWED_ORIGINS must be addresses such as https://goaal.app, without a path, separated by commas.');
+  }
+  return {
+    host,
+    port: parsePort(text('GOAAL_APP_PORT') ?? DEFAULT_APP_PORT),
+    ...(auth === 'openid' ? { signIn: signIn() } : {}),
+    allowedOrigins,
+    limits: { goals: number('GOAAL_MAX_GOALS', 100), tasks: number('GOAAL_MAX_TASKS', 5000) },
+    maxBodyBytes: number('GOAAL_MAX_BODY_MB', auth === 'openid' ? 8 : MAX_WORKSPACE_BYTES / MB) * MB,
+    logRequests: text('GOAAL_LOG_REQUESTS') === '1',
+    backgroundSync: text('GOAAL_BACKGROUND_SYNC') !== '0',
+  };
+}

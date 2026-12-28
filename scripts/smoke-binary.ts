@@ -16,7 +16,7 @@ const port = Number(process.argv[3] || 4399);
 const home = mkdtempSync(join(tmpdir(), 'goaal-smoke-'));
 const dataDir = join(home, 'data');
 const env = { ...process.env, GOAAL_CACHE_DIR: join(home, 'cache'), HOME: home, USERPROFILE: home,
-  GOAAL_SERVER: resolve(import.meta.dirname, '../packages/server/src/local/start.ts'),
+  GOAAL_SERVER: resolve(import.meta.dirname, '../packages/server/src/node/start.ts'),
   PATH: [dirname(process.execPath), ...(process.platform === 'win32' ? [process.env.SystemRoot + '\\System32'] : ['/usr/bin', '/bin'])].join(delimiter) };
 const goaal = (...args: string[]): string => execFileSync(binary, ['--data-dir', dataDir, ...args], { env, encoding: 'utf8', timeout: 60000 });
 const check = (ok: boolean, message: string): void => { if (!ok) throw new Error(message); console.log(`ok - ${message}`); };

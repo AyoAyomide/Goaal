@@ -22,6 +22,6 @@
     "noEmit": true
   },
   "include": ["packages/server", "scripts", "packages/app/tests", "packages/app/*.config.ts"],
-  // Runs on Cloudflare Workers: packages/server/tsconfig.hosted.json checks it.
-  "exclude": ["node_modules", "packages/server/src/hosted", "packages/server/tests/hosted", "packages/server/vitest.config.ts"]
+  // Runs on Cloudflare Workers: packages/server/tsconfig.cloudflare.json checks it.
+  "exclude": ["node_modules", "packages/server/src/cloudflare", "packages/server/tests/cloudflare", "packages/server/vitest.config.ts"]
 }

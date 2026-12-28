@@ -1,7 +1,6 @@
-// The same calls to every goal, task and note tool, for each place that stores goals. The answers
-// are compared with goal-tools-scenario.json, so that the hosted Goaal works as the one on a computer:
-//   tests/source/goal-tools-scenario.test.ts   on this computer (UPDATE_SCENARIO=1 records again)
-//   tests/hosted/goal-tools.test.ts            on Cloudflare's runtime
+// The same calls to every goal, task and note tool. goal-suite.ts compares the answers with
+// goal-tools-scenario.json, so that they are the same wherever the server runs.
+// tests/source/goal-tools-scenario.test.ts records them again, with UPDATE_SCENARIO=1.
 export type CallTool = (name: string, args?: Record<string, unknown>) => Promise<any>;
 export interface Step { tool: string; result?: unknown; error?: string }
 

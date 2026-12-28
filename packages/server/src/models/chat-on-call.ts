@@ -13,7 +13,7 @@ import {
 } from './chat-team.ts';
 import type { OnCallEntry, Team } from './chat-team.ts';
 import { statusView } from './chat-shared.ts';
-import { mayHoldOthersTasks } from '../local/share-sync.ts';
+import { mayHoldOthersTasks } from '../node/share-sync.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import type { ChatThread } from './chat-schema.ts';
 import type { GoalNode, Workspace } from '../shared/types.ts';

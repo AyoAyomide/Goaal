@@ -1,12 +1,12 @@
 {
   "name": "@goaal/server",
   "private": true,
-  "description": "Goaal's server: the hosted one on Cloudflare Workers (src/hosted), the older local one, and the task rules they share with the web app. The local one is part of goaal-cli: its dependencies and scripts are in the root package.json.",
+  "description": "Goaal's server. It keeps the goals and runs the AI tools, on a computer (src/node) or on Cloudflare (src/cloudflare). Its settings (src/config.ts) say how. See README.md.",
   "type": "module",
   "scripts": {
-    "hosted": "node scripts/hosted.ts",
-    "hosted:typecheck": "tsc --noEmit -p tsconfig.hosted.json",
-    "hosted:test": "vitest run"
+    "cloudflare": "node scripts/cloudflare.ts",
+    "cloudflare:typecheck": "tsc --noEmit -p tsconfig.cloudflare.json",
+    "cloudflare:test": "vitest run"
   },
   "dependencies": {
     "hono": "^4.13.28",

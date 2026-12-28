@@ -10,7 +10,7 @@ Bug reports, fixes, documentation, and small improvements are welcome.
 3. Run `npm ci`.
 4. Run `npm run build` and `npm run build:rust`, then `npm start` for the local server and web app. Stop it with `npm stop`.
    Use `npm run dev` for live interface changes. The `goaal` command is `target/release/goaal`.
-   It finds this folder's server after the first `npm start`, or with `GOAAL_SERVER=packages/server/src/local/start.ts`.
+   It finds this folder's server after the first `npm start`, or with `GOAAL_SERVER=packages/server/src/node/start.ts`.
 5. Make a branch for your change.
 
 ## Before opening a pull request

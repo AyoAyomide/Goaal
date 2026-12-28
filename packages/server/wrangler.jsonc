@@ -1,8 +1,8 @@
-// The hosted Goaal server on Cloudflare Workers. See src/hosted/README.md for local runs and settings.
+// The Goaal server on Cloudflare Workers. See README.md for the settings and local runs.
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "goaal-server",
-  "main": "src/hosted/index.ts",
+  "main": "src/cloudflare/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   // Only the Worker's own log lines are kept (route, status, duration). Invocation logs are
@@ -18,14 +18,17 @@
     { "name": "USER_LIMITER", "namespace_id": "7742", "simple": { "limit": 300, "period": 60 } }
   ],
   "vars": {
-    // Sign-in. While these are empty, every request is refused.
-    "AUTH_ISSUER": "",
-    "AUTH_AUDIENCE": "",
-    "AUTH_KEYS_URL": "",
-    "AUTH_KEYS": "",
-    "ALLOWED_ORIGINS": "",
-    "MAX_GOALS": "100",
-    "MAX_TASKS": "5000",
-    "MAX_BODY_MB": "8"
+    // The same names as in .env.example. Sign-in must be on here, and while its settings are empty,
+    // every request is refused.
+    "GOAAL_AUTH": "openid",
+    "GOAAL_AUTH_ISSUER": "",
+    "GOAAL_AUTH_AUDIENCE": "",
+    "GOAAL_AUTH_KEYS_URL": "",
+    "GOAAL_AUTH_KEYS": "",
+    "GOAAL_ALLOWED_ORIGINS": "",
+    "GOAAL_MAX_GOALS": "100",
+    "GOAAL_MAX_TASKS": "5000",
+    "GOAAL_MAX_BODY_MB": "8",
+    "GOAAL_LOG_REQUESTS": "1"
   }
 }

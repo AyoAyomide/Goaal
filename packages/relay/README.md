@@ -34,7 +34,7 @@ All answers use the envelope `{ code, data, success }`. Errors: `success: false`
 | `POST /v2/share/leave` | `shareId`, `memberId` | proof | `left` | |
 | `GET /v2/share/socket/:shareId` | WebSocket upgrade | `Sec-WebSocket-Protocol` | messages below | Host or joined members only. |
 
-**Proof** (see `deriveRoomAuth` in `packages/server/src/local/share-crypto.ts`):
+**Proof** (see `deriveRoomAuth` in `packages/server/src/node/share-crypto.ts`):
 
 ```
 proof    = HKDF-SHA256(key, salt = UTF-8 share ID, info = "goaal-room-auth-v1"), 32 bytes, base64url
@@ -154,13 +154,13 @@ Workers, SQLite-backed Durable Objects and R2):
    (or add a custom domain in the dashboard).
 6. Check it: `curl https://<address>/v2/status` shows `"sockets": true`. Then run
    Goaal's tests against it: `GOAAL_TEST_RELAY_URL=https://<address> npm run test:server`.
-7. Set `DEFAULT_RELAY_URL` in `packages/server/src/local/share-sync.ts` to that address and release Goaal.
+7. Set `DEFAULT_RELAY_URL` in `packages/server/src/node/share-sync.ts` to that address and release Goaal.
    Share codes for the default relay leave the address out, so pick the final address
    (custom domain) before this step.
 
 ## Change rules
 
-- Keep the protocol the same as Goaal's client (`packages/server/src/local/share-sync.ts`).
+- Keep the protocol the same as Goaal's client (`packages/server/src/node/share-sync.ts`).
 - Checks go in middleware and put clean values in `c.locals`. A service only performs the
   action with `c.locals`.
 - A new route needs a path in `path.ts`, a chain in `middleware/index.ts`, a service file

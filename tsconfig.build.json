@@ -11,5 +11,5 @@
     "sourceMap": false
   },
   "include": ["packages/server/src"],
-  "exclude": ["packages/server/src/hosted"]
+  "exclude": ["packages/server/src/cloudflare"]
 }

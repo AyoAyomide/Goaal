@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { goaal, onRelay, relay } from './program.ts';
 import type { Goaal } from './program.ts';
 import { readFile, stat } from 'node:fs/promises';
-import { deriveRoomAuth, encryptName, generateKey, makeCode, makeLink, parseCode, parseLink } from '../src/local/share-crypto.ts';
+import { deriveRoomAuth, encryptName, generateKey, makeCode, makeLink, parseCode, parseLink } from '../src/node/share-crypto.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 

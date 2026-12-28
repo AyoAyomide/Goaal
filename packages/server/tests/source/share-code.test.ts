@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKey, makeCode, makeLink, parseCode, parseInvite } from '../../src/local/share-crypto.ts';
+import { generateKey, makeCode, makeLink, parseCode, parseInvite } from '../../src/node/share-crypto.ts';
 
 const share = { relay: 'https://relay.example.com', shareId: 'AbCdEfGhIjKlMnOpQrStUvWx_-1234', key: generateKey() };
 const INCOMPLETE = /This code is incomplete/;
@@ -91,7 +91,7 @@ test('old share links still work', () => {
 });
 
 test('the room proof is derived from the key and share ID, and its verifier from the proof', async () => {
-  const { deriveRoomAuth, roomVerifier } = await import('../../src/local/share-crypto.ts');
+  const { deriveRoomAuth, roomVerifier } = await import('../../src/node/share-crypto.ts');
   const proof = await deriveRoomAuth(share.key, share.shareId);
   assert.match(proof, /^[A-Za-z0-9_-]{43}$/);
   assert.equal(await deriveRoomAuth(share.key, share.shareId), proof, 'the same every time');

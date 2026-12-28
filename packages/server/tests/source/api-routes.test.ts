@@ -9,9 +9,9 @@ import type { AddressInfo } from 'node:net';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApi, createEnv } from '../../src/local/api.ts';
-import { createAppHandler } from '../../src/local/app-server.ts';
-import createRoutes, { goalRoutes } from '../../src/routes/routes.ts';
+import { createApi, createEnv } from '../../src/node/api.ts';
+import { createAppHandler } from '../../src/node/app-server.ts';
+import createRoutes, { boardRoutes } from '../../src/routes/routes.ts';
 import { bindings, createRouter, hasPath } from '../../src/routes/router.ts';
 import Echo from '../../src/helpers/@response.ts';
 
@@ -105,7 +105,7 @@ test('the app server checks the host and the site before any route, however the 
 });
 
 test('Vite serves only goals, chats and images', () => {
-  const route = goalRoutes();
+  const route = boardRoutes();
   for (const path of ['/api/workspace', '/api/chats', '/api/goal-history', '/api/attachments', '/api/attachments/x']) assert.ok(hasPath(route, path), path);
   for (const path of ['/api/shares', '/api/settings', '/api/info', '/src/main.ts', '/']) assert.ok(!hasPath(route, path), path);
 });

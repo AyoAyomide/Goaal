@@ -16,7 +16,7 @@ import { createGoalStore } from './goal-store.ts';
 import type { StoredGoals } from './goal-store.ts';
 import type { Tables } from './sqlite/tables.ts';
 import { backupDataFolder, DELETED_FOLDER, GOAL_FILE, GOALS_FOLDER, moveOldFiles, OLD_CHATS_FILE } from './layout-move.ts';
-import { fromRoot } from '../local/paths.ts';
+import { fromRoot } from '../node/paths.ts';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 
 export const MAX_BYTES = MAX_GOAL_BYTES;

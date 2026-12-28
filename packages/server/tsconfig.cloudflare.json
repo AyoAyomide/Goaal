@@ -1,5 +1,5 @@
 {
-  // Type-checks what runs on Cloudflare Workers: src/hosted, what it uses, and its tests.
+  // Type-checks what runs on Cloudflare Workers: src/cloudflare, what it uses, and its tests.
   "compilerOptions": {
     "target": "ES2023",
     "module": "ESNext",
@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/hosted", "tests/hosted", "vitest.config.ts"]
+  "include": ["src/cloudflare", "tests/cloudflare", "vitest.config.ts"]
 }

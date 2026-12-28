@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPairing, CODE_TTL_MS } from '../../src/local/pairing.ts';
-import { DEFAULT_HOSTED_URL, validHostedUrl } from '../../src/local/settings.ts';
+import { createPairing, CODE_TTL_MS } from '../../src/node/pairing.ts';
+import { DEFAULT_HOSTED_URL, validHostedUrl } from '../../src/node/settings.ts';
 
 const SITE = 'https://goals.example';
 

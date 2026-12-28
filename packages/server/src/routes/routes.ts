@@ -4,14 +4,13 @@ import { routePath } from './path.ts';
 import routeMD from './middleware/index.ts';
 import errorHandler from '../errors/errorHandler.ts';
 import Echo from '../helpers/@response.ts';
-import type { Handler } from '../types/_interface.ts';
+import type { GoalEnv, Handler } from '../types/_interface.ts';
+import { MAX_WORKSPACE_BYTES } from '../shared/attachments.ts';
+import { logger } from '../helpers/@logger.ts';
+import { addGoalRoutes } from './goalRoutes.ts';
 import Info from './service/info.ts';
 import SettingsRead from './service/settingsRead.ts';
 import SettingsSave from './service/settingsSave.ts';
-import WorkspaceRead from './service/workspaceRead.ts';
-import WorkspaceSave from './service/workspaceSave.ts';
-import WorkspaceRestore from './service/workspaceRestore.ts';
-import GoalHistory from './service/goalHistory.ts';
 import ChatHistory from './service/chatHistory.ts';
 import TaskWork from './service/taskWork.ts';
 import TaskSendBack from './service/taskSendBack.ts';
@@ -45,21 +44,13 @@ const failed = (message: string) => onError((error, route) => errorHandler(error
 // Sharing says what went wrong, such as a code that is not valid.
 const explain = onError(error => Echo.Error(400, (error as Error).message));
 
-// Goals, chats and images: what Vite's dev server also answers.
-export function goalRoutes(): Routes {
+// Goals, chats and images: what Vite's dev server also answers. Chats and images need this computer's
+// data folder, so they are not there with sign-in.
+export function boardRoutes(): Routes {
   const route = createRouter();
-  const workspaceFailed = failed('Could not read or save the workspace file.');
   const imageFailed = failed('Could not read or save the image.');
 
-  route.get(routePath.workspace, workspaceFailed, ...routeMD.workspaceReadMD, c => new WorkspaceRead(c).execute());
-
-  route.put(routePath.workspace, workspaceFailed, ...routeMD.workspaceSaveMD, c => (c.var.body!.restore === undefined ? new WorkspaceSave(c) : new WorkspaceRestore(c)).execute());
-
-  route.all(routePath.workspace, wrongMethod('Use GET or PUT.'));
-
-  route.get(routePath.goalHistory, failed('Could not read this goal version.'), ...routeMD.goalHistoryMD, c => new GoalHistory(c).execute());
-
-  route.all(routePath.goalHistory, wrongMethod('Use GET.'));
+  addGoalRoutes(route as unknown as Routes<GoalEnv>, { maxBodyBytes: MAX_WORKSPACE_BYTES, logger });
 
   route.get(routePath.chats, failed('Could not read the chats on this computer.'), ...routeMD.chatHistoryMD, c => new ChatHistory(c).execute());
 
@@ -84,7 +75,7 @@ export function goalRoutes(): Routes {
 
 // The whole local API.
 export default (): Routes => {
-  const route = goalRoutes();
+  const route = boardRoutes();
   const unexpected = failed('Goaal could not answer.');
 
   route.all(routePath.info, unexpected, ...routeMD.infoMD, c => new Info(c).execute());

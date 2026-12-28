@@ -1,0 +1,174 @@
+// The server on Node.js, without and with sign-in: the shared tests, and what only Node.js has.
+import { describe, test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { exportJWK, generateKeyPair } from 'jose';
+import { readSettings } from '../../src/config.ts';
+import { openDatabase } from '../../src/models/sqlite/database.ts';
+import { createWorkspaceRepository } from '../../src/models/workspace-repository.ts';
+import { createAppHandler } from '../../src/node/app-server.ts';
+import type { AppHandlerOptions } from '../../src/node/app-server.ts';
+import { createUsers, REQUESTS_A_MINUTE, userDatabasePath } from '../../src/node/users.ts';
+import { callGoalTool } from '../../src/tools/goal-tools.ts';
+import { goalTests, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
+import type { Person, SignInServer } from '../goal-suite.ts';
+
+const pairs = await Promise.all([1, 2].map(() => generateKeyPair('ES256', { extractable: true })));
+const jwk = async (key: CryptoKey) => ({ ...await exportJWK(key), alg: 'ES256', kid: 'test' });
+const keys = { trusted: JSON.stringify(await jwk(pairs[0]!.privateKey)), other: JSON.stringify(await jwk(pairs[1]!.privateKey)) };
+const SIGN_IN = { ...SIGN_IN_SETTINGS, GOAAL_AUTH_KEYS: JSON.stringify({ keys: [await jwk(pairs[0]!.publicKey)] }) };
+
+async function folder(t: TestContext): Promise<string> {
+  const path = await mkdtemp(join(tmpdir(), 'goaal-one-server-'));
+  t.after(() => rm(path, { recursive: true, force: true, maxRetries: 5 }));
+  return path;
+}
+
+async function listen(t: TestContext, options: AppHandlerOptions): Promise<string> {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  server.on('request', createAppHandler({ ...options, port }));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return `http://127.0.0.1:${port}`;
+}
+
+function sqlOn(path: string, text: string): any[] {
+  const database = openDatabase(path);
+  try { return database.all(text); } finally { database.close(); }
+}
+
+async function withoutSignIn(t: TestContext): Promise<Person> {
+  const directory = await folder(t);
+  const url = await listen(t, { directory });
+  const repository = createWorkspaceRepository(directory);
+  t.after(() => repository.close());
+  return {
+    api: (method, path, body, headers) => request(fetch, url, null, method, path, body, headers),
+    tool: (name, args = {}) => callGoalTool(repository, name, args),
+    sql: async text => sqlOn(join(directory, 'goaal.db'), text),
+  };
+}
+
+async function withSignIn(t: TestContext): Promise<SignInServer & { directory: string; url: string }> {
+  const directory = await folder(t);
+  const settings = readSettings(SIGN_IN);
+  const users = createUsers(directory, settings);
+  t.after(() => users.close());
+  const url = await listen(t, { directory, settings, users });
+  return {
+    keys, directory, url,
+    call: (...parts) => request(fetch, url, ...parts),
+    tool: (user, name, args) => users.callTool(user, name, args),
+    sql: async (user, text) => sqlOn(userDatabasePath(directory, user), text),
+  };
+}
+
+describe('goals, without sign-in', () => { for (const [name, run] of Object.entries(goalTests)) test(name, t => run(() => withoutSignIn(t))); });
+describe('goals, with sign-in', () => { for (const [name, run] of Object.entries(goalTests)) test(name, async t => { const server = await withSignIn(t); await run(() => signedIn(server)); }); });
+// One at a time: one of these reads the log.
+describe('sign-in', { concurrency: false }, () => { for (const [name, run] of Object.entries(signInTests)) test(name, async t => run(await withSignIn(t))); });
+
+test('each user has a private file, and the names of users are not in the data folder', async t => {
+  const server = await withSignIn(t);
+  const users = ['../../escape', 'Sam', 'sam', 'a/b\\c:d', 'ünï'];
+  for (const user of users) assert.equal((await server.call(await tokenFor(server, user), 'PUT', 'workspace', { revision: 0, workspace: { tabs: [{ id: 'tab_a', tree: { id: 'node_a', title: user } }] } })).status, 200, user);
+  assert.deepEqual(await readdir(server.directory), ['users']);
+  const names = await readdir(join(server.directory, 'users'));
+  assert.equal(names.length, users.length);
+  for (const name of names) assert.match(name, /^[0-9a-f]{64}$/);
+  if (process.platform !== 'win32') assert.equal((await stat(userDatabasePath(server.directory, 'Sam'))).mode & 0o777, 0o600);
+  // Asking without a good token makes nothing.
+  await server.call(await tokenFor(server, 'stranger', { key: keys.other }), 'GET', 'workspace');
+  assert.equal((await readdir(join(server.directory, 'users'))).length, users.length);
+});
+
+test('many users at once, more than stay open, keep their own goals', async t => {
+  const server = await withSignIn(t);
+  const people = await Promise.all(Array.from({ length: 130 }, () => signedIn(server)));
+  await Promise.all(people.map(person => person.tool('create_goal', { title: person.user })));
+  for (const person of people) assert.deepEqual((await person.tool('list_goals')).goals.map((goal: { title: string }) => goal.title), [person.user]);
+});
+
+test('a user who asks too often waits, and others do not', async t => {
+  const server = await withSignIn(t);
+  const [ann, ben] = [await signedIn(server), await signedIn(server)];
+  // Twice the limit: a new minute can start in between.
+  const answers = [];
+  for (let index = 0; index < REQUESTS_A_MINUTE * 2 + 1; index += 50) answers.push(...await Promise.all(Array.from({ length: 50 }, () => ann.api('GET', 'workspace'))));
+  assert.ok(answers.some(answer => answer.status === 429));
+  assert.equal(answers[0]!.status, 200);
+  assert.equal((await ben.api('GET', 'workspace')).status, 200);
+});
+
+test('settings that are unsafe or can not be right are refused, without showing their values', () => {
+  const refused = (values: object, message: RegExp) => assert.throws(() => readSettings(values), message);
+  assert.equal(readSettings({}).host, '127.0.0.1');
+  assert.equal(readSettings({}).signIn, undefined);
+  assert.equal(readSettings({ GOAAL_HOST: ' ', GOAAL_AUTH: '' }).signIn, undefined);
+  assert.equal(readSettings({ ...SIGN_IN, GOAAL_HOST: '0.0.0.0' }).host, '0.0.0.0');
+  refused({ GOAAL_HOST: '0.0.0.0' }, /needs sign-in/);
+  refused({ GOAAL_HOST: '0.0.0.0', GOAAL_AUTH: 'none' }, /needs sign-in/);
+  refused({ GOAAL_HOST: '192.168.1.5' }, /GOAAL_HOST must be/);
+  refused({ GOAAL_AUTH: 'opnid' }, /none or openid/);
+  refused({ ...SIGN_IN, GOAAL_AUTH: undefined }, /GOAAL_AUTH_ISSUER is set, but sign-in is off/);
+  for (const name of ['GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS']) refused({ ...SIGN_IN, [name]: '' }, /Sign-in is not set up/);
+  refused({ ...SIGN_IN, GOAAL_AUTH_KEYS: '{"secret' }, /^Error: GOAAL_AUTH_KEYS must be JSON with a list of keys\.$/);
+  refused({ ...SIGN_IN, GOAAL_AUTH_KEYS_URL: 'http://sign-in.test/keys' }, /https/);
+  for (const origin of ['goaal.app', '*', 'https://goaal.app/', 'http://goaal.app']) refused({ ...SIGN_IN, GOAAL_ALLOWED_ORIGINS: origin }, /GOAAL_ALLOWED_ORIGINS/);
+  for (const value of ['0', '-1', 'many']) refused({ GOAAL_MAX_GOALS: value }, /GOAAL_MAX_GOALS must be a number above 0/);
+  refused({ GOAAL_APP_PORT: '99999' }, /Port must be/);
+});
+
+test('the same program runs with or without sign-in, as .env in the data folder says', async t => {
+  const directory = await folder(t);
+  const home = join(directory, 'home');
+  const data = join(directory, 'data');
+  await Promise.all([home, data].map(path => mkdir(path)));
+  // Another program on this computer, at the port that the server wants.
+  const other = createServer((_, res) => res.end('another program')).listen(0, '127.0.0.1');
+  await once(other, 'listening');
+  t.after(() => { other.closeAllConnections(); other.close(); });
+  const { port } = other.address() as AddressInfo;
+  const env = { GOAAL_APP_PORT: String(port), PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: home, USERPROFILE: home, GOAAL_BACKGROUND_SYNC: '0' };
+  const run = async (...args: string[]) => {
+    const script = fileURLToPath(new URL('../../src/node/start.ts', import.meta.url));
+    return (await promisify(execFile)(process.execPath, [script, ...args, '--data-dir', data], { env, cwd: home })).stdout;
+  };
+  const start = async (...args: string[]): Promise<{ url: string }> => JSON.parse(await run('start', '--json', ...args));
+  const settings = (values: object) => writeFile(join(data, '.env'), Object.entries(values).map(([name, value]) => `${name}='${value}'\n`).join(''));
+
+  // Not in t.after: the folder is gone by then.
+  try {
+    // One from another project, in the folder where the command runs, says nothing.
+    await writeFile(join(home, '.env'), 'GOAAL_AUTH=openid\nGOAAL_HOST=0.0.0.0\n');
+    const first = await start('--any-port');
+    assert.equal((await request(fetch, first.url, null, 'GET', 'workspace')).status, 200);
+    await run('stop');
+
+    await settings({ GOAAL_HOST: '0.0.0.0' });
+    await assert.rejects(start('--any-port'), /needs sign-in/);
+    assert.ok(!existsSync(join(data, 'preview.json')));
+
+    await settings({ ...SIGN_IN, GOAAL_HOST: '0.0.0.0' });
+    await assert.rejects(start(), /already in use/);
+    const { url } = await start('--any-port');
+    assert.notEqual(new URL(url).port, String(port));
+    const server: SignInServer = { keys, call: (...parts) => request(fetch, url, ...parts), tool: async () => ({}), sql: async () => [] };
+    assert.equal((await server.call(null, 'GET', 'workspace')).status, 401);
+    assert.deepEqual((await server.call(await tokenFor(server, 'sam'), 'GET', 'workspace', undefined, { Origin: SITE })).body, { revision: 0, workspace: null });
+    // The web app is there too, and the private addresses of the goaal command stay closed.
+    assert.match(await (await fetch(url)).text(), /id="app"/);
+    for (const path of ['goaal/call', 'goaal/mcp', 'goaal/stop']) assert.equal((await fetch(`${url}/api/${path}`, { method: 'POST' })).status, 403);
+  } finally { await run('stop'); }
+});

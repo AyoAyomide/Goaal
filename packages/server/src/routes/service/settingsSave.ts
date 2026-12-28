@@ -1,5 +1,5 @@
 import type { RouteContext } from '../../types/_interface.ts';
-import type { OpenPreference } from '../../local/settings.ts';
+import type { OpenPreference } from '../../node/settings.ts';
 import Echo from '../../helpers/@response.ts';
 
 export default class SettingsSave {

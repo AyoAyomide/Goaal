@@ -1,5 +1,5 @@
 // What a save of goals must do, wherever they are stored: on this computer
-// (workspace-repository.ts) or on the hosted Goaal (hosted/goal-repository.ts). Nothing here
+// (workspace-repository.ts) or for each signed-in user (user-repository.ts). Nothing here
 // reads or writes anything.
 import { isDeepStrictEqual } from 'node:util';
 import RefusedError from '../errors/refusedError.ts';

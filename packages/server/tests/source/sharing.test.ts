@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { createWorkspaceRepository } from '../../src/models/workspace-repository.ts';
 import type { WorkspaceRepository } from '../../src/models/workspace-repository.ts';
 import { callGoalTool } from '../../src/tools/goal-tools.ts';
-import { createShares, DEFAULT_RELAY_URL, startShareWatcher } from '../../src/local/share-sync.ts';
+import { createShares, DEFAULT_RELAY_URL, startShareWatcher } from '../../src/node/share-sync.ts';
 import { relay } from '../program.ts';
-import { makeCode, parseCode } from '../../src/local/share-crypto.ts';
+import { makeCode, parseCode } from '../../src/node/share-crypto.ts';
 
 async function computer(t: TestContext, name: string, defaultRelay = '') {
   const directory = await mkdtemp(join(tmpdir(), `goaal-${name}-`));

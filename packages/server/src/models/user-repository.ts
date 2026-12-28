@@ -1,20 +1,23 @@
-// The goals of one user on the hosted Goaal. It follows the same rules as the goals on a computer
-// (models/goal-rules.ts), with one database and no files.
+// Reads and saves the goals of one user on a server with sign-in. It follows the same rules as the goals
+// on a computer (goal-rules.ts), with one database and no files.
 import RefusedError from '../errors/refusedError.ts';
-import { acceptSave, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from '../models/goal-rules.ts';
-import type { Before, GoalRepository, GoalState, SavedWorkspace } from '../models/goal-rules.ts';
-import { KEPT_VERSIONS, openVersion } from '../models/goal-versions.ts';
-import type { SqlDatabase } from '../models/sqlite/database.ts';
-import { createGoalTables } from '../models/sqlite/goal-tables.ts';
-import { createVersionTables } from '../models/sqlite/version-tables.ts';
+import { acceptSave, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
+import type { Before, GoalRepository, GoalState, SavedWorkspace } from './goal-rules.ts';
+import { KEPT_VERSIONS, openVersion } from './goal-versions.ts';
+import type { SqlDatabase } from './sqlite/database.ts';
+import { createGoalTables } from './sqlite/goal-tables.ts';
+import { createVersionTables } from './sqlite/version-tables.ts';
 import type { GoalNode, Workspace } from '../shared/types.ts';
-import { MAX_HOSTED_GOAL_BYTES } from './config.ts';
-import type { GoalLimits } from './config.ts';
+import type { GoalLimits } from '../config.ts';
+
+// Cloudflare stores at most 2 MB in one value. A goal's history keeps each version as one value, and
+// compressing hardly helps for some text.
+const MAX_USER_GOAL_BYTES = 1.5 * 1024 * 1024;
 
 const hasFiles = (node: GoalNode): boolean => Boolean(node.attachments?.length) || (node.children ?? []).some(hasFiles);
 
-export function createHostedRepository(database: SqlDatabase, limits: GoalLimits): GoalRepository {
-  const goals = createGoalTables(database, 'the hosted database');
+export function createUserRepository(database: SqlDatabase, limits: GoalLimits): GoalRepository {
+  const goals = createGoalTables(database, 'the database of this user');
   const versions = createVersionTables(database);
 
   function readState(): GoalState {
@@ -49,7 +52,7 @@ export function createHostedRepository(database: SqlDatabase, limits: GoalLimits
   async function write(saved: SavedWorkspace, before: Before): Promise<void> {
     if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, and task trees.');
     checkLimits(saved.workspace, before);
-    const plan = planSave(saved.workspace, before, MAX_HOSTED_GOAL_BYTES);
+    const plan = planSave(saved.workspace, before, MAX_USER_GOAL_BYTES);
     if (plan.sameOrder && !plan.changed.length) {
       saved.revision = before.revision;
       return;

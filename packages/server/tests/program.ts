@@ -19,8 +19,8 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
-import { deriveRoomAuth, parseCode } from '../src/local/share-crypto.ts';
-import type { EncryptedPayload } from '../src/local/share-crypto.ts';
+import { deriveRoomAuth, parseCode } from '../src/node/share-crypto.ts';
+import type { EncryptedPayload } from '../src/node/share-crypto.ts';
 
 type Args = Record<string, unknown>;
 type Value = string | number | bigint | null | Uint8Array;
@@ -36,7 +36,7 @@ export interface ShareStatus { relay: string | null; shares: Share[]; notices: {
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 export const PROGRAM = resolve(ROOT, process.env.GOAAL_TEST_PROGRAM ?? `target/release/goaal${process.platform === 'win32' ? '.exe' : ''}`);
 if (!existsSync(PROGRAM)) throw new Error(`${PROGRAM} is missing. Build it with: npm run build:rust`);
-export const SERVER = join(ROOT, 'packages/server/src/local/start.ts');
+export const SERVER = join(ROOT, 'packages/server/src/node/start.ts');
 
 export async function freePort(): Promise<number> {
   const server = createServer();

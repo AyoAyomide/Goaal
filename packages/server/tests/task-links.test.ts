@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { counting, goaal, onRelay, relay } from './program.ts';
 import { findBacklinks, linksToInternalIds, linksToShortIds, parseTaskLinks, resolveTaskLink, rewriteTaskLinks, taskLinkTarget } from '../src/shared/task-links.ts';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
-import { decryptGoal, parseCode } from '../src/local/share-crypto.ts';
+import { decryptGoal, parseCode } from '../src/node/share-crypto.ts';
 
 const workspace: Workspace = { tabs: [
   { id: 'tab_home', tree: { id: 'node_home', shortId: 'id_1', title: 'Move home', children: [

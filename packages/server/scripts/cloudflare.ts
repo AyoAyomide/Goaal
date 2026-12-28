@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Runs the hosted Goaal server on this computer, without a Cloudflare account:
+// Runs the server on this computer as it runs on Cloudflare, without a Cloudflare account:
 //
-//   npm run hosted -w @goaal/server -- [--host 127.0.0.1] [--port 8790] [--data ./data/hosted]
-//   npm run hosted -w @goaal/server -- --token sam       prints a sign-in for the test user "sam"
+//   npm run cloudflare -w @goaal/server -- [--host 127.0.0.1] [--port 8790] [--data ./data/cloudflare]
+//   npm run cloudflare -w @goaal/server -- --token sam       prints a sign-in for the test user "sam"
 //
 // It is the same code as on Cloudflare, in Cloudflare's own runtime (workerd, through wrangler). The
 // server has no way around the sign-in: this script makes its own signing key, kept in the data
-// folder, and tells the server to trust it. To use a real sign-in service instead, set AUTH_ISSUER,
-// AUTH_AUDIENCE and AUTH_KEYS_URL. Any other var in wrangler.jsonc can be changed the same way.
+// folder, and tells the server to trust it. To use a real sign-in service instead, set GOAAL_AUTH_ISSUER,
+// GOAAL_AUTH_AUDIENCE and GOAAL_AUTH_KEYS_URL. Any other var in wrangler.jsonc can be changed the same way.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -17,12 +17,12 @@ import { exportJWK, generateKeyPair, importJWK, SignJWT } from 'jose';
 import type { JWK } from 'jose';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const LOCAL = { AUTH_ISSUER: 'goaal-on-this-computer', AUTH_AUDIENCE: 'goaal-on-this-computer' };
+const LOCAL = { GOAAL_AUTH_ISSUER: 'goaal-on-this-computer', GOAAL_AUTH_AUDIENCE: 'goaal-on-this-computer' };
 
 const { values } = parseArgs({ options: {
   host: { type: 'string', default: '127.0.0.1' },
   port: { type: 'string', default: '8790' },
-  data: { type: 'string', default: join(ROOT, 'data/hosted') },
+  data: { type: 'string', default: join(ROOT, 'data/cloudflare') },
   token: { type: 'string' },
 } });
 const data = resolve(values.data);
@@ -41,7 +41,7 @@ async function localKey(): Promise<{ privateKey: JWK; publicKey: JWK }> {
 if (values.token !== undefined) {
   const { privateKey } = await localKey();
   console.log(await new SignJWT({}).setProtectedHeader({ alg: 'ES256', kid: 'local' }).setSubject(values.token)
-    .setIssuer(LOCAL.AUTH_ISSUER).setAudience(LOCAL.AUTH_AUDIENCE).setIssuedAt().setExpirationTime('1d').sign(await importJWK(privateKey, 'ES256')));
+    .setIssuer(LOCAL.GOAAL_AUTH_ISSUER).setAudience(LOCAL.GOAAL_AUTH_AUDIENCE).setIssuedAt().setExpirationTime('1d').sign(await importJWK(privateKey, 'ES256')));
   process.exit(0);
 }
 
@@ -51,8 +51,8 @@ delete config.$schema;
 config.ratelimits = config.ratelimits.filter((limit: { name: string }) => limit.name !== 'REQUEST_LIMITER');
 config.main = join(ROOT, config.main);
 for (const name of Object.keys(config.vars)) config.vars[name] = process.env[name] ?? config.vars[name];
-const isLocalSignIn = !config.vars.AUTH_ISSUER;
-if (isLocalSignIn) Object.assign(config.vars, LOCAL, { AUTH_KEYS_URL: '', AUTH_KEYS: JSON.stringify({ keys: [(await localKey()).publicKey] }) });
+const isLocalSignIn = !config.vars.GOAAL_AUTH_ISSUER;
+if (isLocalSignIn) Object.assign(config.vars, LOCAL, { GOAAL_AUTH_KEYS_URL: '', GOAAL_AUTH_KEYS: JSON.stringify({ keys: [(await localKey()).publicKey] }) });
 const file = join(data, 'wrangler.json');
 writeFileSync(file, JSON.stringify(config, null, 2));
 
@@ -66,5 +66,5 @@ child.on('exit', code => process.exit(code ?? 0));
 
 const url = `http://${values.host === '0.0.0.0' ? '127.0.0.1' : values.host}:${values.port}`;
 while (!await fetch(`${url}/api/info`).then(answer => answer.ok, () => false)) await new Promise(done => setTimeout(done, 200));
-console.log(`The hosted Goaal server runs at ${url}. Its data is in ${data}.`);
+console.log(`The Goaal server runs at ${url}. Its data is in ${data}.`);
 if (isLocalSignIn) console.log('It accepts test users only. For a sign-in, add: -- --token <name>');

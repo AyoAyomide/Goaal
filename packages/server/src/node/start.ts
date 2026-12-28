@@ -4,6 +4,9 @@
 //   npm start [-- --port 4317] [--data-dir <folder>]
 //   npm stop [-- --data-dir <folder>]
 //
+// Its settings come from the environment, or from `.env` in the data folder: see config.ts. After a change,
+// stop it and start it again.
+//
 // The goaal command runs it with --json when it needs the server. With --any-port, a port that is in
 // use is no problem: only that command and the web app must find the server.
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -11,7 +14,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { parsePort, startPreview, stopPreview } from './preview.ts';
+import { parsePort } from '../config.ts';
+import { createWorkspaceRepository } from '../models/workspace-repository.ts';
+import { loadEnvFile } from './env-file.ts';
+import { startPreview, stopPreview } from './preview.ts';
 
 // Apps such as Claude Desktop start `goaal mcp` without the user's PATH. This tells it where Node.js and
 // this server are. Always in the home folder: a data folder can come from someone else.
@@ -30,6 +36,7 @@ try {
     await stopPreview({ directory });
     console.log('Goaal is stopped.');
   } else {
+    await loadEnvFile(createWorkspaceRepository(directory).directory);
     const started = await startPreview({ directory, anyPort: values['any-port'], ...(values.port === undefined ? {} : { port: parsePort(values.port) }) });
     await rememberPlace().catch(() => {});
     if (values.json) console.log(JSON.stringify(started));

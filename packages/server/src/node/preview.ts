@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import lockfile from 'proper-lockfile';
 import { createWorkspaceRepository } from '../models/workspace-repository.ts';
-import { DEFAULT_APP_PORT, DIST_DIRECTORY } from './app-server.ts';
+import { DIST_DIRECTORY } from './app-server.ts';
+import { parsePort, readSettings } from '../config.ts';
 import { SCRIPT_EXTENSION } from './paths.ts';
 import { VERSION } from './version.ts';
 import { COMMANDS_VERSION } from '../constants/index.ts';
@@ -51,13 +52,6 @@ const isInteger = (value: unknown): value is number => Number.isInteger(value);
 const workerPath = fileURLToPath(new URL(`./preview-worker${SCRIPT_EXTENSION}`, import.meta.url));
 export const statePath = (directory: string): string => join(directory, 'preview.json');
 const urlFor = (state: { port: number }): string => `http://127.0.0.1:${state.port}`;
-
-export function parsePort(value: unknown): number {
-  if (!/^\d+$/.test(String(value)) || Number(value) < 1 || Number(value) > 65535) {
-    throw new Error('Port must be a number from 1 to 65535.');
-  }
-  return Number(value);
-}
 
 async function readState(directory: string): Promise<PreviewState | null> {
   try {
@@ -135,8 +129,10 @@ export async function previewStatus({ directory }: { directory?: string } = {}):
 // `anyPort`: take another port when this one is in use, such as by the server of another data folder.
 export async function startPreview({ directory, port, anyPort = false, distDirectory = DIST_DIRECTORY }: { directory?: string; port?: number; anyPort?: boolean; distDirectory?: string } = {}): Promise<StartedPreview> {
   directory = createWorkspaceRepository(directory).directory;
+  // The worker reads the same settings. Here, wrong ones are refused before anything starts.
+  const settings = readSettings(process.env);
   // Port zero is reserved for tests that ask the OS for a free port.
-  let requestedPort = port === 0 ? 0 : parsePort(port ?? process.env.GOAAL_APP_PORT ?? DEFAULT_APP_PORT);
+  let requestedPort = port === 0 ? 0 : parsePort(port ?? settings.port);
   return locked(directory, async (): Promise<StartedPreview> => {
     const current = await readState(directory);
     const running = await workerInfo(current);

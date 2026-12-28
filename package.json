@@ -42,8 +42,8 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "start": "node packages/server/src/local/start.ts",
-    "stop": "node packages/server/src/local/start.ts stop",
+    "start": "node packages/server/src/node/start.ts",
+    "stop": "node packages/server/src/node/start.ts stop",
     "dev": "vite --config packages/app/vite.config.ts",
     "preview": "vite preview --config packages/app/vite.config.ts",
     "build": "npm run build:web && npm run build:node",

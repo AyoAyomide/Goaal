@@ -9,7 +9,7 @@ import { runScenario } from '../goal-tools-scenario.ts';
 
 const file = new URL('../goal-tools-scenario.json', import.meta.url);
 
-test('every goal tool answers as recorded, so the hosted Goaal can be compared with it', async t => {
+test('every goal tool answers as recorded, for goal-suite.ts to compare with', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-scenario-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const repository = createWorkspaceRepository(directory);
