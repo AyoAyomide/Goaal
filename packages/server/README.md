@@ -219,6 +219,27 @@ npm run --silent cloudflare -w @goaal/server -- --token sam   # a sign-in for th
   SQLite's own backup, or stop the server first. Copy the files last. With sign-in, the server makes no copies itself.
 - Run one server for each data folder.
 
+## Host it on Cloudflare
+
+Sign in with `npx wrangler login`. Then, in `packages/server`:
+
+```bash
+npx wrangler r2 bucket create goaal-files
+```
+
+```bash
+npx wrangler deploy --domain api.example.com \
+  --var GOAAL_AUTH_ISSUER:https://example.com --var GOAAL_AUTH_AUDIENCE:goaal --var 'GOAAL_AUTH_KEYS:{"keys":[]}' \
+  --var GOAAL_ALLOWED_ORIGINS:https://example.com
+```
+
+With this empty list of keys only guests can use the server, and nobody can sign in. With a sign-in service, set
+`GOAAL_AUTH_ISSUER`, `GOAAL_AUTH_AUDIENCE` and `GOAAL_AUTH_KEYS_URL` instead.
+
+Give all of these settings with every deploy: one without them makes the server refuse everyone. The goals stay.
+
+`npx wrangler tail goaal-server` shows the requests, without goals or tokens.
+
 ## Tests
 
 `tests/guest-suite.ts`, `tests/storage-suite.ts` and `tests/history-suite.ts` run on Node.js with sign-in and on Cloudflare's runtime. `tests/goal-suite.ts` and `tests/chat-suite.ts` run in three setups: on Node.js without sign-in, on Node.js with it, and on Cloudflare's
