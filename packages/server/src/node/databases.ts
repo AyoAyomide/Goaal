@@ -93,7 +93,7 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
       // One person's own computer. A server with sign-in must not write what someone deleted to a file.
       ...(settings.signIn || !settings.backupDays ? {} : { beforeRemoval: (revision, tabs) => backupGoals(folder, revision, tabs) }),
       historyWaits: () => storeLater(shardId),
-      oldestBackup: () => oldestBackup(folder, shardId),
+      oldestBackup: () => oldestBackup(folder),
     });
     cleanUp(shardId, shard);
     return shard;

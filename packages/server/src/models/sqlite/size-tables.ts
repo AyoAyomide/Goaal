@@ -6,6 +6,7 @@
 // A full workspace first loses the oldest history that is not in files yet, and then the goals that were deleted first. Only when that is
 // not enough, something new is refused.
 import { RESERVE } from '../../config.ts';
+import type { GoalLimits } from '../../config.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import type { SqlDatabase } from './database.ts';
 
@@ -46,14 +47,17 @@ export interface Room {
 }
 
 // `forget` removes a deleted goal with all it has.
-export function createRoom(database: SqlDatabase, workspaceId: string, maxBytes: number, forget: (goal: { id: string; seq: number }) => void): Room {
+export function createRoom(database: SqlDatabase, workspaceId: string, limits: Pick<GoalLimits, 'dataBytes'>, forget: (goal: { id: string; seq: number }) => void): Room {
   const used = (): number => database.all<{ bytes: number }>('SELECT data_bytes AS bytes FROM shard_workspaces WHERE workspace_id = ?', workspaceId)[0]?.bytes ?? 0;
 
+  // The oldest are those that were made first. When the goal itself was saved says nothing: this save may have replaced
+  // one that nobody touched for a year.
   function removeOld(): void {
+    const maxBytes = limits.dataBytes;
     let tooMuch = used() - maxBytes;
     if (tooMuch <= 0) return;
     const removed: number[] = [];
-    for (const { number, bytes } of database.all<{ number: number; bytes: number }>(`SELECT number, ${sizeOf('versions')} AS bytes FROM versions WHERE workspace_id = ? AND goal IS NOT NULL ORDER BY saved_at, number`, workspaceId)) {
+    for (const { number, bytes } of database.all<{ number: number; bytes: number }>(`SELECT number, ${sizeOf('versions')} AS bytes FROM versions WHERE workspace_id = ? AND goal IS NOT NULL ORDER BY number`, workspaceId)) {
       if (tooMuch <= 0) break;
       removed.push(number);
       tooMuch -= bytes;
@@ -71,6 +75,7 @@ export function createRoom(database: SqlDatabase, workspaceId: string, maxBytes:
     goal: goalId => ['goals', 'versions', 'work', 'messages', 'goal_chats'].reduce((sum, table) =>
       sum + database.all<{ bytes: number }>(`SELECT coalesce(sum(${sizeOf(table)}), 0) AS bytes FROM ${table} WHERE workspace_id = ? AND ${table === 'goals' ? 'id' : 'goal_id'} = ?`, workspaceId, goalId)[0]!.bytes, 0),
     settle(growth, adds) {
+      const maxBytes = limits.dataBytes;
       if (maxBytes === Infinity) return;
       removeOld();
       if (growth > 0 && used() > maxBytes * (adds ? 1 : 1 + RESERVE)) {

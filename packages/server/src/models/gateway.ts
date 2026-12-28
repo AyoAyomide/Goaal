@@ -100,6 +100,8 @@ export function createGateway(databases: Databases): Gateway {
     async keepGuest(identity, token) {
       const tokenHash = hashToken(token);
       const [guest, account] = [await control().find({ tokenHash }), await control().find(identity)];
+      // Another request, such as from a second tab, did this in between: these goals are theirs already.
+      if (guest.no === undefined && account.no === undefined && guest.access.workspaceId === account.access.workspaceId) return;
       // Someone who opens Goaal and then signs in to an account should not get an empty workspace each time.
       const isEmpty = guest.no === undefined && account.no !== 'new' && account.no !== 'gone' && await shard(guest.shardId).dropUnused(guest.access.workspaceId);
       // Or sees an empty page, because they signed in somewhere before and saved nothing: then these goals come first.
