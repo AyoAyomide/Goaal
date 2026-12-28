@@ -21,6 +21,8 @@ coverage/
 .env
 .env.*
 !.env.example
+# The public settings of goaal.app.
+!packages/app/.env.goaal
 *.pem
 *.key
 .claude/
