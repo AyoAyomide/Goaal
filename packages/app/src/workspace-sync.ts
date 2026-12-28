@@ -90,6 +90,30 @@ interface WorkspaceResponse {
   workspace?: Workspace | null;
 }
 
+// Every goal ID in order, and the goals that changed after revision `since`.
+interface WorkspaceDelta {
+  revision: number;
+  since: number;
+  order: string[];
+  changed: Workspace['tabs'];
+}
+
+// What the server had at some revision, exactly as it sent it.
+interface ServerCopy {
+  revision: number;
+  workspace: Workspace;
+}
+
+// The server's goals now, from what it had before and what changed since. Null: these two do not fit
+// together, so ask for everything.
+export function applyDelta(known: ServerCopy, { revision, since, order, changed }: WorkspaceDelta): ServerCopy | null {
+  if (since !== known.revision || !Array.isArray(order) || !Array.isArray(changed)) return null;
+  const goals = new Map([...known.workspace.tabs, ...changed].map(tab => [tab.id, tab]));
+  const tabs = order.map(id => goals.get(id));
+  if (!tabs.length || !tabs.every(tab => tab !== undefined)) return null;
+  return { revision, workspace: { tabs } };
+}
+
 export function readSyncCache(): SyncCache | null {
   try {
     // JSON.parse(null) and JSON.parse('null') both give null.
@@ -110,6 +134,9 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   // Whether the last request got no full answer, and whether the last sync failed.
   let lost = false;
   let failed = false;
+  // What the last read gave. Never the cache, which leaves out attachment bodies, or `base`, which is this
+  // page's own copy after a save. Nothing may change these goals in place.
+  let known: ServerCopy | undefined;
   // The last save, when the server kept something else than was sent.
   let answered: { sent: Workspace; kept: Workspace } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -126,16 +153,32 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
     }
   }
 
-  async function request(options: RequestInit = {}): Promise<{ data: WorkspaceResponse; conflict: boolean }> {
+  async function request(options: RequestInit = {}, query = ''): Promise<{ data: WorkspaceResponse | WorkspaceDelta; conflict: boolean }> {
     lost = true;
-    const response = await apiFetch('/api/workspace', { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
+    const response = await apiFetch(`/api/workspace${query}`, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
     lost = false;
     if (!response.ok && response.status !== 409) throw new Error(`Storage returned ${response.status}`);
-    const data: WorkspaceResponse = await response.json().catch(error => { lost = !(error instanceof SyntaxError); throw error; });
+    const data: WorkspaceResponse & Partial<WorkspaceDelta> = await response.json().catch(error => { lost = !(error instanceof SyntaxError); throw error; });
     if (!Number.isSafeInteger(data.revision) || (data.workspace && !Array.isArray(data.workspace.tabs))) {
       throw new Error('Invalid storage response');
     }
     return { data, conflict: response.status === 409 };
+  }
+
+  // Asks only for what changed, once this page has everything. An older Goaal always sends everything.
+  async function read(): Promise<WorkspaceResponse> {
+    let { data } = await request({}, known && `?since=${known.revision}`);
+    if ('since' in data) {
+      const next = known && applyDelta(known, data);
+      if (next) return known = next;
+      ({ data } = await request());
+    }
+    known = 'workspace' in data && data.workspace ? { revision: data.revision, workspace: data.workspace } : undefined;
+    return data;
+  }
+
+  async function save(body: object): Promise<{ data: WorkspaceResponse; conflict: boolean }> {
+    return request({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   }
 
   function sync(): Promise<void> {
@@ -145,7 +188,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
 
   async function syncOnce() {
     try {
-      const { data: remote } = await request();
+      const remote = await read();
       // A first-time visitor adopts the server file. Existing browser goals migrate once.
       const current = getWorkspace();
       // An older Goaal on this computer writes task IDs its own way. Sending the same again
@@ -172,11 +215,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       if (!equal(snapshot, base)) {
         // While saving keeps failing, the message about it stays.
         if (!failed) onStatus('Saving…', 'pending');
-        const result = await request({
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision, workspace: snapshot, changes: goalChanges(base, snapshot) }),
-        });
+        const result = await save({ revision, workspace: snapshot, changes: goalChanges(base, snapshot) });
         if (result.conflict) {
           schedule();
           return;
@@ -196,6 +235,8 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       migrateLocal = true;
       persist();
       failed = true;
+      // Goaal may come back with other goals, such as from a backup.
+      known = undefined;
       if (!navigator.onLine) onStatus('Offline — saved on this device', 'offline');
       else if (lost || isTimeout(error)) onStatus('File save pending — saved on this device', 'offline');
       else onStatus('Goaal could not save to your goals file. Your changes are kept in this browser. Trying again…', 'error');
@@ -223,10 +264,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       restoring = true;
       try {
         // The server swaps just this goal, under the same lock as other writers.
-        const result = await request({
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision, restore: { goalId: id, version: preview.version } }),
-        });
+        const result = await save({ revision, restore: { goalId: id, version: preview.version } });
         if (result.conflict || !result.data.workspace) throw new Error(stale);
         base = result.data.workspace;
         revision = result.data.revision;

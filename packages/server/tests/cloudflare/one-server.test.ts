@@ -2,10 +2,12 @@
 import { SELF, env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker, { gatewayOf } from '../../src/cloudflare/index.ts';
-import type { WorkerEnv } from '../../src/cloudflare/index.ts';
+import type { ControlDatabase, ShardDatabase, WorkerEnv } from '../../src/cloudflare/index.ts';
 import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, image, request, signedIn, signInTests } from '../goal-suite.ts';
 import type { SignInServer } from '../goal-suite.ts';
+import { moveTests, setUpMove } from '../move-suite.ts';
+import type { MoveServer } from '../move-suite.ts';
 
 const control = env.CONTROL.get(env.CONTROL.idFromName('control'));
 const stubOf = (shardId: string) => env.SHARDS.get(env.SHARDS.idFromName(shardId));
@@ -20,6 +22,10 @@ const server: SignInServer = {
   tool: (user, name, args) => gatewayOf(env).callTool(identityOf(user), name, args),
   sql,
 };
+const moveServer: MoveServer = {
+  databases: { control: () => control, shard: stubOf },
+  sql: (name, text) => runInDurableObject<ControlDatabase | ShardDatabase, any[]>(name === 'control' ? control : stubOf(name), (_, state) => state.storage.sql.exec(text).toArray()),
+};
 const statusWith = async (changes: Partial<WorkerEnv>): Promise<number> => {
   const { token } = await signedIn(server);
   return (await worker.fetch(new Request('https://goaal.test/api/workspace', { headers: { Authorization: `Bearer ${token}` } }), { ...env, ...changes })).status;
@@ -30,7 +36,28 @@ afterEach(() => vi.restoreAllMocks());
 describe('goals and chats', () => { for (const [name, run] of Object.entries({ ...goalTests, ...chatTests })) it(name, () => run(() => signedIn(server))); });
 describe('sign-in', () => { for (const [name, run] of Object.entries(signInTests)) it(name, () => run(server)); });
 
+// Some move a workspace about 50 times.
+describe('moving to another shard', () => { for (const [name, run] of Object.entries(moveTests)) it(name, () => run(moveServer), 60_000); });
+
 describe('on Cloudflare', () => {
+  it('finishes a move that stopped, after an hour', async () => {
+    const sam = await (await setUpMove(moveServer)).person();
+    const from = await sam.place();
+    const to = from === 'shard_0' ? 'shard_1' : 'shard_0';
+    const before = await sam.rows(from);
+    await control.startMove(sam.id, to);
+    expect((await sam.call('GET')).status).toBe(503);
+    // It may still be running.
+    expect(await runDurableObjectAlarm(control)).toBe(true);
+    expect((await sam.call('GET')).status).toBe(503);
+    await moveServer.sql('control', 'UPDATE moves SET started_at = 1');
+    expect(await runDurableObjectAlarm(control)).toBe(true);
+    await sam.settled(to, before);
+    // The last alarm finds nothing to do.
+    expect(await runDurableObjectAlarm(control)).toBe(true);
+    expect(await runDurableObjectAlarm(control)).toBe(false);
+  });
+
   it('answers nobody while sign-in is off or not set up', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(await statusWith({})).toBe(200);

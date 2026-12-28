@@ -168,6 +168,26 @@ test('seq finds every goal that changed or moved, and revision only new content'
   assert.deepEqual(goals(), { tab_a: [1, 4], tab_b: [3, 4], tab_c: [1, 4] });
 });
 
+test('what changed since a save is found without reading the other goals', async t => {
+  const { gateway, open, shard, save } = setUp(t);
+  const since = async (revision: number) => (await gateway.answer(ann, new Request(`http://goaal.test/api/workspace?since=${revision}`))).json();
+  await save(ann, 0, [tab('a'), tab('b'), tab('c')]);
+  await save(ann, 1, [tab('a'), tab('b', 'Changed')]);
+  // It would fail on this one.
+  const [{ data }] = open('shard_0').all("SELECT data FROM goals WHERE id = 'tab_a'");
+  open('shard_0').run("UPDATE goals SET data = '{' WHERE id = 'tab_a'");
+  const { order, changed } = await since(1);
+  assert.deepEqual([order, changed.map((goal: { id: string }) => goal.id)], [['tab_a', 'tab_b'], ['tab_b']]);
+  assert.deepEqual((await since(2)).changed, []);
+  open('shard_0').run("UPDATE goals SET data = ? WHERE id = 'tab_a'", data);
+  // Once the deleted goal is gone for good, a page from before that gets everything.
+  shard('shard_0').cleanUp(Date.now() + 31 * DAY);
+  assert.equal((await since(1)).workspace.tabs.length, 2);
+  assert.deepEqual((await since(2)).changed, []);
+  const plans = open('shard_0').all<{ detail: string }>("EXPLAIN QUERY PLAN SELECT id, data FROM goals WHERE workspace_id = 'w' AND seq > 1 AND deleted_at IS NULL ORDER BY position");
+  assert.match(plans[0]!.detail, /goals_seq/);
+});
+
 test('a deleted goal is kept for 30 days, and then nothing of it is left', async t => {
   const { open, shard, save, workspaceOf } = setUp(t);
   const database = open('shard_0');

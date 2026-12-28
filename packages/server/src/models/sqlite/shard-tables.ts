@@ -9,6 +9,7 @@ import type { GoalIndex, GoalTables } from './goal-tables.ts';
 import { prepareSchema } from './schema.ts';
 import { createShardChatTables } from './shard-chat-tables.ts';
 import type { VersionTables } from './version-tables.ts';
+import type { WorkspaceDelta } from '../goal-rules.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import { taskStates } from '../../shared/task-state.ts';
 import type { GoalNode, GoalVersion, Tab } from '../../shared/types.ts';
@@ -24,6 +25,7 @@ export const KEPT_DELETED_GOALS = 100;
 // when anything did, also its place or that it was deleted. Both count the saves of the workspace
 // (shard_workspaces.seq), so "what changed since save 41" is one question. `order_seq` is the last save that
 // moved, added or deleted a goal. A browser from before `oldest_seq` may have missed a deletion.
+// `move_run` is the last try to move the workspace: see move-tables.ts.
 // tasks, task_search and attachments are made from the goal, for lists and lookups.
 // files: see file-tables.ts.
 const SHARD_SCHEMA = `
@@ -32,7 +34,8 @@ const SHARD_SCHEMA = `
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'moving', 'deleting')),
     seq INTEGER NOT NULL DEFAULT 0,
     order_seq INTEGER NOT NULL DEFAULT 0,
-    oldest_seq INTEGER NOT NULL DEFAULT 0
+    oldest_seq INTEGER NOT NULL DEFAULT 0,
+    move_run INTEGER NOT NULL DEFAULT 0
   ) STRICT;
 
   CREATE TABLE goals (
@@ -48,6 +51,7 @@ const SHARD_SCHEMA = `
     PRIMARY KEY (workspace_id, id)
   ) STRICT;
   CREATE INDEX goals_seq ON goals (workspace_id, seq);
+  CREATE INDEX goals_order ON goals (workspace_id, deleted_at, position, id);
   CREATE INDEX goals_code ON goals (workspace_id, code);
   CREATE INDEX goals_deleted ON goals (deleted_at) WHERE deleted_at IS NOT NULL;
 
@@ -174,7 +178,10 @@ const SHARD_SCHEMA = `
 `;
 
 export interface WorkspaceTables {
-  goals: GoalTables;
+  goals: GoalTables & {
+    // Reads only the goals that changed after `since`. Null: too old to tell, or from the future.
+    readSince(since: number): WorkspaceDelta | null;
+  };
   versions: Pick<VersionTables, 'list' | 'read' | 'add'>;
   files: Omit<FileTables, 'saveGoal'> & {
     // Notes which files a deleted goal has, when it was deleted somewhere else.
@@ -201,7 +208,7 @@ interface Task { short_id: string | null; title: string; state: string; assignee
 // SQLite text can't hold half an emoji, and may stop at a zero character. The goal itself has the exact text.
 const plain = (value: unknown): string | null => typeof value === 'string' ? value.replace(/[\0\p{Surrogate}]/gu, '\uFFFD') : null;
 
-function tasksOf(root: GoalNode): Map<string, Task> {
+export function tasksOf(root: GoalNode): Map<string, Task> {
   const states = taskStates(root);
   const tasks = new Map<string, Task>();
   const visit = (node: GoalNode): void => {
@@ -259,7 +266,7 @@ export function createShardTables(database: SqlDatabase): ShardTables {
 
     const { saveGoal: saveFiles, ...files } = createFileTables(database, workspaceId, () => { current(); });
 
-    const goals: GoalTables = {
+    const goals: WorkspaceTables['goals'] = {
       read: () => database.transaction('read', () => {
         const { seq, order_seq: orderChanged, oldest_seq: oldest } = current();
         const rows = database.all<{ id: string; data: string; revision: number; savedAt: number }>('SELECT id, data, revision, saved_at AS savedAt FROM goals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY position', workspaceId);
@@ -271,6 +278,13 @@ export function createShardTables(database: SqlDatabase): ShardTables {
           deleted: Object.fromEntries(deleted.map(row => [row.id, row.seq])),
           tabs: rows.map(({ id, data }) => ({ id, tree: JSON.parse(data) as GoalNode })),
         };
+      }),
+      readSince: since => database.transaction('read', () => {
+        const { seq: revision, oldest_seq: oldest } = current();
+        if (since < Math.max(1, oldest) || since > revision) return null;
+        const order = database.all<{ id: string }>('SELECT id FROM goals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY position', workspaceId).map(row => row.id);
+        const changed = since === revision ? [] : database.all<{ id: string; data: string }>('SELECT id, data FROM goals WHERE workspace_id = ? AND seq > ? AND deleted_at IS NULL ORDER BY position', workspaceId, since);
+        return { revision, since, order, changed: changed.map(({ id, data }) => ({ id, tree: JSON.parse(data) as GoalNode })) };
       }),
       save: (expected, index: GoalIndex, changed: Tab[], also) => database.transaction('write', () => {
         if (current().seq !== expected) throw new Error('The goals were changed by another Goaal process. Read them again before saving.');

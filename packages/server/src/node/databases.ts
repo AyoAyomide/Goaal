@@ -18,9 +18,16 @@ const DAY = 24 * 60 * 60 * 1000;
 // The same as USER_LIMITER in wrangler.jsonc.
 export const REQUESTS_A_MINUTE = 300;
 
-export interface NodeUsers extends Gateway, Pick<Users, 'mayAsk'> { close(): void }
+interface OpenDatabases {
+  gateway: Gateway;
+  shards: Map<string, Shard>;
+  // Removes what a shard kept long enough.
+  cleanUp(shardId: string, shard: Shard): void;
+  close(): void;
+}
 
-export function createUsers(directory: string, settings: Settings): NodeUsers {
+// For the server below, and for scripts/move-workspace.ts.
+export function openDatabases(directory: string, settings: Settings): OpenDatabases {
   const folder = resolve(directory);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   if (settings.files === 'r2') throw new Error('GOAAL_FILES=r2 works on Cloudflare only. Set it to a folder.');
@@ -31,7 +38,15 @@ export function createUsers(directory: string, settings: Settings): NodeUsers {
     opened.push(database);
     return database;
   };
-  const close = (): void => { for (const database of opened.splice(0)) database.close(); };
+  let closed = false;
+  const close = (): void => {
+    closed = true;
+    for (const database of opened.splice(0)) database.close();
+  };
+  // A server that is stopped in between goes on the next time.
+  const cleanUp = (shardId: string, found: Shard): void => {
+    void found.cleanUp().catch(error => { if (!closed) console.error(`Could not remove everything old from ${shardId}:`, (error as Error).name); });
+  };
 
   const shards = new Map<string, Shard>();
   function shard(shardId: string): Shard {
@@ -43,20 +58,22 @@ export function createUsers(directory: string, settings: Settings): NodeUsers {
     return found;
   }
 
-  // A server that is stopped in between goes on the next time.
-  let closed = false;
-  const cleanUp = (shardId: string, found: Shard): void => {
-    void found.cleanUp().catch(error => { if (!closed) console.error(`Could not remove everything old from ${shardId}:`, (error as Error).name); });
-  };
-
-  let gateway: Gateway;
   try {
     const control = createControlTables(open('control'), settings.shards);
-    gateway = createGateway({ control: () => control, shard });
+    return { gateway: createGateway({ control: () => control, shard }), shards, cleanUp, close };
   }
   catch (error) { close(); throw error; }
+}
+
+export interface NodeUsers extends Pick<Gateway, 'answer' | 'callTool'>, Pick<Users, 'mayAsk'> { close(): void }
+
+export function createUsers(directory: string, settings: Settings): NodeUsers {
+  const { gateway, shards, cleanUp, close } = openDatabases(directory, settings);
+  const finishMoves = (): void => { gateway.finishMoves().catch(error => console.error('Could not finish moving workspaces:', (error as Error).name)); };
+  finishMoves();
 
   const daily = setInterval(() => {
+    finishMoves();
     for (const [shardId, found] of shards) cleanUp(shardId, found);
   }, DAY).unref();
 
@@ -64,7 +81,8 @@ export function createUsers(directory: string, settings: Settings): NodeUsers {
   let asked = new Map<string, number>();
 
   return {
-    ...gateway,
+    answer: gateway.answer,
+    callTool: gateway.callTool,
     mayAsk({ provider, subject }: Identity) {
       const now = Math.floor(Date.now() / 60_000);
       if (now !== minute) [minute, asked] = [now, new Map()];
@@ -74,7 +92,6 @@ export function createUsers(directory: string, settings: Settings): NodeUsers {
       return count <= REQUESTS_A_MINUTE;
     },
     close() {
-      closed = true;
       clearInterval(daily);
       close();
     },
