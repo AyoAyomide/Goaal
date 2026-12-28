@@ -4,21 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
-import { adoptIds, assignShortIds, isSafeId, keepLastNumber, lastNumberOf, needsIds } from '../shared/short-ids.ts';
-import { MAX_NOTES_LENGTH } from '../shared/task-notes.ts';
-import { validAttachments, MAX_GOAL_BYTES } from '../shared/attachments.ts';
-import { validPeople } from '../shared/task-people.ts';
-import { validRules } from '../shared/task-rules.ts';
-import { validReview } from '../shared/task-state.ts';
+import { assignShortIds, isSafeId, needsIds } from '../shared/short-ids.ts';
+import { MAX_GOAL_BYTES } from '../shared/attachments.ts';
 import { createAttachmentStore } from './attachment-store.ts';
-import { KEPT_VERSIONS, newVersion, openVersion } from './goal-history.ts';
-import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
+import { acceptSave, goalJson, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
+import type { Before, CompareAndSwapResult, GoalState, SavedWorkspace, WorkspaceChanges, WorkspaceSnapshot } from './goal-rules.ts';
+import { KEPT_VERSIONS, openVersion } from './goal-versions.ts';
 import { errorCode, exists, lockFile, writeAtomic } from './files.ts';
-import { createGoalStore, GOAL_FORMAT } from './goal-store.ts';
+import { createGoalStore } from './goal-store.ts';
 import type { StoredGoals } from './goal-store.ts';
-import type { GoalEntry, GoalIndex } from './sqlite/goal-tables.ts';
 import type { Tables } from './sqlite/tables.ts';
 import { backupDataFolder, DELETED_FOLDER, GOAL_FILE, GOALS_FOLDER, moveOldFiles, OLD_CHATS_FILE } from './layout-move.ts';
 import { fromRoot } from '../local/paths.ts';
@@ -31,35 +26,12 @@ export const KEPT_DAYS = 7;
 // Goals, chats and earlier versions are in a database (see goal-store.ts). A deleted goal is also
 // written to deleted/<goal-id>/goal.json. Its chats and versions stay in the database until someone
 // removes that folder.
-const KEPT_DELETIONS = 1000;
 
 // Parsed JSON before it is checked: any property may hold anything.
 type Untrusted = { [key: string]: unknown } | null | undefined;
 
 // What read() returns. `workspace` is null before anything has been saved.
-export interface WorkspaceSnapshot {
-  revision: number;
-  workspace: Workspace | null;
-}
-
-export interface SavedWorkspace {
-  revision: number;
-  workspace: Workspace;
-}
-
-// Optional hint sent with a save from an older revision: the goal IDs it changed and
-// whether it reordered goals. Checked before use.
-export interface WorkspaceChanges {
-  goals?: unknown;
-  order?: unknown;
-}
-
-export type CompareAndSwapResult =
-  | { conflict: true; saved: WorkspaceSnapshot }
-  | { conflict: false; saved: SavedWorkspace };
-
-interface WorkspaceState extends WorkspaceSnapshot {
-  index: GoalIndex | null;
+interface WorkspaceState extends GoalState {
   // The revision in the database, which the next save replaces.
   stored: number;
   legacy?: boolean;
@@ -70,53 +42,15 @@ interface WorkspaceState extends WorkspaceSnapshot {
   original?: string;
 }
 
-// The state before a change, as text (see snapshot()).
-interface Before {
-  revision: number;
-  index: GoalIndex | null;
+interface LocalBefore extends Before {
   stored: number;
   legacy: boolean;
-  ids: Set<string>;
-  shared: Set<string>;
-  // Goal -> the highest task number it gave out.
-  lastNumbers: Map<string, number>;
-  order: string[];
-  goals: Map<string, string>;
 }
 
-const isRevisionNumber = (value: unknown): value is number => Number.isSafeInteger(value);
-
-function nodeIds(workspace: Workspace | null | undefined): Set<string> {
-  const ids = new Set<string>();
-  const walk = (node: GoalNode | undefined): void => { if (node?.id) ids.add(node.id); (node?.children || []).forEach(walk); };
-  (workspace?.tabs || []).forEach(tab => walk(tab.tree));
-  return ids;
-}
 // Source checkouts keep their existing workspace; installed packages use a stable user folder.
 export const DEFAULT_DATA_DIRECTORY = existsSync(fromRoot('packages', 'app', 'index.html'))
   ? fromRoot('data')
   : join(homedir(), '.goaal');
-
-export function validWorkspace(value: unknown): value is Workspace {
-  const workspace = value as Untrusted;
-  if (!workspace || !Array.isArray(workspace.tabs) || !workspace.tabs.length || workspace.tabs.length > 500) return false;
-  const ids = new Set<unknown>();
-  let count = 0;
-  function nodeValid(node: Untrusted, depth = 0): boolean {
-    if (!node || depth > 100 || ++count > 20000 || !isSafeId(node.id) ||
-      typeof node.title !== 'string' || node.title.length > 10000 || ids.has(node.id) ||
-      (node.notes !== undefined && (typeof node.notes !== 'string' || node.notes.length > MAX_NOTES_LENGTH))) return false;
-    if (!validPeople(node) || !validReview(node) || !validRules(node)) return false;
-    if (node.attachments !== undefined && !validAttachments(node.attachments)) return false;
-    ids.add(node.id);
-    return node.children === undefined || (Array.isArray(node.children) && node.children.every((child: Untrusted) => nodeValid(child, depth + 1)));
-  }
-  return workspace.tabs.every((tab: Untrusted) => {
-    if (!tab || !isSafeId(tab.id) || ids.has(tab.id)) return false;
-    ids.add(tab.id);
-    return nodeValid(tab.tree as Untrusted);
-  });
-}
 
 export type WorkspaceRepository = ReturnType<typeof createWorkspaceRepository>;
 
@@ -174,7 +108,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     const active = await existingShares!;
     if (state.original) await saveBackup(state.revision, state.original);
     const attempt = async (from: WorkspaceState, chosen: string[]): Promise<void> => {
-      const before = snapshot(from);
+      const before = localSnapshot(from);
       for (const tab of from.workspace!.tabs) if (chosen.includes(tab.id) && active.has(tab.id)) tab.tree.sharedIds = true;
       await write({ revision: from.revision + 1, workspace: from.workspace! }, before, false, new Set(chosen));
     };
@@ -246,28 +180,13 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     return goals.filter((goal): goal is Tab => Boolean(goal?.tree));
   }
 
-  const goalJson = (tab: Tab): string => JSON.stringify({ format: GOAL_FORMAT, id: tab.id, tree: tab.tree }, null, 2) + '\n';
-
-  // The goal without what is only a view of it: which branches are folded.
-  const content = (json: string): string => JSON.stringify(JSON.parse(json), (key, value) => key === 'collapsed' ? undefined : value);
-
-  // What was on disk before a change, kept as text so in-place edits cannot alter it.
-  function snapshot(state: WorkspaceState): Before {
-    const tabs = state.workspace?.tabs || [];
-    return {
-      revision: state.revision, index: state.index, stored: state.stored, legacy: Boolean(state.legacy),
-      shared: new Set(tabs.filter(tab => tab.tree.sharedIds).map(tab => tab.id)),
-      lastNumbers: new Map(tabs.map(tab => [tab.id, lastNumberOf(tab.tree)])),
-      ids: nodeIds(state.workspace), order: tabs.map(tab => tab.id),
-      goals: new Map(tabs.map(tab => [tab.id, goalJson(tab)])),
-    };
-  }
+  const localSnapshot = (state: WorkspaceState): LocalBefore => ({ ...snapshot(state), stored: state.stored, legacy: Boolean(state.legacy) });
 
   // Before a write that removes goals or tasks, or that takes over a single-file workspace, save
   // the previous workspace as one file in backups/ (newest 20 kept). Copying a backup over
   // workspace.json restores it.
   // `replaced`: the goals in the database, when a backup was copied back over them.
-  async function backup(before: Before, saved: SavedWorkspace, replaced: Tab[]): Promise<void> {
+  async function backup(before: LocalBefore, saved: SavedWorkspace, replaced: Tab[]): Promise<void> {
     if (replaced.length) await saveBackup(before.stored, JSON.stringify({ revision: before.stored, workspace: { tabs: replaced } }, null, 2) + '\n');
     if (!before.ids.size) return;
     const next = nodeIds(saved.workspace);
@@ -305,31 +224,14 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     await Promise.all(names.slice(0, -KEPT_DAYS).map(name => unlink(join(folder, name)).catch(() => {})));
   }
 
-  async function write(saved: SavedWorkspace, before: Before, archive = true, force = new Set<string>()): Promise<void> {
+  async function write(saved: SavedWorkspace, before: LocalBefore, archive = true, force = new Set<string>()): Promise<void> {
     if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, and task trees.');
     await attachments.externalize(saved.workspace);
-    for (const { id, tree } of saved.workspace.tabs) {
-      // A stale browser save or undo must not make a shared goal private, or lose its IDs.
-      if (before.shared.has(id)) tree.sharedIds = true;
-      const old = before.goals.get(id);
-      if (old && !tree.code) adoptIds(tree, (JSON.parse(old) as Tab).tree);
-      keepLastNumber(tree, before.lastNumbers.get(id) ?? 0);
-    }
-    assignShortIds(saved.workspace);
-    const goals = saved.workspace.tabs.map(tab => ({ tab, json: goalJson(tab) }));
-    // Older pages can list the same fields in another order.
-    const isSame = (id: string, json: string): boolean => {
-      const old = before.goals.get(id);
-      return !force.has(id) && old !== undefined && (old === json || isDeepStrictEqual(JSON.parse(old), JSON.parse(json)));
-    };
-    const changed = goals.filter(({ tab, json }) => !before.index || !isSame(tab.id, json));
-    for (const { tab, json } of changed) {
-      if (Buffer.byteLength(json) > MAX_BYTES) throw new Error(`Goal "${tab.tree.title.slice(0, 80)}" exceeds 5 MB. Remove an attachment or split the goal.`);
-    }
-    const sameOrder = before.index && JSON.stringify(goals.map(({ tab }) => tab.id)) === JSON.stringify(before.order);
+    const plan = planSave(saved.workspace, before, MAX_BYTES, force);
+    const { goals, changed } = plan;
     // Nothing changed. A page from an earlier Goaal sends its own IDs on every check, and
     // must not make a new revision each time.
-    if (sameOrder && !changed.length) {
+    if (plan.sameOrder && !changed.length) {
       saved.revision = before.revision;
       return cleanUp(saved.workspace);
     }
@@ -338,34 +240,11 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     // A full disk or a locked folder must not stop the save itself.
     if (before.stored) await backupToday().catch(error => console.error('Could not make the daily backup:', (error as Error).message));
 
-    const revision = saved.revision;
-    const meta = new Map((before.index?.goals || []).map(goal => [goal.id, goal]));
-    const order = goals.map(({ tab }) => tab.id);
-    const changedIds = new Set(changed.map(({ tab }) => tab.id));
-    const deleted: Record<string, number> = { ...(before.index?.deleted || {}) };
+    const kept = new Set(goals.map(({ tab }) => tab.id));
     // Goal -> its text, of those that this save removes.
-    const removed = new Map([...replaced.map(tab => [tab.id, goalJson(tab)] as const), ...before.goals].filter(([id]) => !order.includes(id)));
-    for (const id of removed.keys()) deleted[id] = revision;
-    for (const id of order) delete deleted[id];
-    const recentDeletions = Object.entries(deleted).sort((a, b) => b[1] - a[1]).slice(0, KEPT_DELETIONS);
-    const savedAt = new Date().toISOString();
-    const index: GoalIndex = {
-      revision,
-      orderChanged: sameOrder ? before.index!.orderChanged : revision,
-      goals: goals.map(({ tab }) => {
-        const previous = meta.get(tab.id);
-        const isChanged = !previous || changedIds.has(tab.id);
-        return { id: tab.id, changed: isChanged ? revision : previous.changed, created: previous ? previous.created : revision, savedAt: isChanged ? savedAt : previous.savedAt };
-      }),
-      deleted: Object.fromEntries(recentDeletions),
-    };
-
-    const versions = await Promise.all(changed.flatMap(({ tab, json }) => {
-      const previous = before.goals.get(tab.id);
-      const entry = meta.get(tab.id);
-      // A single-file workspace is backed up as a whole before it is taken over.
-      return !archive || !entry || !previous || content(previous) === content(json) ? [] : [newVersion(tab.id, entry.savedAt, previous)];
-    }));
+    const removed = new Map([...replaced.map(tab => [tab.id, goalJson(tab)] as const), ...before.goals].filter(([id]) => !kept.has(id)));
+    const index = nextIndex(saved.revision, plan, before, removed.keys());
+    const versions = archive ? await versionsBefore(plan, before) : [];
     // First, so that a deleted goal is never without its file. If the save fails, the next one tidies it.
     for (const [id, json] of removed) {
       await mkdir(join(deletedDirectory, id), { recursive: true, mode: 0o700 });
@@ -389,7 +268,7 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     await attachments.sweep(workspace, deletedGoals, async () => tables.versions.images()).catch(error => console.error('Attachment cleanup failed:', (error as Error).message));
   }
 
-  async function locked<T>(action: (state: WorkspaceState, before: Before) => Promise<T>): Promise<T> {
+  async function locked<T>(action: (state: WorkspaceState, before: LocalBefore) => Promise<T>): Promise<T> {
     await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
     // Every writer, including Vite, holds the same cross-process lock.
     const release = await lockFile(file);
@@ -405,53 +284,13 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
       }
       const ids = await goalsToNumber(state);
       if (ids.length) state = await saveIds(state, ids);
-      return await action(state, snapshot(state));
+      return await action(state, localSnapshot(state));
     } finally { await release(); }
-  }
-
-  // A browser that saved from an older revision still succeeds when nobody else changed the
-  // goals it changed: `changes` lists those goal IDs and whether it reordered goals.
-  // Called only when state.index and state.workspace are set.
-  function mergeByGoal(state: WorkspaceState, revision: number, workspace: Workspace, changes: { goals: string[]; order: boolean }): Workspace | null {
-    const index = state.index!;
-    const current = state.workspace!;
-    const meta = new Map(index.goals.map(goal => [goal.id, goal]));
-    const deletedAt = index.deleted;
-    const mine = new Map(workspace.tabs.map(tab => [tab.id, tab]));
-    const theirs = new Map(current.tabs.map(tab => [tab.id, tab]));
-    const touched = new Set(changes.goals);
-    for (const id of touched) {
-      // Every saved goal has an entry in the index.
-      if (theirs.has(id) ? meta.get(id)!.changed > revision : (deletedAt[id] ?? -1) > revision) return null;
-    }
-    if (changes.order && index.orderChanged > revision) return null;
-    const extra = current.tabs.filter(tab => !mine.has(tab.id) && !touched.has(tab.id)).map(tab => tab.id);
-    const order = changes.order
-      ? [...workspace.tabs.map(tab => tab.id), ...extra]
-      : [...current.tabs.map(tab => tab.id), ...workspace.tabs.filter(tab => !theirs.has(tab.id) && touched.has(tab.id)).map(tab => tab.id)];
-    const tabs = [...new Set(order)].map(id => touched.has(id) ? mine.get(id) : theirs.get(id)).filter((tab): tab is Tab => Boolean(tab));
-    const merged: Workspace = { tabs };
-    return validWorkspace(merged) ? merged : null;
   }
 
   async function prepareVersion(workspace: Workspace, id: string, version: string): Promise<GoalNode | null> {
     const saved = store.tables().versions.read(id, version);
-    const archived = saved && await openVersion(saved);
-    if (!archived || archived.id !== id) return null;
-    const other = workspace.tabs.filter(tab => tab.id !== id);
-    const restored = { tabs: [...other, archived] };
-    if (!validWorkspace(restored)) throw new Error('This version conflicts with the current workspace.');
-    // Its tasks get the IDs they have now. A task that was deleted since gets its own back,
-    // unless another has it. Links follow the tasks they were written for.
-    const original = structuredClone(archived);
-    const current = workspace.tabs.find(tab => tab.id === id)?.tree;
-    if (current) adoptIds(archived.tree, current);
-    if (current?.sharedIds) archived.tree.sharedIds = true;
-    if (assignShortIds(restored)) {
-      linksToInternalIds(archived.tree, { tabs: [original] });
-      linksToShortIds(archived.tree, restored);
-    }
-    return archived.tree;
+    return versionTree(workspace, id, saved && await openVersion(saved));
   }
 
   return {
@@ -507,13 +346,8 @@ export function createWorkspaceRepository(directory: string = process.env.GOAAL_
     },
     async compareAndSwap(revision: number, workspace: Workspace, changes?: WorkspaceChanges | null): Promise<CompareAndSwapResult> {
       return locked(async (current, before): Promise<CompareAndSwapResult> => {
-        let next: Workspace | null = workspace;
-        if (revision !== current.revision) {
-          const usable = changes && current.index && current.workspace && revision < current.revision &&
-            Array.isArray(changes.goals) && changes.goals.length <= 1000 && changes.goals.every(isSafeId);
-          next = usable ? mergeByGoal(current, revision, workspace, { goals: changes.goals as string[], order: Boolean(changes.order) }) : null;
-          if (!next) return { conflict: true, saved: { revision: current.revision, workspace: current.workspace } };
-        }
+        const next = acceptSave(current, revision, workspace, changes);
+        if (!next) return { conflict: true, saved: { revision: current.revision, workspace: current.workspace } };
         const saved: SavedWorkspace = { revision: current.revision + 1, workspace: next };
         await write(saved, before);
         return { conflict: false, saved };

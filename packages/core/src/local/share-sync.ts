@@ -9,7 +9,7 @@ import lockfile from 'proper-lockfile';
 import { memberProfile } from '../shared/member-profile.ts';
 import type { MemberProfile } from '../shared/member-profile.ts';
 import { mergeWorkspace } from '../shared/merge.ts';
-import { validWorkspace } from '../models/workspace-repository.ts';
+import { validWorkspace } from '../models/goal-rules.ts';
 import type { createWorkspaceRepository } from '../models/workspace-repository.ts';
 import { adoptIds, assignShortIds, cleanWireIds, rememberIds } from '../shared/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';

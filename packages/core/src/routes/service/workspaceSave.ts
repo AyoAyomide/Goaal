@@ -1,6 +1,7 @@
 import type { RouteContext } from '../../types/_interface.ts';
-import type { WorkspaceChanges } from '../../models/workspace-repository.ts';
+import type { WorkspaceChanges } from '../../models/goal-rules.ts';
 import type { Workspace } from '../../shared/types.ts';
+import RefusedError from '../../errors/refusedError.ts';
 import Echo from '../../helpers/@response.ts';
 
 export default class WorkspaceSave {
@@ -16,8 +17,7 @@ export default class WorkspaceSave {
       const { conflict, saved } = await inOrder(() => repository.compareAndSwap(revision, workspace, changes));
       return Echo.Json(conflict ? 409 : 200, saved);
     } catch (error) {
-      const { message } = error as Error;
-      if (/exceeds 5 MB/.test(message)) return Echo.Error(413, message);
+      if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
       throw error;
     }
   }

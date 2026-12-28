@@ -14,10 +14,10 @@ import { errorCode, exists, writeAtomic } from './files.ts';
 import type { GoalIndex } from './sqlite/goal-tables.ts';
 import { openTables } from './sqlite/tables.ts';
 import type { Tables } from './sqlite/tables.ts';
+import { GOAL_FORMAT } from './goal-rules.ts';
 import { GOAL_FILE } from './layout-move.ts';
 
 export const INDEX_FORMAT = 'goaal-workspace-index';
-export const GOAL_FORMAT = 'goaal-goal';
 export const DATABASE_FILE = 'goaal.db';
 // 1: goals/<goal-id>.json (Goaal 1.0). 2: goals/<goal-id>/goal.json. 3: goaal.db.
 export const LAYOUT_VERSION = 3;

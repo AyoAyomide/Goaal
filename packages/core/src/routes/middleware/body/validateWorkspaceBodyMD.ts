@@ -1,7 +1,7 @@
 import type { RouteContext } from '../../../types/_interface.ts';
 import Echo from '../../../helpers/@response.ts';
 import { isRevision, isSafeId } from '../../../helpers/@rules.ts';
-import { validWorkspace } from '../../../models/workspace-repository.ts';
+import { validWorkspace } from '../../../models/goal-rules.ts';
 
 // { revision, workspace, changes? } saves all goals; { revision, restore } brings one version back.
 export default ({ body: { revision, workspace, restore } }: RouteContext) => {

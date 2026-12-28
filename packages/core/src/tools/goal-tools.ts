@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
-import type { WorkspaceRepository } from '../models/workspace-repository.ts';
+import type { GoalRepository } from '../models/goal-rules.ts';
 import { dropSampleGoal, TEMPLATES } from '../shared/templates.ts';
 import { relinkCopies } from '../shared/task-links.ts';
 import { resolveIdArgs } from '../shared/short-ids.ts';
@@ -327,9 +327,9 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
 
 export type GoalToolResult = ReturnType<typeof execute> | { version: number; exportedAt: string; workspace: Workspace };
 
-export async function callGoalTool(repository: WorkspaceRepository, name: 'get_goal_map', input?: unknown): Promise<{ tabId: string; tree: GoalSummary }>;
-export async function callGoalTool(repository: WorkspaceRepository, name: string, input?: unknown): Promise<GoalToolResult>;
-export async function callGoalTool(repository: WorkspaceRepository, name: string, input: unknown = {}): Promise<GoalToolResult> {
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments'>, name: 'get_goal_map', input?: unknown): Promise<{ tabId: string; tree: GoalSummary }>;
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments'>, name: string, input?: unknown): Promise<GoalToolResult>;
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments'>, name: string, input: unknown = {}): Promise<GoalToolResult> {
   if (!isGoalToolName(name)) throw new Error(`Unknown tool: ${name}`);
   const tool = GOAL_TOOLS[name];
   const args: GoalArgs = tool.schema.parse(input);

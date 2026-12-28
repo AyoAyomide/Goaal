@@ -13,7 +13,8 @@ import { oldStatusAt, parseShared } from './chat-shared.ts';
 import type { SharedChats } from './chat-shared.ts';
 import { parseTeam } from './chat-team.ts';
 import type { Team } from './chat-team.ts';
-import { KEPT_VERSIONS, readOldVersions, VERSIONS_FOLDER } from './goal-history.ts';
+import { readOldVersions, VERSIONS_FOLDER } from './goal-history.ts';
+import { KEPT_VERSIONS } from './goal-versions.ts';
 import type { Tables } from './sqlite/tables.ts';
 
 // Every goal's chats, up to Goaal 1.0.
