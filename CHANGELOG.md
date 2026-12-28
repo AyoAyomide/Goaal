@@ -19,6 +19,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - **A goal can be 1.5 MB, without its images.** It was 5 MB. A bigger goal still opens, but it only saves changes that make it smaller.
 - **Goal history keeps the last 20 earlier versions of each goal.** It was 100. `GOAAL_MAX_VERSIONS` changes it. They are now in the `files/` folder, so the database stays small. When your goals move to the new databases, older versions stay only in the backup.
 - A deleted goal is kept for 30 days, with its chats. The `deleted/` folder is gone.
+- [goaal.app](https://goaal.app) looks for Goaal on your computer only after you choose **Use Goaal on this computer**. So your browser doesn't ask about apps on your computer before that. If Goaal opened in this browser before, it still opens by itself.
 - An open page only loads the goals that changed.
 - Each `goaal mcp` now uses about 2 MB, and the program is about 1 MB. The one server that they share uses more memory than before.
 - A small icon in the header shows when Goaal is syncing, or when the connection is broken. It replaces the connection error messages. If Goaal cannot save to your goals file, it still says so in words.

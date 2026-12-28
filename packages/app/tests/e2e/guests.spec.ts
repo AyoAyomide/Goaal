@@ -123,6 +123,12 @@ test('goals of this computer never reach the server, and come back unchanged', a
   await expect(page.locator('#app')).not.toContainText('Online plan');
   expect(seen.sent.join('\n')).not.toMatch(/private plan/i);
 
+  // That choice counts once: the next visit asks nothing of this computer again.
+  const asked = seen.local.length;
+  await page.reload();
+  await expect(page.getByRole('dialog', { name: 'Welcome back' })).toBeVisible();
+  expect(seen.local).toHaveLength(asked);
+  await page.getByRole('button', { name: 'Use Goaal on this computer' }).click();
   await page.getByRole('button', { name: 'Use Goaal online instead' }).click();
   await page.getByRole('button', { name: 'Open my goals' }).click();
   await expect(goal(page, 'Online plan')).toBeVisible();
@@ -219,7 +225,10 @@ for (const [name, system] of [['a phone', PHONE], ['Safari', SAFARI]] as const) 
 }
 
 test('without a server for goals online, only this computer is offered', async ({ page, baseURL }) => {
-  await site(page, baseURL!, { online: false });
+  const seen = await site(page, baseURL!, { online: false });
+  await expect(page.getByRole('dialog', { name: 'Open Goaal on this computer' })).toBeVisible();
+  expect(seen.local).toEqual([]);
+  await page.getByRole('button', { name: 'Use Goaal on this computer' }).click();
   await expect(page.getByRole('dialog', { name: 'Goaal isn’t running on this computer' })).toBeVisible();
   await expect(page.getByText('online instead')).toHaveCount(0);
 });

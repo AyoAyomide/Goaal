@@ -39,7 +39,12 @@ export const storageKey = (name: string): string => inCloud ? `goaal.cloud.${ope
 export const pollEvery = (ms: number): number => inCloud ? ms * 5 : ms;
 
 export const guestToken = (): string | null => stored(GUEST_KEY);
-export const choseComputer = (): boolean => stored(HOME_KEY) === 'computer';
+// Whether the person has just chosen this computer. True once: after that, a page asks again before it looks for Goaal.
+export function takeComputerChoice(): boolean {
+  if (stored(HOME_KEY) !== 'computer') return false;
+  localStorage.removeItem(HOME_KEY);
+  return true;
+}
 export function setHome(home: 'cloud' | 'computer'): void { localStorage.setItem(HOME_KEY, home); }
 export function saveGuest(token: string): void { localStorage.setItem(GUEST_KEY, token); }
 export function forgetGuest(): void {

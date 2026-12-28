@@ -8,15 +8,17 @@
 import { reactive } from 'vue';
 import { askCloud, guest } from './guest.ts';
 import { waitingInvite } from './invite.ts';
-import { apiFetch, choseComputer, forgetPairing, hosted, inCloud, localOrigin, setHome, MIN_API_VERSION, pairingToken, savePairing, savePort, whenUnpaired } from '../local-api.ts';
+import { apiFetch, forgetPairing, hosted, inCloud, localOrigin, setHome, MIN_API_VERSION, pairingToken, savePairing, savePort, takeComputerChoice, whenUnpaired } from '../local-api.ts';
 
-export type ConnectionStatus = 'welcome' | 'checking' | 'not-running' | 'update-needed' | 'not-paired' | 'ready';
+// opening: before the first card. welcome: the choice between online and this computer. ask: only this computer.
+// checking: looking for Goaal on this computer, which can make the browser ask the person.
+export type ConnectionStatus = 'opening' | 'welcome' | 'ask' | 'checking' | 'not-running' | 'update-needed' | 'not-paired' | 'ready';
 export type Platform = 'mac' | 'windows' | 'linux' | 'mobile';
 
 interface LocalInfo { app: string; version: string; apiVersion: number; paired: boolean }
 
 export const connection = reactive({
-  status: (hosted && !inCloud ? 'checking' : 'ready') as ConnectionStatus,
+  status: (hosted && !inCloud ? 'opening' : 'ready') as ConnectionStatus,
   // The person wants to see how to use Goaal online, instead of on this computer.
   online: false,
   version: '',
@@ -130,21 +132,25 @@ const pause = (ms: number): Promise<void> => new Promise(resolve => {
 });
 
 let choose: (() => void) | null = null;
-// From the card about Goaal online to the one about this computer.
+// The person wants Goaal on this computer.
 export function chooseComputer(): void {
   connection.online = false;
-  if (connection.status === 'welcome') connection.status = 'checking';
   choose?.();
+  choose = null;
 }
 
-// Someone new can start online at once. Looking for Goaal on this computer first would only make the browser ask
-// them if this site may use apps on their computer.
+// Looking for Goaal on this computer makes the browser ask if this site may use apps there. So the page waits until
+// the person chooses it, unless Goaal has opened in this browser before. Safari never asks: it always refuses.
 async function welcome(): Promise<void> {
   const asked = askCloud();
-  if (connectedBefore() || choseComputer() || waitingInvite.value) return;
+  const chosen = takeComputerChoice();
+  if (connectedBefore() || chosen) return;
   await asked;
-  if (!guest.allowed) return;
-  connection.status = 'welcome';
+  const online = guest.allowed && !waitingInvite.value;
+  if (!online && blocksLocalApps()) return;
+  // A pairing in another tab, while this one waited for the answer.
+  if (connectedBefore()) return;
+  connection.status = online ? 'welcome' : 'ask';
   await new Promise<void>(resolve => { choose = resolve; });
 }
 
@@ -157,21 +163,27 @@ export async function connectLocal(): Promise<void> {
     return;
   }
   const fragment = takePairingFragment();
-  // Next time too.
-  if (fragment) try { setHome('computer'); } catch { /* storage unavailable */ }
-  if (fragment) void askCloud();
-  else await welcome();
-  if (fragment) await pairWithCode(fragment.code, fragment.port);
-  // Another tab may pair; check again when it saves the token.
   if (!listening) {
-    addEventListener('storage', event => { if (event.key?.startsWith('goaal.pairing')) retryNow(); });
+    // Another tab may pair; check again when it saves the token.
+    addEventListener('storage', event => {
+      if (!event.key?.startsWith('goaal.pairing')) return;
+      if (event.newValue) chooseComputer();
+      retryNow();
+    });
     // A pairing link opened in a tab that already shows this page only changes the fragment.
     addEventListener('hashchange', () => {
       const link = takePairingFragment();
-      if (link) void pairWithCode(link.code, link.port);
+      if (link) void pairWithCode(link.code, link.port).then(chooseComputer);
     });
   }
   listening = true;
+  if (fragment) {
+    // Next time too, for someone who also has goals online.
+    try { setHome('computer'); } catch { /* storage unavailable */ }
+    void askCloud();
+  } else await welcome();
+  connection.status = 'checking';
+  if (fragment) await pairWithCode(fragment.code, fragment.port);
   for (;;) {
     const local = await info();
     if (!local) connection.status = 'not-running';

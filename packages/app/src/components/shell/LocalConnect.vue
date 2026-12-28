@@ -29,6 +29,7 @@ const invite = computed(() => waitingInvite.value && inviteLink(waitingInvite.va
 const localInvite = computed(() => `${localOrigin()}/#join=${waitingInvite.value}`);
 
 const online = computed(() => connection.status === 'welcome' || (guest.allowed && connection.online));
+const busy = computed(() => connection.status === 'opening' || connection.status === 'checking');
 const returning = hasGuest();
 const unused = computed(() => guest.days ? `when nobody uses them for ${guest.days} ${guest.days === 1 ? 'day' : 'days'}` : 'when nobody uses them');
 
@@ -93,13 +94,24 @@ async function pair(): Promise<void> {
         </div>
       </template>
 
+      <template v-else-if="connection.status === 'opening'">
+        <h2 id="local-connect-title" class="mt-4 text-base font-semibold">Opening Goaal…</h2>
+      </template>
+
       <template v-else-if="connection.status === 'checking'">
         <h2 id="local-connect-title" class="mt-4 text-base font-semibold">Looking for Goaal on this computer…</h2>
+        <p class="mt-1.5 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">If your browser asks to let this site use apps on your computer, choose Allow.</p>
       </template>
 
       <template v-else-if="platform === 'mobile'">
         <h2 id="local-connect-title" class="mt-4 text-base font-semibold">Open this page on your computer</h2>
         <p class="mt-1.5 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Goaal runs on a Mac, Windows, or Linux computer, and your goals are stored there. Visit this page on your computer to install it.</p>
+      </template>
+
+      <template v-else-if="connection.status === 'ask'">
+        <h2 id="local-connect-title" class="mt-4 text-base font-semibold">Open Goaal on this computer</h2>
+        <p class="mt-1.5 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Your goals are stored by the Goaal app on your computer. Your browser may ask to let this site use apps there: choose Allow.</p>
+        <Button id="use-computer" type="button" class="mt-4 w-full" label="Use Goaal on this computer" @click="chooseComputer()" />
       </template>
 
       <template v-else-if="connection.status === 'not-running' && safari">
@@ -212,7 +224,7 @@ async function pair(): Promise<void> {
         <p class="mt-3 text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">Tip: <code class="font-mono">goaal start --hosted</code> opens this page already paired.</p>
       </template>
 
-      <div v-if="invite && !guest.ended && !online && connection.status !== 'checking'" id="local-connect-invite" class="mt-4 rounded-lg border border-slate-200 dark:border-neutral-700 p-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
+      <div v-if="invite && !guest.ended && !online && !busy" id="local-connect-invite" class="mt-4 rounded-lg border border-slate-200 dark:border-neutral-700 p-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
         <p class="font-semibold text-slate-900 dark:text-neutral-50">You were invited to a goal</p>
         <p v-if="platform === 'mobile'" class="mt-1">Copy the invite link and open it on your computer.</p>
         <p v-else-if="safari" class="mt-1">Once Goaal is running, <a :href="localInvite" class="font-semibold text-indigo-600 dark:text-indigo-300 underline">open the invite in Goaal</a>. Or copy the link, and paste it in More &gt; Join shared goal.</p>
@@ -220,11 +232,11 @@ async function pair(): Promise<void> {
         <Button type="button" size="small" severity="secondary" class="mt-2" :label="copied === invite ? 'Copied' : 'Copy invite link'" @click="copy(invite)" />
       </div>
 
-      <p v-if="guest.allowed && !guest.ended && !online && connection.status !== 'checking'" class="mt-4 text-xs text-slate-600 dark:text-neutral-300">
+      <p v-if="guest.allowed && !guest.ended && !online && !busy" class="mt-4 text-xs text-slate-600 dark:text-neutral-300">
         <button id="go-online" type="button" class="rounded font-medium text-indigo-600 dark:text-indigo-300 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="connection.online = true">Use Goaal online instead</button>, with nothing to install.
       </p>
 
-      <div v-if="!guest.ended && !online && connection.status !== 'checking' && platform !== 'mobile'" class="mt-5 flex items-center justify-between gap-3">
+      <div v-if="!guest.ended && !online && !busy && connection.status !== 'ask' && platform !== 'mobile'" class="mt-5 flex items-center justify-between gap-3">
         <p class="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
           <template v-if="connection.status === 'not-running'"><RefreshCw class="w-3 h-3 shrink-0 animate-spin" aria-hidden="true" />Checking again every few seconds.</template>
         </p>
