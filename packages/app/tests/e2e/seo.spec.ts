@@ -46,7 +46,7 @@ test('the home page has readable text without JavaScript', async ({ browser, bas
   await expect(intro).toHaveCSS('opacity', '1');
   await expect(intro).toContainText(PITCH);
   await expect(intro).toContainText('curl -fsSL https://goaal.app/install.sh | sh');
-  for (const path of [...USE_PAGES, '/llms.txt']) await expect(intro.locator(`a[href="${path}"]`)).toHaveCount(1);
+  for (const path of [...USE_PAGES, '/privacy/', '/llms.txt']) await expect(intro.locator(`a[href="${path}"]`)).toHaveCount(1);
   await context.close();
 });
 
@@ -68,7 +68,7 @@ test('robots.txt, sitemap.xml and the llms files are served as text, not the app
   };
   expect(await text('/robots.txt')).toContain('Sitemap: https://goaal.app/sitemap.xml');
   const sitemap = await text('/sitemap.xml');
-  for (const path of ['/', ...USE_PAGES, '/llms.txt', '/llms-full.txt']) expect(sitemap).toContain(`<loc>https://goaal.app${path}</loc>`);
+  for (const path of ['/', ...USE_PAGES, '/privacy/', '/llms.txt', '/llms-full.txt']) expect(sitemap).toContain(`<loc>https://goaal.app${path}</loc>`);
   const llms = await text('/llms.txt');
   expect(llms).toMatch(/^# Goaal\n\n> /);
   expect(llms).toContain(PITCH);
@@ -97,6 +97,17 @@ for (const path of USE_PAGES) {
   });
 }
 
+test('the privacy page says how to delete goals, and fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect((await page.goto('/privacy/'))?.status()).toBe(200);
+  await expect(page.locator('#app')).toHaveCount(0);
+  await expect(page.locator('h1')).toHaveText('Privacy');
+  await expect(page.locator('main')).toContainText('Delete my goals now');
+  await expect(page.locator('main')).toContainText('we can read them');
+  expect(await page.locator('link[rel="canonical"]').getAttribute('href')).toBe('https://goaal.app/privacy/');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test.describe('with the service worker', () => {
   test.use({ serviceWorkers: 'allow' });
 
@@ -110,6 +121,8 @@ test.describe('with the service worker', () => {
     });
     await page.goto('/shared-goals/');
     await expect(page.locator('h1')).toContainText('Share goals with your team');
+    await page.goto('/privacy/');
+    await expect(page.locator('h1')).toHaveText('Privacy');
     await page.goto('/llms.txt');
     await expect(page.locator('body')).toContainText('# Goaal');
   });

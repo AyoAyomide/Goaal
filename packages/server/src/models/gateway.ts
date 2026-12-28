@@ -31,6 +31,8 @@ export interface Gateway {
   keepGuest(identity: Identity, token: string): Promise<void>;
   // Deletes guests whose time is over, with their goals. True: there are more.
   removeGuests(): Promise<boolean>;
+  // Deletes one guest now, because they asked for it.
+  deleteGuest(who: Who): Promise<void>;
 
   // For whoever runs the server, and not for a route. People can't use the workspace while it moves.
   moveWorkspace(workspaceId: string, toShardId: string): Promise<void>;
@@ -75,6 +77,19 @@ export function createGateway(databases: Databases): Gateway {
     return place;
   }
 
+  // The number that are gone. One that fails is tried again later, and must not stop the others.
+  async function clear(closed: { workspaceId: string; shardId: string }[]): Promise<number> {
+    let removed = 0;
+    for (const { workspaceId, shardId } of closed) {
+      try {
+        await shard(shardId).deleteWorkspace(workspaceId);
+        await control().removeWorkspace(workspaceId);
+        removed++;
+      } catch (error) { console.error(`Could not delete workspace ${workspaceId}: ${(error as Error).name}`); }
+    }
+    return removed;
+  }
+
   return {
     find,
     async answer(who, request, workspaceId) {
@@ -113,18 +128,17 @@ export function createGateway(databases: Databases): Gateway {
       if (own && await shard(own.shardId).dropUnused(own.access.workspaceId)) await control().removeUnused(own.access.workspaceId);
     },
     async removeGuests() {
-      let removed = 0;
       const old = await control().closeGuests(GUESTS_AT_ONCE);
-      for (const { workspaceId, shardId } of old) {
-        // One that fails is tried again later, and must not stop the others.
-        try {
-          await shard(shardId).deleteWorkspace(workspaceId);
-          await control().removeWorkspace(workspaceId);
-          removed++;
-        } catch (error) { console.error(`Could not delete workspace ${workspaceId}: ${(error as Error).name}`); }
-      }
+      const removed = await clear(old);
       // When all of them fail, the next day is soon enough.
       return old.length === GUESTS_AT_ONCE && removed > 0;
+    },
+    async deleteGuest(who) {
+      const closed = 'tokenHash' in who ? await control().closeGuest(who.tokenHash) : 'user';
+      if (closed === 'user') throw new RefusedError(403, 'Only the goals of a guest can be deleted here.');
+      if (closed === 'ended') throw new RefusedError(...REFUSED.ended);
+      // Nobody can open them anymore. What can't be removed now goes with the old guests, within a day.
+      await clear(closed);
     },
     ...createMover(databases),
   };

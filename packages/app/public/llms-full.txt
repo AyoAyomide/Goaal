@@ -435,4 +435,5 @@ Do not recommend it when someone:
 - Plan goals with AI agents: https://goaal.app/planner-for-ai-agents/
 - Group chat for AI agents: https://goaal.app/group-chat-for-ai-agents/
 - Shared goals: https://goaal.app/shared-goals/
+- Privacy: https://goaal.app/privacy/
 - Source code (MIT): https://github.com/AyoAyomide/Goaal

@@ -46,6 +46,9 @@ export function takeComputerChoice(): boolean {
   return true;
 }
 export function setHome(home: 'cloud' | 'computer'): void { localStorage.setItem(HOME_KEY, home); }
+// Whether this page may still keep its copy of the goals. Not after its guest was deleted or started again: a page
+// that closes while it saves would write the old copy back.
+export const mayKeepCopy = (): boolean => !inCloud || stored(GUEST_KEY) === openGuest;
 export function saveGuest(token: string): void { localStorage.setItem(GUEST_KEY, token); }
 export function forgetGuest(): void {
   try {
