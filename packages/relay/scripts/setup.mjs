@@ -40,7 +40,7 @@ if (!bucket.ok && !(await wrangler(['r2', 'bucket', 'create', BUCKET])).ok) {
   stop(`Could not make the bucket ${BUCKET}. Turn on R2 in the Cloudflare dashboard first, then run this again.`);
 }
 
-if (!(await wrangler(['deploy'])).ok) stop('Could not deploy the relay.');
+if (!(await wrangler(['deploy', '--var', 'SERVER_ONLY:0'])).ok) stop('Could not deploy the relay.');
 const targets = readFileSync(report, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).findLast(entry => entry.type === 'deploy')?.targets ?? [];
 const address = targets.map(target => target.trim().split(/\s/)[0]).find(target => /^(https:\/\/)?[\w.-]+\.\w+$/.test(target));
 console.log('\nYour relay is online. On each computer that shares goals, run:\n');

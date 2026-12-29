@@ -2,8 +2,8 @@
   Members dialog (state.ui.dialog === 'share'): who has the active goal, and below them the invite link.
   Two tabs, by what each one identifies as: People, and Agents (also those on the goal's tasks and chats).
   You come first in yours. Hosts can remove a member,
-  copy or create the invite link, and stop sharing (two clicks). Members can edit their own profile
-  for this goal, or leave.
+  copy or create the invite link, and stop sharing (two clicks). Everyone can edit their own profile
+  for this goal, and members can leave.
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
@@ -14,7 +14,7 @@ import { Copy, Users } from '@lucide/vue';
 import ProblemLine from '../shell/ProblemLine.vue';
 import MemberIdentity from './MemberIdentity.vue';
 import MemberProfileFields from './MemberProfileFields.vue';
-import { siteRelay } from '../../local-api.ts';
+import { inCloud, siteRelay } from '../../local-api.ts';
 import { activeShare, copyInvite, createShare, leaveShare, listShareMembers, memberLabel, profileDraft, removeShareMember, saveProfile, setShareChats, SHARE_TEXT, sharing, shortMemberId, stopShare } from '../../app/sharing.ts';
 import type { ShareMember } from '../../app/sharing.ts';
 import { isConnectionProblem, TOO_SLOW } from '../../app/connection-problem.ts';
@@ -63,9 +63,10 @@ const hasPermissions = computed(() => sharing.available && role.value !== 'membe
   && (share.value ? share.value.chats !== undefined : Boolean(sharing.status?.canShareChats)));
 const link = computed(() => share.value ? inviteLink(share.value.code) : '');
 
-const savedRelay = computed(() => siteRelay || sharing.status?.relay || '');
+// Online, the server decides.
+const savedRelay = computed(() => (!inCloud && siteRelay) || sharing.status?.relay || '');
 // Asks for an address only when no relay is set, or when the one this computer used last didn't work.
-const asksRelay = computed(() => !savedRelay.value || (!siteRelay && relayFailed.value));
+const asksRelay = computed(() => !inCloud && (!savedRelay.value || (!siteRelay && relayFailed.value)));
 
 // Re-read on every clock tick so "just now" / "N min ago" stays current.
 const lastSynced = computed(() => {
@@ -273,8 +274,8 @@ function onVisible(value: boolean): void {
         </span>
       </div>
     </template>
-    <form v-if="editing && role === 'member'" class="share-body" @submit.prevent="save">
-      <MemberProfileFields v-model="draft" :disabled="busy" />
+    <form v-if="editing && share" class="share-body" @submit.prevent="save">
+      <MemberProfileFields v-model="draft" :disabled="busy" :host="role === 'host'" />
       <ProblemLine v-if="error" :text="error" />
       <div class="share-row justify-end">
         <Button type="button" label="Cancel" size="small" severity="secondary" variant="outlined" :disabled="busy" @click="editing = false; error = ''" />
@@ -301,7 +302,7 @@ function onVisible(value: boolean): void {
           <li v-if="ownKind === shownKind" class="share-person" data-you>
             <div class="share-person-row">
               <MemberIdentity :member="ownIdentity" you>{{ role === 'host' ? SHARE_TEXT.host : role === 'none' ? SHARE_TEXT.onlyYou : SHARE_TEXT.joined }}</MemberIdentity>
-              <Button v-if="role === 'member' && share?.memberId" label="Edit profile" size="small" severity="secondary" variant="outlined" :disabled="busy" @click="editProfile" />
+              <Button v-if="role === 'host' || share?.memberId" label="Edit profile" size="small" severity="secondary" variant="outlined" :disabled="busy" @click="editProfile" />
             </div>
           </li>
           <template v-if="role === 'host'">
@@ -372,7 +373,7 @@ function onVisible(value: boolean): void {
             <strong>{{ SHARE_TEXT.chats }}</strong>
           </label>
           <p v-if="share.chatsTrimmed">{{ SHARE_TEXT.chatsTrimmed }}</p>
-          <p v-if="share.chats && !sharing.status?.defaultName" data-host-no-name>{{ SHARE_TEXT.chatsNoName }}</p>
+          <p v-if="share.chats && !share.profile && !sharing.status?.defaultName" data-host-no-name>{{ SHARE_TEXT.chatsNoName }}</p>
         </template>
       </section>
 
@@ -392,14 +393,14 @@ function onVisible(value: boolean): void {
       <section v-else-if="role !== 'member'" class="share-section" aria-labelledby="share-invite-title" data-share-invite>
         <h3 id="share-invite-title" class="share-people-title">{{ SHARE_TEXT.inviteTitle }}</h3>
         <template v-if="!share">
-          <p>{{ SHARE_TEXT.intro }}</p>
-          <p v-if="!savedRelay" data-relay-needed>{{ SHARE_TEXT.relayNeeded }} <a :href="SHARE_TEXT.relayHelpUrl" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">{{ SHARE_TEXT.relayHelp }}</a></p>
+          <p v-if="savedRelay || !inCloud">{{ SHARE_TEXT.intro }}</p>
+          <p v-if="!savedRelay" data-relay-needed>{{ SHARE_TEXT.relayNeeded }} <a v-if="!inCloud" :href="SHARE_TEXT.relayHelpUrl" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">{{ SHARE_TEXT.relayHelp }}</a></p>
           <label v-if="asksRelay" class="share-label">
             {{ SHARE_TEXT.relayLabel }}
             <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
           </label>
           <ProblemLine v-if="error" :text="error" />
-          <div class="share-row">
+          <div v-if="savedRelay || asksRelay" class="share-row">
             <Button :label="SHARE_TEXT.create" size="small" :loading="busy" :disabled="busy" @click="create" />
           </div>
         </template>

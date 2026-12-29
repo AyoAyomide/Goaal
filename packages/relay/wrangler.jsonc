@@ -26,6 +26,9 @@
     { "name": "REQUEST_LIMITER", "namespace_id": "7731", "simple": { "limit": 120, "period": 60 } }
   ],
   "vars": {
+    // Only for the Goaal server in the same Cloudflare account, as relay.goaal.app is. Both npm run setup and npm start
+    // turn it off, so your own relay is open to everyone who has a share code.
+    "SERVER_ONLY": "1",
     "MAX_BODY_MB": "30",
     "MAX_MEMBERS": "100",
     "ONLINE_SECONDS": "30",

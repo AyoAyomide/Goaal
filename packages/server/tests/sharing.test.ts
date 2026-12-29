@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { goaal, onRelay, relay } from './program.ts';
 import type { Goaal } from './program.ts';
 import { stat } from 'node:fs/promises';
-import { makeLink, parseCode } from '../src/node/share-crypto.ts';
+import { makeLink, parseCode } from '../src/shared/share-code.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 

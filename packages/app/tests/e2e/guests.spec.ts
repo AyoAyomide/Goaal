@@ -23,6 +23,7 @@ const server = async (...args: string[]): Promise<string> => (await promisify(ex
     // Not the usual port: `site` blocks that one, as the port of Goaal on this computer.
     GOAAL_APP_PORT: '4417',
     GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}',
+    GOAAL_RELAY_URL: process.env.GOAAL_TEST_RELAY_URL, GOAAL_SHARE_SYNC_SECONDS: '0.1',
     GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUESTS_PER_ADDRESS: '1000',
   },
 })).stdout;
@@ -39,7 +40,7 @@ test.afterAll(async () => {
 test.use({ serviceWorkers: 'block' });
 
 // What reached the server online, and what was asked of this computer.
-async function site(page: Page, baseURL: string, { online = true, system = '' } = {}): Promise<{ sent: string[]; local: string[] }> {
+async function site(page: Page, baseURL: string, { online = true, system = '', address = SITE } = {}): Promise<{ sent: string[]; local: string[] }> {
   const seen = { sent: [] as string[], local: [] as string[] };
   // The server of this test is on this computer, which Chrome asks about first.
   await page.context().grantPermissions(['local-network-access'], { origin: SITE }).catch(() => {});
@@ -55,7 +56,7 @@ async function site(page: Page, baseURL: string, { online = true, system = '' } 
     }
     await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body });
   });
-  await page.goto(SITE);
+  await page.goto(address);
   return seen;
 }
 
@@ -124,15 +125,53 @@ test('goals of this computer never reach the server, and come back unchanged', a
   expect(seen.local).toEqual([]);
 });
 
-test('a guest sees nothing that only works on a computer', async ({ page, baseURL }) => {
+test('a guest shares a goal, another joins with the link, and an agent works on it', async ({ page, baseURL, browser }) => {
   const seen = await site(page, baseURL!);
   await start(page);
-  for (const id of ['btn-share', 'btn-join-share', 'btn-agent-bridge']) await expect(page.locator(`#${id}`)).toHaveCount(0);
-  await page.waitForTimeout(6000);
-  const asked = [...new Set(seen.sent.map(line => line.split(' ')[1]))];
-  expect(asked.filter(path => /shares|events|pair/.test(path!))).toEqual([]);
-  // A page that is only open: goals and work about every 10 and 20 seconds.
-  expect(seen.sent.length).toBeLessThan(20);
+  await command(page, 'goaal goal create "Trip to Rome"');
+  await expect.poll(() => online(page)).toContain('Trip to Rome');
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-share').click();
+  const members = page.getByRole('dialog', { name: 'Members' });
+  await members.getByRole('button', { name: 'Create invite link' }).click();
+  const link = members.getByLabel('Invite link', { exact: true });
+  await expect(link).toHaveValue(/^https:\/\/goaal\.test\/#join=GOAAL-/);
+
+  // Someone else, in a browser of their own.
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const other = await context.newPage();
+  await site(other, baseURL!, { address: await link.inputValue() });
+  await other.getByRole('dialog', { name: 'You were invited to a goal' }).getByRole('button', { name: 'Join the goal' }).click();
+  const join = other.getByRole('dialog', { name: 'Join a shared goal' });
+  await expect(join.getByLabel('Invite link or code')).toHaveValue(/^GOAAL-/);
+  expect(new URL(other.url()).hash).toBe('');
+  await join.getByLabel('Display name').fill('Ada');
+  await join.getByRole('button', { name: 'Join', exact: true }).click();
+  await other.getByRole('tab', { name: /Trip to Rome/ }).click();
+  await command(other, 'goaal task add "Book a train"');
+  await expect(members.locator('[data-member]')).toContainText('Ada', { timeout: 15000 });
+  await expect(goal(page, 'Book a train')).toBeVisible({ timeout: 15000 });
+  await context.close();
+
+  // An agent, with a key that the guest makes and ends.
+  await page.keyboard.press('Escape');
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-settings').click();
+  await page.getByRole('button', { name: 'MCP / CLI' }).click();
+  await expect(page.locator('#agent-address')).toHaveText(`${cloud}/mcp`);
+  await page.getByRole('button', { name: 'Make a key' }).click();
+  await expect(page.locator('#agent-login')).toHaveText(`goaal auth login --server ${cloud}`);
+  await expect(page.locator('#agent-key')).toHaveText(/^goaal_/);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  const { url, headers } = JSON.parse((await page.locator('#agent-settings').textContent())!).mcpServers.goaal;
+  const ask = () => fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_goals', arguments: {} } }) });
+  expect(await (await ask()).text()).toContain('Trip to Rome');
+  await page.getByRole('button', { name: 'End access' }).click();
+  await expect(page.locator('#agent-settings')).toHaveCount(0);
+  expect((await ask()).status).toBe(401);
+  // Goals, work and shares are only asked for about every 10 seconds, and nothing of this computer.
+  expect(seen.sent.length).toBeLessThan(60);
+  expect(seen.local).toEqual([]);
 });
 
 test('a guest at the limit reads why nothing more is saved', async ({ page, baseURL }) => {

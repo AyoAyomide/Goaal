@@ -1,4 +1,5 @@
-//! Goaal's server on this computer: finds it, starts it and asks it. The server (packages/server, in
+//! Goaal's server: finds the one on this computer, starts it and asks it. With `goaal use cloud`, asks the one
+//! online instead (online.rs). The server (packages/server, in
 //! TypeScript) keeps the goals and runs all tools. This program never opens the goals itself.
 //!
 //! preview.json in the data folder says where the server runs, and has the token that lets this
@@ -17,9 +18,10 @@ use tokio::time::{sleep, timeout};
 use crate::Error;
 use crate::connect::find_program;
 use crate::http;
+use crate::online::Online;
 
 /// What this program needs from the server: COMMANDS_VERSION in packages/server/src/constants.
-const COMMANDS: i64 = 1;
+pub const COMMANDS: i64 = 1;
 const INSTALL: &str = "Goaal needs its server to keep goals on this computer. Install Node.js from https://nodejs.org, then run: npm install -g goaal-server. Start it once with: goaal-server";
 /// Only one that hangs takes this long.
 const LONGEST_STATUS: Duration = Duration::from_secs(10);
@@ -66,7 +68,7 @@ pub fn resolve_directory(directory: Option<&Path>) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-fn home_folder() -> PathBuf {
+pub fn home_folder() -> PathBuf {
     env::home_dir().unwrap_or_default().join(".goaal")
 }
 
@@ -125,6 +127,13 @@ async fn find(directory: &Path) -> Result<Option<(Server, Json)>, Error> {
 
 fn is_enough(answer: &Json) -> bool {
     answer["commands"].as_integer().is_some_and(|commands| commands >= COMMANDS)
+}
+
+/// Which goals the commands work with.
+pub struct Place {
+    pub directory: PathBuf,
+    /// The server online, when it is used instead of the folder.
+    pub online: Option<Online>,
 }
 
 /// What `goaal status` prints.
@@ -229,8 +238,12 @@ async fn send(directory: &Path, action: &str, body: String) -> Result<(u16, Stri
 
 /// Runs a tool or a command of the server. `ids`: what was typed that can be a short ID. The notes say
 /// which of those have changed.
-pub async fn call(directory: &Path, name: &str, input: &Json, ids: Json) -> Result<(Result<Json, Error>, Json), Error> {
-    let (status, answer) = send(directory, "call", object! { "name": name, "input": input, "ids": ids }.to_string()).await?;
+pub async fn call(place: &Place, name: &str, input: &Json, ids: Json) -> Result<(Result<Json, Error>, Json), Error> {
+    let request = object! { "name": name, "input": input, "ids": ids }.to_string();
+    let (status, answer) = match &place.online {
+        Some(online) => (200, online.call(request).await?),
+        None => send(&place.directory, "call", request).await?,
+    };
     let mut answer: Json = answer.parse().ok().filter(|_| status == 200).ok_or_else(|| format!("Goaal's server could not answer ({status})."))?;
     let notes = answer.remove("notes").unwrap_or_default();
     let result = match answer["error"].as_text() {
@@ -241,8 +254,11 @@ pub async fn call(directory: &Path, name: &str, input: &Json, ids: Json) -> Resu
 }
 
 /// The answer to an MCP message, as one line of JSON.
-pub async fn mcp(directory: &Path, message: String) -> Result<String, Error> {
-    let (status, answer) = send(directory, "mcp", message).await?;
+pub async fn mcp(place: &Place, message: String) -> Result<String, Error> {
+    if let Some(online) = &place.online {
+        return online.mcp(message).await;
+    }
+    let (status, answer) = send(&place.directory, "mcp", message).await?;
     if status == 200 {
         return Ok(answer);
     }

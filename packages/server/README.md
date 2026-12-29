@@ -11,7 +11,7 @@ use it.
 | Runs on | Node.js | Node.js or Cloudflare |
 | Goals are in | The control and shard databases | The same |
 | Files are in | A folder | A folder, or R2 on Cloudflare |
-| Has | Everything | Goals, tasks, notes, files, agent chats and work. No sharing yet |
+| Has | Everything | The same, without settings of its own |
 
 It refuses to start when other computers could reach it without sign-in, or when a setting is missing or wrong.
 
@@ -24,7 +24,7 @@ It refuses to start when other computers could reach it without sign-in, or when
 | `src/config.ts` | Reads and checks every setting |
 | `src/app.ts` | The server: puts the checks, the routes and the web app together |
 | `src/access/` | Who may ask: `this-computer.ts` without sign-in, `signed-in.ts` and `token.ts` with it |
-| `src/routes/` | The `/api` routes. `goalRoutes.ts`, `fileRoutes.ts` and `chatRoutes.ts` are the same with and without sign-in |
+| `src/routes/` | The `/api` routes. `/api/call` is for the `goaal` command online. `goalRoutes.ts`, `fileRoutes.ts` and `chatRoutes.ts` are the same with and without sign-in |
 | `src/models/`, `src/shared/`, `src/tools/` | The goal rules, tables and AI tools |
 | `src/models/gateway.ts` | The only way to the goals with sign-in |
 | `src/node/own-goals.ts` | The goals of the one person without sign-in, in the same databases |
@@ -73,6 +73,8 @@ everyone else.
 
 - `POST /api/guest` makes one, and answers with a token. It works like a sign-in token, for the guest and for their
   agents. The control database keeps only its hash.
+- The web app makes another token for AI agents, with `POST /api/agents`. It only works at `/mcp`, and a new one ends the
+  one before.
 - The goals of a guest are deleted when nobody used them for 7 days (`GOAAL_GUEST_DAYS`). The date moves at most once
   a day, so they can stay up to a day longer. After that date the token stops at once, and the goals are
   removed within a day, with their files, chats and history.
@@ -168,6 +170,18 @@ A new shard table needs nothing for this, if it has a `workspace_id` and all its
 table with one `INTEGER PRIMARY KEY` gets new numbers in the same order, so no other table may refer to them. The
 text search is made again from the goals.
 
+## Shared goals with sign-in
+
+- All shared goals go through one relay, `GOAAL_RELAY_URL`. The server never calls an address that someone gives it, so a
+  code for another relay is refused. Without a relay, goals can't be shared.
+- The keys are in the shard, next to the goals. So people who run the server can read shared goals, as all others there.
+- A shared goal syncs while someone uses it: before they read, at most every 8 seconds (`GOAAL_SHARE_SYNC_SECONDS`), and
+  after a change. The relay keeps what others sent until then.
+- When a guest's goals are deleted, sharing them ends. The others keep their copy, and see why it doesn't sync anymore.
+- A shared goal can be 8 MB with its images (`GOAAL_MAX_SHARE_MB`).
+- At goaal.app, the server reaches the relay through the binding `RELAY`, and the relay refuses everyone else. The package
+  for your own server doesn't have that binding: run a relay (`packages/relay`), and set its address.
+
 ## Routes with sign-in
 
 Every route except `info` and `guest` needs `Authorization: Bearer <token>`: a token of the sign-in service, or of a guest.
@@ -178,11 +192,15 @@ another.
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses |
+| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays, relay }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses. `relay`: the relay of shared goals, or null |
 | `POST /api/guest` | A new guest: `{ token, expiresAt }`. 429: too many from this address today |
 | `POST /api/guest/keep` | `{ token }`, the one of the guest, sent with a sign-in -> `{ kept: true }` |
 | `GET /api/account` | `{ guest, expiresAt, workspaces: [{ id, name, role }] }`. `expiresAt`: when a guest's goals are deleted. The first workspace is the one that is used without the header |
 | `DELETE /api/account` | Deletes a guest now, with everything they stored: `{ deleted: true }`. 403 for someone who signed in |
+| `GET /api/agents` | `{ since }`: since when AI agents have access, or null |
+| `POST /api/agents` | `{ token }`: new access for agents, instead of the one before. It is shown only now |
+| `DELETE /api/agents` | Ends it: `{ ended: true }` |
+| `POST /mcp` | MCP for AI agents, over Streamable HTTP, with the token from `POST /api/agents` |
 | `GET /api/workspace` | `{ revision, workspace }` |
 | `GET /api/workspace?since=<revision>` | Only what changed after it: `{ revision, since, order, changed }`. `order` has the ID of every goal, so one that is missing was deleted. The full answer when the server can't tell |
 | `PUT /api/workspace` | The saved goals. 409: someone saved first, with what is saved |
@@ -192,6 +210,8 @@ another.
 | `GET /api/chats?goalId&limit?&post?&search?` | The agent chats of a goal, or part of them |
 | `POST /api/chats` | `{ reopened }`: the user sent a task back from Review |
 | `GET /api/work?goalId` | `{ work }`: who works on the goal's tasks now |
+| `GET /api/shares` | The shared goals: `{ relay, shares, notices, defaultName }` |
+| `POST /api/shares` | `{ action }`: `create`, `join`, `members`, `remove`, `profile`, `chats`, `stop`, `leave` or `dismiss` |
 
 401: sign in again, or the goals of this guest were deleted. 403: the account is closed, or may only look. 413: too large, or over a limit. 422: a goal
 has an image that is not stored. 429: too many requests. 503: the sign-in could not be checked, or the goals are being moved.
@@ -249,6 +269,9 @@ npx wrangler deploy --config build/goaal-server/wrangler.jsonc --domain api.exam
   --var GOAAL_AUTH_ISSUER:https://example.com --var GOAAL_AUTH_AUDIENCE:goaal --var 'GOAAL_AUTH_KEYS:{"keys":[]}' \
   --var GOAAL_ALLOWED_ORIGINS:https://example.com
 ```
+
+To share goals, add `--var GOAAL_RELAY_URL:https://relay.example.com`, with the address of
+[your own relay](../../docs/self-hosting-relay.md).
 
 With this empty list of keys only guests can use the server, and nobody can sign in. With a sign-in service, set
 `GOAAL_AUTH_ISSUER`, `GOAAL_AUTH_AUDIENCE` and `GOAAL_AUTH_KEYS_URL` instead.

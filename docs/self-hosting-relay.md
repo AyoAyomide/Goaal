@@ -4,7 +4,8 @@ A relay carries shared goals between computers. It stores only encrypted goals.
 The key is in the share code and never reaches the relay. See [sharing.md](sharing.md).
 
 To share goals from your computer you need a relay, and you run it yourself, from
-[packages/relay](../packages/relay). Goaal's own relay is only for goals online. There are two ways.
+[packages/relay](../packages/relay). Goaal's own relay is only for goals online, and refuses
+everyone else. There are two ways.
 
 ## On your own computer or server
 

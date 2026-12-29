@@ -4,7 +4,7 @@ members = ["packages/cli/*"]
 resolver = "3"
 
 [workspace.package]
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 rust-version = "1.91"
 license = "MIT"
@@ -17,13 +17,16 @@ goaal-cli = { path = "packages/cli/cli" }
 
 base64 = "0.22"
 getrandom = "0.4"
-# Small requests to the server on this computer.
+# Small requests to Goaal's server.
 hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
+rustls-native-certs = "0.8.5"
 ryu-js = "1.0.4"
 tempfile = "3"
 terminal_size = "0.4"
 tokio = { version = "1.55.0", features = ["macros", "net", "rt", "signal", "time"] }
+# HTTPS, for the server online.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

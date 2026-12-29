@@ -3,7 +3,11 @@
 Share one goal with people on other computers. Everyone keeps their own copy, and changes sync
 every few seconds while Goaal runs.
 
-> **You need your own relay.** It carries the changes between computers. It stores only encrypted goals; the key
+> **Online at goaal.app, sharing needs no setup**, also for guests: choose **More > Members**, then **Create invite link**.
+> The person you invite joins in their browser. This page is about Goaal on your computer. A goal shared online can't be
+> joined from there, and the other way round, because they use different relays.
+>
+> **On your computer, you need your own relay.** It carries the changes between computers. It stores only encrypted goals; the key
 > never leaves your computers. See [self-hosting-relay.md](self-hosting-relay.md) to start one. Only the person who
 > shares needs it: the share code has its address in it.
 >

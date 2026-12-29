@@ -6,6 +6,19 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-29
+
+### Added
+
+- **Share goals online, also as a guest.** At [goaal.app](https://goaal.app), choose **More > Members**, then **Create invite link**. The person who opens the link joins in their browser, with nothing to install. When a guest's goals are deleted, the others keep their copy.
+- **AI agents online, also for guests.** **More > Settings > MCP / CLI** makes a key for your agents, and ends it.
+- **The `goaal` command works with your goals online, also for guests.** Run `goaal auth login` and paste the same key. `goaal use local` goes back to the goals on your computer, and `goaal use cloud` to the ones online. Nothing is copied between them. `goaal mcp` follows the same choice. For a server that you host, add `--server <address>`.
+- The person who shares a goal can also choose **Edit profile** in **Members**.
+
+### Changed
+
+- Goaal's own relay, `relay.goaal.app`, now refuses everyone but Goaal's own server. You can still stop or leave goals that you shared through it.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added
@@ -273,7 +286,8 @@ Goaal is now written in Rust. It does the same as 1.5, with the same goals, chat
 - Shared goals, end-to-end encrypted, through a relay.
 - Live change events with `goaal events`.
 
-[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/AyoAyomide/Goaal/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/AyoAyomide/Goaal/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AyoAyomide/Goaal/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/AyoAyomide/Goaal/compare/v1.4.0...v1.5.0

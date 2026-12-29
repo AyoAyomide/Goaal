@@ -1,6 +1,7 @@
 // Tests of people who use Goaal without a sign-in. tests/source/one-server.test.ts runs them.
 import assert from 'node:assert/strict';
 import { hashToken } from '../src/helpers/@accessToken.ts';
+import { makeCode } from '../src/shared/share-code.ts';
 import type { ToolAnswer } from '../src/models/shard.ts';
 import type { Who } from '../src/models/sqlite/control-tables.ts';
 import { image, imageRecord, SITE, tokenFor } from './goal-suite.ts';
@@ -51,12 +52,75 @@ type Asks = { api: (method: string, path: string, body?: unknown, headers?: Reco
 const titles = async ({ api }: Asks, workspaceId?: string) => (await api('GET', 'workspace', undefined, workspaceId ? { 'Goaal-Workspace': workspaceId } : {})).body.workspace?.tabs.map((tab: any) => tab.tree.title) ?? [];
 const refused = (status: number) => (error: Error & { status?: number }) => error.status === status || /ended/.test(error.message);
 
+// What happens behind an answer.
+async function until(isTrue: () => Promise<boolean>, what: string): Promise<void> {
+  for (let tries = 0; tries < 100; tries++) {
+    if (await isTrue()) return;
+    await new Promise(done => setTimeout(done, 50));
+  }
+  assert.fail(`Not in time: ${what}`);
+}
+
 export const guestTests: Record<string, (server: GuestServer) => Promise<void>> = {
+  async 'two guests share a goal: both see each change, and the host ends it by deleting their goals'(server) {
+    const [sam, ada] = [await guestOf(server), await guestOf(server)];
+    const share = async (who: typeof sam, body: object) => {
+      const { status, body: answer } = await who.api('POST', 'shares', body);
+      assert.equal(status, 200, JSON.stringify(answer));
+      return answer;
+    };
+    const tasks = async (who: typeof sam): Promise<string[]> => ((await who.api('GET', 'workspace')).body.workspace?.tabs ?? []).flatMap((tab: any) => (tab.tree.children ?? []).map((node: any) => node.title)).sort();
+    const { sha256, size } = (await sam.api('POST', 'attachments', image())).body;
+    await sam.save(0, goal('a', 'Trip', [{ id: 'node_x', title: 'Pack', attachments: [imageRecord(sha256, size)] }]), goal('b', 'Private', [{ id: 'node_y', title: 'Secret' }]));
+    const { code } = await share(sam, { action: 'create', tabId: 'tab_a' });
+
+    const { tabId } = await share(ada, { action: 'join', code: `https://goaal.app/#join=${code}`, profile: { kind: 'person', name: 'Ada' } });
+    assert.deepEqual(await tasks(ada), ['Pack'], 'only the shared goal');
+    assert.equal((await share(sam, { action: 'members', tabId: 'tab_a' })).members[0].name, 'Ada');
+    assert.equal((await ada.rows())[4], 1, 'Ada has her own copy of the image');
+
+    // One change in the web app, and one by an agent.
+    const saved = (await ada.api('GET', 'workspace')).body;
+    saved.workspace.tabs[0].tree.children.push({ id: 'node_z', title: 'Book a train' });
+    assert.equal((await ada.api('PUT', 'workspace', saved)).status, 200);
+    await until(async () => (await tasks(sam)).includes('Book a train'), 'Sam sees the task of Ada');
+    await sam.tool('rename_node', { nodeId: 'node_x', title: 'Pack light' });
+    await until(async () => (await tasks(ada)).includes('Pack light'), 'Ada sees the new title');
+    assert.deepEqual(await tasks(ada), ['Book a train', 'Pack light']);
+
+    // Nobody can make the server call another address.
+    const other = await ada.api('POST', 'shares', { action: 'join', code: makeCode({ relay: 'http://127.0.0.1:9', shareId: 'a'.repeat(24), key: 'A'.repeat(43) }) });
+    assert.deepEqual([other.status, /can’t be opened here/.test(other.body.error)], [400, true]);
+
+    assert.equal((await sam.api('DELETE', 'account')).status, 200);
+    await until(async () => (await ada.api('GET', 'workspace')).status === 200 && (await ada.api('GET', 'shares')).body.shares.length === 0, 'the share has ended');
+    const { notices } = (await ada.api('GET', 'shares')).body;
+    assert.match(notices[0].reason, /stopped sharing/);
+    assert.deepEqual([tabId, await tasks(ada)], [notices[0].tabId, ['Book a train', 'Pack light']]);
+  },
   async 'a guest saves a goal, and an agent with their access changes it'(server) {
     const sam = await guestOf(server);
     assert.match(sam.token, /^goaal_[\w-]{43}$/);
     assert.equal((await sam.save(0, goal('a', 'Trip', [{ id: 'node_x', title: 'Pack' }]))).status, 200);
     await sam.tool('rename_node', { nodeId: 'node_x', title: 'Pack light' });
+
+    // The agent has a token of its own, for the goals only, until the guest ends it.
+    const ask = (token: string, method: string, params: object) => server.call(token, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method, params }, { Accept: 'application/json, text/event-stream' });
+    assert.equal((await sam.api('GET', 'agents')).body.since, null);
+    const [old, token] = [(await sam.api('POST', 'agents')).body.token, (await sam.api('POST', 'agents')).body.token];
+    assert.ok(Date.parse((await sam.api('GET', 'agents')).body.since));
+    assert.equal((await ask(old, 'tools/list', {})).status, 401);
+    assert.equal((await server.call(token, 'GET', '../mcp')).status, 405);
+    assert.ok((await ask(token, 'tools/list', {})).body.result.tools.length > 20);
+    assert.match(JSON.stringify((await ask(token, 'tools/call', { name: 'get_goal_map', arguments: { tabId: 'tab_a' } })).body.result), /Pack light/);
+    for (const [method, path] of [['GET', 'workspace'], ['POST', 'agents'], ['GET', 'account'], ['DELETE', 'account']]) assert.ok([401, 403].includes((await server.call(token, method!, path!)).status), `${method} ${path}`);
+    // The goaal command has the same access, at an address of its own.
+    const run = (name: string, input: object) => server.call(token, 'POST', 'call', { name, input });
+    assert.match(JSON.stringify((await run('get_goal_map', { tabId: 'tab_a' })).body.result), /Pack light/);
+    assert.match((await run('settings_read', {})).body.error, /only for Goaal on this computer/);
+    await sam.api('DELETE', 'agents');
+    assert.equal((await run('list_goals', {})).status, 401);
+    assert.equal((await ask(token, 'tools/list', {})).status, 401);
     const { claim } = await sam.tool('claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'max' });
     assert.ok(claim.id);
     assert.equal((await sam.api('GET', 'workspace')).body.workspace.tabs[0].tree.children[0].title, 'Pack light');

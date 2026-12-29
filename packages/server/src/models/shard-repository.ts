@@ -31,6 +31,8 @@ export interface Hooks extends Copies {
   // There are new versions for models/history.ts.
   historyWaits?(): void;
   oldestBackup?(): Promise<number>;
+  // How to reach the relay for shared goals, when it is not over the internet.
+  relayFetch?(workspaceId: string): typeof globalThis.fetch;
 }
 
 const MAX_TRIES = 20;

@@ -1,5 +1,6 @@
 // Starts the server on Cloudflare Workers. The control database and each shard are a Durable Object with
 // its own SQLite database. Only this Worker can reach them, through models/gateway.ts.
+import { createHash } from 'node:crypto';
 import { DurableObject } from 'cloudflare:workers';
 import { createApp } from '../app.ts';
 import { readSettings } from '../config.ts';
@@ -24,6 +25,8 @@ export interface WorkerEnv extends Partial<Record<SettingName, string>> {
   CONTROL: DurableObjectNamespace<ControlDatabase>;
   SHARDS: DurableObjectNamespace<ShardDatabase>;
   FILES?: R2Bucket;
+  // The relay for shared goals, when it runs in the same account. Without it, the server asks GOAAL_RELAY_URL itself.
+  RELAY?: Fetcher;
   REQUEST_LIMITER?: RateLimit;
   USER_LIMITER?: RateLimit;
 }
@@ -49,6 +52,8 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
 
   find(who: Who, workspaceId?: string): Place { return this.tables.find(who, workspaceId); }
   account(who: Who): Account { return this.tables.account(who); }
+  agentsSince(who: Who): number | null { return this.tables.agentsSince(who); }
+  setAgents(who: Who, tokenHash: string | null): void { this.tables.setAgents(who, tokenHash); }
   shardForNew(): string { return this.tables.shardForNew(); }
   add(identity: Identity, workspaceId: string, shardId: string): boolean { return this.tables.add(identity, workspaceId, shardId); }
 
@@ -87,6 +92,13 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
   }
 }
 
+// The relay counts what each workspace asks, by a name that says nothing about it.
+const relayOf = (binding: Fetcher) => (workspaceId: string): typeof fetch => (url, init) => {
+  const headers = new Headers(init?.headers);
+  headers.set('Goaal-Caller', createHash('sha256').update(workspaceId).digest('hex'));
+  return binding.fetch(url as string, { ...init, headers });
+};
+
 export class ShardDatabase extends DurableObject<WorkerEnv> {
   private readonly shard: Shard;
   private readonly historyDelay: number;
@@ -97,6 +109,7 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
     this.historyDelay = settings.historyDelay;
     this.shard = createShard(openDatabase(ctx.storage), settings, filesOf(env, settings), {
       historyWaits: () => ctx.waitUntil(wakeWithin(ctx.storage, this.historyDelay)),
+      ...(env.RELAY ? { relayFetch: relayOf(env.RELAY) } : {}),
     });
     void ctx.blockConcurrencyWhile(async () => {
       if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now() + DAY);
@@ -142,8 +155,7 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
 
 const shardOf = (env: WorkerEnv) => (shardId: string) => env.SHARDS.get(env.SHARDS.idFromName(shardId));
 
-// The MCP server will use it too.
-export const gatewayOf = (env: WorkerEnv) => createGateway({
+const gatewayOf = (env: WorkerEnv) => createGateway({
   control: () => env.CONTROL.get(env.CONTROL.idFromName('control')),
   shard: shardOf(env),
 });

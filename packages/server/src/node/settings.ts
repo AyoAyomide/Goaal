@@ -4,7 +4,7 @@
 // Goaal 2.0 and older also kept `open` and `hostedUrl` there. They do nothing now.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { cleanName } from './share-crypto.ts';
+import { cleanName } from '../shared/member-profile.ts';
 
 export { API_VERSION } from '../constants/index.ts';
 

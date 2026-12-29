@@ -13,14 +13,19 @@
 //   GET  work                    ?goalId -> { work }: who works on the goal's tasks now
 //   POST attachments             image bytes -> { sha256, size }
 //   GET  attachments/:sha256     the image
-//   GET  shares                  the shared goals of this computer
-//   POST shares                  { action, ... }: see shareActions in routes.ts
+//   GET  shares                  the shared goals
+//   POST shares                  { action, ... }: see shareActions in shareRoutes.ts
 //
 // goaal.app and the server for goals online update at different times. Keep these addresses and answers
 // working, and raise API_VERSION (constants/index.ts) when goaal.app must know about a change.
 //
 // Served by access/this-computer.ts itself: events (a stream). The web app's files come from node/web-app.ts.
 export const ROUTE_PREFIX = '/api';
+// With sign-in: MCP for AI agents, with the access that a person made for them.
+export const MCP_PATH = '/mcp';
+// With sign-in: the goaal command, with the same access.
+export const CALL_PATH = `${ROUTE_PREFIX}/call`;
+export const isForAgents = (path: string): boolean => path === MCP_PATH || path === CALL_PATH;
 
 export const routePath = {
   info: '/info',

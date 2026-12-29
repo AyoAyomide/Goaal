@@ -20,6 +20,25 @@ Goaal opens at [127.0.0.1:4317](http://127.0.0.1:4317) (change it with `--port` 
 Only this computer can open it. [goaal.app](https://goaal.app) is only for goals online, and can't
 open the goals on your computer.
 
+## Goals online
+
+The same commands work with your goals online, also when you are a guest at [goaal.app](https://goaal.app).
+
+| Command | What it does |
+| --- | --- |
+| `goaal auth login` | Asks for your key, then uses your goals online. |
+| `goaal auth status` | Show which goals are used, and whether the key works. |
+| `goaal auth logout` | Forget the key, and use the goals on this computer. |
+| `goaal use local` / `goaal use cloud` | Switch. The key is kept. |
+
+- Make the key in the web app, under **More > Settings > MCP / CLI**. Agents use the same key.
+- For a server that you host, use `goaal auth login --server https://goals.example.com`.
+- A script can give the key on stdin. It is saved in `~/.goaal/online.json`, which only you can read.
+- Signing in and switching copy nothing. To copy goals, use `goaal export` and `goaal import`.
+- `goaal mcp` follows the same choice, after you restart the agent.
+- `--data-dir` always means the goals in that folder.
+- `start`, `stop`, `config` and `events` are only for Goaal on your computer.
+
 ## Goals and tasks
 
 ```sh

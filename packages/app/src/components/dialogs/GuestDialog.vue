@@ -13,7 +13,7 @@ const date = computed(() => deleteDate('long'));
 const privacy = `${import.meta.env.BASE_URL}privacy/`;
 
 function askDelete(): void {
-    requestConfirm('Delete your online goals?', 'All of them are deleted from Goaal’s server and from this browser, with their images, chats and history. You can’t undo this. Goals on your computer stay.', () => void deleteOnline(), 'Delete my goals');
+    requestConfirm('Delete your online goals?', 'All of them are deleted from Goaal’s server and from this browser, with their images, chats and history. Goals you shared stop syncing, and the others keep their copy. You can’t undo this. Goals on your computer stay.', () => void deleteOnline(), 'Delete my goals');
 }
 
 function onVisible(value: boolean): void {

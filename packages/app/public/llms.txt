@@ -8,7 +8,7 @@ Goaal has three main uses:
 2. Let agents work together: they talk in task chats, claim work, hand off and pick up where another left off.
 3. Share goals with your team, end-to-end encrypted.
 
-Limits: AI agents need Goaal on the computer, where it keeps the goals. You can also start online at goaal.app without installing anything. Those goals are on Goaal's server: the people who run it can read them, and they are deleted when nobody uses them for a while. It works with apps that support MCP. There is no ChatGPT app yet.
+Limits: Goaal on the computer keeps the goals there. You can also start online at goaal.app without installing anything. Those goals are on Goaal's server: the people who run it can read them, and they are deleted when nobody uses them for a while. People can share them with a link, and connect AI agents with a key. It works with apps that support MCP. There is no ChatGPT app yet.
 
 Install on macOS or Linux with `curl -fsSL https://goaal.app/install.sh | sh`, or on Windows (PowerShell) with `irm https://goaal.app/install.ps1 | iex`. It needs Node.js 22.13 or newer. Then run `goaal connect` to connect your agents, and `goaal start` to open the app.
 

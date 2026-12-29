@@ -1739,6 +1739,67 @@
       ]
     },
     {
+      "name": "auth",
+      "description": "Connect the goaal command to your goals online, with a key from the web app",
+      "summary": "Connect to your goals online",
+      "group": "Goals online:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal auth login                                      Asks for your key\n  goaal auth login --server https://goals.example.com   Use a server that you host\n  goaal auth status                                     See if it works\n\nYou make the key in the web app, under More > Settings > MCP / CLI.\n",
+      "commands": [
+        {
+          "name": "login",
+          "description": "Save your key and use your goals online. Asks for the key, or reads it from stdin",
+          "usage": "[options]",
+          "options": [
+            {
+              "name": "server",
+              "flags": "--server <address>",
+              "long": "--server",
+              "description": "The server with your goals (default: https://api.goaal.app)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "logout",
+          "description": "Forget your key, and use the goals on this computer",
+          "usage": "[options]"
+        },
+        {
+          "name": "status",
+          "description": "Show which goals are used, and whether the key works",
+          "usage": "[options]"
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "use",
+      "description": "Choose which goals the commands work with: cloud (your goals online) or local (the ones on this computer)",
+      "summary": "Switch between goals online and on this computer",
+      "group": "Goals online:",
+      "usage": "[options] <where>",
+      "arguments": [
+        {
+          "name": "where",
+          "required": true
+        }
+      ]
+    },
+    {
       "name": "connect",
       "description": "Let an AI agent use Goaal: claude (Claude Code and Claude Desktop), cursor, codex, or one of claude-code, claude-desktop. With no agent, connects every one found.",
       "summary": "Let Claude, Cursor or Codex use your goals",

@@ -7,7 +7,7 @@ const unb64 = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(te
 export const randomId = (bytes = 18): string => b64(crypto.getRandomValues(new Uint8Array(bytes)));
 export const randomIp = (): string => `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 250)).join('.')}`;
 
-// The same derivation as Goaal (packages/server/src/node/share-crypto.ts deriveRoomAuth).
+// The same derivation as Goaal (packages/server/src/models/share-crypto.ts deriveRoomAuth).
 export async function roomProof(key: string, shareId: string): Promise<string> {
   const material = await crypto.subtle.importKey('raw', unb64(key), 'HKDF', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode(shareId), info: new TextEncoder().encode('goaal-room-auth-v1') }, material, 256);

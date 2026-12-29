@@ -1,5 +1,6 @@
-import { SELF, env } from 'cloudflare:test';
+import { createExecutionContext, SELF, env } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
+import worker from '../src/index.ts';
 import { call, connect, newShare, payload, randomId, randomIp, roomProof, settle, verifierOf } from './helpers.ts';
 
 const objects = async (shareId: string): Promise<string[]> => (await env.GOALS.list({ prefix: `shares/${shareId}/` })).objects.map(object => object.key);
@@ -328,6 +329,19 @@ describe('limits', () => {
       if (response.status === 429) limited++;
     }
     expect(limited).toBeGreaterThan(0);
+  });
+});
+
+describe('a relay for one server only', () => {
+  it('answers that server, and lets others only end what they shared', async () => {
+    const { shareId, proof, hostToken } = await newShare();
+    const ask = (action: string, props: object) => worker.fetch(new Request(`https://relay.test/v2/share/${action}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${proof}`, 'x-host-token': hostToken, 'Goaal-Caller': 'someone' },
+      body: JSON.stringify({ shareId, memberId: randomId(), knownVersion: 0 }),
+    }) as Request<unknown, IncomingRequestCfProperties>, { ...env, SERVER_ONLY: '1' }, Object.assign(Object.create(createExecutionContext()), { props }));
+    expect((await ask('read', {})).status).toBe(403);
+    expect((await ask('read', { server: true })).status).toBe(200);
+    expect((await ask('stop', {})).status).toBe(200);
   });
 });
 

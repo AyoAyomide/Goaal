@@ -34,6 +34,8 @@ Cloudflare deploys the website, the server and the relay from `main`, all in the
 `packages/app`, `packages/server` or `packages/relay`, there is no build command, and the deploy command is `npx wrangler deploy`.
 The settings are in the `wrangler.jsonc` of each folder.
 
+The server uses the relay through a binding. So in a new Cloudflare account, put the relay online first.
+
 The website's own settings are in [`packages/app/.env.goaal`](../packages/app/.env.goaal), such as the address of the server
 where visitors can start online.
 

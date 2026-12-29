@@ -9,7 +9,7 @@ use crate::connect::{AGENTS, McpCommand, Status, agents_named, connect, disconne
 use crate::goal_commands::confirm;
 use crate::output::print;
 use crate::server::{saved_place, stop};
-use crate::{App, Error, runtime};
+use crate::{App, Error, online, runtime};
 
 /// The installer (packages/app/public/install.sh) adds this line, then a PATH line.
 const PATH_MARKER: &str = "# Added by the Goaal installer";
@@ -79,6 +79,8 @@ fn uninstall(app: &App, command: &McpCommand, is_sure: bool, delete_data: bool) 
         print(&format!("Removed the unpacked app from {}", cache.display()))?;
     }
     let _ = fs::remove_file(saved_place());
+    // It holds a key.
+    let _ = online::forget();
     if delete_data {
         if data.exists() {
             fs::remove_dir_all(data)?;

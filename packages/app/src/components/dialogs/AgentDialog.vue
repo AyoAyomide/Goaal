@@ -14,17 +14,22 @@ import {
     copyConsoleOutput, runCliCommand, runMcpJson, runMcpPreset,
 } from '../../app/agent.ts';
 import type { ConsoleTab } from '../../app/agent.ts';
+import { inCloud } from '../../local-api.ts';
+import AgentAccess from './AgentAccess.vue';
 
 const visible = computed(() => state.ui.dialog === 'agent');
 
-const TABS: { id: string; mode: ConsoleTab; label: string }[] = [
+type Tab = ConsoleTab | 'connect';
+const TABS: { id: string; mode: Tab; label: string }[] = [
+    // On a computer, agents connect with `goaal mcp`.
+    ...(inCloud ? [{ id: 'bridge-tab-connect', mode: 'connect' as const, label: 'Connect agents' }] : []),
     { id: 'bridge-tab-cli', mode: 'cli', label: 'CLI Runner' },
     { id: 'bridge-tab-mcp', mode: 'mcp', label: 'MCP JSON-RPC' },
     { id: 'bridge-tab-manifest', mode: 'manifest', label: 'MCP Server Spec' },
 ];
 
 // Kept while the dialog is closed, like the legacy console.
-const mode = ref<ConsoleTab>('cli');
+const mode = ref<Tab>(inCloud ? 'connect' : 'cli');
 const cliInput = ref('goaal list');
 const mcpInput = ref(DEFAULT_MCP_INPUT);
 const output = ref(CONSOLE_READY_TEXT);
@@ -113,6 +118,7 @@ function onVisible(value: boolean): void {
           />
         </div>
         <Button
+          v-if="mode !== 'connect'"
           id="btn-copy-bridge-output"
           type="button"
           size="small"
@@ -124,6 +130,8 @@ function onVisible(value: boolean): void {
           <span>Copy Output</span>
         </Button>
       </div>
+
+      <AgentAccess v-if="mode === 'connect'" />
 
       <!-- CLI Panel -->
       <div v-show="mode === 'cli'" id="bridge-panel-cli" class="space-y-3">
@@ -199,7 +207,7 @@ function onVisible(value: boolean): void {
       </div>
 
       <!-- Shared Output Console -->
-      <div>
+      <div v-if="mode !== 'connect'">
         <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Console Output</div>
         <pre id="bridge-output" role="log" aria-live="polite" class="font-mono text-xs bg-slate-950 text-indigo-300 rounded-xl p-3.5 max-h-60 overflow-auto leading-relaxed whitespace-pre">{{ output }}</pre>
       </div>

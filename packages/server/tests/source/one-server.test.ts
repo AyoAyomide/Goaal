@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,7 @@ import { chatTests } from '../chat-suite.ts';
 import { goalTests, identityOf, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
 import type { SignInServer } from '../goal-suite.ts';
 import { guestTests } from '../guest-suite.ts';
+import { goaal } from '../program.ts';
 import { storageTests } from '../storage-suite.ts';
 import { historyTests } from '../history-suite.ts';
 import type { HistoryServer } from '../history-suite.ts';
@@ -53,7 +54,8 @@ function sqlOn(path: string, text: string): any[] {
 
 async function withSignIn(t: TestContext): Promise<HistoryServer & { directory: string; url: string }> {
   const directory = await folder(t);
-  const settings = readSettings(SIGN_IN);
+  // Asks the relay each time, so that a test does not have to wait.
+  const settings = readSettings({ ...SIGN_IN, GOAAL_RELAY_URL: process.env.GOAAL_TEST_RELAY_URL, GOAAL_SHARE_SYNC_SECONDS: '0.001' });
   const users = createUsers(directory, settings);
   t.after(() => users.close());
   const url = await listen(t, { settings, users });
@@ -113,6 +115,41 @@ test('settings that are unsafe or can not be right are refused, without showing 
   // One address can have about 400 guests at once, and a Cloudflare shard holds 10 GB.
   assert.equal(readSettings({ ...SIGN_IN, GOAAL_GUEST_MAX_DATA_MB: '' }).guests.limits.dataBytes, 2 * 1024 * 1024);
   assert.deepEqual([readSettings(SIGN_IN).guests.days, readSettings({}).guests.days], [7, 0]);
+});
+
+test('the goaal command works with the goals of a guest online, and goes back to the ones on the computer', async t => {
+  const { url } = await withSignIn(t);
+  const { token } = (await request(fetch, url, null, 'POST', 'guest')).body;
+  const { token: key } = (await request(fetch, url, token, 'POST', 'agents')).body;
+  const { cli, run, tool, home } = goaal(t);
+  const login = (stdin: string, server = url) => run(['auth', 'login', '--server', server], { stdin });
+
+  await cli('goal', 'create', 'At home');
+  assert.match((await login('goaal_wrong')).err, /doesn't work anymore/);
+  assert.match((await login(key, 'http://example.com')).err, /with https/);
+  assert.match((await run(['use', 'cloud'])).err, /Connect first/);
+  const { code, out, err } = await login(`${key}\n`);
+  assert.deepEqual([code, err], [0, '']);
+  assert.ok(!out.includes(key));
+  if (process.platform !== 'win32') assert.equal((await stat(join(home, '.goaal/online.json'))).mode & 0o777, 0o600);
+
+  // The same commands, on the server online. `goaal mcp` follows.
+  assert.doesNotMatch(JSON.stringify(await cli('list')), /At home/);
+  await cli('goal', 'create', 'Trip');
+  await cli('task', 'add', 'Pack', '--parent', (await cli('list')).goals[0].shortId);
+  assert.match(JSON.stringify((await request(fetch, url, token, 'GET', 'workspace')).body), /"Pack"/);
+  assert.match(JSON.stringify(await tool('list_goals')), /Trip/);
+  assert.equal((await cli('auth', 'status')).signedIn, true);
+  assert.match((await run(['config', 'get'])).err, /only for Goaal on this computer/);
+  assert.match((await run(['events'])).err, /goaal use local/);
+
+  await cli('use', 'local');
+  assert.match(JSON.stringify(await cli('list')), /At home/);
+  await cli('use', 'cloud');
+  await request(fetch, url, token, 'DELETE', 'agents');
+  assert.match((await run(['list'])).err, /doesn't work anymore/);
+  await cli('auth', 'logout');
+  assert.match(JSON.stringify(await cli('list')), /At home/);
 });
 
 test('the same program runs with or without sign-in, as .env in the data folder says', async t => {
