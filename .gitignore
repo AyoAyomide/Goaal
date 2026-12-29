@@ -23,6 +23,7 @@ coverage/
 !.env.example
 # The public settings of goaal.app.
 !packages/app/.env.goaal
+!packages/app/.env.goaal-app
 *.pem
 *.key
 .claude/
