@@ -10,11 +10,11 @@ import { openShares } from './share-file.ts';
 import { VERSION } from './version.ts';
 
 export function createEnv(goals: OwnGoals): Env {
-  const { repository, chats } = goals;
+  const { repository, chats, agents } = goals;
   let shares: Env['shares'] | undefined;
   let queue: Promise<unknown> = Promise.resolve();
   return {
-    repository, chats,
+    repository, chats, agents,
     get shares() { return shares ??= openShares(goals); },
     settings: createSettings(repository.directory),
     version: VERSION,

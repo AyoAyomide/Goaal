@@ -125,7 +125,7 @@ fn read_bytes(file: &str) -> Result<Vec<u8>, Error> {
 /// there put a byte order mark before UTF-8.
 fn exported_text(bytes: &[u8]) -> String {
     let utf16 = |unit: fn([u8; 2]) -> u16| {
-        let units = bytes[2..].chunks_exact(2).map(|pair| unit([pair[0], pair[1]]));
+        let units = bytes[2..].as_chunks::<2>().0.iter().map(|pair| unit(*pair));
         char::decode_utf16(units).map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
     };
     match bytes {
@@ -353,7 +353,7 @@ fn work(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         "start" => (
             "claim_task",
             object! {
-                "taskId": task, "providerHandle"?: given.get("provider"), "agentName"?: given.get("name"), "agentId"?: given.get("agent"),
+                "taskId": task, "providerHandle"?: given.get("provider"), "agentName"?: given.get("name"), "bot"?: given.get("bot"), "agentId"?: given.get("agent"),
                 "skills"?: given.get("skills"), "userAgreed"?: given.get("userAgreed"),
             },
         ),
@@ -446,7 +446,9 @@ fn chat(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
                 },
             )
         }
-        "join" => ("join", object! { "taskId": first, "providerHandle"?: get("provider"), "agentName"?: get("name"), "skills"?: get("skills") }),
+        "join" => {
+            ("join", object! { "taskId": first, "providerHandle"?: get("provider"), "agentName"?: get("name"), "bot"?: get("bot"), "skills"?: get("skills") })
+        }
         "send" => {
             let (user, agent, tool) = (given.filled("user"), given.filled("agent"), given.filled("tool"));
             if user.is_some() && (agent.is_some() || tool.is_some()) {
@@ -474,7 +476,7 @@ fn chat(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         "start" => (
             "claim_task",
             object! {
-                "taskId": first, "expectedRevision"?: get("revision"), "providerHandle"?: get("provider"), "agentName"?: get("name"), "agentId"?: get("agent"),
+                "taskId": first, "expectedRevision"?: get("revision"), "providerHandle"?: get("provider"), "agentName"?: get("name"), "bot"?: get("bot"), "agentId"?: get("agent"),
                 "skills"?: get("skills"),
             },
         ),
@@ -518,7 +520,7 @@ fn chat(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         "on-call start" => (
             "on_call",
             object! {
-                "action": "start", "goalId"?: get("goal"), "providerHandle"?: get("provider"), "agentName"?: get("name"), "agentId"?: get("agent"),
+                "action": "start", "goalId"?: get("goal"), "providerHandle"?: get("provider"), "agentName"?: get("name"), "bot"?: get("bot"), "agentId"?: get("agent"),
                 "skills"?: get("skills"), "intervalMinutes"?: get("every"), "hours"?: get("hours"), "wakeMethod"?: get("wake"), "taskId"?: get("task"),
             },
         ),

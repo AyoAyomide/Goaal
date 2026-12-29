@@ -43,6 +43,9 @@ impl Body for Whole {
 
 const LONGEST_CONNECT: Duration = Duration::from_secs(15);
 
+/// Tells the server which agent asks.
+pub const CLIENT: HeaderName = HeaderName::from_static("goaal-client");
+
 type Headers<'a> = &'a [(HeaderName, &'a str)];
 
 /// Asks the server on this computer.

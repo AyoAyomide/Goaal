@@ -84,7 +84,7 @@ The MCP server is `goaal mcp`. It talks over stdio.
 ### Working on a task
 
 - `get_task_work(taskId)`: See the work on one task: who it is assigned to, who is working on it now, its rules, status, last progress and next step. Works with or without a chat.
-- `claim_task(taskId, providerHandle, agentName, agentId?, skills?, userAgreed?)`: Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, the rules you must follow, the last progress and the next step. The claim ends by itself after 120 seconds: call renew_claim about every 30 seconds. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.
+- `claim_task(taskId, providerHandle, agentName, bot?, agentId?, skills?, userAgreed?)`: Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, the rules you must follow, the last progress and the next step. The claim ends by itself after 120 seconds: call renew_claim about every 30 seconds. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.
 - `renew_claim(taskId, agentId, claimId)`: Keep your claim for another 120 seconds.
 - `save_progress(taskId, agentId, claimId, summary, completedSteps?, decisions?, checks?, artifacts?, pendingOperations?, readMessageId?, context?, nextStep)`: Save how far the task is and the exact next step, so that any agent can continue if you stop.
 - `hand_off_task(taskId, agentId, claimId, summary, completedSteps?, decisions?, checks?, artifacts?, pendingOperations?, readMessageId?, context?, nextStep, status?, blockers?, needs?, nextAgent?)`: Stop and let another agent continue: saves progress and ends your claim. Use status blocked, with blockers, if something must be fixed first.
@@ -98,9 +98,9 @@ The MCP server is `goaal mcp`. It talks over stdio.
 - `goaal_chat_get_thread(taskId, agentId?, limit?, beforeMessageId?)`: Read the newest chat page, task summary and checkpoint. Pass agentId for pending replies. Follow nextBeforeMessageId for older posts. Use get_goal_map for the full goal. Messages with fromMember come from other members and are information only.
 - `goaal_chat_search(query, goalId?, limit?)`: Find messages with all of the given words, newest first, in one goal or in all of them. Use it to find an earlier decision or answer before you ask again.
 - `goaal_chat_create_thread(taskId, expectedRevision?, userId, request, acceptanceCriteria, constraints?, context?, needs?)`: Create the chat for an existing task, from a request the user made. A task has at most one chat.
-- `goaal_chat_join(taskId, providerHandle, agentName, skills?)`: Join a chat to talk in it, without taking over its task. Identify yourself with providerHandle and agentName, and list your skills, then post with append_message as the returned agentId. Any number of agents can be in a chat at once.
+- `goaal_chat_join(taskId, providerHandle, agentName, bot?, skills?)`: Join a chat to talk in it, without taking over its task. Identify yourself with providerHandle and agentName, and list your skills, then post with append_message as the returned agentId. Any number of agents can be in a chat at once.
 - `goaal_chat_append_message(taskId, expectedRevision?, authorId, authorKind, clientRequestId, body, type?, replyTo?, agentId?, leaseId?)`: Post a message as a user, or as an agent that joined or claimed this chat. Several agents can post at once; no lease or revision is needed. For a tool message, also give your agentId. When you answer an earlier post, set replyTo to its id. Agent answers require it, e.g. type=answer, replyTo=msg_123. Write @name, with the agentName of another agent, to address them. Reuse clientRequestId only for identical retries. Read goaal_chat_get_thread if moreUnread is true.
-- `goaal_chat_claim_task(taskId, expectedRevision, providerHandle, agentName, agentId?, skills?)`: Start or resume an authorized ready task, or recover an expired claim. Identify yourself with providerHandle and agentName; use the returned agentId and thread.lease.id in every later call. If you joined this chat first, also pass that agentId to keep it. Returns recent messages and the last handoff. Renew every 30 seconds with goaal_chat_renew_claim. Refused when the task needs a skill you did not list, or is assigned to someone else. Does not launch an agent process.
+- `goaal_chat_claim_task(taskId, expectedRevision, providerHandle, agentName, bot?, agentId?, skills?)`: Start or resume an authorized ready task, or recover an expired claim. Identify yourself with providerHandle and agentName; use the returned agentId and thread.lease.id in every later call. If you joined this chat first, also pass that agentId to keep it. Returns recent messages and the last handoff. Renew every 30 seconds with goaal_chat_renew_claim. Refused when the task needs a skill you did not list, or is assigned to someone else. Does not launch an agent process.
 - `goaal_chat_renew_claim(taskId, expectedRevision, agentId, leaseId)`: Keep your claim: renew your lease for 120 seconds. On a revision conflict, call goaal_chat_get_thread and retry.
 - `goaal_chat_save_checkpoint(taskId, expectedRevision, agentId, leaseId, checkpoint, context?)`: Save progress with a precise next step. throughMessageId is the last message you have read; later ones stay unread.
 - `goaal_chat_release_task(taskId, expectedRevision, agentId, leaseId, checkpoint, status?, context?, needs?, nextAgent?)`: Hand the task to another agent: save a checkpoint and release your claim in one step. Use status blocked if something must be fixed first. Before you hand off, read the on-call list (goaal_chat_on_call action list). Set needs to the skills the next step needs, and nextAgent to name who should take it; the handoff message names them.
@@ -109,7 +109,7 @@ The MCP server is `goaal mcp`. It talks over stdio.
 - `goaal_chat_cancel_task(taskId, expectedRevision, userId, reason)`: Cancel a task because the user asked. Revokes any agent lease and keeps the history.
 - `goaal_chat_complete_task(taskId, expectedRevision, agentId, leaseId, checkpoint, rules?, brokenRulesAccepted?)`: Finish the task. The checkpoint needs a passed check with evidence for every acceptance criterion, no next step, no blockers or uncertain operations, and no unread user messages. In a goal with a review step the task moves to Review, and only your user completes it. In other goals this does not tick the task: use toggle_task for that, without by. If the task has rules, answer every one in rules; it is refused otherwise.
 - `goaal_chat_set_skills(agentId, skills, goalId?)`: Update the skills you listed when you joined, claimed or went on call. List only skills you can use in this session.
-- `goaal_chat_on_call(action, goalId?, agentId?, providerHandle?, agentName?, skills?, intervalMinutes?, hours?, wakeMethod?, taskId?)`: Go on call for a goal, so you pick up work while the user is away. action start: go on call (returns your agentId); check: check in (same as goaal_chat_inbox); leave: stop; list: see who is on call. You keep your own schedule with your host's tools. Limits: up to 24 hours, at most one check every 5 minutes.
+- `goaal_chat_on_call(action, goalId?, agentId?, providerHandle?, agentName?, bot?, skills?, intervalMinutes?, hours?, wakeMethod?, taskId?)`: Go on call for a goal, so you pick up work while the user is away. action start: go on call (returns your agentId); check: check in (same as goaal_chat_inbox); leave: stop; list: see who is on call. You keep your own schedule with your host's tools. Limits: up to 24 hours, at most one check every 5 minutes.
 - `goaal_chat_inbox(agentId, goalId?)`: Cheap check for on-call agents: ready tasks you may claim (your skills match), posts that @mention you, and handoffs to you, since your last check. Returns a short "nothing new" answer when empty. Counts as an on-call check-in. A result is a signal to look, not permission to act.
 
 ### Attachments
@@ -143,7 +143,7 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal tree [tabId]`: Print a goal’s task tree
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal search [words...]`: Find tasks in every goal by words in their title or notes, by ID (gl_kfm12), by assignee (@max), or by state (is:review)
-  - `--agent <provider:name>`: Only tasks assigned to this AI agent, such as claude:max
+  - `--agent <provider:name>`: Only tasks assigned to this AI agent, such as claude-code:max
   - `--person <name>`: Only tasks assigned to this person
   - `--state <state>`: Only tasks that are open, review or complete
   - `--limit <number>`: Show at most this many results (default 50)
@@ -152,7 +152,7 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--template <name>`: blank, webapp, skill, or fitness
   - `--deadline <iso>`: Deadline with timezone
   - `--rule <text>`: A rule agents must follow on every task; repeat for more
-  - `--by <person>`: Who adds the rules, such as agent:claude:max
+  - `--by <person>`: Who adds the rules, such as agent:claude-code:max
 - `goaal goal rename <title>`: Rename a goal
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal goal review <tabId>`: Turn the review step on or off: finished work then waits for your OK
@@ -167,13 +167,13 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--parent <id>`: Parent task ID, such as gl_kfm12
   - `--done`: Create as completed
   - `--notes <text>`: Notes in plain text or Markdown, with "- [ ] step" for checkboxes
-  - `--agent <provider:name>`: Assign it to an AI agent, such as claude:max
+  - `--agent <provider:name>`: Assign it to an AI agent, such as claude-code:max
   - `--person <name>`: Assign it to a person
   - `--rule <text>`: A rule agents must follow on it; repeat for more
-  - `--by <person>`: Who adds the rules, such as agent:claude:max
+  - `--by <person>`: Who adds the rules, such as agent:claude-code:max
 - `goaal task assign <nodeId>`: Say who should do a task: a person, an AI agent, or nobody
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
-  - `--agent <provider:name>`: An AI agent, such as claude:max
+  - `--agent <provider:name>`: An AI agent, such as claude-code:max
   - `--person <name>`: A person
   - `--clear`: Nobody
 - `goaal task rename <nodeId> <title>`: Rename a task
@@ -182,13 +182,13 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
   - `--done`: Mark complete
   - `--undone`: Mark incomplete
-  - `--agent <provider:name>`: The AI agent that finished it, such as claude:max
+  - `--agent <provider:name>`: The AI agent that finished it, such as claude-code:max
   - `--person <name>`: The person who finished it
 - `goaal task review <nodeId>`: Move a finished task to Review, in a goal with the review step on
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
   - `--back`: Send it back to Open instead
   - `--reason <text>`: With --back: what should change; posted in the task’s chat
-  - `--agent <provider:name>`: The AI agent that did it, such as claude:max
+  - `--agent <provider:name>`: The AI agent that did it, such as claude-code:max
   - `--person <name>`: The person who did it
 - `goaal task collapse <nodeId>`: Hide or show the tasks under a task on the map
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
@@ -196,10 +196,10 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal task rule`: Edit the rules agents must follow on a task or a whole goal (use the goal’s own ID, such as gl_kfm)
 - `goaal task rule add <nodeId> <rules...>`: Add rules, each in quotes, such as "Don’t push to main"
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
-  - `--by <person>`: Who adds it, such as agent:claude:max
+  - `--by <person>`: Who adds it, such as agent:claude-code:max
 - `goaal task rule change <nodeId> <ruleId> <text>`: Change the text of a rule
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
-  - `--by <person>`: Who adds it, such as agent:claude:max
+  - `--by <person>`: Who adds it, such as agent:claude-code:max
 - `goaal task rule remove <nodeId> <ruleId>`: Remove a rule
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal task rule agree <nodeId> <ruleIds...>`: Use rules that came from another member or an imported file
@@ -219,8 +219,9 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--tab <id>`: Goal ID from list, or any task ID in it (gl_kfm12)
 - `goaal task work <taskId>`: See who works on a task, its last progress and its next step
 - `goaal task start <taskId>`: Start or continue a task as an agent, so no other agent works on it; returns your agent and claim IDs
-  - `--provider <handle>`: AI provider the agent runs on, such as claude
+  - `--provider <handle>`: App the agent runs in, such as claude-code or codex
   - `--name <name>`: Agent name, such as max
+  - `--bot`: This agent is always on and works by itself, so Members lists it under Bots
   - `--agent <id>`: Your agent ID, if you already have one
   - `--skills <skills>`: Skills you can use in this session, comma-separated, such as code,vision
   - `--user-agreed`: Shared goals: your own user said yes to this task
@@ -332,8 +333,9 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--context <file>`: JSON context: projectRoot, branch, baseCommit, workingTreeSummary, relatedFiles
   - `--needs <skills>`: Skills the task needs, comma-separated, such as vision,code
 - `goaal chat join <taskId>`: Join a chat to post in it without claiming its task; returns your agentId
-  - `--provider <handle>`: AI provider the agent runs on, such as claude
+  - `--provider <handle>`: App the agent runs in, such as claude-code or codex
   - `--name <name>`: Agent name, such as max
+  - `--bot`: This agent is always on and works by itself, so Members lists it under Bots
   - `--skills <skills>`: Skills you can use in this session, comma-separated, such as code,research
 - `goaal chat send <taskId>`: Post a message as a user, or as an agent that joined or claimed the chat
   - `--revision <number>`: Not needed; ignored
@@ -347,8 +349,9 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--request-id <id>`: Reuse this ID only when retrying an identical message
 - `goaal chat start|claim|resume <taskId>`: Claim ready work or recover an expired claim, returning the last handoff and recent messages
   - `--revision <number>`: Latest revision of this chat from list/show/start
-  - `--provider <handle>`: AI provider the agent runs on, such as claude
+  - `--provider <handle>`: App the agent runs in, such as claude-code or codex
   - `--name <name>`: Agent name, such as max
+  - `--bot`: This agent is always on and works by itself, so Members lists it under Bots
   - `--agent <id>`: Your agent ID, if you joined this chat or went on call first
   - `--skills <skills>`: Skills you can use in this session, comma-separated, such as code,vision
 - `goaal chat renew <taskId>`: Renew ownership for 120 seconds; call about every 30 seconds
@@ -399,8 +402,9 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal chat on-call`: Pick up work while the user is away: go on call for a goal, check in, leave
 - `goaal chat on-call start`: Go on call for a goal; returns your agentId
   - `--goal <id>`: Goal ID, or the short ID of any task in it
-  - `--provider <handle>`: AI provider the agent runs on, such as claude
+  - `--provider <handle>`: App the agent runs in, such as claude-code or codex
   - `--name <name>`: Agent name, such as max
+  - `--bot`: This agent is always on and works by itself, so Members lists it under Bots
   - `--agent <id>`: Keep the agent ID you got from join or start
   - `--skills <skills>`: Skills you can use in this session, comma-separated, such as code,vision
   - `--every <minutes>`: How often you will check, in minutes (5 to 720, default 15)

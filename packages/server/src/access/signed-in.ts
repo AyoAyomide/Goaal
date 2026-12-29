@@ -24,7 +24,7 @@ export interface Users extends AppUsers, Pick<Gateway, 'answer' | 'account' | 'a
   mayTry?(address: string, forApps: boolean): boolean | Promise<boolean>;
 }
 
-const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attachments, routePath.attachment, routePath.chats, routePath.work, routePath.shares].map(path => ROUTE_PREFIX + path);
+const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attachments, routePath.attachment, routePath.chats, routePath.work, routePath.seenAgents, routePath.shares].map(path => ROUTE_PREFIX + path);
 const INFO_PATH = ROUTE_PREFIX + routePath.info;
 // Only a server with sign-in has these.
 const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH] = ['account', 'guest', 'guest/keep', 'agents'].map(path => `${ROUTE_PREFIX}/${path}`) as [string, string, string, string];

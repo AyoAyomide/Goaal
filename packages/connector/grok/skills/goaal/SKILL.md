@@ -22,7 +22,8 @@ Goaal is a goal board that the user and their AI agents share. Use the Goaal con
 
 ## Work on a task
 
-1. Call `claim_task` before you start, so that others see it. Follow the rules it returns.
+1. Call `claim_task` before you start, so that others see it. Follow the rules it returns. Goaal names you after the app
+   you run in. If the user gave you a name of your own, use that one. Set `bot` only if you are always on and work by yourself.
 2. Call `save_progress` after each real step.
 3. Call `finish_task` with proof that it is done. If you find more work, add it as a subtask and say why.
 

@@ -11,6 +11,7 @@
 //                                  the words of `search`
 //   POST chats                   { goalId, sendBack } -> { reopened }: a task went back from Review
 //   GET  work                    ?goalId -> { work }: who works on the goal's tasks now
+//   GET  seen-agents             { agents }: the AI agents that used these goals, with the group of each
 //   POST attachments             image bytes -> { sha256, size }
 //   GET  attachments/:sha256     the image
 //   GET  shares                  the shared goals
@@ -33,6 +34,7 @@ export const routePath = {
   goalHistory: '/goal-history',
   chats: '/chats',
   work: '/work',
+  seenAgents: '/seen-agents',
   attachments: '/attachments',
   attachment: '/attachments/:sha256',
   shares: '/shares',

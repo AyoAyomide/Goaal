@@ -5,7 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import { resolveTabId } from '../shared/short-ids.ts';
 import { agentSessionId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
-import { personRef, samePerson } from '../shared/task-people.ts';
+import { calledNames } from '../shared/known-agents.ts';
+import { isAssignedTo } from '../shared/task-people.ts';
 import { taskStates } from '../shared/task-state.ts';
 import { withTaskHint } from '../tools/goal-tools.ts';
 import {
@@ -95,11 +96,13 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
     }
     const tooSoon = Boolean(entry?.lastCheckAt && now - Date.parse(entry.lastCheckAt) < ON_CALL_LIMITS.minCheckMinutes * MINUTE);
     const identity = identityOf(team, agentId);
-    const name = identity?.name ?? null;
-    const me = identity ? personRef({ kind: 'agent', ...identity }) : undefined;
+    const isMine = (assignee: string | undefined): boolean => identity !== null && isAssignedTo(assignee, identity);
+    // Claude Code hears @claude-code too, as the app shows it. For max @claude-code, only @max counts.
+    const others = [...team.onCall, ...team.agents, ...threads.flatMap(thread => thread.agents.flatMap(agent => parseAgentId(agent.id) ?? []))];
+    const names = identity ? calledNames(identity, others) : [];
     const skills = agentSkills(team, agentId)?.skills ?? [];
     const since = entry?.lastCheckAt ? Date.parse(entry.lastCheckAt) : now - LOOK_BACK_MS;
-    const sameName = (other: string | null | undefined) => Boolean(name && other && other.toLowerCase() === name.toLowerCase());
+    const sameName = (other: string | null | undefined) => names.some(own => own === other?.toLowerCase());
     // Work that waits in Review is the user's move, not an agent's, and a complete task needs nobody.
     const states = goal ? taskStates(goal) : new Map<string, string>();
     const settled = (taskId: string): boolean => (states.get(taskId) ?? 'open') !== 'open';
@@ -108,7 +111,7 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
       const needs = taskNeeds(team, thread.taskId);
       // An assigned task is offered to its assignee only, whoever a hand-off named.
       const { assignee } = known.get(thread.taskId)!;
-      if (assignee) return samePerson(assignee, me) && (needs?.needs ?? []).every(skill => skills.includes(skill));
+      if (assignee) return isMine(assignee) && (needs?.needs ?? []).every(skill => skills.includes(skill));
       const reserved = reservedFor(needs, now);
       return (needs?.needs ?? []).every(skill => skills.includes(skill)) && (!reserved || sameName(reserved));
     }).map(thread => ({
@@ -120,15 +123,15 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
     const started = new Set(threads.map(thread => thread.taskId));
     const assigned: { goalId: string; taskId: string; shortId: string | null; title: string }[] = [];
     const collect = (node: GoalNode): void => {
-      if (samePerson(node.assignee, me) && !started.has(node.id) && states.get(node.id) === 'open') {
+      if (isMine(node.assignee) && !started.has(node.id) && states.get(node.id) === 'open') {
         assigned.push({ goalId, taskId: node.id, shortId: node.shortId ?? null, title: node.title });
       }
       node.children?.forEach(collect);
     };
-    if (me && goal && !isShared) collect(goal);
+    if (identity && goal && !isShared) collect(goal);
     // Posts from other members of a shared goal never wake an agent here.
     const posts = (thread: ChatThread) => thread.messages
-      .filter(message => !parseMemberAuthor(message.author.id) && Date.parse(message.createdAt) >= since && message.author.id !== agentId && name && mentions(message.body, name))
+      .filter(message => !parseMemberAuthor(message.author.id) && Date.parse(message.createdAt) >= since && message.author.id !== agentId && names.some(own => mentions(message.body, own)))
       .map(message => ({
         goalId, taskId: thread.taskId, shortId: known.get(thread.taskId)?.shortId ?? null, messageId: message.id, from: message.author.id, type: message.type,
         createdAt: message.createdAt, body: message.body.length > SNIPPET ? `${message.body.slice(0, SNIPPET)}…` : message.body,

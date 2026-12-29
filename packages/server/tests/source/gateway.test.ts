@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readSettings } from '../../src/config.ts';
+import { hashToken } from '../../src/helpers/@accessToken.ts';
 import { createGateway } from '../../src/models/gateway.ts';
 import { createShard } from '../../src/models/shard.ts';
 import type { Shard } from '../../src/models/shard.ts';
@@ -100,4 +101,17 @@ test('only members reach a workspace, and a viewer can not change it', async t =
   // Out at once.
   open('control').run('DELETE FROM members WHERE user_id = ? AND workspace_id = ?', benId, team);
   await assert.rejects(read(ben, team), refused(404));
+});
+
+test('a new key for agents works, also when their list can not be changed', async t => {
+  const { gateway, shard, save, workspaceOf, tables } = setUp(t);
+  await save(ann, 0, [tab('a')]);
+  const place = tables.find(ann);
+  assert.ok(place.no === undefined);
+  shard(place.shardId).disconnectAgents = () => { throw new Error('This shard does not answer.'); };
+  t.mock.method(console, 'error', () => {});
+  const { token } = await gateway.addAgents(ann);
+  assert.equal((await gateway.find({ tokenHash: hashToken(token) })).access.workspaceId, workspaceOf(ann));
+  await gateway.endAgents(ann);
+  await assert.rejects(gateway.find({ tokenHash: hashToken(token) }), refused(401));
 });

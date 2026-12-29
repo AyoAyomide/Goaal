@@ -127,7 +127,8 @@ export const keyOf = (who: Who): string => 'tokenHash' in who ? who.tokenHash : 
 export type Role = 'owner' | 'admin' | 'member' | 'viewer';
 // Checked here, and only then given to a shard. A guest can keep less.
 // `agent`: the token was made for AI agents, which may use the goals, but not the account.
-export interface Access { workspaceId: string; role: Role; guest?: true; agent?: true }
+// `app`: it is an app that the person allowed, such as ChatGPT.
+export interface Access { workspaceId: string; role: Role; guest?: true; agent?: true; app?: Pick<ConnectedApp, 'name' | 'host'> }
 // What the control database says about a request. It says no with a word and not an error, because
 // Cloudflare logs an error that is thrown from one database to the other.
 export type Place =
@@ -214,7 +215,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
   });
 
   // `workspaceId`: the only one that an app may use.
-  interface User { id: string; status: string; expiresAt: number | null; scopes?: string; workspaceId?: string }
+  interface User { id: string; status: string; expiresAt: number | null; scopes?: string; workspaceId?: string; app?: Access['app'] }
   const userOf = ({ provider, subject }: Identity) => database.all<User>(
     'SELECT users.id, users.status, expires_at AS expiresAt FROM sign_ins JOIN users ON users.id = sign_ins.user_id WHERE provider = ? AND provider_subject = ?', provider, subject)[0];
   // Only while the token works. A guest is gone as soon as their time is over, also when nothing is removed yet.
@@ -227,7 +228,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     if (owner) return owner;
     const app = apps.holderOfApp(tokenHash, now);
     const [user] = app ? database.all<User>("SELECT id, status, expires_at AS expiresAt FROM users WHERE id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)", app.userId, now) : [];
-    return user && { ...user, scopes: AGENT_SCOPES, workspaceId: app!.workspaceId };
+    return user && { ...user, scopes: AGENT_SCOPES, workspaceId: app!.workspaceId, app: { name: app!.name, host: app!.host } };
   }
   const personOf = (who: Who): User | undefined => 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
 
@@ -263,7 +264,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
         ORDER BY joined_at, workspaces.id LIMIT 1`, user.id, ...(workspaceId === undefined ? [] : [workspaceId]));
       if (!workspace) return { no: 'not-found' };
       if (workspace.status !== 'active') return { no: workspace.status === 'moving' ? 'moving' : 'gone' };
-      return { access: { workspaceId: workspace.id, role: workspace.role, ...(user.expiresAt === null ? {} : { guest: true }), ...(user.scopes === AGENT_SCOPES ? { agent: true } : {}) }, shardId: workspace.shardId };
+      return { access: { workspaceId: workspace.id, role: workspace.role, ...(user.expiresAt === null ? {} : { guest: true }), ...(user.scopes === AGENT_SCOPES ? { agent: true } : {}), ...(user.app ? { app: user.app } : {}) }, shardId: workspace.shardId };
     },
     account(who) {
       const user = personOf(who);

@@ -37,7 +37,7 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
                 'Click the check mark to finish a task. Click it again to reopen it.',
                 'Click a card to open it. Edit the title at the top.',
                 'Notes use Markdown. Write - [ ] to add a checkbox.',
-                'Open a card and click the person button to assign it, to a name or an agent like claude:max. Only that agent can claim it.',
+                'Open a card and click the person button to assign it, to a name or an agent like claude-code:max. Only that agent can claim it.',
                 'The clip button attaches images, scripts and Markdown files. Click one to view it; the arrows or Left and Right keys show the next one.',
                 'Link to another task in notes like this: `[See design](#gl_kfm12)`. Click it to show that task, even in another goal.',
                 'The bin button deletes a task.',
@@ -71,7 +71,8 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
             title: 'Sharing, export and import',
             lines: [
                 'Everyone sees the same ID on shared tasks. Old numbers still work on the computer that used them.',
-                'Members shows who is on this goal. People are in one tab. Agents, also those on its tasks and chats, are in the other.',
+                'Members shows who is on this goal, in four tabs: People, Chat, Code and Bots. Chat has apps such as ChatGPT and Claude. Code has coding agents such as Claude Code and Codex. Bots has always-on agents that work by themselves.',
+                'An agent shows up in Members as soon as it is connected. Each known app has a fixed name, such as ChatGPT @chatgpt. If you give an agent a name of its own, it keeps that name.',
                 'To bring someone in, open Members and create an invite link. People who open it get a copy of this goal that stays in sync.',
                 'In Join shared goal, paste your code or link, choose Person or AI agent and enter a display name. Agents also enter a provider handle, like codex.',
                 'Open Members to edit your profile for this goal. The host sees names, agent handles and short member IDs. Check the ID to tell members with the same name apart.',

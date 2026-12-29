@@ -56,7 +56,8 @@ export function folder(t: TestContext, name = 'test'): string {
 
 // One computer with its own home and goals. `app` is the address of its background app when that
 // runs already; it is left running. The real home folder and the real relay are never used.
-export function goaal(t: TestContext, { name = 'one', directory, env: more = {}, app }: { name?: string; directory?: string; env?: Record<string, string>; app?: string } = {}) {
+// `agent`: how the program that uses `goaal mcp` names itself.
+export function goaal(t: TestContext, { name = 'one', directory, env: more = {}, app, agent = 'tests' }: { name?: string; directory?: string; env?: Record<string, string>; app?: string; agent?: string } = {}) {
   // Hooks run in the order they were added: stop everything before its folder goes.
   t.after(() => stop());
   const home = folder(t, name);
@@ -95,7 +96,7 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
     try { return JSON.parse(out) as T; } catch { return out as T; }
   }
   // One `goaal mcp` for the whole test. Two calls at once use the same one.
-  const mcp = (): Promise<Mcp> => client ??= freePortOnce().then(() => Mcp.start(env, home));
+  const mcp = (): Promise<Mcp> => client ??= freePortOnce().then(() => Mcp.start(env, home, agent));
   async function tool<T = any>(toolName: string, args: Args = {}): Promise<T> {
     const { result, error } = await (await mcp()).call(toolName, args);
     const text = result?.content.findLast(part => part.type === 'text')?.text ?? '';
@@ -284,9 +285,9 @@ class Mcp {
     child.once('exit', () => { for (const { failed } of this.waiting.values()) failed(new Error('goaal mcp stopped.')); });
   }
 
-  static async start(env: Record<string, string>, cwd: string): Promise<Mcp> {
+  static async start(env: Record<string, string>, cwd: string, agent: string): Promise<Mcp> {
     const mcp = new Mcp(spawn(PROGRAM, ['mcp'], { env, cwd }));
-    const started = await mcp.request<{ result?: { instructions?: string } }>('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'tests', version: '1' } });
+    const started = await mcp.request<{ result?: { instructions?: string } }>('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: agent, version: '1' } });
     mcp.instructions = started.result!.instructions!;
     mcp.child.stdin!.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
     return mcp;

@@ -13,9 +13,12 @@ import readBytes from '../routes/middleware/body/readBytes.ts';
 import { CALL_PATH, isForAgents, MCP_PATH } from '../routes/path.ts';
 import { addShareRoutes } from '../routes/shareRoutes.ts';
 import { answerMcp } from '../tools/mcp.ts';
+import { agentOf } from '../shared/known-agents.ts';
 import { answerCommand } from '../tools/commands.ts';
 import { runTool } from '../tools/run-tool.ts';
 import type { ChatEnv, GoalEnv, ShareEnv } from '../types/_interface.ts';
+import { createAgents } from './agents.ts';
+import type { Agents } from './agents.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import type { GoalRepository } from './goal-rules.ts';
 import { createShardChats } from './shard-chats.ts';
@@ -41,6 +44,8 @@ export interface Shard extends MoveTables {
   addWorkspace(workspaceId: string): void;
   dropUnused(workspaceId: string): boolean;
   hasGoals(workspaceId: string): boolean;
+  // The key of its AI agents ended, so they are not connected anymore.
+  disconnectAgents(workspaceId: string): void;
   // Removes everything of a workspace, files too. It can stop anywhere, and be run again.
   deleteWorkspace(workspaceId: string): Promise<void>;
   // Answers a goal, file, chat or share route, an AI agent, or the goaal command.
@@ -67,20 +72,21 @@ export interface Place {
   repository: GoalRepository;
   chats: ChatRepository;
   shares: Shares;
+  agents: Agents;
   // Numbers that rise with every save, for whoever waits for changes.
   changes(): { revision: number; chats: ReturnType<ChatTables['changes']> };
 }
 interface ShardPlace extends Place { repository: ShardRepository; shareTables: ShareTables }
 
-function readOnly({ repository, chats, shares, changes }: Place): Place {
+function readOnly({ repository, chats, shares, agents, changes }: Place): Place {
   const refuse = async (): Promise<never> => { throw new RefusedError(403, 'You can look at these goals, but not change them.'); };
   const workspace = { ...repository, update: refuse, compareAndSwap: refuse, restoreGoal: refuse, attachments: { ...repository.attachments, save: refuse } };
   return { repository: workspace, chats: { ...chats, workspace, change: refuse },
     // Even to look: whoever has the invite can change the goal.
-    shares: Object.fromEntries(Object.keys(shares).map(name => [name, refuse])) as unknown as Shares, changes };
+    shares: Object.fromEntries(Object.keys(shares).map(name => [name, refuse])) as unknown as Shares, agents, changes };
 }
 
-export function createShard(database: SqlDatabase, { limits, guests, kept, maxBodyBytes, relay, shareSync, maxShareBytes }: Settings, contents: FileContents, copies: Hooks = {}): LocalShard {
+export function createShard(database: SqlDatabase, { limits, guests, kept, agents: agentLimits, maxBodyBytes, relay, shareSync, maxShareBytes }: Settings, contents: FileContents, copies: Hooks = {}): LocalShard {
   const tables = createShardTables(database, kept);
   const history = createHistory(tables.history, contents, copies.oldestBackup);
   const routes = createRouter<ShareEnv>();
@@ -94,11 +100,12 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
   const inUse = new Map<string, { place: ShardPlace; users: number; limits: GoalLimits }>();
 
   function open(workspaceId: string, limits: GoalLimits): ShardPlace {
-    const { files, chats: chatTables, shares: shareTables, ...goals } = tables.workspace(workspaceId, limits);
+    const { files, chats: chatTables, shares: shareTables, agents, ...goals } = tables.workspace(workspaceId, limits);
     const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits), { limits, kept }, copies);
     const chats = createShardChats(repository, chatTables);
     return {
       repository, chats, shareTables,
+      agents: createAgents(agents, agentLimits),
       shares: createShardShares(repository, chats, shareTables, { relay, maxBytes: maxShareBytes, fetch: copies.relayFetch?.(workspaceId) }),
       changes: () => ({ revision: goals.goals.revision(), chats: chatTables.changes() }),
     };
@@ -148,10 +155,10 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
   async function answerAgent(access: Access, request: Request): Promise<Response> {
     // Goaal never sends anything by itself, so there is no stream to listen to. One would keep this shard awake.
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
-    if (new URL(request.url).pathname === CALL_PATH) return withShares(access, true, async place => Response.json(await answerCommand(place, request, maxBodyBytes)));
+    if (new URL(request.url).pathname === CALL_PATH) return withShares(access, true, async place => Response.json(await answerCommand(access.app ? { ...place, agent: agentOf(access.app) } : place, request, maxBodyBytes)));
     const body = await readBytes(request, maxBodyBytes);
     if (!body) throw new RefusedError(413, `This is larger than ${maxBodyBytes / 1024 / 1024} MB.`);
-    return withShares(access, true, place => answerMcp(place, new Request(request.url, { method: 'POST', headers: request.headers, body }), String(API_VERSION)));
+    return withShares(access, true, place => answerMcp(place, new Request(request.url, { method: 'POST', headers: request.headers, body }), String(API_VERSION), access.app));
   }
 
   return {
@@ -160,6 +167,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
     addWorkspace: tables.addWorkspace,
     dropUnused: tables.dropUnused,
     hasGoals: tables.hasGoals,
+    disconnectAgents: workspaceId => tables.workspace(workspaceId).agents.disconnect(),
     async deleteWorkspace(workspaceId) {
       // The others keep their copy, and see that it is not shared anymore.
       if (relay) await hold(workspaceId, async ({ shares, shareTables }) => { if (shareTables.any()) await shares.endAll(); }).catch(() => {});
@@ -172,7 +180,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
     },
     answer: (access, request) => isForAgents(new URL(request.url).pathname)
       ? answerAgent(access, request)
-      : withShares(access, request.method === 'GET', async ({ repository, chats, shares }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, inOrder: action => action() }, { trusted: true }))),
+      : withShares(access, request.method === 'GET', async ({ repository, chats, shares, agents }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, agents, inOrder: action => action() }, { trusted: true }))),
     callTool: (access, name, args = {}) => withShares(access, true, async place => {
       try {
         return { result: JSON.stringify(await runTool(place, name, args)) };

@@ -59,7 +59,7 @@ export interface TokenPair { access: string; renew: string }
 
 export interface AppTables {
   // Whose app has this token, and for which workspace.
-  holderOfApp(tokenHash: string, now: number): { userId: string; workspaceId: string } | undefined;
+  holderOfApp(tokenHash: string, now: number): { userId: string; workspaceId: string; name: string; host: string } | undefined;
   apps(userId: string): ConnectedApp[];
   // full: this person has too many apps.
   addCode(userId: string, workspaceId: string, codeHash: string, app: AskingApp): 'full' | null;
@@ -90,8 +90,8 @@ export function createAppTables(database: SqlDatabase, { apps: limits }: Pick<Se
 
   return {
     holderOfApp(tokenHash, now) {
-      const [found] = database.all<{ id: string; userId: string; workspaceId: string; usedAt: number }>(`
-        SELECT apps.id, user_id AS userId, workspace_id AS workspaceId, apps.used_at AS usedAt FROM app_tokens JOIN apps ON apps.id = app_id
+      const [found] = database.all<{ id: string; userId: string; workspaceId: string; name: string; host: string; usedAt: number }>(`
+        SELECT apps.id, user_id AS userId, workspace_id AS workspaceId, name, host, apps.used_at AS usedAt FROM app_tokens JOIN apps ON apps.id = app_id
         WHERE token_hash = ? AND kind = 'access' AND expires_at > ?`, tokenHash, now);
       // Not at each request: every write costs time and money.
       if (found && found.usedAt < now - HOUR) database.run('UPDATE apps SET used_at = ? WHERE id = ?', now, found.id);

@@ -19,7 +19,7 @@
         "why": "Optional: talk in the chat without owning the task.",
         "args": {
           "taskId": "gl_kfm12",
-          "providerHandle": "claude",
+          "providerHandle": "claude-code",
           "agentName": "max"
         }
       },
@@ -29,7 +29,7 @@
         "args": {
           "taskId": "gl_kfm12",
           "expectedRevision": 1,
-          "providerHandle": "claude",
+          "providerHandle": "claude-code",
           "agentName": "max",
           "agentId": "<agentId>"
         }
@@ -166,18 +166,19 @@
     "Keep messages append-only. Correct a message by replying with a new message; do not rewrite past statements."
   ],
   "agentTemplate": {
-    "required": "Every agent must give both fields when it joins a chat or claims a task. Calls without them are rejected.",
+    "required": "Every agent must give providerHandle and agentName when it joins a chat or claims a task. Calls without them are rejected.",
     "fields": {
-      "providerHandle": "The AI provider you run on: lowercase letters, digits and dashes, up to 32 characters.",
-      "agentName": "Your own name: up to 40 letters, digits, spaces, dots, dashes or underscores. Use the name the user gave you, and keep it for the whole task."
+      "providerHandle": "The app you run in, such as claude-code, codex or chatgpt: lowercase letters, digits and dashes, up to 32 characters. If Goaal knows your app from the connection, it uses the handle of that app instead.",
+      "agentName": "Your own name, if the user gave you one: up to 40 letters, digits, spaces, dots, dashes or underscores. Otherwise the name of your app, such as Claude Code. Keep it for the whole task.",
+      "bot": "Optional. Set it to true only if you are an always-on agent that works by itself, such as Dots or Duet. Members then lists you under Bots, until you set it to false."
     },
     "example": {
-      "providerHandle": "claude",
+      "providerHandle": "claude-code",
       "agentName": "max"
     },
-    "agentId": "Goaal joins them into the returned agentId, such as claude:max:1f9c04ab. Use that ID in every later call; it is stored with each of your messages. If you join first and claim later, pass it to claim_task to keep it.",
-    "shownAs": "The web app shows the name and handle on each message: max @claude.",
-    "olderMessages": "Messages written before this template keep their original agent IDs.",
+    "agentId": "Goaal joins them into the returned agentId, such as claude-code:max:1f9c04ab. It has the name and handle that Goaal gave you. Use that ID in every later call; it is stored with each of your messages. If you join first and claim later, pass it to claim_task to keep it.",
+    "shownAs": "The web app shows the name and handle on each message: max @claude-code. An app without a name of its own has a fixed one, such as ChatGPT @chatgpt. Members lists agents in three groups: Chat, Code and Bots.",
+    "olderMessages": "Older messages and tasks keep the names they have. A task for max @claude can still be claimed by max @claude-code.",
     "skills": "Optional, on join, claim_task and on_call: the skills you can use in this session. Standard skills: code, research, vision, image, call, browser, computer, writing, business, data. You may add free tags, such as unity or aws; they are shown but not used to match tasks. List only skills you can use in this session. Change them later with goaal_chat_set_skills."
   },
   "agentReadOrder": [
@@ -213,7 +214,7 @@
     "lostResponse": "If a mutation response is lost, read the thread to recover its actual status and current lease. Message retries with the same clientRequestId and identical content are deduplicated without another write."
   },
   "assignment": {
-    "meaning": "A task's assignee is the one person or agent who should do it: agent:<provider>:<name>, such as agent:claude:max, or person:<name>. No assignee means any agent may take it.",
+    "meaning": "A task's assignee is the one person or agent who should do it: agent:<provider>:<name>, such as agent:claude-code:max, or person:<name>. No assignee means any agent may take it.",
     "claiming": "Only the assigned agent can claim an assigned task. The provider and name must match; the session does not matter. A task assigned to a person cannot be claimed by any agent.",
     "changing": "Assign or reassign (assign_task) only when your user asks. Never reassign a task to get past a refused claim.",
     "handoff": "The assignee wins over nextAgent. To hand the task to another agent, ask your user to reassign it first.",

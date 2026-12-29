@@ -1,5 +1,6 @@
 // Types shared by the routes, their middleware and services.
 import type { Next } from 'hono';
+import type { Agents } from '../models/agents.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
 import type { HistoryPage } from '../models/chat-history.ts';
@@ -15,7 +16,7 @@ export interface GoalEnv {
 }
 
 // The same, for the chat routes.
-export interface ChatEnv extends GoalEnv { chats: ChatRepository }
+export interface ChatEnv extends GoalEnv { chats: ChatRepository; agents: Agents }
 
 // The same, for the routes of shared goals.
 export interface ShareEnv extends ChatEnv { readonly shares: Shares }
