@@ -1,0 +1,13 @@
+// goaal.app on Cloudflare. npx wrangler deploy builds the web app and puts it online.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "goaal-app",
+  "compatibility_date": "2026-12-01",
+  // GOAAL_SITE names the file with the site's settings: .env.goaal
+  "build": { "command": "GOAAL_SITE=goaal npm --prefix ../.. run build:web" },
+  "assets": {
+    "directory": "../../dist",
+    // Every address without a file of its own opens the app.
+    "not_found_handling": "single-page-application"
+  }
+}

@@ -30,8 +30,12 @@ npm can only trust this workflow for a package that exists. So publish the first
 
 ## The website and the server online
 
-goaal.app is built from `main`. Its settings are in [`packages/app/.env.goaal`](../packages/app/.env.goaal), such as the address of
-the server where visitors can start online.
+Cloudflare deploys the website, the server and the relay from `main`, all in the same way: the root directory is
+`packages/app`, `packages/server` or `packages/relay`, there is no build command, and the deploy command is `npx wrangler deploy`.
+The settings are in the `wrangler.jsonc` of each folder.
+
+The website's own settings are in [`packages/app/.env.goaal`](../packages/app/.env.goaal), such as the address of the server
+where visitors can start online.
 
 To host the site yourself, copy [`packages/app/.env.example`](../packages/app/.env.example) to `packages/app/.env`, set
 `GOAAL_CLOUD_URL` to the address of your server, and build it. Without that, the site only says how to install

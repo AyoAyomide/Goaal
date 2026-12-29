@@ -56,7 +56,7 @@ const wrangler = readFileSync(join(SERVER, 'wrangler.jsonc'), 'utf8');
 const packed = wrangler.replace(/^ *"\$schema".*\n/m, '').replace('"src/cloudflare/index.ts"', '"server/cloudflare.js"')
   .replace(/^ *\/\/ These four are goaal\.app's own\..*\n/m, '    // Give these four with every deploy. While they are empty, every request is refused.\n')
   .replace(/^( *"GOAAL_(?:AUTH_ISSUER|AUTH_AUDIENCE|AUTH_KEYS|ALLOWED_ORIGINS)": )".*",$/gm, '$1"",');
-if (!packed.includes('"server/cloudflare.js"') || /\$schema|goaal\.app|goaal-app/.test(packed)) throw new Error('wrangler.jsonc has changed. Update scripts/build-server.ts.');
+if (!packed.includes('"server/cloudflare.js"') || /\$schema|goaal\.app/.test(packed)) throw new Error('wrangler.jsonc has changed. Update scripts/build-server.ts.');
 writeFileSync(join(OUT, 'wrangler.jsonc'), packed);
 writeFileSync(join(OUT, 'package.json'), JSON.stringify({
   name: 'goaal-server',

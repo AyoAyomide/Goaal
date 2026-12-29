@@ -31,7 +31,7 @@
     "GOAAL_AUTH_ISSUER": "https://goaal.app",
     "GOAAL_AUTH_AUDIENCE": "goaal",
     "GOAAL_AUTH_KEYS": "{\"keys\":[]}",
-    "GOAAL_ALLOWED_ORIGINS": "https://goaal.app,https://dev.goaal-app.pages.dev",
+    "GOAAL_ALLOWED_ORIGINS": "https://goaal.app",
     "GOAAL_SHARDS": "1",
     "GOAAL_FILES": "r2",
     "GOAAL_MAX_GOALS": "100",

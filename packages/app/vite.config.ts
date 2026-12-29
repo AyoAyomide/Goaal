@@ -12,9 +12,8 @@ import { relayUrl } from '../server/src/node/share-crypto.ts';
 import { goalApi } from '../server/src/node/vite-api.ts';
 
 // The settings of the website: see .env.example. A value in the environment wins over one in .env.
-// On Cloudflare Pages, .env.<project name> counts too: goaal.app has .env.goaal.
-const pagesProject = /([\w-]+)\.pages\.dev\/?$/.exec(process.env.CF_PAGES_URL ?? '')?.[1];
-const settings = loadEnv(pagesProject ?? 'production', fileURLToPath(new URL('./', import.meta.url)), 'GOAAL_');
+// With GOAAL_SITE=<name>, .env.<name> counts too: goaal.app has .env.goaal (see wrangler.jsonc).
+const settings = loadEnv(process.env.GOAAL_SITE || 'production', fileURLToPath(new URL('./', import.meta.url)), 'GOAAL_');
 const base = settings.GOAAL_BASE || '/';
 
 // Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
