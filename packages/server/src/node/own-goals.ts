@@ -4,6 +4,7 @@ import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readSettings } from '../config.ts';
 import type { Kept, Settings } from '../config.ts';
+import type { Agents } from '../models/agents.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import { errorCode, exists, writeAtomic } from '../models/files.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
@@ -31,6 +32,7 @@ export interface OwnGoals {
   maxFileBytes: number;
   repository: OwnRepository;
   chats: ChatRepository;
+  agents: Agents;
   // Opens the goals now, and moves older data first. Every call below does that too when it is needed, so
   // when this fails, each of them says why, until someone has repaired it.
   open(): Promise<void>;
@@ -151,6 +153,7 @@ export function createOwnGoals(folder?: string, { settings = readSettings({}), s
   };
   return {
     directory, maxFileBytes: settings.maxFileBytes, repository, open,
+    agents: forward((place): Agents => place.agents, 'note', 'list'),
     close() {
       closed = true;
       databases?.close();

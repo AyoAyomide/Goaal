@@ -175,22 +175,49 @@ test('the host picks whether chats are shared, and can change it later', async (
 });
 
 test('Members lists you and the agents on the goal before it is shared, with the invite below', async ({ page }) => {
+  // Codex is connected, and did nothing yet.
+  await page.route('**/api/seen-agents', route => route.fulfill({ json: { agents: [
+    { provider: 'codex', name: 'Codex', group: 'code', connected: true },
+    { provider: 'robo', name: 'nova', group: 'bots', connected: false },
+    { provider: 'grok', name: 'Grok', group: 'chat', connected: false },
+  ] } }));
   await page.route('**/api/shares', route => route.fulfill({ json: { relay: 'https://relay.example', shares: [], notices: [], defaultName: 'Ada' } }));
   await page.goto('/');
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
   const run = (command: string) => page.evaluate(text => window.GoalOrganogramAgent.execCLI(text), command);
   await run('goaal goal create "Members before sharing"');
   await page.evaluate(() => window.GoalOrganogramAgent.callTool('add_task', { title: 'Draft', assignee: 'agent:claude:max' }));
+  for (const [title, assignee] of [['Old', 'agent:openai:ChatGPT'], ['New', 'agent:chatgpt:ChatGPT'], ['Fly', 'agent:gemini:antigravity'], ['Run', 'agent:robo:nova']]) {
+    await page.evaluate(args => window.GoalOrganogramAgent.callTool('add_task', args), { title, assignee });
+  }
   await page.locator('#workspace-menu summary').click();
   await page.getByRole('button', { name: 'Members', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.locator('[data-you]')).toContainText('Ada');
   await expect(dialog.locator('[data-goal-agent]')).toHaveCount(0);
-  await dialog.getByRole('tab', { name: 'People 1' }).press('ArrowRight');
-  await expect(dialog.getByRole('tab', { name: 'Agents 1' })).toBeFocused();
-  await expect(dialog.locator('[data-goal-agent]')).toHaveCount(1);
-  await expect(dialog.locator('[data-goal-agent]')).toContainText('max');
+  const tabs = dialog.getByRole('tab');
+  await expect(tabs).toHaveText([/People\s*1/, /Chat\s*2/, /Code\s*2/, /Bots\s*1/]);
+  const agents = dialog.locator('[data-goal-agent]');
+  await tabs.nth(0).press('ArrowRight');
+  await expect(tabs.nth(1)).toBeFocused();
+  // The name that ChatGPT had before is the same ChatGPT.
+  await expect(agents).toHaveText([/max\s*@claude/, /ChatGPT\s*@chatgpt/]);
   await expect(dialog.locator('[data-you]')).toHaveCount(0);
+  await tabs.nth(1).press('ArrowRight');
+  await expect(agents).toHaveText([/Antigravity\s*@antigravity/, /Codex\s*@codex/]);
+  await tabs.nth(2).press('ArrowRight');
+  await expect(agents).toHaveText([/nova\s*@robo/]);
+  // Around at the end, and all four in one row on a small phone.
+  await tabs.nth(3).press('ArrowRight');
+  await expect(tabs.nth(0)).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 640 });
+  const boxes = await Promise.all([0, 1, 2, 3].map(async index => (await tabs.nth(index).boundingBox())!));
+  for (const box of boxes) {
+    expect(box.y).toBe(boxes[0].y);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+  }
+  expect(await tabs.evaluateAll(all => all.every(tab => tab.scrollWidth <= tab.clientWidth))).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
   const people = (await dialog.locator('[data-share-people]').boundingBox())!;
   const invite = (await dialog.locator('[data-share-invite]').boundingBox())!;
   expect(invite.y).toBeGreaterThanOrEqual(people.y + people.height);
@@ -256,4 +283,24 @@ test('the relay from the .env of the web app is used without asking', async ({ p
   await expect(dialog.locator('[data-share-invite]')).not.toContainText(/relay/i);
   await dialog.getByRole('button', { name: 'Create invite link' }).click();
   await expect.poll(() => sent.find(call => call.action === 'create')?.relay).toBe('https://relay.team.example');
+});
+
+test('someone who is an agent with a handle from before is listed once', async ({ page }) => {
+  let tabId = '';
+  await page.route('**/api/seen-agents', route => route.fulfill({ json: { agents: [] } }));
+  await page.route('**/api/shares', route => route.fulfill({ json: { relay: 'https://relay.example', notices: [], shares: tabId ? [{
+    tabId, title: 'Old handle', role: 'member', relay: 'https://relay.example', lastSyncAt: new Date().toISOString(), error: null,
+    members: { joined: 1, online: 1 }, profile: { kind: 'agent', name: 'ChatGPT', providerHandle: 'openai' },
+  }] : [] } }));
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Old handle"'));
+  await page.evaluate(() => window.GoalOrganogramAgent.callTool('add_task', { title: 'Draft', assignee: 'agent:openai:ChatGPT' }));
+  tabId = /^\* .*\[tab: ([^\]]+)\]$/m.exec(await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal list')) as string)![1];
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-share').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('[data-you]')).toContainText('ChatGPT');
+  await expect(dialog.getByRole('tab')).toHaveText([/People/, /Chat\s*1/, /Code/, /Bots/]);
+  await expect(dialog.locator('[data-goal-agent]')).toHaveCount(0);
 });

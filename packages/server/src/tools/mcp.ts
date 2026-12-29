@@ -3,6 +3,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { agentOf, isKnownApp, isOnlyACheck } from '../shared/known-agents.ts';
+import type { AgentClient } from '../shared/known-agents.ts';
 import type { Attachment } from '../shared/types.ts';
 import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../shared/content-notice.ts';
 import { movedNotes, runTool, TOOLS } from './run-tool.ts';
@@ -47,10 +49,38 @@ function createMcpServer(env: ToolEnv, version: string): McpServer {
   return server;
 }
 
+// Agents say their name once, when they connect. `goaal mcp` then adds it to each request. Others send back the ID of
+// their session, so that holds the name, and nothing has to be stored.
+export const CLIENT_HEADER = 'Goaal-Client';
+const SESSION_HEADER = 'Mcp-Session-Id';
+const SESSION = 'agent.';
+const MAX_CLIENT = 100;
+const toSession = (name: string): string => SESSION + Buffer.from(name).toString('base64url');
+
+// The name of the program that asks, and whether it just connected.
+function clientOf(text: string, headers: Headers): [name: string | null, isNew: boolean] {
+  let message: { method?: unknown; params?: { clientInfo?: { name?: unknown } } } = {};
+  try { message = Object(JSON.parse(text)); } catch { /* The transport says what is wrong. */ }
+  const name = message.method === 'initialize' ? message.params?.clientInfo?.name : undefined;
+  if (typeof name === 'string' && name.trim()) return [name.slice(0, MAX_CLIENT), true];
+  const session = headers.get(SESSION_HEADER);
+  const known = headers.get(CLIENT_HEADER) ?? (session?.startsWith(SESSION) ? Buffer.from(session.slice(SESSION.length), 'base64url').toString() : '');
+  return [known.slice(0, MAX_CLIENT).trim() || null, false];
+}
+
 // Each request stands by itself, so agents go on after the server was started again.
-export async function answerMcp(env: ToolEnv, request: Request, version: string): Promise<Response> {
-  const server = createMcpServer(env, version);
+// `app`: the app that the person allowed, and its address. Others say who they are.
+export async function answerMcp(env: ToolEnv, request: Request, version: string, app?: AgentClient): Promise<Response> {
+  const text = await request.text();
+  const [client, isNew] = clientOf(text, request.headers);
+  const agent = app ? agentOf(app) : client && !isOnlyACheck(client) ? agentOf({ name: client, host: null }) : undefined;
+  // Members shows it from now on. Without that, it can still work.
+  if (agent) await env.agents?.note(agent, { connected: !app }).catch(error => { console.error('Could not note an agent:', (error as Error).name); });
+  // An editor that Goaal does not know can run any agent, so there the agent says who it is.
+  const server = createMcpServer({ ...env, agent: agent && (app || isKnownApp(agent)) ? agent : undefined }, version);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
-  return transport.handleRequest(request);
+  const answer = await transport.handleRequest(new Request(request.url, { method: 'POST', headers: request.headers, body: text }));
+  if (isNew && !app && answer.ok) answer.headers.set(SESSION_HEADER, toSession(client!));
+  return answer;
 }

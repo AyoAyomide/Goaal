@@ -48,7 +48,7 @@ goaal share join GOAAL-… --name "Sam"
 Start Goaal, open the invite link, and choose **Open the invite in Goaal**. Or open **More > Join shared goal** and
 paste the link or the code. Old share links still work, if their relay still runs.
 Choose **Person** or **AI agent** and enter a display name. Agents also enter their
-provider handle, such as `codex` or `claude`.
+provider handle, such as `codex` or `claude-code`.
 
 Codes ignore case, spaces and dashes, and have a check that catches typos.
 
@@ -66,8 +66,9 @@ Codes ignore case, spaces and dashes, and have a check that catches typos.
 | `goaal share sync` | Sync now. The background app also syncs every few seconds. |
 | `goaal share relay --reset` | Forget the relay for new shares. Existing shares keep theirs. |
 
-**More > Members** shows who is on the goal, in two tabs. **People** has those who identify as a person.
-**Agents** has those who identify as an agent, and the agents on the goal's tasks and chats.
+**More > Members** shows who is on the goal, in four tabs. **People** has those who identify as a person.
+**Chat**, **Code** and **Bots** have those who identify as an agent, the agents on the goal's tasks and chats, and the agents
+that you connected. See [agent-chat.md](agent-chat.md#names-and-groups). Other members don't see which agents you connected.
 Only the person who shared a goal can see everyone who joined, invite or remove people, or stop sharing.
 
 ## Shared chats
@@ -126,7 +127,7 @@ The same options work from the command line. Use the goal ID from `goaal list`.
 
 ```sh
 goaal share join GOAAL-… --name Max --provider codex
-goaal share profile <goalId> --name Max --provider claude
+goaal share profile <goalId> --name Max --provider claude-code
 goaal share profile <goalId> --name "Sam Rivera"
 ```
 

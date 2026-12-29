@@ -206,7 +206,7 @@
           "name": "agent",
           "flags": "--agent <provider:name>",
           "long": "--agent",
-          "description": "Only tasks assigned to this AI agent, such as claude:max",
+          "description": "Only tasks assigned to this AI agent, such as claude-code:max",
           "value": true
         },
         {
@@ -278,7 +278,7 @@
               "name": "by",
               "flags": "--by <person>",
               "long": "--by",
-              "description": "Who adds the rules, such as agent:claude:max",
+              "description": "Who adds the rules, such as agent:claude-code:max",
               "value": true,
               "default": "person:user"
             }
@@ -382,7 +382,7 @@
       "group": "Goals and tasks:",
       "group_of_commands": true,
       "usage": "[options] [command]",
-      "after": "\nExamples:\n  goaal task add \"Book a class\" --parent gl_kfm                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_kfm --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task assign gl_kfm2 --agent claude:max                                                   Say who should do it\n  goaal task toggle gl_kfm2 --done                                                               Finish it\n  goaal task review gl_kfm2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_kfm2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n",
+      "after": "\nExamples:\n  goaal task add \"Book a class\" --parent gl_kfm                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_kfm --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task assign gl_kfm2 --agent claude-code:max                                              Say who should do it\n  goaal task toggle gl_kfm2 --done                                                               Finish it\n  goaal task review gl_kfm2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_kfm2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n",
       "commands": [
         {
           "name": "add",
@@ -426,7 +426,7 @@
               "name": "agent",
               "flags": "--agent <provider:name>",
               "long": "--agent",
-              "description": "Assign it to an AI agent, such as claude:max",
+              "description": "Assign it to an AI agent, such as claude-code:max",
               "value": true
             },
             {
@@ -448,7 +448,7 @@
               "name": "by",
               "flags": "--by <person>",
               "long": "--by",
-              "description": "Who adds the rules, such as agent:claude:max",
+              "description": "Who adds the rules, such as agent:claude-code:max",
               "value": true,
               "default": "person:user"
             }
@@ -476,7 +476,7 @@
               "name": "agent",
               "flags": "--agent <provider:name>",
               "long": "--agent",
-              "description": "An AI agent, such as claude:max",
+              "description": "An AI agent, such as claude-code:max",
               "value": true
             },
             {
@@ -552,7 +552,7 @@
               "name": "agent",
               "flags": "--agent <provider:name>",
               "long": "--agent",
-              "description": "The AI agent that finished it, such as claude:max",
+              "description": "The AI agent that finished it, such as claude-code:max",
               "value": true
             },
             {
@@ -599,7 +599,7 @@
               "name": "agent",
               "flags": "--agent <provider:name>",
               "long": "--agent",
-              "description": "The AI agent that did it, such as claude:max",
+              "description": "The AI agent that did it, such as claude-code:max",
               "value": true
             },
             {
@@ -670,7 +670,7 @@
                   "name": "by",
                   "flags": "--by <person>",
                   "long": "--by",
-                  "description": "Who adds it, such as agent:claude:max",
+                  "description": "Who adds it, such as agent:claude-code:max",
                   "value": true,
                   "default": "person:user"
                 }
@@ -706,7 +706,7 @@
                   "name": "by",
                   "flags": "--by <person>",
                   "long": "--by",
-                  "description": "Who adds it, such as agent:claude:max",
+                  "description": "Who adds it, such as agent:claude-code:max",
                   "value": true,
                   "default": "person:user"
                 }
@@ -939,7 +939,7 @@
               "name": "provider",
               "flags": "--provider <handle>",
               "long": "--provider",
-              "description": "AI provider the agent runs on, such as claude",
+              "description": "App the agent runs in, such as claude-code or codex",
               "value": true,
               "mandatory": true
             },
@@ -950,6 +950,12 @@
               "description": "Agent name, such as max",
               "value": true,
               "mandatory": true
+            },
+            {
+              "name": "bot",
+              "flags": "--bot",
+              "long": "--bot",
+              "description": "This agent is always on and works by itself, so Members lists it under Bots"
             },
             {
               "name": "agent",
@@ -1869,7 +1875,7 @@
       "group": "AI assistants:",
       "group_of_commands": true,
       "usage": "[options] [command]",
-      "after": "\nExamples:\n  goaal chat show gl_kfm2                                                            Read the chat of a task\n  goaal chat join gl_kfm2 --provider claude --name max                               Join it and get your agent ID\n  goaal chat send gl_kfm2 --agent <your-agent-id> --text \"Done\"                      Post a message\n  goaal chat on-call start --goal gl_kfm --provider claude --name max --skills code  Pick up work while the user is away\n  goaal chat inbox --agent <your-agent-id>                                           Check for work and mentions\n",
+      "after": "\nExamples:\n  goaal chat show gl_kfm2                                                            Read the chat of a task\n  goaal chat join gl_kfm2 --provider codex --name max                                Join it and get your agent ID\n  goaal chat send gl_kfm2 --agent <your-agent-id> --text \"Done\"                      Post a message\n  goaal chat on-call start --goal gl_kfm --provider codex --name max --skills code   Pick up work while the user is away\n  goaal chat inbox --agent <your-agent-id>                                           Check for work and mentions\n",
       "commands": [
         {
           "name": "protocol",
@@ -2040,7 +2046,7 @@
               "name": "provider",
               "flags": "--provider <handle>",
               "long": "--provider",
-              "description": "AI provider the agent runs on, such as claude",
+              "description": "App the agent runs in, such as claude-code or codex",
               "value": true,
               "mandatory": true
             },
@@ -2051,6 +2057,12 @@
               "description": "Agent name, such as max",
               "value": true,
               "mandatory": true
+            },
+            {
+              "name": "bot",
+              "flags": "--bot",
+              "long": "--bot",
+              "description": "This agent is always on and works by itself, so Members lists it under Bots"
             },
             {
               "name": "skills",
@@ -2169,7 +2181,7 @@
               "name": "provider",
               "flags": "--provider <handle>",
               "long": "--provider",
-              "description": "AI provider the agent runs on, such as claude",
+              "description": "App the agent runs in, such as claude-code or codex",
               "value": true,
               "mandatory": true
             },
@@ -2180,6 +2192,12 @@
               "description": "Agent name, such as max",
               "value": true,
               "mandatory": true
+            },
+            {
+              "name": "bot",
+              "flags": "--bot",
+              "long": "--bot",
+              "description": "This agent is always on and works by itself, so Members lists it under Bots"
             },
             {
               "name": "agent",
@@ -2623,7 +2641,7 @@
                   "name": "provider",
                   "flags": "--provider <handle>",
                   "long": "--provider",
-                  "description": "AI provider the agent runs on, such as claude",
+                  "description": "App the agent runs in, such as claude-code or codex",
                   "value": true,
                   "mandatory": true
                 },
@@ -2634,6 +2652,12 @@
                   "description": "Agent name, such as max",
                   "value": true,
                   "mandatory": true
+                },
+                {
+                  "name": "bot",
+                  "flags": "--bot",
+                  "long": "--bot",
+                  "description": "This agent is always on and works by itself, so Members lists it under Bots"
                 },
                 {
                   "name": "agent",

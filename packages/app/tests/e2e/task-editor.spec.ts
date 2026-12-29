@@ -69,7 +69,7 @@ test('the task window edits the title and shows notes rendered, with checkboxes 
   await expect(details.getByRole('tab', { name: 'Rules' })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(details.getByRole('tab', { name: 'Attachments' })).toBeFocused();
-  await expect(details.getByText('Scripts, images, and Markdown')).toBeVisible();
+  await expect(details.getByText('Any file: images, Markdown, code, PDF, video, audio, ZIP')).toBeVisible();
   await expect(field).toHaveCount(0);
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');

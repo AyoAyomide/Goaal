@@ -17,7 +17,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::Error;
 use crate::connect::find_program;
-use crate::http;
+use crate::http::{self, CLIENT};
 use crate::online::Online;
 
 /// What this program needs from the server: COMMANDS_VERSION in packages/server/src/constants.
@@ -102,9 +102,9 @@ impl Server {
     }
 
     /// Its status code, and what it said.
-    async fn ask(&self, action: &str, method: Method, body: String) -> Result<(u16, String), Error> {
+    async fn ask(&self, action: &str, method: Method, body: String, client: &str) -> Result<(u16, String), Error> {
         let token = format!("Bearer {}", self.token);
-        let headers = [(AUTHORIZATION, token.as_str()), (CONTENT_TYPE, "application/json"), (ACCEPT, "application/json, text/event-stream")];
+        let headers = [(AUTHORIZATION, token.as_str()), (CONTENT_TYPE, "application/json"), (ACCEPT, "application/json, text/event-stream"), (CLIENT, client)];
         let answer = http::ask(self.port, method, &format!("/api/goaal/{action}"), &headers, body).await?;
         let status = answer.status().as_u16();
         Ok((status, http::text(answer).await?))
@@ -113,7 +113,7 @@ impl Server {
     /// The server's own answer, or `None` when it is not running. Another program may have its port now,
     /// or its process ID.
     async fn check(&self) -> Option<Json> {
-        let (status, answer) = timeout(LONGEST_STATUS, self.ask("status", Method::GET, String::new())).await.ok()?.ok()?;
+        let (status, answer) = timeout(LONGEST_STATUS, self.ask("status", Method::GET, String::new(), "")).await.ok()?.ok()?;
         let answer: Json = answer.parse().ok().filter(|_| status == 200)?;
         (answer["app"] == "goaal" && answer["pid"].as_integer() == Some(self.pid) && answer["directory"] == *self.directory).then_some(answer)
     }
@@ -152,7 +152,7 @@ pub async fn running(directory: &Path) -> Result<Option<Server>, Error> {
 
 pub async fn stop(directory: &Path) -> Result<Json, Error> {
     if let Some((server, _)) = find(directory).await? {
-        if server.ask("stop", Method::POST, String::new()).await?.0 != 200 {
+        if server.ask("stop", Method::POST, String::new(), "").await?.0 != 200 {
             return Err("Could not stop Goaal.".into());
         }
         // A sync that is running ends first. With a slow relay, that takes a while.
@@ -231,9 +231,9 @@ fn place() -> Result<(PathBuf, Option<PathBuf>), Error> {
 }
 
 /// Sends a request that may change goals, so it is sent only once. Starts the server when needed.
-async fn send(directory: &Path, action: &str, body: String) -> Result<(u16, String), Error> {
+async fn send(directory: &Path, action: &str, body: String, client: &str) -> Result<(u16, String), Error> {
     let server = start(directory, Port::Any).await?.server;
-    server.ask(action, Method::POST, body).await.map_err(|error| format!("Goaal's server did not answer: {error}").into())
+    server.ask(action, Method::POST, body, client).await.map_err(|error| format!("Goaal's server did not answer: {error}").into())
 }
 
 /// Runs a tool or a command of the server. `ids`: what was typed that can be a short ID. The notes say
@@ -242,7 +242,7 @@ pub async fn call(place: &Place, name: &str, input: &Json, ids: Json) -> Result<
     let request = object! { "name": name, "input": input, "ids": ids }.to_string();
     let (status, answer) = match &place.online {
         Some(online) => (200, online.call(request).await?),
-        None => send(&place.directory, "call", request).await?,
+        None => send(&place.directory, "call", request, "").await?,
     };
     let mut answer: Json = answer.parse().ok().filter(|_| status == 200).ok_or_else(|| format!("Goaal's server could not answer ({status})."))?;
     let notes = answer.remove("notes").unwrap_or_default();
@@ -253,12 +253,12 @@ pub async fn call(place: &Place, name: &str, input: &Json, ids: Json) -> Result<
     Ok((result, notes))
 }
 
-/// The answer to an MCP message, as one line of JSON.
-pub async fn mcp(place: &Place, message: String) -> Result<String, Error> {
+/// The answer to an MCP message, as one line of JSON. `client`: the agent that asks, or "".
+pub async fn mcp(place: &Place, message: String, client: &str) -> Result<String, Error> {
     if let Some(online) = &place.online {
-        return online.mcp(message).await;
+        return online.mcp(message, client).await;
     }
-    let (status, answer) = send(&place.directory, "mcp", message).await?;
+    let (status, answer) = send(&place.directory, "mcp", message, client).await?;
     if status == 200 {
         return Ok(answer);
     }

@@ -23,7 +23,7 @@ defineProps<{ disabled: boolean; host?: boolean }>();
     </label>
     <label v-if="draft.kind === 'agent'" class="share-label">
       Provider handle
-      <InputText v-model="draft.providerHandle" class="text-sm font-normal" placeholder="codex, claude, gemini" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="33" />
+      <InputText v-model="draft.providerHandle" class="text-sm font-normal" placeholder="codex, claude-code, chatgpt" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="33" />
     </label>
     <p><template v-if="host">Members</template><template v-else>The host can see this profile. Other members</template> see it on what you post in shared chats. It applies only to this goal.</p>
   </fieldset>

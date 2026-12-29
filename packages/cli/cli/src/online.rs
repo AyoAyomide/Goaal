@@ -14,6 +14,7 @@ use hyper::{Method, Uri};
 use tokio::time::timeout;
 
 use crate::command_line::Call;
+use crate::http::CLIENT;
 use crate::output::{print, print_json, write};
 use crate::server::{COMMANDS, home_folder};
 use crate::{App, Error, VERSION, http, runtime};
@@ -99,11 +100,16 @@ impl Online {
         shown(&self.server)
     }
 
-    async fn ask(&self, method: Method, path: &str, body: String) -> Result<String, Error> {
+    async fn ask(&self, method: Method, path: &str, body: String, client: &str) -> Result<String, Error> {
         let key = format!("Bearer {}", self.key);
         let agent = format!("goaal/{VERSION}");
-        let headers =
-            [(AUTHORIZATION, key.as_str()), (CONTENT_TYPE, "application/json"), (ACCEPT, "application/json, text/event-stream"), (USER_AGENT, agent.as_str())];
+        let headers = [
+            (AUTHORIZATION, key.as_str()),
+            (CONTENT_TYPE, "application/json"),
+            (ACCEPT, "application/json, text/event-stream"),
+            (USER_AGENT, agent.as_str()),
+            (CLIENT, client),
+        ];
         let asked = async {
             let answer = http::ask_online(&self.server, method, path, &headers, body).await?;
             Ok::<_, Error>((answer.status().as_u16(), http::text(answer).await?))
@@ -129,15 +135,15 @@ impl Online {
 
     /// Runs a command: see `call` in server.rs.
     pub async fn call(&self, body: String) -> Result<String, Error> {
-        self.ask(Method::POST, "/api/call", body).await
+        self.ask(Method::POST, "/api/call", body, "").await
     }
 
-    pub async fn mcp(&self, message: String) -> Result<String, Error> {
-        self.ask(Method::POST, "/mcp", message).await
+    pub async fn mcp(&self, message: String, client: &str) -> Result<String, Error> {
+        self.ask(Method::POST, "/mcp", message, client).await
     }
 
     async fn check(&self) -> Result<(), Error> {
-        let info: Json = self.ask(Method::GET, "/api/info", String::new()).await?.parse().unwrap_or_default();
+        let info: Json = self.ask(Method::GET, "/api/info", String::new(), "").await?.parse().unwrap_or_default();
         if info["app"] != "goaal" || !info["signIn"].is_truthy() {
             return Err(format!("{} is not a Goaal server for goals online.", self.server()).into());
         }

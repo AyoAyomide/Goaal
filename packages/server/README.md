@@ -85,6 +85,9 @@ It is OAuth, as MCP describes it (`src/access/apps.ts`):
   of that app ends.
 - Someone can remove one app, or all, under **More > Settings > MCP / CLI**. It stops at its next request.
 - The apps of a guest end with the guest. When the guest signs in, they stay.
+- The name and address of an app also decide what it is called in Members, in chats and on tasks (`src/shared/known-agents.ts`).
+  A known name counts only with the address of that app. An agent with a key says its name when it connects. It gets that
+  name back as the ID of its session, so nothing is stored for a session. See [agent-chat.md](../../docs/agent-chat.md#names-and-groups).
 - An app can go back to an `https://` address, to a program on the same computer, or to Cursor, VS Code or Windsurf.
 - The web app must be at the top of its address, not in a folder.
 

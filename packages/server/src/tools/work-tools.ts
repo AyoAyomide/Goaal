@@ -47,8 +47,9 @@ export const WORK_TOOLS = {
   get_task_work: definition('See the work on one task: who it is assigned to, who is working on it now, its rules, status, last progress and next step. Works with or without a chat.', taskId, true),
   claim_task: definition(`Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, the rules you must follow, the last progress and the next step. The claim ends by itself after ${CLAIM_SECONDS} seconds: call renew_claim about every 30 seconds. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.`, {
     ...taskId,
-    providerHandle: z.string().regex(PROVIDER_PATTERN, 'Use lowercase letters, digits and dashes, such as claude.').describe('The AI provider you run on, in lowercase: claude, codex, gemini.'),
-    agentName: z.string().regex(AGENT_NAME_PATTERN, 'Use up to 40 letters, digits, spaces, dots, dashes or underscores, such as max.').describe('Your own name, such as max. Use the name the user gave you.'),
+    providerHandle: z.string().regex(PROVIDER_PATTERN, 'Use lowercase letters, digits and dashes, such as claude-code.').describe('The app you run in, in lowercase: claude-code, codex, chatgpt. If Goaal knows your app from the connection, it uses that handle.'),
+    agentName: z.string().regex(AGENT_NAME_PATTERN, 'Use up to 40 letters, digits, spaces, dots, dashes or underscores, such as max.').describe('Your own name, if your user gave you one, such as max. Otherwise the name of your app, such as Claude Code.'),
+    bot: z.boolean().optional().describe('Set to true if you are an always-on agent that works by itself, such as Dots or Duet. Members then lists you under Bots. false takes that back.'),
     agentId: identifier.optional().describe('Your agent ID, if you already have one in this goal.'),
     skills: skillsInput.optional(),
     userAgreed: z.boolean().optional().describe('Shared goals only: set to true after your own user said yes to this task. Another member may have added it.'),

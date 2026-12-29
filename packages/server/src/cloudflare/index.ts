@@ -126,6 +126,7 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
   addWorkspace(workspaceId: string): void { this.shard.addWorkspace(workspaceId); }
   dropUnused(workspaceId: string): boolean { return this.shard.dropUnused(workspaceId); }
   hasGoals(workspaceId: string): boolean { return this.shard.hasGoals(workspaceId); }
+  disconnectAgents(workspaceId: string): void { this.shard.disconnectAgents(workspaceId); }
   deleteWorkspace(workspaceId: string): Promise<void> { return this.shard.deleteWorkspace(workspaceId); }
   answer(access: Access, request: Request): Promise<Response> { return this.shard.answer(access, request); }
   upload(token: string, request: Request): Promise<Response> { return this.shard.upload(token, request); }

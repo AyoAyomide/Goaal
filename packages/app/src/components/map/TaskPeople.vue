@@ -1,6 +1,6 @@
 <!--
   One small button in the task editor: who the task is for. It opens a menu to pick someone, or to
-  type a name (Sam) or an AI agent (claude:max). The menu also says who worked on the task.
+  type a name (Sam) or an AI agent (claude-code:max). The menu also says who worked on the task.
 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
@@ -88,7 +88,7 @@ function submit(): void {
 
 function assignTyped(): void {
     if (typed.value) assign(typed.value);
-    else wrong.value = 'Try Sam, or claude:max for an agent.';
+    else wrong.value = 'Try Sam, or claude-code:max for an agent.';
 }
 
 onBeforeUnmount(() => window.removeEventListener('wheel', onWheel, { capture: true }));
@@ -126,7 +126,7 @@ const row = 'w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left tex
         ref="field"
         v-model="text"
         aria-label="Name or agent"
-        placeholder="Name or claude:max"
+        placeholder="Name or claude-code:max"
         maxlength="80"
         autocomplete="off"
         autocapitalize="off"

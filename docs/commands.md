@@ -50,8 +50,8 @@ goaal search passport                             # find tasks in any goal by wo
 goaal search passport --limit 5                   # show at most 5 results (default 50)
 goaal task rule add gl_kfm "Ask before paying"    # a rule agents must follow in the whole goal
 goaal task add "Find a place" --parent gl_kfm     # add a task (--notes "..." to add notes)
-goaal task assign gl_kfm2 --agent claude:max      # say who should do a task (or --person "Sam", --clear)
-goaal search --agent claude:max                   # list the tasks assigned to an agent
+goaal task assign gl_kfm2 --agent claude-code:max # say who should do a task (or --person "Sam", --clear)
+goaal search --agent claude-code:max              # list the tasks assigned to an agent
 goaal task toggle gl_kfm2 --done                  # finish a task
 goaal goal review gl_kfm --on                     # let finished work wait for your OK (--off to stop)
 goaal task review gl_kfm2                         # move a finished task to Review

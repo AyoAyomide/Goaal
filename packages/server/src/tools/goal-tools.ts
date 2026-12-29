@@ -26,7 +26,7 @@ const person = z.string().min(1).max(300).transform((value, context) => {
   catch (error) { context.addIssue({ code: 'custom', message: (error as Error).message }); return z.NEVER; }
 });
 const rules = z.array(z.string().trim().min(1).max(MAX_RULE_LENGTH)).min(1).max(MAX_RULES).describe(RULES_FORMAT);
-const rulesBy = person.optional().describe('Needed with rules: who you are, such as agent:claude:max. Shown beside each rule.');
+const rulesBy = person.optional().describe('Needed with rules: who you are, such as agent:claude-code:max. Shown beside each rule.');
 const ruleIdInput = z.string().min(1).max(100);
 const deadline = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Use a valid ISO date/time').nullable();
 // Errors say what to call next, for agents (MCP tool) and people (CLI command).
@@ -83,10 +83,10 @@ export const GOAL_TOOLS = {
   }),
   rename_node: definition('Rename a task by ID.', { tabId, nodeId: nodeRef, title }),
   set_collapsed: definition('Collapse or expand a branch. Omitting collapsed toggles it.', { tabId, nodeId: nodeRef, collapsed: z.boolean().optional() }),
-  toggle_task: definition('Complete or reopen a task and all its children. Omitting completed toggles it. If the goal has a review step (reviewStep in get_goal_map), send finished work to Review with set_task_state instead, and complete a task only when your user asks.', { tabId, nodeId: nodeRef, completed: z.boolean().optional(), by: person.optional().describe('Who finished it: you, as agent:<provider>:<name>, such as agent:claude:max. Shown on the task. Not needed after goaal_chat_complete_task. On a task with rules, pass person:<name> when your user finished it or wants it complete anyway.') }),
+  toggle_task: definition('Complete or reopen a task and all its children. Omitting completed toggles it. If the goal has a review step (reviewStep in get_goal_map), send finished work to Review with set_task_state instead, and complete a task only when your user asks.', { tabId, nodeId: nodeRef, completed: z.boolean().optional(), by: person.optional().describe('Who finished it: you, as agent:<provider>:<name>, such as agent:claude-code:max. Shown on the task. Not needed after goaal_chat_complete_task. On a task with rules, pass person:<name> when your user finished it or wants it complete anyway.') }),
   set_task_state: definition('Move a task to open, review or complete. In a goal with a review step (reviewStep in get_goal_map), set review when you finish, and complete only when your user asks. open sends a task in Review back: its assignee, notes and checkboxes stay, and its finished chat can be claimed again. review and open are refused in goals without the step.', {
     tabId, nodeId: nodeRef, state: z.enum(TASK_STATES),
-    by: person.optional().describe('For review and complete: who did the work, such as agent:claude:max. Shown on the task.'),
+    by: person.optional().describe('For review and complete: who did the work, such as agent:claude-code:max. Shown on the task.'),
     reason: z.string().trim().min(1).max(2000).optional().describe('For open: what the user wants changed. Posted in the task\'s chat.'),
   }),
   set_review_step: definition('Turn the review step of a goal on or off. Only when your user asks. On: finished work waits in Review until the user approves it. Off: tasks are only open or complete, and tasks in Review become complete if all their checkboxes and subtasks are done, else open.', { tabId, on: z.boolean() }),
@@ -179,7 +179,7 @@ function summary(node: GoalNode, standings: Map<string, TaskStanding>): GoalSumm
 
 // Rules say who added them, and nobody can write one in another member's name.
 function ruleWriter(by: string | undefined): string {
-  if (!by) throw new Error('Pass by with rules: who you are, such as agent:claude:max.');
+  if (!by) throw new Error('Pass by with rules: who you are, such as agent:claude-code:max.');
   if (parsePerson(by)?.memberId) throw new Error('Pass yourself in by, without a member ID.');
   return by;
 }

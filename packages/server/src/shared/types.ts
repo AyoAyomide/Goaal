@@ -184,6 +184,14 @@ export interface ChatOnCall {
   stale: boolean;
 }
 
+// An AI agent that used these goals, as GET /api/seen-agents returns it. `connected`: with a key, or on this computer.
+export interface SeenAgent {
+  provider: string;
+  name: string;
+  group: 'chat' | 'code' | 'bots';
+  connected: boolean;
+}
+
 // The work on one task, as GET /api/work returns it. `active`: its agent still renews its claim.
 export interface TaskWorkState {
   taskId: string;

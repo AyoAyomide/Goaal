@@ -208,6 +208,71 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.equal((await ask(other.access_token)).status, 401);
   },
 
+  async 'connected agents and apps are known before they do anything, by the connection'(server) {
+    const [sam, eve] = [await guestOf(server), await guestOf(server)];
+    await sam.save(0, goal('a', 'Trip', [{ id: 'node_x', title: 'Pack' }, { id: 'node_y', title: 'Fly', assignee: 'agent:claude:max' }, { id: 'node_z', title: 'Eat' }]));
+    const seen = async (who = sam) => (await who.api('GET', 'seen-agents')).body.agents.map((one: any) => `${one.name} @${one.provider} ${one.group}${one.connected ? '' : ' away'}`);
+    assert.deepEqual(await seen(), []);
+    const ask = (token: string, method: string, params: object, headers: Record<string, string> = {}) => server.call(token, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method, params }, { Accept: 'application/json, text/event-stream', ...headers });
+    const hello = (name: string) => ({ protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name, version: '1' } });
+    const run = async (token: string, name: string, args: object, headers?: Record<string, string>) => {
+      const { result } = (await ask(token, 'tools/call', { name, arguments: args }, headers)).body;
+      assert.ok(!result.isError, result.content[0].text);
+      return JSON.parse(result.content.at(-1).text);
+    };
+
+    // With a key: it connects, and sends the ID of its session from then on.
+    const { token } = (await sam.api('POST', 'agents')).body;
+    const session = { 'Mcp-Session-Id': (await ask(token, 'initialize', hello('claude-code'))).headers.get('mcp-session-id')! };
+    assert.deepEqual(await seen(), ['Claude Code @claude-code code']);
+    assert.match((await run(token, 'claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'claude' }, session)).agentId, /^claude-code:Claude Code:/);
+    // The task was given to max @claude before Claude Code had a handle of its own.
+    assert.match((await run(token, 'claim_task', { taskId: 'node_y', providerHandle: 'claude', agentName: 'max' }, session)).agentId, /^claude-code:max:/);
+    assert.equal((await ask(token, 'initialize', hello('mcp-test-client'))).status, 200);
+    // A made up session is just a name.
+    assert.equal((await ask(token, 'tools/list', {}, { 'Mcp-Session-Id': 'agent.%%%' })).status, 200);
+
+    // Apps that Sam allows. The second one says it is ChatGPT too.
+    async function allow(name: string, back: string): Promise<string> {
+      const { client_id } = (await server.call(null, 'POST', '../oauth/register', { client_name: name, redirect_uris: [back] })).body;
+      const verifier = crypto.randomUUID() + crypto.randomUUID();
+      const query = new URLSearchParams({ client_id, redirect_uri: back, response_type: 'code', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
+      const { body } = await sam.api('POST', 'apps', { request: String(query) });
+      const grant = { grant_type: 'authorization_code', client_id, redirect_uri: back, code_verifier: verifier, code: new URL(body.url).searchParams.get('code')! };
+      return (await server.call(null, 'POST', '../oauth/token', String(new URLSearchParams(grant)), { 'Content-Type': 'application/x-www-form-urlencoded' })).body.access_token;
+    }
+    const [chatgpt, fake] = [await allow('ChatGPT', 'https://chatgpt.com/connector_platform_oauth_redirect'), await allow('ChatGPT', 'https://evil.test/back')];
+    const join = async (app: string, args: object) => (await run(app, 'goaal_chat_join', { taskId: 'node_z', ...args }, { 'Goaal-Client': 'claude-code' })).agentId;
+    await sam.tool('goaal_chat_create_thread', { taskId: 'node_z', userId: 'me', request: 'Help', acceptanceCriteria: ['Done'] });
+    assert.match(await join(chatgpt, { providerHandle: 'openai', agentName: 'ChatGPT' }), /^chatgpt:ChatGPT:/);
+    assert.match(await join(chatgpt, { providerHandle: 'dots', agentName: 'Dots' }), /^dots:Dots:/);
+    assert.match(await join(fake, { providerHandle: 'chatgpt', agentName: 'ChatGPT' }), /^site-evil-test:evil\.test:/);
+    // Who did the work, in their own words: the fake one is not ChatGPT here either.
+    const did = async (app: string, by: string) => {
+      await run(app, 'toggle_task', { nodeId: 'node_z', completed: true, by });
+      const worker = (await sam.api('GET', 'workspace')).body.workspace.tabs[0].tree.children[2].workers.at(-1).id;
+      await run(app, 'toggle_task', { nodeId: 'node_z', completed: false });
+      return worker;
+    };
+    assert.deepEqual([await did(chatgpt, 'agent:openai:ChatGPT'), await did(fake, 'agent:chatgpt:ChatGPT')], ['agent:chatgpt:ChatGPT', 'agent:site-evil-test:evil.test']);
+    // Not as a bot, and not with the ID of the real one, which everyone in the chat can read.
+    assert.match(await join(fake, { providerHandle: 'chat-gpt', agentName: 'ChatGPT', bot: true }), /^site-evil-test:evil\.test bot:/);
+    const real = await join(chatgpt, { providerHandle: 'chatgpt', agentName: 'ChatGPT' });
+    const post = async (app: string) => (await ask(app, 'tools/call', { name: 'goaal_chat_append_message', arguments: { taskId: 'node_z', authorKind: 'agent', authorId: real, type: 'progress', body: 'Hello', clientRequestId: 'hello' } })).body.result;
+    assert.match((await post(fake)).content[0].text, /belongs to another app/);
+    assert.ok(!(await post(chatgpt)).isError);
+    // Someone's own always-on agent, with a handle of its own.
+    assert.match(await join(token, { providerHandle: 'robo', agentName: 'nova', bot: true }), /^robo:nova:/);
+    // Apps are connected as long as they have access: GET /api/apps lists those.
+    assert.deepEqual(await seen(), ['ChatGPT @chatgpt chat away', 'Claude Code @claude-code code', 'evil.test @site-evil-test chat away', 'evil.test bot @site-evil-test bots away', 'nova @robo bots away']);
+    assert.deepEqual(await seen(eve), []);
+    // Only for the person, not for their agents.
+    assert.ok([401, 403].includes((await server.call(token, 'GET', 'seen-agents')).status));
+    // Without the key, it is not connected anymore. Its group stays.
+    await sam.api('DELETE', 'agents');
+    assert.equal((await seen())[1], 'Claude Code @claude-code code away');
+  },
+
   async 'guests can not reach the goals of each other, or of someone who signed in'(server) {
     const [ann, ben, cat] = [await guestOf(server), await guestOf(server), await newUser(server)];
     await ann.save(0, goal('a', 'Secret'));
@@ -282,8 +347,14 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     const [guest, user] = [await guestOf(server), await newUser(server)];
     const { body: { sha256 } } = await guest.api('POST', 'attachments', image());
     await guest.save(0, goal('a', 'Trip'));
+    const { token } = (await guest.api('POST', 'agents')).body;
+    await server.call(token, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'codex', version: '1' } } }, { Accept: 'application/json, text/event-stream' });
+    const connected = async (who: Pick<typeof guest, 'api'>) => (await who.api('GET', 'seen-agents')).body.agents.map((one: any) => [one.name, one.connected]);
+    assert.deepEqual(await connected(guest), [['Codex', true]]);
     const keep = () => user.api('POST', 'guest/keep', { token: guest.token });
     assert.deepEqual([(await keep()).body, await titles(user)], [{ kept: true }, ['Trip']]);
+    // The key that the guest made ended too.
+    assert.deepEqual(await connected(user), [['Codex', false]]);
     assert.equal((await user.api('GET', `attachments/${sha256}`)).status, 200);
     assert.deepEqual((await user.api('GET', 'account')).body, { guest: false, expiresAt: null, workspaces: [{ id: guest.workspaceId, name: '', role: 'owner' }] });
     // The guest's token is over, and asking again is fine: the first answer can get lost.

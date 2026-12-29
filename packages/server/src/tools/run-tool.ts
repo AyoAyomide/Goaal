@@ -1,5 +1,10 @@
 // Runs any of Goaal's tools by name: for agents (mcp.ts) and for the goaal command (commands.ts).
+import type { Agents } from '../models/agents.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
+import { parseAgentId } from '../shared/agent-identity.ts';
+import { parsePerson, personRef } from '../shared/task-people.ts';
+import { fixedIdentity, hasFixedName, identify, isFor, isKnownApp, isOwnHandle, knownGroup, mayHaveHandle } from '../shared/known-agents.ts';
+import type { GroupedAgent } from '../shared/known-agents.ts';
 import { isShortId, movedIdNotes } from '../shared/short-ids.ts';
 import { ATTACHMENT_TOOLS, callAttachmentTool } from './attachment-tools.ts';
 import type { AttachmentToolOptions, FileRepository } from './attachment-tools.ts';
@@ -8,10 +13,61 @@ import { GOAL_TOOLS } from './goal-tools.ts';
 import { callWorkTool, isWorkToolName, WORK_TOOLS } from './work-tools.ts';
 
 export const TOOLS = { ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS };
-export interface ToolEnv extends AttachmentToolOptions { repository: FileRepository; chats: ChatRepository }
+// `agent`: who asks, as far as the connection shows it. Without it, an agent is taken at its word.
+export interface ToolEnv extends AttachmentToolOptions { repository: FileRepository; chats: ChatRepository; agents?: Agents; agent?: GroupedAgent }
 
-export async function runTool(env: ToolEnv, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+// The tools in which an agent says who it is.
+const IDENTIFIES = new Set(['claim_task', 'goaal_chat_claim_task', 'goaal_chat_join', 'goaal_chat_on_call']);
+
+// Gives the agent its fixed name and handle. One that already has an agent ID keeps the name in that ID.
+async function withIdentity({ agents, agent }: ToolEnv, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const args = { ...input };
+  const { providerHandle: provider, agentName: name, agentId, bot } = args;
+  if (typeof provider !== 'string' || typeof name !== 'string') return args;
+  const who = identify({ provider, name, bot: bot === true }, agent);
+  const isSure = typeof bot === 'boolean';
+  // Its handle does not show this group, so remember it.
+  const remember = async (one: GroupedAgent): Promise<void> => { if (isSure || knownGroup(one) !== one.group) await agents?.note(one, { isSure }); };
+  const before = typeof agentId === 'string' ? parseAgentId(agentId) : null;
+  if (before && (!agent || mayHaveHandle(before.provider, agent))) {
+    // An ID from before the update can have an older handle.
+    const isSame = [who, { provider, name }].some(one => one.provider === before.provider && one.name === before.name) || isFor(before, who) || isFor(who, before);
+    if (!isSame) return args;
+    // An ID with only the name of the app can't show that it is a bot, so the bot gets one of its own.
+    if (!(bot === true && hasFixedName(before) && who.name !== before.name)) {
+      if (isSure) await remember({ ...before, group: who.group });
+      return { ...args, providerHandle: before.provider, agentName: before.name };
+    }
+    delete args.agentId;
+  }
+  await remember(who);
+  return { ...args, providerHandle: who.provider, agentName: who.name };
+}
+
+// `by`: who did the work, or wrote a rule. A known agent can also name another one that did it.
+function withWorker({ agent }: ToolEnv, args: Record<string, unknown>): Record<string, unknown> {
+  const person = typeof args.by === 'string' ? parsePerson(args.by) : null;
+  if (person?.kind !== 'agent' || person.memberId) return args;
+  const said = { provider: person.provider!, name: person.name };
+  const namesOther = agent && isKnownApp(agent) && !isOwnHandle(said.provider, agent);
+  const { provider, name } = namesOther ? fixedIdentity(said) : identify(said, agent);
+  return { ...args, by: personRef({ kind: 'agent', provider, name }) };
+}
+
+// Everyone who reads a chat sees the agent IDs in it. So a connected app can't use one with the handle of another.
+function requireOwnId({ agent }: ToolEnv, { authorKind, authorId, agentId }: Record<string, unknown>): void {
+  if (!agent) return;
+  for (const id of [authorKind === 'agent' ? authorId : undefined, agentId]) {
+    const said = typeof id === 'string' ? parseAgentId(id) : null;
+    if (said && !mayHaveHandle(said.provider, agent)) throw new Error('This agentId belongs to another app. Call goaal_chat_join or claim_task, and use the agentId that it returns.');
+  }
+}
+
+export async function runTool(env: ToolEnv, name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { repository, chats, maxFileBytes, createUpload, fileFetch } = env;
+  const args = IDENTIFIES.has(name) ? await withIdentity(env, input) : withWorker(env, input);
+  // One that says who it is gets its ID checked with its name.
+  if (!IDENTIFIES.has(name) || args.providerHandle === undefined) requireOwnId(env, args);
   if (isWorkToolName(name)) return callWorkTool(chats, name, args);
   if (Object.hasOwn(CHAT_TOOLS, name)) return callChatTool(chats, name, args);
   if (Object.hasOwn(ATTACHMENT_TOOLS, name)) return callAttachmentTool(repository, name, args, { maxFileBytes, createUpload, fileFetch });
