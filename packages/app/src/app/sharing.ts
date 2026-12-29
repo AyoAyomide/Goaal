@@ -17,7 +17,7 @@
 //   listShareMembers(tabId)        host only: who joined (members is null when the relay only counts).
 //   removeShareMember(tabId, member) host only: removes one person; their copy stops syncing.
 //   copyInvite(text, message) -> bool  copies; false means the UI should select the link input.
-// Helpers: ago(iso), relayHost(url), memberLabel(member), shortMemberId(id),
+// Helpers: ago(iso), memberLabel(member), shortMemberId(id),
 //   SHARE_TEXT (static copy used by the dialog).
 import { memberProfile } from '../../../server/src/shared/member-profile.ts';
 import type { MemberProfile } from '../../../server/src/shared/member-profile.ts';
@@ -94,13 +94,12 @@ export const sharing: SharingState = reactive<SharingState>({ status: null, avai
 export const SHARE_TEXT = {
   unavailable: 'Sharing needs the Goaal app. Run goaal in a terminal, then open this page from it.',
   title: 'Members',
-  intro: 'People you send the link to get their own copy of this goal, and changes sync both ways. It is encrypted before it leaves this computer; the relay cannot read it. Your other goals stay private. Names on tasks are shared too.',
+  intro: 'People with the link get their own copy of this goal, encrypted and kept in sync.',
   relayNeeded: 'Goaal sends shared goals through a relay, and you need your own.',
   relayHelp: 'How to start a relay',
   relayHelpUrl: 'https://github.com/AyoAyomide/Goaal/blob/main/docs/self-hosting-relay.md',
   relayLabel: 'Relay address',
   relayPlaceholder: 'https://relay.example.com',
-  relayChange: (host: string) => `Relay: ${host} · change`,
   permissionsTitle: 'Permissions',
   inviteTitle: 'Invite people',
   linkLabel: 'Invite link',
@@ -181,7 +180,6 @@ export const ago = (iso: string | null | undefined): string => {
   return seconds < 60 ? 'just now' : seconds < 3600 ? `${Math.round(seconds / 60)} min ago` : new Date(iso).toLocaleString();
 };
 
-export const relayHost = (url: string): string => new URL(url).host;
 
 export const shortMemberId = (memberId: string): string => memberId.slice(0, 8);
 

@@ -15,7 +15,7 @@ import ProblemLine from '../shell/ProblemLine.vue';
 import MemberIdentity from './MemberIdentity.vue';
 import MemberProfileFields from './MemberProfileFields.vue';
 import { siteRelay } from '../../local-api.ts';
-import { activeShare, copyInvite, createShare, leaveShare, listShareMembers, memberLabel, profileDraft, relayHost, removeShareMember, saveProfile, setShareChats, SHARE_TEXT, sharing, shortMemberId, stopShare } from '../../app/sharing.ts';
+import { activeShare, copyInvite, createShare, leaveShare, listShareMembers, memberLabel, profileDraft, removeShareMember, saveProfile, setShareChats, SHARE_TEXT, sharing, shortMemberId, stopShare } from '../../app/sharing.ts';
 import type { ShareMember } from '../../app/sharing.ts';
 import { isConnectionProblem, TOO_SLOW } from '../../app/connection-problem.ts';
 import { inviteLink } from '../../app/invite.ts';
@@ -28,6 +28,7 @@ const role = computed(() => share.value?.role ?? 'none');
 
 const relay = ref('');
 const relayEdited = ref(false);
+const relayFailed = ref(false);
 const error = ref('');
 const busy = ref(false);
 const armed = ref(false);
@@ -62,13 +63,9 @@ const hasPermissions = computed(() => sharing.available && role.value !== 'membe
   && (share.value ? share.value.chats !== undefined : Boolean(sharing.status?.canShareChats)));
 const link = computed(() => share.value ? inviteLink(share.value.code) : '');
 
-// A relay is already set: keep the address out of the way unless someone wants another.
 const savedRelay = computed(() => siteRelay || sharing.status?.relay || '');
-const savedRelayHost = computed(() => {
-  const saved = savedRelay.value;
-  if (!saved) return null;
-  try { return relayHost(saved); } catch { return saved; }
-});
+// Asks for an address only when no relay is set, or when the one this computer used last didn't work.
+const asksRelay = computed(() => !savedRelay.value || (!siteRelay && relayFailed.value));
 
 // Re-read on every clock tick so "just now" / "N min ago" stays current.
 const lastSynced = computed(() => {
@@ -82,6 +79,7 @@ const syncError = computed(() => share.value?.error || (share.value && sharing.s
 function reset(): void {
   relay.value = savedRelay.value;
   relayEdited.value = false;
+  relayFailed.value = false;
   error.value = '';
   busy.value = false;
   armed.value = false;
@@ -118,7 +116,10 @@ function onRelayInput(value: string | undefined): void {
 
 function create(): void {
   const tabId = activeTab.value.id;
-  void act(() => createShare(tabId, relay.value, chatsWanted.value));
+  void act(async () => {
+    try { await createShare(tabId, relay.value, chatsWanted.value); }
+    catch (failure) { relayFailed.value = true; throw failure; }
+  });
 }
 
 async function copy(): Promise<void> {
@@ -392,15 +393,8 @@ function onVisible(value: boolean): void {
         <h3 id="share-invite-title" class="share-people-title">{{ SHARE_TEXT.inviteTitle }}</h3>
         <template v-if="!share">
           <p>{{ SHARE_TEXT.intro }}</p>
-          <details v-if="savedRelayHost" class="share-relay">
-            <summary>{{ SHARE_TEXT.relayChange(savedRelayHost) }}</summary>
-            <label class="share-label">
-              {{ SHARE_TEXT.relayLabel }}
-              <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
-            </label>
-          </details>
-          <p v-if="!savedRelayHost" data-relay-needed>{{ SHARE_TEXT.relayNeeded }} <a :href="SHARE_TEXT.relayHelpUrl" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">{{ SHARE_TEXT.relayHelp }}</a></p>
-          <label v-if="!savedRelayHost" class="share-label">
+          <p v-if="!savedRelay" data-relay-needed>{{ SHARE_TEXT.relayNeeded }} <a :href="SHARE_TEXT.relayHelpUrl" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">{{ SHARE_TEXT.relayHelp }}</a></p>
+          <label v-if="asksRelay" class="share-label">
             {{ SHARE_TEXT.relayLabel }}
             <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
           </label>

@@ -14,5 +14,3 @@
 .dark .share-body p { color: #a3a3a3; }
 .dark .share-indicator { color: #a5b4fc; }
 
-.share-relay summary { cursor: pointer; font-size: 12px; color: #64748b; }
-.share-relay[open] summary { margin-bottom: 8px; }
