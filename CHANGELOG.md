@@ -6,6 +6,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-29
+
 ### Added
 
 - **Start online, without an account.** At [goaal.app](https://goaal.app), choose **Start now**, also on a phone or in Safari. Your goals are on Goaal's server, and the people who run it can read them. They are deleted when nobody uses them for some days; the header shows the date. **Guest > Download a copy** keeps them, and **Guest > Delete my goals now** deletes them at once. The [privacy page](https://goaal.app/privacy/) says what is stored. Agents and sharing still need Goaal on your computer. Your goals on your computer stay there.
@@ -271,7 +273,8 @@ Goaal is now written in Rust. It does the same as 1.5, with the same goals, chat
 - Shared goals, end-to-end encrypted, through a relay.
 - Live change events with `goaal events`.
 
-[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/AyoAyomide/Goaal/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AyoAyomide/Goaal/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/AyoAyomide/Goaal/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AyoAyomide/Goaal/compare/v1.3.2...v1.4.0

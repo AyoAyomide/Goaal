@@ -67,14 +67,14 @@ dependencies = [
 
 [[package]]
 name = "goaal"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "goaal-cli",
 ]
 
 [[package]]
 name = "goaal-base"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "getrandom",
  "ryu-js",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "goaal-cli"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "base64",
  "goaal-base",

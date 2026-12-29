@@ -1,6 +1,6 @@
 {
   "name": "goaal-cli",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "Goaal is a goal board where you and your AI agents plan, chat and get things done.",
   "keywords": [
