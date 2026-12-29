@@ -1,0 +1,58 @@
+// The Goaal server on Cloudflare Workers. See README.md for the settings and local runs.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "goaal-server",
+  "main": "src/cloudflare/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Only the Worker's own log lines are kept (route, status, duration). Invocation logs are
+  // off because they record request details such as headers.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "durable_objects": { "bindings": [
+    { "name": "CONTROL", "class_name": "ControlDatabase" },
+    { "name": "SHARDS", "class_name": "ShardDatabase" }
+  ] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ControlDatabase", "ShardDatabase"] }],
+  // The contents of files. Make the bucket first: npx wrangler r2 bucket create goaal-files
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "goaal-files" }],
+  "ratelimits": [
+    // namespace_id is any number unique in your account.
+    // For each address, before the sign-in is checked:
+    { "name": "REQUEST_LIMITER", "namespace_id": "7741", "simple": { "limit": 600, "period": 60 } },
+    // For each user:
+    { "name": "USER_LIMITER", "namespace_id": "7742", "simple": { "limit": 300, "period": 60 } }
+  ],
+  "vars": {
+    // The same names as in .env.example. No secrets here: this file is public.
+    // Sign-in must be on. With an empty list of keys, only guests can use the server.
+    "GOAAL_AUTH": "openid",
+    "GOAAL_AUTH_KEYS_URL": "",
+    // These four are goaal.app's own. In the npm package they are empty, and then every request is refused.
+    "GOAAL_AUTH_ISSUER": "https://goaal.app",
+    "GOAAL_AUTH_AUDIENCE": "goaal",
+    "GOAAL_AUTH_KEYS": "{\"keys\":[]}",
+    "GOAAL_ALLOWED_ORIGINS": "https://goaal.app",
+    "GOAAL_SHARDS": "1",
+    "GOAAL_FILES": "r2",
+    "GOAAL_MAX_GOALS": "100",
+    "GOAAL_MAX_TASKS": "5000",
+    "GOAAL_MAX_DATA_MB": "100",
+    "GOAAL_MAX_HISTORY_MB": "100",
+    "GOAAL_MAX_FILES_MB": "100",
+    "GOAAL_MAX_WORKSPACES": "5",
+    "GOAAL_MAX_BODY_MB": "8",
+    "GOAAL_MAX_VERSIONS": "20",
+    "GOAAL_HISTORY_DELAY_MINUTES": "10",
+    "GOAAL_MAX_DELETED_GOALS": "100",
+    "GOAAL_DELETED_DAYS": "30",
+    // Longer than the default of 7, because a guest can't sign in yet to keep the goals.
+    "GOAAL_GUEST_DAYS": "30",
+    "GOAAL_GUEST_MAX_GOALS": "20",
+    "GOAAL_GUEST_MAX_TASKS": "1000",
+    "GOAAL_GUEST_MAX_DATA_MB": "2",
+    "GOAAL_GUEST_MAX_HISTORY_MB": "5",
+    "GOAAL_GUEST_MAX_FILES_MB": "10",
+    "GOAAL_GUESTS_PER_ADDRESS": "50",
+    "GOAAL_LOG_REQUESTS": "1"
+  }
+}

@@ -1,6 +1,6 @@
-// The card at goaal.app when Goaal isn't running. A made-up address is answered with this build,
-// so the app runs in hosted mode; calls to Goaal on this computer are refused, as for someone
-// without it, until a test says Goaal is running.
+// goaal.app without a server for goals online: how to use Goaal on a computer, and invites. A made-up address is
+// answered with this build, so the page knows it is the hosted site. It never calls Goaal on this computer, also when
+// that is running. guests.spec.ts tests the goals online.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -23,149 +23,58 @@ async function pretend(page: Page, system: keyof typeof SYSTEMS): Promise<void> 
   }, SYSTEMS[system]);
 }
 
-// Serves the site. `goaal.running` decides whether Goaal on this computer answers: then it is
-// this test's own server, already paired.
-async function visit(page: Page, baseURL: string, goaal: { running: boolean; apiVersion?: number } = { running: false }): Promise<void> {
-  await page.route(`${LOCAL}/**`, async route => {
-    if (!goaal.running) return route.abort();
-    const url = route.request().url();
-    if (new URL(url).pathname === '/api/info') return route.fulfill({ json: { app: 'goaal', version: '9.9.9', apiVersion: goaal.apiVersion ?? 3, paired: true } });
-    const response = await fetch(url.replace(LOCAL, baseURL), { method: route.request().method(), headers: { 'content-type': 'application/json' }, body: route.request().postData() ?? undefined });
-    await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body: Buffer.from(await response.arrayBuffer()) });
-  });
+// Serves the site. Returns every call to this computer: there must be none.
+async function visit(page: Page, baseURL: string, path = ''): Promise<string[]> {
+  const asked: string[] = [];
+  page.on('request', request => { if (/^https?:\/\/(127\.0\.0\.1|localhost)/.test(request.url())) asked.push(request.url()); });
   await page.route(`${SITE}/**`, async route => {
     const response = await fetch(route.request().url().replace(SITE, baseURL));
     await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body: Buffer.from(await response.arrayBuffer()) });
   });
-  await page.goto(SITE);
+  await page.goto(SITE + path);
+  return asked;
 }
 
-async function appIsBlocked(page: Page): Promise<boolean> {
-  return !await page.locator('#btn-chat').evaluate(button => { button.focus(); return document.activeElement === button; });
-}
 
 test.use({ serviceWorkers: 'block' });
 
-for (const [system, shell, install] of [
-  ['Mac', 'Terminal', `curl -fsSL ${SITE}/install.sh | sh && ~/.local/bin/goaal start --hosted`],
-  ['Linux', 'Terminal', `curl -fsSL ${SITE}/install.sh | sh && ~/.local/bin/goaal start --hosted`],
-  ['Windows', 'PowerShell', `irm ${SITE}/install.ps1 | iex; goaal start --hosted`],
-] as const) {
-  test(`the card shows both tabs on ${system}`, async ({ page, baseURL }) => {
-    await pretend(page, system);
-    await visit(page, baseURL!);
-    const card = page.getByRole('dialog', { name: 'Goaal isn’t running on this computer' });
-    await expect(card).toBeVisible();
-    expect(await appIsBlocked(page)).toBe(true);
-
-    // A first visit opens on "New to Goaal": the install-and-open command for this system.
-    const fresh = card.getByRole('tab', { name: 'New to Goaal' });
-    await expect(fresh).toHaveAttribute('aria-selected', 'true');
-    const panel = card.getByRole('tabpanel', { name: 'New to Goaal' });
-    await expect(panel).toContainText(`Paste this into ${shell}`);
-    await expect(panel.locator('#local-connect-install')).toHaveText(install);
-    await expect(panel.locator('#local-connect-prompt')).toHaveText(`Install Goaal for me by following ${SITE}/install.md`);
-    await expect(card.getByText('Checking again every few seconds.')).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
-
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await panel.getByRole('button', { name: 'Copy install command' }).click();
-    await expect(panel.getByRole('button', { name: 'Copied' })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(install);
-
-    await card.getByRole('tab', { name: 'Already installed' }).click();
-    const installed = card.getByRole('tabpanel', { name: 'Already installed' });
-    await expect(installed.locator('#local-connect-start')).toHaveText('goaal start --hosted');
-    await expect(installed).toContainText('choose Allow');
-    await expect(installed).toContainText('goaal start --local');
-    await expect(panel).toBeHidden();
-    await expect(card.getByText('Checking again every few seconds.')).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible();
-  });
-}
-
-test('the tabs switch with the arrow keys, Home and End', async ({ page, baseURL }) => {
+test('the site never calls this computer, also for a browser that Goaal 2.0 had connected', async ({ page, baseURL }) => {
   await pretend(page, 'Mac');
-  await visit(page, baseURL!);
-  const card = page.locator('#local-connect');
-  const fresh = card.getByRole('tab', { name: 'New to Goaal' });
-  const installed = card.getByRole('tab', { name: 'Already installed' });
-  await expect(card.getByRole('tablist')).toBeVisible();
-  await expect(fresh).toHaveAttribute('tabindex', '0');
-  await expect(installed).toHaveAttribute('tabindex', '-1');
-  await fresh.focus();
-  for (const [key, tab] of [['ArrowRight', installed], ['ArrowRight', fresh], ['ArrowLeft', installed], ['Home', fresh], ['End', installed]] as const) {
-    await page.keyboard.press(key);
-    await expect(tab).toBeFocused();
-    await expect(tab).toHaveAttribute('aria-selected', 'true');
-    await expect(card.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', (await tab.getAttribute('id'))!);
-  }
-  // Tab moves from the selected tab into its panel.
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#local-connect-panel-installed')).toBeFocused();
-});
-
-for (const width of [320, 1280]) {
-  test(`the card fits a ${width}px screen`, async ({ page, baseURL }) => {
-    await page.setViewportSize({ width, height: 640 });
-    await pretend(page, 'Windows');
-    await visit(page, baseURL!);
-    const card = page.locator('#local-connect');
-    await expect(card.getByRole('tablist')).toBeVisible();
-    for (const tab of ['New to Goaal', 'Already installed']) {
-      await card.getByRole('tab', { name: tab }).click();
-      expect(await card.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
-      await expect(card.getByRole('button', { name: 'Try again' })).toBeInViewport();
-    }
-  });
-}
-
-test('a phone is asked to open the page on a computer', async ({ page, baseURL }) => {
-  await pretend(page, 'phone');
-  await visit(page, baseURL!);
-  await expect(page.getByRole('dialog', { name: 'Open this page on your computer' })).toBeVisible();
-  await expect(page.locator('#local-connect').locator('#local-connect-install, #local-connect-prompt, [role="tablist"]')).toHaveCount(0);
-  expect(await appIsBlocked(page)).toBe(true);
-});
-
-test('Safari is told it cannot reach Goaal from this site', async ({ page, baseURL }) => {
-  await pretend(page, 'Safari');
-  await visit(page, baseURL!);
-  const card = page.getByRole('dialog', { name: 'Safari can’t open Goaal from this site' });
-  await expect(card).toBeVisible();
-  await expect(card.locator('#local-connect-local')).toHaveText('goaal start --local');
-  await expect(card).toContainText('Chrome, Edge, or Firefox');
-  await expect(card.locator('#local-connect-install')).toHaveText(`curl -fsSL ${SITE}/install.sh | sh && ~/.local/bin/goaal start --local`);
-  await expect(card.getByRole('tablist')).toHaveCount(0);
-});
-
-test('a browser paired before opens on "Already installed"', async ({ page, baseURL }) => {
-  await page.addInitScript(() => localStorage.setItem('goaal.pairing.token', 'earlier-token'));
-  await pretend(page, 'Mac');
-  await visit(page, baseURL!);
-  await expect(page.getByRole('tab', { name: 'Already installed' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#local-connect-start')).toBeVisible();
-});
-
-test('the app opens by itself once Goaal is running and paired, and remembers it', async ({ page, baseURL }) => {
-  await pretend(page, 'Mac');
-  const goaal = { running: false };
-  await visit(page, baseURL!, goaal);
-  await expect(page.getByRole('tab', { name: 'New to Goaal' })).toHaveAttribute('aria-selected', 'true');
-
-  goaal.running = true;
-  await expect(page.locator('#local-connect')).toHaveCount(0, { timeout: 10_000 });
-  expect(await appIsBlocked(page)).toBe(false);
-
-  // Next time Goaal isn't running, the card starts on "Already installed".
-  goaal.running = false;
+  await page.addInitScript(() => { if (!sessionStorage.getItem('filled')) { sessionStorage.setItem('filled', '1'); localStorage.setItem('goaal.pairing.token', 'earlier-token'); } });
+  const asked = await visit(page, baseURL!);
+  const card = page.getByRole('dialog', { name: 'Your goals open on your computer now' });
+  await expect(card.getByRole('link', { name: 'Open my goals' })).toHaveAttribute('href', `${LOCAL}/`);
+  expect(await page.evaluate(() => localStorage.getItem('goaal.pairing.token'))).toBeNull();
+  await page.waitForTimeout(4000);
+  expect(asked).toEqual([]);
+  // The next visit says the same.
   await page.reload();
-  await expect(page.getByRole('tab', { name: 'Already installed' })).toHaveAttribute('aria-selected', 'true');
+  await expect(card).toBeVisible();
+  // And the browser would not let the page call it.
+  const rules = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+  expect(rules).toContain("connect-src 'self'");
+  expect(rules).not.toMatch(/127\.0\.0\.1|localhost/);
 });
 
-test('Goaal 1.4 and older get the update card before the page touches any goals', async ({ page, baseURL }) => {
+test('the link that Goaal 2.0 opens leads to the goals on the computer', async ({ page, baseURL }) => {
   await pretend(page, 'Mac');
-  await visit(page, baseURL!, { running: true, apiVersion: 2 });
-  await expect(page.getByRole('heading', { name: 'Update Goaal to continue' })).toBeVisible();
-  expect(await appIsBlocked(page)).toBe(true);
+  await visit(page, baseURL!, '/#pair=ABCDEFGH&port=4400');
+  await expect(page.locator('#open-local')).toHaveAttribute('href', 'http://127.0.0.1:4400/');
+  await expect(page).toHaveURL(`${SITE}/`);
+});
+
+test('an invite leads to Goaal on the computer, or can be copied', async ({ page, baseURL }) => {
+  await pretend(page, 'Mac');
+  const asked = await visit(page, baseURL!, '/#join=GOAAL-test');
+  const card = page.getByRole('dialog', { name: 'You were invited to a goal' });
+  await expect(card.getByRole('link', { name: 'Open the invite in Goaal' })).toHaveAttribute('href', `${LOCAL}/#join=GOAAL-test`);
+  await expect(card.locator('#install-command')).toBeVisible();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await card.getByRole('button', { name: 'Copy invite link' }).click();
+  await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://goaal.app/#join=GOAAL-test');
+  // Another invite, opened in the same tab.
+  await page.evaluate(() => { location.hash = '#join=GOAAL-two'; });
+  await expect(card.locator('#open-invite')).toHaveAttribute('href', `${LOCAL}/#join=GOAAL-two`);
+  expect(asked).toEqual([]);
 });

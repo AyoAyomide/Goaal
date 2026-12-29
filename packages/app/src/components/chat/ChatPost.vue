@@ -9,7 +9,7 @@
 import { computed } from 'vue';
 import { MessageCircle, Wrench } from '@lucide/vue';
 import { author, relativeTime } from '../../chat-posts.ts';
-import type { ChatHistoryMessage, ChatHistoryThread } from '../../../../core/src/shared/types.ts';
+import type { ChatHistoryMessage, ChatHistoryThread } from '../../../../server/src/shared/types.ts';
 
 const props = defineProps<{
   message: ChatHistoryMessage;

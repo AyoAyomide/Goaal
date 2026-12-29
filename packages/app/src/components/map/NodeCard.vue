@@ -12,9 +12,9 @@ import {
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
 import { me } from '../../app/people.ts';
 import { brokenRules, workLabel } from '../../app/task-work.ts';
-import { personLabel } from '../../../../core/src/shared/task-people.ts';
+import { personLabel } from '../../../../server/src/shared/task-people.ts';
 import PersonAvatar from './PersonAvatar.vue';
-import { checklistStats } from '../../../../core/src/shared/task-notes.ts';
+import { checklistStats } from '../../../../server/src/shared/task-notes.ts';
 
 // The editor (with attachments) loads in its own chunk the first time a card opens.
 const loadTaskEditor = () => import('./TaskEditor.vue');

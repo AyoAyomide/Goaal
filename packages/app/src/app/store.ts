@@ -36,13 +36,13 @@
  *                                           newest sits on top: z-index 30 + index). Many can be open.
  *   state.ui.editingTabId: string | null    tab whose title is being renamed inline.
  *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' |
- *                                           'history' | 'settings'.
+ *                                           'history' | 'settings' | 'guest'.
  *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
  *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel } — show a confirm dialog;
  *                                           call confirmAccept() / confirmCancel().
  *   state.ui.toast: Toast | null            { id, message } — the single toast (#toast); auto-clears after
  *                                           2200 ms, a new message replaces the old one. Also onNotify().
- *   state.ui.saveStatus: { message, state } #save-status text; state 'connecting' | 'saved' | 'pending' | 'error'.
+ *   state.ui.saveStatus: { message, state } #save-status text; state 'connecting' | 'saved' | 'pending' | 'offline' | 'error'.
  *                                           Starts as 'Connecting to saved goals…'.
  *   state.ui.attachRequestNodeId            set by requestAttach(): the open editor of that node should click
  *                                           its hidden file input, then call clearAttachRequest().
@@ -122,7 +122,7 @@
  * Attachments
  *   attachFiles(nodeId, files: File[]) -> Promise<void>  validate count, read/upload, commit; toasts result or error.
  *   removeAttachment(nodeId, attachmentId)    remove one; toasts errors.
- *   commitAttachments(nodeId, list)           low level: validate + 5 MB goal limit, then save (throws).
+ *   commitAttachments(nodeId, list)           low level: validate + goal limit, then save (throws).
  * Map viewport
  *   setViewportSize(width, height)            keep in sync with the viewport element (ResizeObserver).
  *   zoomIn() / zoomOut()                      ±0.15.
@@ -140,16 +140,16 @@
  * ============================================================================
  */
 import { computed, reactive, toRaw } from 'vue';
-import { changeGoalCode, relinkCopies } from '../../../core/src/shared/task-links.ts';
-import { assignShortIds, keepLastNumber, lastNumberOf } from '../../../core/src/shared/short-ids.ts';
-import { MAX_NOTES_LENGTH, setCheck } from '../../../core/src/shared/task-notes.ts';
-import { recordWorker } from '../../../core/src/shared/task-people.ts';
+import { changeGoalCode, relinkCopies } from '../../../server/src/shared/task-links.ts';
+import { assignShortIds, keepLastNumber, lastNumberOf } from '../../../server/src/shared/short-ids.ts';
+import { MAX_NOTES_LENGTH, setCheck } from '../../../server/src/shared/task-notes.ts';
+import { recordWorker } from '../../../server/src/shared/task-people.ts';
 import { apiFetch } from '../local-api.ts';
-import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../core/src/shared/task-state.ts';
-import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../core/src/shared/attachments.ts';
+import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
+import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../server/src/shared/attachments.ts';
 import { sharedWorkspace } from '../workspace-sync.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
-import type { Attachment, GoalPreview, Workspace } from '../../../core/src/shared/types.ts';
+import type { Attachment, GoalPreview, Workspace } from '../../../server/src/shared/types.ts';
 import {
     TEMPLATE_TREES, NODE_HEIGHT, NODE_WIDTH, TOP_OFFSET, MIN_SCALE, MAX_SCALE, ZOOM_STEP,
     cloneWithFreshIds, computeProgress, countDescendants, createTabObject, describeNode, findNodeAndParent,
@@ -165,7 +165,7 @@ import { inlineImages, readAttachment } from './attachments-view.ts';
 // Types
 // ---------------------------------------------------------------------------
 
-export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings';
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest';
 
 export interface ConfirmRequest {
     id: number;
@@ -1034,18 +1034,17 @@ export function setNoteCheck(nodeId: string, item: number, done: boolean): void 
 // ---------------------------------------------------------------------------
 
 // Replaces a node's attachments. Throws (with a user-facing message) when invalid or when the
-// goal would exceed its 5 MB file.
+// goal would be too big.
 export function commitAttachments(nodeId: string, attachments: Attachment[]): void {
     const current = findNode(nodeId)?.node;
     if (!current) throw new Error('This task or goal no longer exists.');
     if (!validAttachments(attachments.filter(attachmentLoaded))) throw new Error('Invalid attachments.');
     const before = current.attachments;
     current.attachments = attachments;
-    // Each goal is saved in its own file of up to 5 MB.
     const goal = sharedWorkspace(state.workspace).tabs.find(tab => findNodeAndParent(tab.tree, nodeId));
     if (goal && new TextEncoder().encode(JSON.stringify(goal)).length > MAX_GOAL_BYTES - 1024) {
         if (before === undefined) delete current.attachments; else current.attachments = before;
-        throw new Error('This goal is full (5 MB). Remove an attachment before adding more.');
+        throw new Error(`This goal is full (${MAX_GOAL_BYTES / 1024 / 1024} MB). Remove an attachment before adding more.`);
     }
     saveWorkspace();
 }

@@ -1,0 +1,98 @@
+// Tests of chats and work. tests/source/one-server.test.ts runs them.
+import assert from 'node:assert/strict';
+import type { NewPerson, Person } from './goal-suite.ts';
+
+const max = { providerHandle: 'claude', agentName: 'max' };
+const zoe = { providerHandle: 'codex', agentName: 'zoe' };
+const DONE = 'It works';
+
+// A goal with one task. With `id`, the same IDs each time.
+async function withTask(person: Person, id = 'a') {
+  const { revision, workspace } = (await person.api('GET', 'workspace')).body;
+  const tabs = [...workspace?.tabs ?? [], { id: `tab_${id}`, tree: { id: `node_${id}`, title: `Goal ${id}`, children: [{ id: `node_${id}1`, title: `Task ${id}` }] } }];
+  assert.equal((await person.api('PUT', 'workspace', { revision, workspace: { tabs } })).status, 200);
+  return { goalId: `tab_${id}`, taskId: `node_${id}1` };
+}
+const startChat = (person: Person, taskId: string, more: object = {}) => person.tool('goaal_chat_create_thread', { taskId, userId: 'sam', request: 'Please do this.', acceptanceCriteria: [DONE], ...more });
+const post = (person: Person, taskId: string, agentId: string, clientRequestId: string, body: string, more: object = {}) =>
+  person.tool('goaal_chat_append_message', { taskId, authorKind: 'agent', authorId: agentId, clientRequestId, body, ...more });
+const thread = (person: Person, taskId: string, more: object = {}) => person.tool('goaal_chat_get_thread', { taskId, limit: 100, ...more });
+const history = async (person: Person, query: string) => (await person.api('GET', `chats?${query}`)).body;
+const work = async (person: Person, goalId: string) => (await person.api('GET', `work?goalId=${goalId}`)).body.work;
+// Makes a claim run out now.
+async function expire(person: Person, claimId: string): Promise<void> {
+  const [row] = await person.sql(`SELECT expires_at FROM claims WHERE id = '${claimId}'`);
+  const [from, to] = typeof row.expires_at === 'number' ? [1, 2] : ["'2020-01-01T00:00:00.000Z'", "'2020-01-01T00:02:00.000Z'"];
+  await person.sql(`UPDATE claims SET heartbeat_at = ${from}, expires_at = ${to} WHERE id = '${claimId}'`);
+}
+
+export const chatTests: Record<string, (newPerson: NewPerson) => Promise<void>> = {
+
+  async 'an agent does a task from start to finish in its chat, and the user sends it back'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    await sam.tool('set_review_step', { tabId: goalId, on: true });
+    let state = await startChat(sam, taskId, { needs: ['code'], context: { projectRoot: '/work', branch: 'main', baseCommit: null, workingTreeSummary: null, relatedFiles: [] } });
+    await assert.rejects(startChat(sam, taskId), /already has a chat/);
+    await assert.rejects(sam.tool('goaal_chat_claim_task', { taskId, expectedRevision: state.revision, ...max }), /needs skills/);
+    await assert.rejects(sam.tool('goaal_chat_claim_task', { taskId, expectedRevision: 99, ...max, skills: ['code'] }), /revision conflict/);
+    state = await sam.tool('goaal_chat_claim_task', { taskId, expectedRevision: state.revision, ...max, skills: ['code'] });
+    const claim = { taskId, agentId: state.agentId, leaseId: state.thread.lease.id };
+    const checkpoint = { ...state.checkpointDraft, summary: 'All done', nextStep: null, checks: [{ name: DONE, command: null, result: 'passed', evidence: 'Saw it' }] };
+    delete checkpoint.updatedAt;
+    state = await sam.tool('goaal_chat_save_checkpoint', { ...claim, expectedRevision: state.revision, checkpoint: { ...checkpoint, nextStep: 'Check it' } });
+    state = await sam.tool('goaal_chat_renew_claim', { ...claim, expectedRevision: state.revision });
+    checkpoint.throughMessageId = state.latestMessageId;
+    state = await sam.tool('goaal_chat_complete_task', { ...claim, expectedRevision: state.revision, checkpoint });
+    assert.deepEqual([state.taskState, state.thread.status], ['review', 'done']);
+
+    assert.deepEqual((await sam.api('POST', 'chats', { goalId, sendBack: taskId })).body, { reopened: true });
+    assert.deepEqual((await sam.api('POST', 'chats', { goalId, sendBack: taskId })).body, { reopened: false });
+    assert.equal((await thread(sam, taskId)).thread.status, 'ready');
+    assert.equal((await sam.tool('goaal_chat_list_threads', { status: 'ready' })).threads[0].messageCount, 5);
+    state = await thread(sam, taskId);
+    state = await sam.tool('goaal_chat_pause_task', { taskId, expectedRevision: state.revision, userId: 'sam', reason: 'Wait' });
+    state = await sam.tool('goaal_chat_resume_task', { taskId, expectedRevision: state.revision, userId: 'sam', reason: 'Go on' });
+    state = await sam.tool('goaal_chat_cancel_task', { taskId, expectedRevision: state.revision, userId: 'sam', reason: 'No' });
+    assert.equal(state.thread.status, 'cancelled');
+    assert.equal((await sam.tool('goaal_chat_get_protocol')).name, 'Goaal agent chat protocol');
+  },
+
+  async 'only one of many agents gets a task that they claim at once'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    const claims = await Promise.allSettled(Array.from({ length: 10 }, (_, index) => sam.tool('claim_task', { taskId, providerHandle: 'claude', agentName: `agent${index}` })));
+    assert.equal(claims.filter(claim => claim.status === 'fulfilled').length, 1);
+    for (const claim of claims) if (claim.status === 'rejected') assert.match(claim.reason.message, /cannot be claimed/);
+    assert.equal((await work(sam, goalId)).length, 1);
+  },
+
+  async 'another agent takes over a claim that ran out'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    const first = await sam.tool('claim_task', { taskId, ...max });
+    await expire(sam, first.claim.id);
+    assert.deepEqual(await work(sam, goalId), [{ taskId, status: 'in_progress', agent: 'max', active: false }]);
+    const second = await sam.tool('claim_task', { taskId, ...zoe });
+    assert.notEqual(second.claim.id, first.claim.id);
+    await assert.rejects(sam.tool('save_progress', { taskId, agentId: first.agentId, claimId: first.claim.id, summary: 'Late', nextStep: 'More' }), /claim ended/);
+    assert.equal((await sam.tool('get_task_work', { taskId })).workingNow, 'zoe');
+  },
+
+  async 'an agent on call finds its work, its mentions and nothing twice'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    await startChat(sam, taskId);
+    const { agentId } = await sam.tool('goaal_chat_on_call', { action: 'start', goalId, ...max, skills: ['code', 'unity'], hours: 1 });
+    const writer = (await sam.tool('goaal_chat_join', { taskId, ...zoe })).agentId;
+    await post(sam, taskId, writer, 'r1', 'Can @max look?', { type: 'question' });
+    const found = await sam.tool('goaal_chat_inbox', { agentId });
+    assert.deepEqual([found.readyTasks.length, found.mentions.length, found.mentions[0].from], [1, 1, writer]);
+    assert.match((await sam.tool('goaal_chat_inbox', { agentId, goalId })).note, /too soon/);
+    await sam.tool('goaal_chat_set_skills', { agentId, skills: ['writing'] });
+    const { onCall } = await sam.tool('goaal_chat_on_call', { action: 'list', goalId });
+    assert.deepEqual(onCall.map((entry: { name: string; skills: string[] }) => [entry.name, entry.skills]), [['max', ['writing']]]);
+    assert.equal((await history(sam, `goalId=${goalId}`)).onCall.length, 1);
+    assert.deepEqual((await sam.tool('goaal_chat_on_call', { action: 'leave', agentId })).left, [goalId]);
+  },
+};

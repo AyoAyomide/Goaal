@@ -5,8 +5,7 @@ dev-dist/
 
 # Private workspaces, exports, and backups
 data/
-# Made-up goals saved by real older versions, for the tests
-!/recordings/data/
+/recordings/
 .test-data/
 /workspace*.json
 /backup*.json
@@ -22,6 +21,8 @@ coverage/
 .env
 .env.*
 !.env.example
+# The public settings of goaal.app.
+!packages/app/.env.goaal
 *.pem
 *.key
 .claude/
@@ -43,14 +44,12 @@ Thumbs.db
 # Local share relay data
 goaal-relay-data/
 
-# Compiled Node code for the npm package
+# Compiled server
 build/
 
-# Single-file binaries (npm run build:binary)
-.binary/
+# Release files
 .mcpb/
 release/
 
-# Rust builds, and what scripts/build-rules.ts makes for them
+# Rust builds
 /target/
-crates/generated/

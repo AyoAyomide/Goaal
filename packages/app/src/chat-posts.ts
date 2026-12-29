@@ -10,8 +10,8 @@
 //   skillsOf(message, thread, onCall) -> the skills the post's agent stated, or []
 //   orList(words)              -> "a", "a or b", "a, b or c"
 //   onCallDetail(entry, now)   -> "every 15 min, checked 3 min ago", or "stale"
-import { parseAgentId, parseMemberAuthor } from '../../core/src/shared/agent-identity.ts';
-import type { ChatHistoryMessage, ChatMember, ChatHistoryThread, ChatOnCall } from '../../core/src/shared/types.ts';
+import { parseAgentId, parseMemberAuthor } from '../../server/src/shared/agent-identity.ts';
+import type { ChatHistoryMessage, ChatMember, ChatHistoryThread, ChatOnCall } from '../../server/src/shared/types.ts';
 
 export interface PostAuthor {
   kind: ChatHistoryMessage['author']['kind'];

@@ -1,0 +1,27 @@
+{
+  "format": "goaal-goal",
+  "id": "tab_2188dfcd-9a67-4bf6-ad0c-4deb96f077e9",
+  "tree": {
+    "id": "node_3c328147-83ce-4efa-b05d-df3cc1c604c5",
+    "title": "Old idea",
+    "completed": false,
+    "collapsed": false,
+    "deadline": null,
+    "children": [],
+    "code": "ynm",
+    "shortId": "gl_ynm",
+    "attachments": [
+      {
+        "id": "attachment_abc14b06-fc2b-4b63-879d-b9341639a662",
+        "name": "old.png",
+        "kind": "image",
+        "mime": "image/png",
+        "language": null,
+        "encoding": "base64",
+        "sha256": "e35a253adbcaaaf58c8f2dc6c83b69179264ebb5783903ea37ddb70b1152e2ad",
+        "size": 68,
+        "createdAt": "2026-12-28T17:16:03.067Z"
+      }
+    ]
+  }
+}

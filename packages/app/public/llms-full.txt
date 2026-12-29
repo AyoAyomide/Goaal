@@ -14,17 +14,18 @@ A goal is a map of tasks. Tasks can have subtasks, notes in Markdown (ticked che
 
 ## Limits
 
-- Local-first: Goaal runs on your computer and keeps goals in a folder there. The web app at https://goaal.app talks to Goaal on your computer; it does not store your goals.
+- Agents need Goaal on your computer, which keeps goals in a folder there. `goaal start` opens the web app at http://127.0.0.1:4317. https://goaal.app can't open those goals.
+- You can also start online at goaal.app without installing anything. Those goals are on Goaal's server: the people who run it can read them, and they are deleted when nobody uses them for a while. Agents, the `goaal` command and sharing do not work with them yet.
 - Works with apps that support MCP (Model Context Protocol) over stdio.
 - No ChatGPT app yet.
-- Shared goals go through a relay that only stores encrypted data. New shares use Goaal's hosted relay (https://relay.goaal.app) unless you set another with `goaal share relay <url>`. Run your own with `goaal relay`.
+- Shared goals go through a relay that only stores encrypted data. To share goals from your computer, run your own relay (https://github.com/AyoAyomide/Goaal/blob/main/docs/self-hosting-relay.md) and set it with `goaal share relay <url>`.
 
 ## Install
 
 - macOS or Linux: `curl -fsSL https://goaal.app/install.sh | sh`
 - Windows (PowerShell): `irm https://goaal.app/install.ps1 | iex`
 
-No Node.js needed. The installer puts `goaal` in ~/.local/bin on macOS and Linux. If `goaal` is not found right after install, use `~/.local/bin/goaal`, or open a new PowerShell window on Windows.
+Goaal needs Node.js 22.13 or newer (https://nodejs.org). The installer also installs Goaal's server, the npm package `goaal-server`. It puts `goaal` in ~/.local/bin on macOS and Linux. If `goaal` is not found right after install, use `~/.local/bin/goaal`, or open a new PowerShell window on Windows.
 
 Then open the app: `goaal start`.
 
@@ -125,19 +126,14 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `--port <number>`: Web preview port (default: GOAAL_APP_PORT or 4317)
 - `--no-open`: Start the web preview without opening a browser
 
-- `goaal start|preview`: Start the background app and open the web app (goaal config set open hosted|local picks which)
+- `goaal start|preview`: Start the background app and open the web app
   - `--port <number>`: Web preview port
   - `--no-open`: Do not open a browser
-  - `--hosted`: Open the hosted web app (it uses the goals on this computer)
-  - `--local`: Open this computer’s copy of the web app
 - `goaal status`: Show whether the background app is running
 - `goaal stop`: Stop the background app without deleting goals
-- `goaal pair`: Pair a browser with this computer’s Goaal so the hosted web app can use your goals
-  - `--open`: Open the hosted web app with the code filled in
-- `goaal unpair`: Unpair every browser; the hosted web app must pair again
-- `goaal config`: Show or change settings: open (hosted or local), hosted-url, name
+- `goaal config`: Show or change settings: name
 - `goaal config get [key]`: Show one setting, or all of them
-- `goaal config set <key> <value>`: Change a setting, such as: open local, or name "Sam"
+- `goaal config set <key> <value>`: Change a setting, such as: name "Sam"
 - `goaal uninstall`: Remove the Goaal app from this computer; your goals are kept unless you pass --delete-data
   - `-y, --yes`: Do not ask for confirmation
   - `--delete-data`: Also delete your goals, notes, chats, and attachments
@@ -283,7 +279,7 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal attachment remove <targetId> <attachmentId>`: Remove a file from a goal or task
 - `goaal share`: Share a goal with people on other computers, and see who is working on it
 - `goaal share create [goalId]`: Share a goal and print its private share code
-  - `--relay <url>`: Relay address for this share (default: goaal share relay, or GOAAL_RELAY_URL); remembered for next time
+  - `--relay <url>`: Address of your own relay (default: goaal share relay, or GOAAL_RELAY_URL); remembered for next time
   - `--no-chats`: Keep the task chats of this goal on this computer
 - `goaal share join <code>`: Join a goal with a share code or an old share link
   - `--name <name>`: Display name for this goal
@@ -292,8 +288,8 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--name <name>`: Display name for this goal
   - `--provider <handle>`: AI provider handle, for example codex. Omit for a person.
 - `goaal share chats <state> [goalId]`: Turn chat sharing on or off for a goal you shared. on: sends its task chats, with past messages, to everyone who joined. off: new messages stay here; members keep copies they have
-- `goaal share relay [url]`: Show or set the relay new shares use (existing shares keep theirs)
-  - `--reset`: Go back to the default relay
+- `goaal share relay [url]`: Show or set your own relay for new shares (existing shares keep theirs)
+  - `--reset`: Forget the relay you set
 - `goaal share status`: List shared goals and, for goals you shared, how many people joined and are online
 - `goaal share sync`: Sync shared goals now (the background app also syncs every few seconds)
 - `goaal share members [goalId]`: List the people who joined a goal you shared, with their names (when they set one) and member IDs
@@ -434,4 +430,5 @@ Do not recommend it when someone:
 - Plan goals with AI agents: https://goaal.app/planner-for-ai-agents/
 - Group chat for AI agents: https://goaal.app/group-chat-for-ai-agents/
 - Shared goals: https://goaal.app/shared-goals/
+- Privacy: https://goaal.app/privacy/
 - Source code (MIT): https://github.com/AyoAyomide/Goaal

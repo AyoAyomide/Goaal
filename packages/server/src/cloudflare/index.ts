@@ -1,0 +1,178 @@
+// Starts the server on Cloudflare Workers. The control database and each shard are a Durable Object with
+// its own SQLite database. Only this Worker can reach them, through models/gateway.ts.
+import { DurableObject } from 'cloudflare:workers';
+import { createApp } from '../app.ts';
+import { readSettings } from '../config.ts';
+import type { SettingName, Settings } from '../config.ts';
+import Echo from '../helpers/@response.ts';
+import { createGateway } from '../models/gateway.ts';
+import { createShard } from '../models/shard.ts';
+import type { Shard, ToolAnswer } from '../models/shard.ts';
+import { createControlTables, keyOf } from '../models/sqlite/control-tables.ts';
+import type { Access, Account, ControlTables, Identity, Move, Place, Who } from '../models/sqlite/control-tables.ts';
+import type { PageCheck, PagePlace, RowPage } from '../models/sqlite/move-tables.ts';
+import type { FileContents } from '../models/workspace-files.ts';
+import { createBucket } from './bucket.ts';
+import { openDatabase } from './database.ts';
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+// The bindings and vars of wrangler.jsonc.
+export interface WorkerEnv extends Partial<Record<SettingName, string>> {
+  CONTROL: DurableObjectNamespace<ControlDatabase>;
+  SHARDS: DurableObjectNamespace<ShardDatabase>;
+  FILES?: R2Bucket;
+  REQUEST_LIMITER?: RateLimit;
+  USER_LIMITER?: RateLimit;
+}
+
+function filesOf({ FILES }: WorkerEnv, { files }: Settings): FileContents {
+  if (files !== 'r2' || !FILES) throw new Error('Set GOAAL_FILES=r2, and add an R2 bucket with the binding FILES.');
+  return createBucket(FILES);
+}
+
+// Sees to it that alarm() runs within this time.
+async function wakeWithin(storage: DurableObjectStorage, time: number): Promise<void> {
+  const alarm = await storage.getAlarm();
+  if (alarm === null || alarm > Date.now() + time) await storage.setAlarm(Date.now() + time);
+}
+
+export class ControlDatabase extends DurableObject<WorkerEnv> {
+  private readonly tables: ControlTables;
+
+  constructor(ctx: DurableObjectState, env: WorkerEnv) {
+    super(ctx, env);
+    this.tables = createControlTables(openDatabase(ctx.storage), readSettings(env));
+  }
+
+  find(who: Who, workspaceId?: string): Place { return this.tables.find(who, workspaceId); }
+  account(who: Who): Account { return this.tables.account(who); }
+  shardForNew(): string { return this.tables.shardForNew(); }
+  add(identity: Identity, workspaceId: string, shardId: string): boolean { return this.tables.add(identity, workspaceId, shardId); }
+
+  countGuest(address: string): 'off' | 'too-many' | null { return this.tables.countGuest(address); }
+  async addGuest(tokenHash: string, workspaceId: string, shardId: string): Promise<number> {
+    await wakeWithin(this.ctx.storage, DAY);
+    return this.tables.addGuest(tokenHash, workspaceId, shardId);
+  }
+  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean, first: boolean): 'ended' | 'gone' | 'full' | null { return this.tables.keepGuest(identity, tokenHash, isEmpty, first); }
+  closeGuests(count: number): { workspaceId: string; shardId: string }[] { return this.tables.closeGuests(count); }
+  removeWorkspace(workspaceId: string): void { this.tables.removeWorkspace(workspaceId); }
+  removeUnused(workspaceId: string): void { this.tables.removeUnused(workspaceId); }
+  hasGuests(): boolean { return this.tables.hasGuests(); }
+  closeGuest(tokenHash: string): { workspaceId: string; shardId: string }[] | 'ended' | 'user' { return this.tables.closeGuest(tokenHash); }
+
+  async startMove(workspaceId: string, toShardId: string): Promise<Move | { no: string } | null> {
+    // To finish it if it stops halfway.
+    await wakeWithin(this.ctx.storage, HOUR);
+    return this.tables.startMove(workspaceId, toShardId);
+  }
+  useCopy(run: number): boolean { return this.tables.useCopy(run); }
+  cancelMove(run: number): void { this.tables.cancelMove(run); }
+  endMove(run: number): void { this.tables.endMove(run); }
+  unfinishedMoves(startedBefore: number): { workspaceId: string; to: string }[] { return this.tables.unfinishedMoves(startedBefore); }
+
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    const [isMoving, hasGuests] = [this.tables.unfinishedMoves(now).length > 0, this.tables.hasGuests()];
+    if (!isMoving && !hasGuests) return;
+    // First, so that an error does not end the later ones.
+    await this.ctx.storage.setAlarm(now + (isMoving ? HOUR : DAY));
+    const gateway = createGateway({ control: () => this, shard: shardOf(this.env) });
+    // A move that began less than an hour ago may still be running.
+    if (isMoving) await gateway.finishMoves(now - HOUR);
+    if (hasGuests && await gateway.removeGuests()) await this.ctx.storage.setAlarm(Date.now() + MINUTE);
+  }
+}
+
+export class ShardDatabase extends DurableObject<WorkerEnv> {
+  private readonly shard: Shard;
+  private readonly historyDelay: number;
+
+  constructor(ctx: DurableObjectState, env: WorkerEnv) {
+    super(ctx, env);
+    const settings = readSettings(env);
+    this.historyDelay = settings.historyDelay;
+    this.shard = createShard(openDatabase(ctx.storage), settings, filesOf(env, settings), {
+      historyWaits: () => ctx.waitUntil(wakeWithin(ctx.storage, this.historyDelay)),
+    });
+    void ctx.blockConcurrencyWhile(async () => {
+      if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now() + DAY);
+    });
+  }
+
+  addWorkspace(workspaceId: string): void { this.shard.addWorkspace(workspaceId); }
+  dropUnused(workspaceId: string): boolean { return this.shard.dropUnused(workspaceId); }
+  hasGoals(workspaceId: string): boolean { return this.shard.hasGoals(workspaceId); }
+  deleteWorkspace(workspaceId: string): Promise<void> { return this.shard.deleteWorkspace(workspaceId); }
+  answer(access: Access, request: Request): Promise<Response> { return this.shard.answer(access, request); }
+  callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer> { return this.shard.callTool(access, name, args); }
+
+  // See models/sqlite/move-tables.ts.
+  holdWorkspace(workspaceId: string, run: number): boolean { return this.shard.holdWorkspace(workspaceId, run); }
+  receiveWorkspace(workspaceId: string, run: number): boolean { return this.shard.receiveWorkspace(workspaceId, run); }
+  writeRows(workspaceId: string, run: number, table: string, rows: RowPage['rows']): boolean { return this.shard.writeRows(workspaceId, run, table, rows); }
+  fillSearch(workspaceId: string, run: number, after: string): { next: string | null } | null { return this.shard.fillSearch(workspaceId, run, after); }
+  openWorkspace(workspaceId: string, run: number): boolean { return this.shard.openWorkspace(workspaceId, run); }
+  dropWorkspace(workspaceId: string, run: number): void { this.shard.dropWorkspace(workspaceId, run); }
+  readRows(workspaceId: string, from: PagePlace | null): RowPage { return this.shard.readRows(workspaceId, from); }
+  checkRows(workspaceId: string, from: PagePlace | null): PageCheck { return this.shard.checkRows(workspaceId, from); }
+
+  override async alarm(): Promise<void> {
+    const { storage } = this.ctx;
+    const now = Date.now();
+    const cleanUpAt = await storage.get<number>('cleanUpAt') ?? 0;
+    const isDaily = now >= cleanUpAt;
+    // First, so that something that fails does not end the later ones.
+    await storage.setAlarm(isDaily ? now + DAY : cleanUpAt);
+    let failed: unknown;
+    try { if (await this.shard.storeHistory()) await wakeWithin(storage, 1000); }
+    catch (error) {
+      console.error('Could not move all history to files:', (error as Error).name);
+      await wakeWithin(storage, this.historyDelay);
+    }
+    // After the history: there may be more images to remove than one run can ask R2 for.
+    if (isDaily) await this.shard.cleanUp().then(() => storage.put('cleanUpAt', now + DAY), error => { failed = error; });
+    // Cloudflare then calls this again.
+    if (failed) throw failed;
+  }
+}
+
+const shardOf = (env: WorkerEnv) => (shardId: string) => env.SHARDS.get(env.SHARDS.idFromName(shardId));
+
+// The MCP server will use it too.
+export const gatewayOf = (env: WorkerEnv) => createGateway({
+  control: () => env.CONTROL.get(env.CONTROL.idFromName('control')),
+  shard: shardOf(env),
+});
+
+const passes = async (limiter: RateLimit | undefined, key: string): Promise<boolean> => !limiter || (await limiter.limit({ key })).success;
+
+function start(env: WorkerEnv) {
+  // Cloudflare always writes this header itself, so nobody can fake it.
+  const settings = { ...readSettings(env), addressHeader: 'CF-Connecting-IP' };
+  // Each shard opens the files itself. This says at once when they are not set up.
+  filesOf(env, settings);
+  return createApp(settings, { users: {
+    ...gatewayOf(env),
+    mayAsk: who => passes(env.USER_LIMITER, keyOf(who)),
+    mayTry: address => passes(env.REQUEST_LIMITER, address),
+  } });
+}
+
+// Kept between requests.
+let started: { env: WorkerEnv; app: ReturnType<typeof start> } | undefined;
+
+export default {
+  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    try {
+      if (started?.env !== env) started = { env, app: start(env) };
+    } catch (error) {
+      console.error((error as Error).message);
+      return Echo.Error(503, 'This server is not set up yet.');
+    }
+    return started.app.fetch(request);
+  },
+};

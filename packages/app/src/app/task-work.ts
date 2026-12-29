@@ -4,8 +4,8 @@
 //   ruleAnswer(taskId, ruleId)  how the agent that finished it answered a rule
 //   startTaskWork()       keeps it up to date while the page is visible
 import { reactive, watch } from 'vue';
-import type { RuleAnswer, TaskWorkState } from '../../../core/src/shared/types.ts';
-import { apiFetch } from '../local-api.ts';
+import type { RuleAnswer, TaskWorkState } from '../../../server/src/shared/types.ts';
+import { apiFetch, pollEvery } from '../local-api.ts';
 import { activeTab } from './store.ts';
 
 const POLL_MS = 4000;
@@ -56,7 +56,7 @@ async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
                 if (isCurrent() && response.ok && Array.isArray(work)) show(work);
             } catch { /* Offline: the cards keep what was last known until the next answer. */ }
         }
-        await new Promise(resolve => setTimeout(resolve, POLL_MS));
+        await new Promise(resolve => setTimeout(resolve, pollEvery(POLL_MS)));
     }
 }
 

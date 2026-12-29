@@ -6,6 +6,38 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-29
+
+### Added
+
+- **Start online, without an account.** At [goaal.app](https://goaal.app), choose **Start now**, also on a phone or in Safari. Your goals are on Goaal's server, and the people who run it can read them. They are deleted when nobody uses them for some days; the header shows the date. **Guest > Download a copy** keeps them, and **Guest > Delete my goals now** deletes them at once. The [privacy page](https://goaal.app/privacy/) says what is stored. Agents and sharing still need Goaal on your computer. Your goals on your computer stay there.
+- **Invite links.** Send a link such as `https://goaal.app/#join=GOAAL-…`. The page leads to Goaal on your computer, with the join form filled in. Share codes still work.
+- **Members.** **More > Share goal** is now **More > Members**. It has a **People** tab and an **Agents** tab, with the invite link below.
+
+### Changed
+
+- **The `goaal` command works with Goaal's server.** The command no longer opens your goals itself. It starts the server on your computer when needed, and asks it. This needs Node.js 22.13 or newer. The installer gets the server from npm, where it is called `goaal-server`.
+- **Your goals move to new databases**, `control.db` and `shard_0.db`, in the same data folder. The first start after the update does it, and keeps a full copy in `backups/before-shards-<date>/`. If something goes wrong, nothing changes and Goaal says why. Older versions of Goaal can't open the new databases: see [Your data](docs/commands.md#your-data) for how to go back.
+- **A goal can be 1.5 MB, without its images.** It was 5 MB. A bigger goal still opens, but it only saves changes that make it smaller.
+- **Goal history keeps the last 20 earlier versions of each goal.** It was 100. `GOAAL_MAX_VERSIONS` changes it. They are now in the `files/` folder, so the database stays small. When your goals move to the new databases, older versions stay only in the backup.
+- A deleted goal is kept for 30 days, with its chats. The `deleted/` folder is gone.
+- **Goaal on your computer opens only at its own address**, `http://127.0.0.1:4317`. [goaal.app](https://goaal.app) is now only for goals online, and never looks for Goaal on your computer. If you used your goals there, run `goaal start`: they are all still on your computer.
+- **To share goals from your computer, you need your own relay.** Goaal's own relay, `relay.goaal.app`, is now only for goals online. Goals shared through it stop syncing, and everyone keeps their copy. To share one again, stop sharing it, set your relay, and share it with a new code. In `packages/relay`, `npm start` runs a relay on your computer, and `npm run setup` puts one on your Cloudflare account. If you build the web app yourself, `GOAAL_RELAY_URL` in `packages/app/.env` sets it for the share window. See [Self-hosting a relay](docs/self-hosting-relay.md).
+- An open page only loads the goals that changed.
+- Each `goaal mcp` now uses about 2 MB, and the program is about 1 MB. The one server that they share uses more memory than before.
+- A small icon in the header shows when Goaal is syncing, or when the connection is broken. It replaces the connection error messages. If Goaal cannot save to your goals file, it still says so in words.
+
+### Fixed
+
+- On a slow connection, the app no longer hides your shared goals and their members. It keeps what it last showed.
+- When sharing takes too long, you no longer see "signal timed out".
+
+### Removed
+
+- `goaal pair`, `goaal unpair`, `goaal start --hosted` and `--local`, and the settings `open` and `hosted-url`. `goaal start` always opens Goaal on this computer.
+- **The npm package.** `goaal-cli` stays at 1.5.0 on npm. To move to the current version, run `npm uninstall -g goaal-cli`,
+  install Goaal from [goaal.app](https://goaal.app), then run `goaal connect`. Your goals stay.
+
 ## [2.0.0] - 2026-12-27
 
 Goaal is now written in Rust. It does the same as 1.5, with the same goals, chats and share codes.
@@ -241,7 +273,8 @@ Goaal is now written in Rust. It does the same as 1.5, with the same goals, chat
 - Shared goals, end-to-end encrypted, through a relay.
 - Live change events with `goaal events`.
 
-[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/AyoAyomide/Goaal/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AyoAyomide/Goaal/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/AyoAyomide/Goaal/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/AyoAyomide/Goaal/compare/v1.3.2...v1.4.0

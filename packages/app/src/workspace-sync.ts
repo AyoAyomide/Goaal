@@ -1,9 +1,11 @@
-import { apiFetch } from './local-api.ts';
-import { mergeWorkspace } from '../../core/src/shared/merge.ts';
-import { settleSavedIds } from '../../core/src/shared/short-ids.ts';
-import type { GoalPreview, Workspace } from '../../core/src/shared/types.ts';
+import { apiFetch, inCloud, mayKeepCopy, pollEvery, storageKey } from './local-api.ts';
+import { isTimeout } from './app/connection-problem.ts';
+import { mergeWorkspace } from '../../server/src/shared/merge.ts';
+import { settleSavedIds } from '../../server/src/shared/short-ids.ts';
+import type { GoalPreview, Workspace } from '../../server/src/shared/types.ts';
 
-export const SYNC_KEY = 'goal_organogram_file_sync_v1';
+export const SYNC_KEY = storageKey('goal_organogram_file_sync_v1');
+const SAVED = inCloud ? 'Saved' : 'Saved to file';
 const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 // Which goals differ from the last saved copy, and whether goals were reordered, so the
@@ -67,7 +69,7 @@ export interface SyncCache {
   baseIsLocal?: boolean;
 }
 
-export type SyncState = 'saved' | 'pending' | 'error';
+export type SyncState = 'saved' | 'pending' | 'offline' | 'error';
 
 export interface WorkspaceSyncOptions {
   getWorkspace: () => Workspace;
@@ -89,6 +91,30 @@ interface WorkspaceResponse {
   workspace?: Workspace | null;
 }
 
+// Every goal ID in order, and the goals that changed after revision `since`.
+interface WorkspaceDelta {
+  revision: number;
+  since: number;
+  order: string[];
+  changed: Workspace['tabs'];
+}
+
+// What the server had at some revision, exactly as it sent it.
+interface ServerCopy {
+  revision: number;
+  workspace: Workspace;
+}
+
+// The server's goals now, from what it had before and what changed since. Null: these two do not fit
+// together, so ask for everything.
+export function applyDelta(known: ServerCopy, { revision, since, order, changed }: WorkspaceDelta): ServerCopy | null {
+  if (since !== known.revision || !Array.isArray(order) || !Array.isArray(changed)) return null;
+  const goals = new Map([...known.workspace.tabs, ...changed].map(tab => [tab.id, tab]));
+  const tabs = order.map(id => goals.get(id));
+  if (!tabs.length || !tabs.every(tab => tab !== undefined)) return null;
+  return { revision, workspace: { tabs } };
+}
+
 export function readSyncCache(): SyncCache | null {
   try {
     // JSON.parse(null) and JSON.parse('null') both give null.
@@ -106,6 +132,14 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   let migrateLocal = Boolean(cached || hasLocalData);
   let running: Promise<void> | undefined;
   let restoring = false;
+  // Whether the last request got no full answer, and whether the last sync failed.
+  let lost = false;
+  let failed = false;
+  // Why the server online refused the last save, when the person can do something about it.
+  let refused = '';
+  // What the last read gave. Never the cache, which leaves out attachment bodies, or `base`, which is this
+  // page's own copy after a save. Nothing may change these goals in place.
+  let known: ServerCopy | undefined;
   // The last save, when the server kept something else than was sent.
   let answered: { sent: Workspace; kept: Workspace } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -116,20 +150,40 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       const value = JSON.stringify(equal(local, base)
         ? { revision, baseIsLocal: true, local: withoutSavedContent(local, base) }
         : { base: withoutSavedContent(base, base), revision, local: withoutSavedContent(local, base) });
-      if (localStorage.getItem(SYNC_KEY) !== value) localStorage.setItem(SYNC_KEY, value);
+      if (mayKeepCopy() && localStorage.getItem(SYNC_KEY) !== value) localStorage.setItem(SYNC_KEY, value);
     } catch {
       onStatus('Browser storage full — keep this tab open', 'error');
     }
   }
 
-  async function request(options: RequestInit = {}): Promise<{ data: WorkspaceResponse; conflict: boolean }> {
-    const response = await apiFetch('/api/workspace', { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
+  async function request(options: RequestInit = {}, query = ''): Promise<{ data: WorkspaceResponse | WorkspaceDelta; conflict: boolean }> {
+    lost = true;
+    const response = await apiFetch(`/api/workspace${query}`, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
+    lost = false;
+    refused = '';
+    if (inCloud && [403, 413, 422].includes(response.status)) refused = (await response.json().catch(() => ({})) as { error?: string }).error ?? '';
     if (!response.ok && response.status !== 409) throw new Error(`Storage returned ${response.status}`);
-    const data: WorkspaceResponse = await response.json();
+    const data: WorkspaceResponse & Partial<WorkspaceDelta> = await response.json().catch(error => { lost = !(error instanceof SyntaxError); throw error; });
     if (!Number.isSafeInteger(data.revision) || (data.workspace && !Array.isArray(data.workspace.tabs))) {
       throw new Error('Invalid storage response');
     }
     return { data, conflict: response.status === 409 };
+  }
+
+  // Asks only for what changed, once this page has everything. An older Goaal always sends everything.
+  async function read(): Promise<WorkspaceResponse> {
+    let { data } = await request({}, known && `?since=${known.revision}`);
+    if ('since' in data) {
+      const next = known && applyDelta(known, data);
+      if (next) return known = next;
+      ({ data } = await request());
+    }
+    known = 'workspace' in data && data.workspace ? { revision: data.revision, workspace: data.workspace } : undefined;
+    return data;
+  }
+
+  async function save(body: object): Promise<{ data: WorkspaceResponse; conflict: boolean }> {
+    return request({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   }
 
   function sync(): Promise<void> {
@@ -139,13 +193,13 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
 
   async function syncOnce() {
     try {
-      const { data: remote } = await request();
+      const remote = await read();
       // A first-time visitor adopts the server file. Existing browser goals migrate once.
       const current = getWorkspace();
       // An older Goaal on this computer writes task IDs its own way. Sending the same again
       // would never end, so leave it once it has answered.
       if (answered && equal(current, answered.sent) && equal(remote.workspace, answered.kept)) {
-        onStatus('Saved to file', 'saved');
+        onStatus(SAVED, 'saved');
         return;
       }
       let merged = remote.workspace
@@ -164,12 +218,9 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
 
       const snapshot = getWorkspace();
       if (!equal(snapshot, base)) {
-        onStatus('Saving…', 'pending');
-        const result = await request({
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision, workspace: snapshot, changes: goalChanges(base, snapshot) }),
-        });
+        // While saving keeps failing, the message about it stays.
+        if (!failed) onStatus('Saving…', 'pending');
+        const result = await save({ revision, workspace: snapshot, changes: goalChanges(base, snapshot) });
         if (result.conflict) {
           schedule();
           return;
@@ -182,12 +233,19 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         answered = kept && !equal(kept, snapshot) ? { sent: snapshot, kept } : undefined;
         if (answered) schedule();
       }
-      if (equal(getWorkspace(), base)) onStatus('Saved to file', 'saved');
+      failed = false;
+      if (equal(getWorkspace(), base)) onStatus(SAVED, 'saved');
       else schedule();
     } catch (error) {
       migrateLocal = true;
       persist();
-      onStatus(navigator.onLine ? 'File save pending — saved on this device' : 'Offline — saved on this device', 'pending');
+      failed = true;
+      // Goaal may come back with other goals, such as from a backup.
+      known = undefined;
+      if (!navigator.onLine) onStatus('Offline — saved on this device', 'offline');
+      else if (lost || isTimeout(error)) onStatus(inCloud ? 'Not saved online yet — saved on this device' : 'File save pending — saved on this device', 'offline');
+      else if (inCloud) onStatus(`${refused || 'Goaal could not save your goals.'} Your changes are kept in this browser.`, 'error');
+      else onStatus('Goaal could not save to your goals file. Your changes are kept in this browser. Trying again…', 'error');
       console.warn('Workspace sync pending:', (error as Error).message);
     }
   }
@@ -212,10 +270,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       restoring = true;
       try {
         // The server swaps just this goal, under the same lock as other writers.
-        const result = await request({
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision, restore: { goalId: id, version: preview.version } }),
-        });
+        const result = await save({ revision, restore: { goalId: id, version: preview.version } });
         if (result.conflict || !result.data.workspace) throw new Error(stale);
         base = result.data.workspace;
         revision = result.data.revision;
@@ -236,7 +291,10 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
     },
     async start() {
       await sync();
-      setInterval(sync, 2000);
+      setInterval(() => {
+        // A page in the background still saves, but does not ask for news.
+        if (!inCloud || !document.hidden || !equal(getWorkspace(), base)) void sync();
+      }, pollEvery(2000));
       window.addEventListener('online', sync);
       window.addEventListener('focus', sync);
       window.addEventListener('storage', event => {

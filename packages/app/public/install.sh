@@ -1,5 +1,6 @@
 #!/bin/sh
-# Install or update Goaal on macOS or Linux. No Node or npm needed.
+# Install or update Goaal on macOS or Linux: the goaal command, and its server from npm.
+# It needs Node.js 22.13 or newer: https://nodejs.org
 #
 #   curl -fsSL https://goaal.app/install.sh | sh
 #
@@ -8,6 +9,7 @@
 #   GOAAL_INSTALL_DIR   where the goaal binary goes (default: ~/.local/bin)
 #   GOAAL_NO_MODIFY_PATH=1   do not add the folder to your shell profile
 #   GOAAL_DOWNLOAD_URL  download from this folder instead of GitHub Releases (mirrors, tests)
+#   GOAAL_SERVER_PACKAGE  the npm package to install as the server (default: goaal-server, in the same version)
 set -eu
 
 REPO="AyoAyomide/Goaal"
@@ -74,9 +76,25 @@ fi
 
 mkdir -p "$INSTALL_DIR"
 mv -f "$tmp/goaal" "$target"
-say "Installed Goaal $("$target" --version) to $target"
+version="$("$target" --version)"
+say "Installed Goaal $version to $target"
 
-if [ "$was_running" = 1 ]; then
+# The server keeps the goals. Goaal 2.0 and older have it inside. This script itself can be npm's input, so npm gets none.
+missing=""
+case "$version" in
+  0.*|1.*|2.0.*) ;;
+  *)
+    package="${GOAAL_SERVER_PACKAGE:-goaal-server@$version}"
+    if ! command -v npm >/dev/null 2>&1 || ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 13) ? 0 : 1)' </dev/null >/dev/null 2>&1; then
+      missing="Goaal needs Node.js 22.13 or newer. Install it from https://nodejs.org, then run this installer again."
+    else
+      say "Installing Goaal's server with npm..."
+      if npm install -g --no-fund --no-audit --loglevel=error "$package" </dev/null >/dev/null; then say "Installed Goaal's server."
+      else missing="npm could not install Goaal's server. Run this yourself, with sudo if npm asks for permission: npm install -g $package"; fi
+    fi ;;
+esac
+
+if [ "$was_running" = 1 ] && [ -z "$missing" ]; then
   "$target" start --no-open >/dev/null && say "Restarted the Goaal app."
 fi
 
@@ -101,6 +119,7 @@ if [ "$on_path" = 0 ] && [ "${GOAAL_NO_MODIFY_PATH:-0}" != 1 ]; then
 fi
 
 say ""
+[ -z "$missing" ] || fail "$missing"
 say "Next steps:"
 say "  goaal start            open the Goaal app"
 say "  goaal connect claude   let Claude use your goals (also: cursor, codex)"

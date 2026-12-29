@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import type { Workspace } from '../../../core/src/shared/types.ts';
+import type { Workspace } from '../../../server/src/shared/types.ts';
 
 const saved = (page: Page) => expect(page.locator('#save-status')).toHaveText('Saved to file');
 const cli = (page: Page, command: string) => page.evaluate(command => window.GoalOrganogramAgent.execCLI(command), command);

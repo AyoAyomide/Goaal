@@ -5,9 +5,10 @@ import Button from 'primevue/button';
 import { CheckCircle2, Circle, Eye, History, RotateCcw } from '@lucide/vue';
 import { activeTab, closeDialog, flushGoalChanges, requestConfirm, restoreGoal } from '../../app/store.ts';
 import { activeShare } from '../../app/sharing.ts';
+import { APP_OFFLINE, isConnectionProblem } from '../../app/connection-problem.ts';
 import { goalChanges, loadHistory, treeRows } from '../../app/goal-history.ts';
-import { taskStates } from '../../../../core/src/shared/task-state.ts';
-import type { GoalPreview, GoalVersion } from '../../../../core/src/shared/types.ts';
+import { taskStates } from '../../../../server/src/shared/task-state.ts';
+import type { GoalPreview, GoalVersion } from '../../../../server/src/shared/types.ts';
 
 const versions = shallowRef<GoalVersion[]>([]);
 const selected = shallowRef<GoalVersion>();
@@ -44,7 +45,7 @@ async function load(id: string, version?: GoalVersion): Promise<void> {
         const data = await loadHistory<GoalPreview>(id, selected.value.id);
         if (request === ticket) preview.value = data;
     } catch (e) {
-        if (request === ticket) error.value = e instanceof TypeError ? 'Connect to Goaal to see history.' : (e as Error).message;
+        if (request === ticket) error.value = isConnectionProblem(e) ? `${APP_OFFLINE} Try again.` : (e as Error).message;
     } finally {
         if (request === ticket) loading.value = false;
     }
@@ -64,7 +65,7 @@ function confirmRestore(): void {
         try {
             await restoreGoal(id, target);
         } catch (e) {
-            error.value = e instanceof TypeError ? 'Connection lost. Refresh to check the saved goal.' : (e as Error).message;
+            error.value = isConnectionProblem(e) ? 'Connection lost. Refresh to check the saved goal.' : (e as Error).message;
         } finally {
             saving.value = false;
         }
@@ -170,7 +171,7 @@ function confirmRestore(): void {
     </div>
     <template #footer>
       <div class="w-full flex flex-wrap justify-between items-center gap-3">
-        <span class="text-xs text-slate-500 dark:text-neutral-400">Up to 100 earlier versions on this computer</span>
+        <span class="text-xs text-slate-500 dark:text-neutral-400">Only the newest versions are kept</span>
         <Button v-if="!error && versions.length" label="Restore version" size="small" :loading="saving" :disabled="!changes.length || saving" @click="confirmRestore">
           <template #icon><RotateCcw class="w-4 h-4" aria-hidden="true" /></template>
         </Button>

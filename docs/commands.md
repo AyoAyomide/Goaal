@@ -1,7 +1,7 @@
 # Commands
 
 Most commands print JSON, so agents and scripts can read it. A few print plain text instead:
-`goaal tree` prints a text tree. `start`, `pair`, `unpair`, `connect`, `disconnect` and `uninstall`
+`goaal tree` prints a text tree. `start`, `connect`, `disconnect` and `uninstall`
 print short sentences. `config get <key>` prints just the value, and `attachment read --raw` prints
 the file's text as it is. Run `goaal help` for the full list,
 or `goaal help <command>` (such as `goaal help task add`) for one command.
@@ -11,18 +11,14 @@ or `goaal help <command>` (such as `goaal help task add`) for one command.
 | Command | What it does |
 | --- | --- |
 | `goaal` or `goaal start` | Start the background app and open the web app. |
-| `goaal start --local` / `--hosted` | Open this computer's copy, or [goaal.app](https://goaal.app). |
-| `goaal config set open local` / `hosted` | Pick which one `goaal start` opens by default. |
-| `goaal config get` / `goaal config get open` | Show all settings, or one. |
+| `goaal config get` / `goaal config get name` | Show all settings, or one. |
 | `goaal status` | Show whether the background app is running, and where. |
 | `goaal stop` | Stop Goaal. Your goals are kept. |
-| `goaal pair` / `goaal unpair` | Let a browser use your goals at goaal.app, or undo that for every browser. |
 | `goaal uninstall` | Remove Goaal. Your goals are kept unless you pass `--delete-data`. |
 
-The local copy runs at [127.0.0.1:4317](http://127.0.0.1:4317) (change it with `--port` or
-`GOAAL_APP_PORT`). Both copies show the same goals, which stay on your computer.
-goaal.app must be paired once per browser: `goaal start --hosted` does it for you.
-Safari blocks websites from reaching apps on your computer, so use the local copy there.
+Goaal opens at [127.0.0.1:4317](http://127.0.0.1:4317) (change it with `--port` or `GOAAL_APP_PORT`).
+Only this computer can open it. [goaal.app](https://goaal.app) is only for goals online, and can't
+open the goals on your computer.
 
 ## Goals and tasks
 
@@ -102,16 +98,23 @@ See [sharing.md](sharing.md).
 
 ## Your data
 
-- Goals live in `~/.goaal/`: goals, tasks, chats and earlier versions in the database `goaal.db`, and
-  images in `attachments/`. A deleted goal is kept in `deleted/`; remove its folder to remove its chats too. A backup goes to `backups/` before anything is deleted.
-  To restore one, stop Goaal and copy it over `workspace.json`.
-- The first save of each day also copies the whole database to `backups/goaal-<date>.db`. The newest seven stay. To go back to
-  one, stop Goaal and your AI apps, delete `goaal.db-wal` and `goaal.db-shm`, and copy it over `goaal.db`.
-- To copy the folder by hand, stop Goaal first, so that `goaal.db` is complete.
+- Goals live in `~/.goaal/`: goals, tasks and chats in the databases `control.db` and `shard_0.db`, and images and
+  earlier versions of goals in `files/`. All of these belong together. A new version is in the database for the first minutes.
+- A deleted goal is kept for 30 days, with its chats. A backup goes to `backups/` before anything is deleted.
+  To restore one, copy it over `workspace.json`.
+- The first save of each day also copies the databases to `backups/control-<date>.db` and `backups/shard_0-<date>.db`. The newest
+  seven of each stay. To go back to a day, stop Goaal and your AI apps, and delete the files that end in
+  `-wal` or `-shm`, and copy both files of that day over `control.db` and `shard_0.db`. `GOAAL_BACKUPS` sets how many days are kept.
+  Leave `files/` as it is. Versions that those days need stay in it.
+- To copy the folder by hand, stop Goaal first, so that the databases are complete.
 - Use `--data-dir <folder>` or `GOAAL_DATA_DIR` for another folder. Use the same one for every agent: `goaal --data-dir <folder> connect`.
-  Keep it on this computer. A synced folder (iCloud, Dropbox) or a network drive can damage the database.
-- Goaal 1.4 and older kept goals in files. They are in `backups/before-database-<date>/`. To go back to such a version, stop Goaal and
-  your AI apps, move `goaal.db`, `goaal.db-wal` and `goaal.db-shm` away, and copy that folder's contents back. Later changes are not in it.
+  Keep it on this computer. A synced folder (iCloud, Dropbox) or a network drive can damage the databases.
+- A goal can be 1.5 MB, without its images. Up to Goaal 2.0 it was 5 MB. A goal that is bigger still opens, but it only
+  saves changes that make it smaller. Goaal says which goals these are when it moves them.
+- Goaal 2.0 and older kept goals in `goaal.db` or in files. The first start after the update moves them, and keeps a full copy
+  in `backups/before-shards-<date>/`. Goals that were deleted before are kept for 30 more days. If the move fails, nothing changes
+  and Goaal says why. To go back to such a version, stop Goaal and your AI apps, move `workspace.json`, `control.db`,
+  `shard_0.db` and `files` away, and copy that folder's contents back. Later changes are not in it.
 - `goaal export > backup.json` prints a backup of all goals. `goaal import backup.json` adds them back
   (`--replace` replaces all goals).
 - Only this computer's copy of the app and paired browsers can use your goals. Other websites are refused.

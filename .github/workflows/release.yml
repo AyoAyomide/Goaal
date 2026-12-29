@@ -1,10 +1,9 @@
 name: Release
 
 # Push a tag such as v2.1.0 or v2.1.0-beta.1 (matching package.json and Cargo.toml) to build the
-# goaal programs, the npm packages and the Claude Desktop bundle, test them on each system, and
-# publish a GitHub Release. A version with a dash becomes a pre-release, which install.sh and
-# install.ps1 only download when asked: they take the latest full release.
-# Publishing to npm stays a step by hand (docs/releasing.md).
+# goaal programs, their server and the Claude Desktop bundle, test them on each system, and
+# publish the server on npm and a GitHub Release. A version with a dash becomes a pre-release, which install.sh and
+# install.ps1 only download when asked: they take the latest full release. On npm it gets the tag "beta".
 # Run it by hand (workflow_dispatch) to build and test without publishing.
 on:
   push:
@@ -24,9 +23,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The web app, the shared rules and the licence notices are the same in every program.
+  # The web app, the licence notices and the server's npm package, which has both in it.
   prepare:
-    name: Build the web app
+    name: Build the web app and the server
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -45,13 +44,16 @@ jobs:
             refs/tags/v*) [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json version $version"; exit 1; } ;;
           esac
       - run: npm ci
-      - run: npm run build:web && npm run build:notices && npm run build:rules
+      - run: npm run build:web && npm run build:notices && npm run build:server -- --pack
       - uses: actions/upload-artifact@v4
         with:
           name: prepared
-          path: |
-            dist/
-            crates/generated/
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: build/goaal-server-*.tgz
           if-no-files-found: error
 
   build:
@@ -66,8 +68,6 @@ jobs:
       run:
         shell: bash
     env:
-      # aws-lc-rs brings its own assembled files, so Windows does not need NASM.
-      AWS_LC_SYS_PREBUILT_NASM: 1
       MACOSX_DEPLOYMENT_TARGET: '12.0'
       # Only whether they are set. The secrets go to the steps that sign, never to the build.
       HAS_MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
@@ -86,9 +86,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: prepared
       - name: Install Rust
         if: matrix.container
         run: |
@@ -145,7 +142,7 @@ jobs:
           if-no-files-found: error
 
   package:
-    name: Make the npm packages and the Claude Desktop bundle
+    name: Make the Claude Desktop bundle
     needs: [prepare, build]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || inputs.programs_from) }}
     # Not on a Mac: GitHub often has none free.
@@ -160,9 +157,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+      - run: npm ci
       - uses: actions/download-artifact@v4
         with:
           name: prepared
+          path: dist
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -187,23 +186,17 @@ jobs:
       - run: for file in release/goaal-*; do node scripts/check-size.ts "$file"; done
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends llvm
       - run: node scripts/build-mcpb.ts
-      - run: node scripts/build-npm.ts
-      - name: Pack the npm packages
-        run: |
-          mkdir release/packages
-          for folder in release/npm/*/; do npm pack "./$folder" --pack-destination release/packages; done
       - uses: actions/upload-artifact@v4
         with:
           name: packaged
           path: |
             release/goaal-*
             release/goaal.mcpb
-            release/packages/
           if-no-files-found: error
 
   test:
     name: Test on ${{ matrix.os }}
-    needs: package
+    needs: [prepare, package]
     if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -211,10 +204,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, asset: goaal-linux-x64, system: linux-x64 }
-          - { os: ubuntu-24.04-arm, asset: goaal-linux-arm64, system: linux-arm64 }
-          - { os: macos-latest, asset: goaal-darwin-arm64, system: darwin-arm64 }
-          - { os: windows-latest, asset: goaal-windows-x64.exe, system: win32-x64 }
+          - { os: ubuntu-latest, asset: goaal-linux-x64 }
+          - { os: ubuntu-24.04-arm, asset: goaal-linux-arm64 }
+          - { os: macos-latest, asset: goaal-darwin-arm64 }
+          - { os: windows-latest, asset: goaal-windows-x64.exe }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -224,8 +217,19 @@ jobs:
           node-version-file: .nvmrc
       - uses: actions/download-artifact@v4
         with:
+          name: server
+          path: server
+      - uses: actions/download-artifact@v4
+        with:
           name: packaged
           path: release
+      # As people get it: from the package, with only Node.js.
+      - name: Install the server
+        shell: bash
+        run: |
+          npm install -g --prefix "$RUNNER_TEMP/npm" ./server/goaal-server-*.tgz
+          folder="$RUNNER_TEMP/npm"; [ "$RUNNER_OS" = Windows ] || folder="$folder/bin"
+          echo "SERVER_FOLDER=$folder" >> "$GITHUB_ENV"
       - name: Write SHA256SUMS
         shell: bash
         run: node -e "const fs=require('fs'),c=require('crypto');fs.writeFileSync('release/SHA256SUMS',fs.readdirSync('release').filter(f=>f.startsWith('goaal')).map(f=>c.createHash('sha256').update(fs.readFileSync('release/'+f)).digest('hex')+'  '+f).join('\n')+'\n')"
@@ -233,19 +237,12 @@ jobs:
         shell: bash
         run: |
           chmod +x release/goaal-* || true
-          node scripts/smoke-binary.ts "release/${{ matrix.asset }}"
-      - name: Test the npm packages
-        shell: bash
-        run: |
-          mkdir "$RUNNER_TEMP/npm" && cd "$RUNNER_TEMP/npm" && echo '{"private":true}' > package.json
-          packages="$GITHUB_WORKSPACE/release/packages"
-          npm install --offline --no-audit --no-fund "$packages"/goaal-cli-${{ matrix.system }}-*.tgz "$packages"/goaal-cli-[0-9]*.tgz
-          npx --no-install goaal --version
-          npx --no-install goaal connect --print | grep goaal-cli-${{ matrix.system }}
+          node scripts/smoke-binary.ts "release/${{ matrix.asset }}" 4399 "$SERVER_FOLDER"
       - name: Test install.sh, update, and uninstall
         if: runner.os != 'Windows'
         run: |
           export HOME="$RUNNER_TEMP/home" SHELL=/bin/bash GOAAL_DOWNLOAD_URL="file://$PWD/release" GOAAL_APP_PORT=4398
+          export GOAAL_SERVER_PACKAGE="$(ls "$PWD"/server/goaal-server-*.tgz)"
           mkdir -p "$HOME"
           sh packages/app/public/install.sh
           "$HOME/.local/bin/goaal" start --no-open
@@ -257,6 +254,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $env:GOAAL_SERVER_PACKAGE = (Resolve-Path server/goaal-server-*.tgz).Path
           $env:GOAAL_DOWNLOAD_URL = "file:///" + ((Resolve-Path release).Path -replace '\\', '/')
           $env:GOAAL_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'goaal-bin'
           $env:GOAAL_APP_PORT = '4398'
@@ -271,10 +269,37 @@ jobs:
           Start-Sleep -Seconds 5
           if (Test-Path $goaal) { throw 'goaal.exe was not removed' }
 
-  publish:
-    name: Publish the release
+  # Before the release, because its programs need this version. npm trusts this workflow (its "trusted publisher"),
+  # so there is no npm token.
+  publish-server:
+    name: Publish the server on npm
     needs: test
     if: ${{ !cancelled() && needs.test.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: server
+          path: server
+      - name: Publish it, unless an earlier run did
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$(npm view "goaal-server@$version" version 2>/dev/null)" = "$version" ]; then echo "goaal-server $version is on npm already."; exit; fi
+          tag=latest; case "$version" in *-*) tag=beta ;; esac
+          npm publish "./server/goaal-server-$version.tgz" --access public --tag "$tag"
+
+  publish:
+    name: Publish the release
+    needs: publish-server
+    if: ${{ !cancelled() && needs.publish-server.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Writes dist/third-party-notices.txt: the licence of each library in the goaal program and in the
-// web app. The program carries dist/, so the notices always travel with it, at /third-party-notices.txt.
+// Writes dist/third-party-notices.txt: the licence of each library in the goaal program, the server and the
+// web app. The server serves dist/, so people can read them at /third-party-notices.txt.
 // Run it after `npm run build:web`.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -57,8 +57,11 @@ function crates(): Library[] {
     .map(item => library(`${item.name} ${item.version}`, item.license, dirname(item.manifest_path), item.authors));
 }
 
-// The npm libraries that the web app is built from, with everything they need themselves.
-function web(): Library[] {
+// Of the AI library, the server has only a small part, without most of what it needs itself. scripts/build-server.ts
+// refuses to pack a library that is not named here.
+const SERVER = ['@modelcontextprotocol/sdk', 'ajv', 'ajv-formats', 'content-type', 'hono', 'jose', 'proper-lockfile', 'zod', 'zod-to-json-schema'];
+// The npm libraries in the server and the web app, with everything they need themselves.
+function npm(): Library[] {
   const found = new Map<string, Library>();
   const visit = (name: string, from: string): void => {
     let folder = from;
@@ -71,13 +74,14 @@ function web(): Library[] {
     const own = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { version: string; license?: string; dependencies?: Record<string, string> };
     found.set(folder, library(`${name} ${own.version}`, own.license, folder));
     // Tailwind only makes styles while building. What it needs for that is not in the app.
-    if (name !== 'tailwindcss') for (const next of Object.keys(own.dependencies ?? {})) visit(next, folder);
+    if (name !== 'tailwindcss' && name !== '@modelcontextprotocol/sdk') for (const next of Object.keys(own.dependencies ?? {})) visit(next, folder);
   };
-  for (const name of ['@fontsource/inter', '@lucide/vue', '@primeuix/themes', 'dompurify', 'highlight.js', 'marked', 'primevue', 'tailwindcss', 'vue', 'workbox-window']) visit(name, ROOT);
+  for (const name of SERVER) visit(name, join(ROOT, 'packages/server'));
+  for (const name of ['@fontsource/inter', '@lucide/vue', '@primeuix/themes', 'dompurify', 'highlight.js', 'marked', 'primevue', 'tailwindcss', 'vue', 'workbox-window']) visit(name, join(ROOT, 'packages/app'));
   return [...found.values()];
 }
 
-const libraries = [...crates(), ...web()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
+const libraries = [...crates(), ...npm()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
 // Many libraries share one text word for word.
 const byText = new Map<string, string[]>();
 for (const { name, texts } of libraries) for (const text of new Set(texts)) byText.set(text, [...(byText.get(text) ?? []), name]);

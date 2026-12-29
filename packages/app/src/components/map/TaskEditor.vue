@@ -9,15 +9,15 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Check, Copy, Eye, Link, Pencil, Undo2 } from '@lucide/vue';
 import { activeTab, copyNodeDetails, findNode, findTabOf, panBy, revealNode, sendBack, sendToReview, setNodeTitle, setNoteCheck, setNotes, showToast, state } from '../../app/store.ts';
-import { findBacklinks, resolveTaskLink } from '../../../../core/src/shared/task-links.ts';
-import type { LinkedTask } from '../../../../core/src/shared/task-links.ts';
+import { findBacklinks, resolveTaskLink } from '../../../../server/src/shared/task-links.ts';
+import type { LinkedTask } from '../../../../server/src/shared/task-links.ts';
 import { TOP_OFFSET } from '../../app/model.ts';
 import { cardSize, resetCardSize, saveCardSizes, setCardSize } from '../../app/card-sizes.ts';
-import { MAX_NOTES_LENGTH } from '../../../../core/src/shared/task-notes.ts';
+import { MAX_NOTES_LENGTH } from '../../../../server/src/shared/task-notes.ts';
 import TaskPeople from './TaskPeople.vue';
 import TaskRules from './TaskRules.vue';
-import { rulesFor } from '../../../../core/src/shared/task-rules.ts';
-import { usesReview } from '../../../../core/src/shared/task-state.ts';
+import { rulesFor } from '../../../../server/src/shared/task-rules.ts';
+import { usesReview } from '../../../../server/src/shared/task-state.ts';
 import AttachmentList from '../attachments/AttachmentList.vue';
 import { autosizeField, vFieldValue } from './field-value.ts';
 // Notes, attachment and Markdown styles load with this lazy chunk, not with the first page.

@@ -11,6 +11,8 @@
   Post bodies are renderMarkdown() output (sanitized), with mentions added on text nodes.
 -->
 <script setup lang="ts">
+import ProblemLine from '../shell/ProblemLine.vue';
+import { isConnectionProblem } from '../../app/connection-problem.ts';
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
@@ -18,7 +20,7 @@ import { ArrowLeft, BellRing, TriangleAlert, X } from '@lucide/vue';
 import { chat, closeChat, openThread, searchPosts, showOlder } from '../../app/chat.ts';
 import { activeTab } from '../../app/store.ts';
 import { addMentions, agentNames, author, memberName, newestFirst, onCallDetail, orList, replyCounts, replyThread, skillsOf } from '../../chat-posts.ts';
-import type { ChatHistoryMessage, ChatHistoryThread } from '../../../../core/src/shared/types.ts';
+import type { ChatHistoryMessage, ChatHistoryThread } from '../../../../server/src/shared/types.ts';
 import ChatPost from './ChatPost.vue';
 import '../../styles/attachments.css';
 
@@ -250,7 +252,8 @@ watch(
       <InputText v-model="searchText" type="search" class="chat-search w-full text-sm" placeholder="Search posts" aria-label="Search posts" autocomplete="off" maxlength="200" />
     </div>
 
-    <p v-if="chat.error" role="alert" class="px-4 py-2 text-xs text-amber-800 bg-amber-50 dark:text-amber-200 dark:bg-amber-950/60">{{ chat.error }}</p>
+    <ProblemLine v-if="chat.error && isConnectionProblem(chat.error)" :text="chat.error" :offline="chat.error" class="px-4 py-2" />
+    <p v-else-if="chat.error" role="alert" class="px-4 py-2 text-xs text-amber-800 bg-amber-50 dark:text-amber-200 dark:bg-amber-950/60">{{ chat.error }}</p>
 
     <div
       id="chat-posts"

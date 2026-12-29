@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { personAvatar } from '../../app/people.ts';
-import { parsePerson } from '../../../../core/src/shared/task-people.ts';
+import { parsePerson } from '../../../../server/src/shared/task-people.ts';
 
 const props = defineProps<{ person: string }>();
 const look = computed(() => personAvatar(props.person));

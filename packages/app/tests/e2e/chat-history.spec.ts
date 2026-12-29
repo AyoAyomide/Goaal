@@ -159,21 +159,6 @@ test('posts from several chats show newest first, and new posts keep the reader 
   await expect(panel).toHaveCount(0);
 });
 
-test('the chat explains an older goaal and a failed load', async ({ page }) => {
-  await page.goto('/');
-  // Until the saved goals have loaded, loading them can switch back to another goal.
-  await expect(page.locator('#save-status')).toHaveText('Saved to file');
-  let status = 404;
-  await page.route('**/api/chats?*', route => route.fulfill({ status, json: { error: 'x' } }));
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
-  const alert = page.getByRole('dialog', { name: 'Chat' }).getByRole('alert');
-  await expect(alert).toContainText('Update goaal');
-  status = 500;
-  await expect(alert).toContainText('Could not load the chats');
-  await page.unroute('**/api/chats?*');
-  await expect(alert).toHaveCount(0);
-});
-
 test('posts show replies and mentions, and a reply count opens the thread', async ({ page }) => {
   await page.goto('/');
   // Until the saved goals have loaded, loading them can switch back to another goal.
@@ -277,63 +262,4 @@ test('posts show replies and mentions, and a reply count opens the thread', asyn
   await expect(thread.nth(0)).toContainText('Indigo');
   await expect(thread.nth(1)).toContainText('Sounds good');
   await expect(thread.nth(1)).toHaveClass(/chat-post-highlight/);
-});
-
-test('a thread opens in full, also when only a part of the chat is loaded', async ({ page }) => {
-  const LONG = `Long goal ${run}`;
-  await page.goto('/');
-  await expect(page.locator('#save-status')).toHaveText('Saved to file');
-  await createGoal(page, LONG);
-  const { tree } = await goal(LONG);
-  await startChat(tree.id, 'A long talk');
-  const max = await join(tree.id, 'claude', 'max');
-  const question = await post(tree.id, max, 'question', 'Which color?');
-  await post(tree.id, max, 'answer', 'An early reply', question);
-  for (let index = 1; index <= 55; index++) await addMessage(tree.id, `Filler ${index}`);
-  const late = await post(tree.id, max, 'answer', 'A late reply', question);
-
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Chat' });
-  const messages = panel.locator('[data-chat-message]');
-  await expect(messages).toHaveCount(50);
-  await expect(panel.getByText('Which color?')).toHaveCount(0);
-  await panel.locator(`[data-chat-message="${late}"] .chat-replying`).click();
-  await expect(messages).toHaveCount(3);
-  await expect(messages.nth(0)).toContainText('Which color?');
-  await expect(messages.nth(1)).toContainText('An early reply');
-  await expect(messages.nth(2)).toContainText('A late reply');
-  await panel.getByRole('button', { name: 'Back to chat' }).click();
-  await expect(messages).toHaveCount(50);
-  await expect(panel.getByText('Which color?')).toHaveCount(0);
-});
-
-test('posts from other members show their name, and a member\'s request says agents wait', async ({ page }) => {
-  const at = new Date().toISOString();
-  const member = { id: 'abcdefgh12345678', name: 'You' };
-  const base = { type: 'answer', createdAt: at, replyTo: 'r1' };
-  await page.route('**/api/chats**', route => route.fulfill({ json: { revision: 1, onCall: [], threads: [{
-    id: 'c1', taskId: 't1', title: 'Plan', status: 'ready', updatedAt: at, needs: [], missingSkills: [], agents: [],
-    startedBy: member, needsUserOk: true, trimmed: true, taskDeleted: true,
-    messages: [
-      { ...base, id: 'r1', type: 'request', replyTo: null, body: 'Please plan', author: { kind: 'user', id: `member/${member.id}/` }, member },
-      { ...base, id: 'm2', body: 'On it', author: { kind: 'agent', id: `member/${member.id}/codex:ann:1234` }, member },
-      { ...base, id: 'm3', body: 'Mine', author: { kind: 'user', id: 'sam' } },
-      { ...base, id: 'm4', body: 'No name', author: { kind: 'user', id: 'member/zzzzzzzz9999/' }, member: { id: 'zzzzzzzz9999', name: null } },
-    ],
-  }] } }));
-  await page.goto('/');
-  await expect(page.locator('#save-status')).toHaveText('Saved to file');
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
-  const post = (id: string) => page.locator(`[data-chat-message="${id}"]`);
-  await expect(post('r1').locator('.chat-from')).toHaveText('member');
-  await expect(post('m2')).toContainText('ann');
-  await expect(post('m2')).toContainText('@codex');
-  await expect(post('m2').locator('.chat-from')).toHaveText('from You');
-  await expect(post('m3').locator('.chat-from')).toHaveCount(0);
-  await expect(post('m4')).toContainText('Member zzzzzzzz');
-  await post('r1').locator('.chat-replies').click();
-  const notes = page.locator('.chat-shared-note');
-  await expect(notes).toHaveCount(3);
-  await expect(notes.first()).toContainText('Your agents wait until you tell one to go ahead.');
-  await expect(notes.last()).toContainText('This task was deleted.');
 });

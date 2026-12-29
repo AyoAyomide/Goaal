@@ -1,4 +1,4 @@
-# Cloudflare Pages response headers.
+# Response headers on Cloudflare.
 # Other sites must not show the app in a frame. This can't be set in the page itself.
 /*
   X-Frame-Options: DENY

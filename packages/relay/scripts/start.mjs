@@ -21,7 +21,7 @@ const { values } = parseArgs({ options: {
   data: { type: 'string', default: join(ROOT, 'data') },
 } });
 if (!existsSync(WRANGLER)) {
-  console.error('Run npm install in packages/relay first.');
+  console.error('Run npm ci in packages/relay first.');
   process.exit(1);
 }
 const data = resolve(values.data);
@@ -48,3 +48,4 @@ for (;;) {
   await new Promise(done => setTimeout(done, 200));
 }
 console.log(`The Goaal relay runs at ${url}. Its encrypted data is in ${data}.`);
+console.log(`To use it on this computer: goaal share relay ${url}`);

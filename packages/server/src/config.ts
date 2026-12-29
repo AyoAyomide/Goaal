@@ -1,0 +1,176 @@
+// Every setting of the server. They come from the environment: from `.env` on Node.js (see
+// node/env-file.ts and .env.example), and from the vars in wrangler.jsonc on Cloudflare. The same
+// server runs in both; only these values say how it behaves.
+import { MAX_WORKSPACE_BYTES } from './shared/attachments.ts';
+
+export const SETTING_NAMES = [
+  'GOAAL_HOST', 'GOAAL_APP_PORT',
+  'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS',
+  'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
+  'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
+  'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS', 'GOAAL_HISTORY_DELAY_MINUTES',
+  'GOAAL_BACKUPS', 'GOAAL_RELAY_URL', 'GOAAL_BACKGROUND_SYNC',
+] as const;
+export type SettingName = typeof SETTING_NAMES[number];
+const SIGN_IN_NAMES = SETTING_NAMES.filter(name => name.startsWith('GOAAL_AUTH_'));
+
+// Not Vite's default 4173: other local Vite apps installed from that origin would share
+// Goaal's app identity, so installing or opening Goaal could launch one of them instead.
+export const DEFAULT_APP_PORT = 4317;
+const MB = 1024 * 1024;
+const MAX_SHARDS = 1000;
+
+// Who signs the sign-in tokens, for which app, and the public keys that prove them (a JWKS): their
+// address, or the keys themselves as JSON.
+export interface SignIn { issuer: string; audience: string; keysUrl?: string; keys?: string }
+// For each workspace. `goalBytes`: all goals as they are now. `dataBytes`: what is in the database: goals, chats,
+// and history that is not in files yet. `historyBytes`: all history, in files or not. `fileBytes`: images.
+export interface GoalLimits { goals: number; tasks: number; goalBytes: number; dataBytes: number; historyBytes: number; fileBytes: number }
+// Someone at a limit can still edit, tick off and finish work. That may take this much more, as a part of the limit.
+export const RESERVE = 0.05;
+// How much of the past stays: earlier versions of each goal, and deleted goals in each workspace, for how many days.
+export interface Kept { versions: number; deletedGoals: number; deletedDays: number }
+
+// People who did not sign in. `days`: how long their goals stay when nobody uses them. 0: no guests.
+// `perAddress`: how many new ones a day from one address.
+export interface Guests { days: number; perAddress: number; limits: GoalLimits }
+
+export interface Settings {
+  host: '127.0.0.1' | '0.0.0.0';
+  port: number;
+  // Missing: no sign-in, one person, and this computer only.
+  signIn?: SignIn;
+  // With sign-in: the web apps that may call this server.
+  allowedOrigins: string[];
+  // What each user can keep. Without sign-in there is no limit, unless one is set.
+  limits: GoalLimits;
+  // How many workspaces of their own someone can have.
+  maxWorkspaces: number;
+  kept: Kept;
+  // How long a new version of a goal waits before it goes from the database to a file, in milliseconds.
+  historyDelay: number;
+  // With sign-in only.
+  guests: Guests;
+  // The header in which a proxy in front says where a request comes from.
+  addressHeader?: string;
+  // How many databases the goals are spread over.
+  shards: number;
+  // Where the contents of files are. A folder on Node.js, and r2 on Cloudflare. Each
+  // checks that it can use it.
+  files?: string;
+  // The largest body of a save.
+  maxBodyBytes: number;
+  logRequests: boolean;
+  // On Node.js: for how many days with changes to keep a copy of each database. 0: none.
+  backupDays: number;
+  // Off in tests, which say themselves when to sync.
+  backgroundSync: boolean;
+}
+
+export function parsePort(value: unknown): number {
+  if (!/^\d+$/.test(String(value)) || Number(value) < 1 || Number(value) > 65535) {
+    throw new Error('Port must be a number from 1 to 65535.');
+  }
+  return Number(value);
+}
+
+function isUrl(value: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(value);
+    return protocol === 'https:' || (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname));
+  } catch { return false; }
+}
+
+function hasKeys(value: string): boolean {
+  try { return Array.isArray(JSON.parse(value).keys); } catch { return false; }
+}
+
+// Refuses settings that are unsafe, or that can't be what someone meant. A message names the setting,
+// but not its value.
+export function readSettings(values: object): Settings {
+  const text = (name: SettingName): string | undefined => {
+    const value = (values as Record<string, unknown>)[name];
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  };
+  const number = (name: SettingName, fallback: number): number => {
+    const value = text(name);
+    if (value !== undefined && !(Number.isFinite(Number(value)) && Number(value) > 0)) throw new Error(`${name} must be a number above 0.`);
+    return Number(value ?? fallback);
+  };
+  function signIn(): SignIn {
+    const [issuer, audience, keysUrl, keys] = [text('GOAAL_AUTH_ISSUER'), text('GOAAL_AUTH_AUDIENCE'), text('GOAAL_AUTH_KEYS_URL'), text('GOAAL_AUTH_KEYS')];
+    if (!issuer || !audience || !(keysUrl || keys)) throw new Error('Sign-in is not set up. Set GOAAL_AUTH_ISSUER, GOAAL_AUTH_AUDIENCE, and GOAAL_AUTH_KEYS_URL or GOAAL_AUTH_KEYS.');
+    if (keysUrl && !isUrl(keysUrl)) throw new Error('GOAAL_AUTH_KEYS_URL must be an https:// address.');
+    if (keys && !hasKeys(keys)) throw new Error('GOAAL_AUTH_KEYS must be JSON with a list of keys.');
+    return { issuer, audience, keysUrl, keys };
+  }
+
+  const whole = (name: SettingName, fallback: number): number => {
+    const value = number(name, fallback);
+    if (!Number.isSafeInteger(value)) throw new Error(`${name} must be a whole number above 0.`);
+    return value;
+  };
+
+  const shards = number('GOAAL_SHARDS', 1);
+  if (!Number.isInteger(shards) || shards > MAX_SHARDS) throw new Error(`GOAAL_SHARDS must be a whole number from 1 to ${MAX_SHARDS}.`);
+  const auth = text('GOAAL_AUTH') ?? 'none';
+  if (auth !== 'none' && auth !== 'openid') throw new Error('GOAAL_AUTH must be none or openid.');
+  const host = text('GOAAL_HOST') ?? '127.0.0.1';
+  if (host !== '127.0.0.1' && host !== '0.0.0.0') throw new Error('GOAAL_HOST must be 127.0.0.1 (only this computer) or 0.0.0.0 (other computers too).');
+  if (auth === 'none') {
+    if (host === '0.0.0.0') throw new Error('With GOAAL_HOST=0.0.0.0 other computers can reach your goals, so it needs sign-in. Set GOAAL_AUTH=openid.');
+    // Someone who set up sign-in expects it to be on.
+    const unused = SIGN_IN_NAMES.find(text);
+    if (unused) throw new Error(`${unused} is set, but sign-in is off. Set GOAAL_AUTH=openid, or remove ${unused}.`);
+  }
+  const limit = (name: SettingName, withSignIn: number): number => number(name, auth === 'openid' ? withSignIn : Infinity);
+  const maxBodyBytes = number('GOAAL_MAX_BODY_MB', auth === 'openid' ? 8 : MAX_WORKSPACE_BYTES / MB) * MB;
+  // The web app sends all goals when it saves. If agents could add more than fits in that, the person could not
+  // even delete anymore. A part is left for the reserve, and for what is sent around the goals.
+  const goalBytes = auth === 'openid' ? maxBodyBytes * 0.9 : Infinity;
+  const limits = { goalBytes, goals: limit('GOAAL_MAX_GOALS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), dataBytes: limit('GOAAL_MAX_DATA_MB', 100) * MB, historyBytes: limit('GOAAL_MAX_HISTORY_MB', 100) * MB, fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB };
+  const guestDays = Number(text('GOAAL_GUEST_DAYS') ?? 7);
+  if (!Number.isSafeInteger(guestDays) || guestDays < 0) throw new Error('GOAAL_GUEST_DAYS must be a whole number of days, or 0 for no guests.');
+  const guests: Guests = {
+    days: auth === 'openid' ? guestDays : 0,
+    perAddress: whole('GOAAL_GUESTS_PER_ADDRESS', 50),
+    // Never more than someone who signed in.
+    limits: {
+      goalBytes,
+      goals: Math.min(limits.goals, number('GOAAL_GUEST_MAX_GOALS', 20)),
+      tasks: Math.min(limits.tasks, number('GOAAL_GUEST_MAX_TASKS', 1000)),
+      dataBytes: Math.min(limits.dataBytes, number('GOAAL_GUEST_MAX_DATA_MB', 2) * MB),
+      historyBytes: Math.min(limits.historyBytes, number('GOAAL_GUEST_MAX_HISTORY_MB', 5) * MB),
+      fileBytes: Math.min(limits.fileBytes, number('GOAAL_GUEST_MAX_FILES_MB', 10) * MB),
+    },
+  };
+  const historyMinutes = whole('GOAAL_HISTORY_DELAY_MINUTES', 10);
+  if (historyMinutes > 24 * 60) throw new Error('GOAAL_HISTORY_DELAY_MINUTES can be 1440 at most, which is a day.');
+  const addressHeader = text('GOAAL_ADDRESS_HEADER');
+  if (addressHeader && !/^[A-Za-z0-9-]+$/.test(addressHeader)) throw new Error('GOAAL_ADDRESS_HEADER must be the name of a header, such as X-Forwarded-For.');
+  const backupDays = Number(text('GOAAL_BACKUPS') ?? (auth === 'openid' ? 0 : 7));
+  if (!Number.isInteger(backupDays) || backupDays < 0) throw new Error('GOAAL_BACKUPS must be a whole number of days, or 0 for no copies.');
+  const allowedOrigins = (text('GOAAL_ALLOWED_ORIGINS') ?? '').split(',').map(origin => origin.trim()).filter(Boolean);
+  for (const origin of allowedOrigins) {
+    if (!isUrl(origin) || new URL(origin).origin !== origin) throw new Error('GOAAL_ALLOWED_ORIGINS must be addresses such as https://goaal.app, without a path, separated by commas.');
+  }
+  return {
+    host,
+    port: parsePort(text('GOAAL_APP_PORT') ?? DEFAULT_APP_PORT),
+    ...(auth === 'openid' ? { signIn: signIn() } : {}),
+    allowedOrigins,
+    limits,
+    maxWorkspaces: whole('GOAAL_MAX_WORKSPACES', 5),
+    guests,
+    addressHeader,
+    kept: { versions: whole('GOAAL_MAX_VERSIONS', 20), deletedGoals: whole('GOAAL_MAX_DELETED_GOALS', 100), deletedDays: whole('GOAAL_DELETED_DAYS', 30) },
+    historyDelay: historyMinutes * 60_000,
+    shards,
+    files: text('GOAAL_FILES'),
+    maxBodyBytes,
+    logRequests: text('GOAAL_LOG_REQUESTS') === '1',
+    backupDays,
+    backgroundSync: text('GOAAL_BACKGROUND_SYNC') !== '0',
+  };
+}

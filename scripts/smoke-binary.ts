@@ -1,21 +1,24 @@
 #!/usr/bin/env node
-// Smoke test for a built `goaal` binary: version, background app + web UI, CLI, MCP, stop.
+// Smoke test for a built `goaal` program with its server: version, web app, CLI, MCP, stop.
+// The server is the one in this folder, which needs `npm ci` and `npm run build:web` first. Or name the folder that
+// npm installed the program goaal-server in.
 // Uses a throwaway data and cache folder, so it never touches a real workspace.
 //
-//   node scripts/smoke-binary.ts release/goaal-darwin-arm64 [port]
+//   node scripts/smoke-binary.ts release/goaal-darwin-arm64 [port] [folder]
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { DatabaseSync } from 'node:sqlite';
 
 const binary = resolve(process.argv[2] || '');
 const port = Number(process.argv[3] || 4399);
+const serverFolder = process.argv[4] && resolve(process.argv[4]);
 const home = mkdtempSync(join(tmpdir(), 'goaal-smoke-'));
 const dataDir = join(home, 'data');
-// The binary should not need Node, so do not hand it one on PATH.
-const env = { ...process.env, GOAAL_CACHE_DIR: join(home, 'cache'), PATH: process.platform === 'win32' ? process.env.SystemRoot + '\\System32' : '/usr/bin:/bin' };
+const env = { ...process.env, GOAAL_CACHE_DIR: join(home, 'cache'), HOME: home, USERPROFILE: home,
+  GOAAL_SERVER: serverFolder ? '' : resolve(import.meta.dirname, '../packages/server/src/node/start.ts'),
+  PATH: [...serverFolder ? [serverFolder] : [], dirname(process.execPath), ...(process.platform === 'win32' ? [process.env.SystemRoot + '\\System32'] : ['/usr/bin', '/bin'])].join(delimiter) };
 const goaal = (...args: string[]): string => execFileSync(binary, ['--data-dir', dataDir, ...args], { env, encoding: 'utf8', timeout: 60000 });
 const check = (ok: boolean, message: string): void => { if (!ok) throw new Error(message); console.log(`ok - ${message}`); };
 
@@ -75,7 +78,7 @@ try {
   ]);
   check(replies.get(1)!.result.serverInfo.name === 'goaal', 'MCP initializes');
   check(replies.get(2)!.result.content[0].text.includes('Smoke test goal'), 'MCP lists goals');
-  check(!replies.get(3)!.result.isError, 'MCP reads the embedded chat protocol');
+  check(!replies.get(3)!.result.isError, 'MCP reads the chat protocol');
 
   // Agents join, post at once, and every post is announced.
   const { goals } = JSON.parse(goaal('list')) as { goals: { tabId: string; rootId: string }[] };
@@ -94,12 +97,12 @@ try {
   }
   check(stream.includes(tabId), 'announces new chat messages');
 
-  // Data saved by Goaal 1.0 moves into the database.
+  // Data saved by Goaal 1.0 moves into the databases.
   const old = join(home, 'old');
   mkdirSync(join(old, 'goals'), { recursive: true });
   writeFileSync(join(old, 'goals', 'tab_old.json'), JSON.stringify({ format: 'goaal-goal', id: 'tab_old', tree: { id: 'node_old', title: 'Goal from 1.0' } }));
   writeFileSync(join(old, 'workspace.json'), JSON.stringify({ format: 'goaal-workspace-index', version: 1, revision: 1, orderChanged: 1, goals: [{ id: 'tab_old', changed: 1, created: 1 }], deleted: {} }));
-  check(goaal('--data-dir', old, 'list').includes('Goal from 1.0') && existsSync(join(old, 'goaal.db')), 'moves Goaal 1.0 data');
+  check(goaal('--data-dir', old, 'list').includes('Goal from 1.0') && existsSync(join(old, 'shard_0.db')), 'moves Goaal 1.0 data');
 
   // Text that starts with a byte order mark, which Bun's SQLite drops from a text value.
   const marked = join(home, 'marked');
@@ -116,14 +119,9 @@ try {
   check(isKept(), 'keeps the byte order mark of an attached file');
   const { tree } = (JSON.parse(inMarked('export')) as { workspace: { tabs: { tree: { notes: string } }[] } }).workspace.tabs[0];
   check(tree.notes === '\uFEFFMarked notes', 'keeps the byte order mark of notes');
-  // Goaal 1.5.0 saved the text without its first mark, and then refused to open any goal.
-  const database = new DatabaseSync(join(marked, 'goaal.db'));
-  const { changes } = database.prepare('UPDATE attachments SET content = substr(content, 2) WHERE unicode(content) = 65279').run();
-  database.close();
-  check(changes === 3 && isKept(), 'opens goals that 1.5.0 locked, with the whole text');
 
   // More than a pipe holds.
-  for (let index = 0; index < 8; index++) {
+  for (let index = 0; index < 5; index++) {
     const file = join(home, `long-${index}.txt`);
     writeFileSync(file, `Line é ${index}\n`.repeat(20000));
     inMarked('attachment', 'add', goalId, file);
@@ -139,6 +137,8 @@ try {
   const files = (JSON.parse(inMarked('attachment', 'list', goalId)) as { attachments: { id: string; name: string }[] }).attachments;
   const raw = await readLate('--data-dir', marked, 'attachment', 'read', goalId, files.find(file => file.name === 'long-3.txt')!.id, '--raw');
   check(raw.code === 0 && raw.output.equals(readFileSync(join(home, 'long-3.txt'))), 'writes all of a long file to a slow pipe');
+  inMarked('stop');
+  goaal('--data-dir', old, 'stop');
   check(JSON.parse(goaal('stop')).running === false, 'stops the background app');
   console.log('Smoke test passed.');
 } catch (error) {

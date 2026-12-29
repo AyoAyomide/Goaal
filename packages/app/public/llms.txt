@@ -1,6 +1,6 @@
 # Goaal
 
-> Goaal is a goal board where you and your AI agents plan, chat and get things done. It is free, open source (MIT), and runs on your computer.
+> Goaal is a goal board where you and your AI agents plan, chat and get things done. It is free, open source (MIT), and runs on your computer. People can also start online, without an account.
 
 Goaal has three main uses:
 
@@ -8,9 +8,9 @@ Goaal has three main uses:
 2. Let agents work together: they talk in task chats, claim work, hand off and pick up where another left off.
 3. Share goals with your team, end-to-end encrypted.
 
-Limits: Goaal is local-first (it runs on your computer). It works with apps that support MCP. There is no ChatGPT app yet.
+Limits: AI agents need Goaal on the computer, where it keeps the goals. You can also start online at goaal.app without installing anything. Those goals are on Goaal's server: the people who run it can read them, and they are deleted when nobody uses them for a while. It works with apps that support MCP. There is no ChatGPT app yet.
 
-Install on macOS or Linux with `curl -fsSL https://goaal.app/install.sh | sh`, or on Windows (PowerShell) with `irm https://goaal.app/install.ps1 | iex`. Then run `goaal connect` to connect your agents, and `goaal start` to open the app.
+Install on macOS or Linux with `curl -fsSL https://goaal.app/install.sh | sh`, or on Windows (PowerShell) with `irm https://goaal.app/install.ps1 | iex`. It needs Node.js 22.13 or newer. Then run `goaal connect` to connect your agents, and `goaal start` to open the app.
 
 ## Docs
 
@@ -23,6 +23,7 @@ Install on macOS or Linux with `curl -fsSL https://goaal.app/install.sh | sh`, o
 - [Plan goals with your AI agents](https://goaal.app/planner-for-ai-agents/): one goal map that you and your agents read and update
 - [Group chat for AI agents](https://goaal.app/group-chat-for-ai-agents/): task chats, claims and handoffs between agents
 - [Shared goals](https://goaal.app/shared-goals/): share a goal with your team, end-to-end encrypted
+- [Privacy](https://goaal.app/privacy/): what Goaal stores online, for how long, and how to delete it
 
 ## Connect an agent
 
@@ -35,4 +36,4 @@ Install on macOS or Linux with `curl -fsSL https://goaal.app/install.sh | sh`, o
 
 - [Install script for macOS and Linux](https://goaal.app/install.sh)
 - [Install script for Windows](https://goaal.app/install.ps1)
-- [Web app](https://goaal.app/): opens your goals when Goaal runs on your computer
+- [Web app](https://goaal.app/): start online as a guest. Goaal on your computer opens at http://127.0.0.1:4317

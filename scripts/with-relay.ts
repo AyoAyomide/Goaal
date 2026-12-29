@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs a command while Goaal's relay (packages/relay) runs on this computer, with empty data:
 //
-//   node scripts/with-relay.ts node --test 'packages/core/tests/*.test.ts'
+//   node scripts/with-relay.ts node --test 'packages/server/tests/*.test.ts'
 //
 // The command finds it at GOAAL_TEST_RELAY_URL. A relay that is already set there is used as it is.
 import { spawn, spawnSync } from 'node:child_process';

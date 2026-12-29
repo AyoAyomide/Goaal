@@ -2,14 +2,17 @@
 //   me(goalId)            you, as task-people.ts writes it; null when you have set no name
 //   peopleFor(goalId)     everyone known in this goal, you first
 //   loadPeople(goalId)    asks this computer for the goal's chat agents and shared members
+//   loadAgents(goalId), agentsFor(goalId, members)  the agents on this goal, for the Members dialog
 //   personAvatar(ref)     { initials, color } as in the chat panel
 import { reactive } from 'vue';
-import { parseAgentId, parseMemberAuthor } from '../../../core/src/shared/agent-identity.ts';
+import { parseAgentId, parseMemberAuthor } from '../../../server/src/shared/agent-identity.ts';
 import { avatar } from '../chat-posts.ts';
 import { apiFetch } from '../local-api.ts';
-import { cleanName } from '../../../core/src/shared/member-profile.ts';
-import { parsePerson, personRef, samePerson } from '../../../core/src/shared/task-people.ts';
-import type { ChatHistory, GoalNode } from '../../../core/src/shared/types.ts';
+import { cleanName } from '../../../server/src/shared/member-profile.ts';
+import { parsePerson, personRef, samePerson } from '../../../server/src/shared/task-people.ts';
+import type { TaskPerson } from '../../../server/src/shared/task-people.ts';
+import type { ShareMember } from './sharing.ts';
+import type { ChatHistory, GoalNode } from '../../../server/src/shared/types.ts';
 import { listShareMembers, memberLabel, shareFor, sharing } from './sharing.ts';
 import { state } from './store.ts';
 
@@ -56,6 +59,37 @@ export async function loadPeople(goalId: string): Promise<void> {
     // Without them the picker still offers everyone on the tasks, and a typed name.
     const found = await Promise.allSettled([chatPeople(goalId), sharePeople(goalId)]);
     loaded[goalId] = found.flatMap(result => result.status === 'fulfilled' ? result.value : []).filter(ref => ref !== null);
+}
+
+// Agents that posted in this goal's chats or are on call, by goal.
+const chatting = reactive<Record<string, string[]>>({});
+
+export async function loadAgents(goalId: string): Promise<void> {
+    // Without an answer, the agents on the tasks still show.
+    try { chatting[goalId] = (await chatPeople(goalId)).filter(ref => ref !== null); } catch { /* keep the last ones */ }
+}
+
+// Agents on this goal's tasks and chats: yours, and those of `members`. Someone who was removed is
+// not in `members`, so their agents are left out. With null, nobody knows who the members are, and
+// all agents count. An agent that is a member, or you, is listed as one already.
+export function agentsFor(goalId: string, members: ShareMember[] | null): TaskPerson[] {
+    const found: TaskPerson[] = [];
+    const own = me(goalId) ?? undefined;
+    const add = (ref: string | undefined): void => {
+        const person = parsePerson(ref);
+        if (person?.kind !== 'agent' || samePerson(ref, own) || found.some(other => samePerson(personRef(other), ref))) return;
+        const owner = members?.find(member => member.memberId === person.memberId);
+        if (person.memberId && members && (!owner || (owner.kind === 'agent' && owner.name?.toLowerCase() === person.name.toLowerCase()))) return;
+        found.push(person);
+    };
+    const walk = (node: GoalNode): void => {
+        [node.assignee, ...(node.workers ?? []).map(worker => worker.id)].forEach(add);
+        node.children?.forEach(walk);
+    };
+    const tab = state.workspace.tabs.find(one => one.id === goalId);
+    if (tab) walk(tab.tree);
+    chatting[goalId]?.forEach(add);
+    return found;
 }
 
 export function peopleFor(goalId: string): string[] {

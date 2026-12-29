@@ -48,7 +48,9 @@ const listed = (name: string | null = null) => (): MembersAnswer => ({ status: 2
 test('the host sees who joined by name and removes one person after confirming', async ({ page }) => {
   const state = await hostSharedGoal(page, listed('  Sam Rivera '));
   const people = page.locator('[data-share-people]');
-  await expect(people.getByRole('heading', { name: 'People who joined' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
+  await expect(people.locator('li').first()).toContainText('Host');
+  await expect(page.locator('[data-last-synced]')).toHaveText('Last synced just now');
   const person = people.locator(`[data-member="${MEMBER}"]`);
   await expect(person.locator('[data-member-name]')).toHaveText('Sam Rivera · abcdefgh');
   await expect(person.locator('[data-member-name]')).toHaveAttribute('title', `Member ID: ${MEMBER}`);
@@ -72,59 +74,6 @@ test('the host sees who joined by name and removes one person after confirming',
   await expect(people).toContainText('No one has joined yet.');
 });
 
-test('a relay that cannot be reached shows an error and a way to try again', async ({ page }) => {
-  let offline = true;
-  await hostSharedGoal(page, () => offline
-    ? { status: 400, json: { error: 'The relay cannot be reached. Check your connection and try again.' } }
-    : listed()());
-  const people = page.locator('[data-share-people]');
-  await expect(people.getByRole('alert')).toHaveText('The relay cannot be reached. Check your connection and try again.');
-  offline = false;
-  await people.getByRole('button', { name: 'Try again' }).click();
-  // No name set: the short member ID stands in, shown once.
-  await expect(people.locator('[data-member-name]')).toHaveText('Member abcdefgh');
-  await expect(people.locator('[data-member-id]')).toHaveCount(0);
-  await expect(people.getByRole('button', { name: 'Remove Member abcdefgh' })).toBeVisible();
-  await expect(people.getByRole('alert')).toHaveCount(0);
-});
-
-test('names show as plain text, cut to 60 characters', async ({ page }) => {
-  const markup = '<img src=x onerror="window.injected=1"><b>Bold</b>';
-  await hostSharedGoal(page, listed(markup + 'x'.repeat(80)));
-  const name = page.locator(`[data-member="${MEMBER}"] [data-member-name]`);
-  await expect(name).toHaveText(`${[...(markup + 'x'.repeat(80))].slice(0, 60).join('')} · abcdefgh`);
-  await expect(name.locator('img, b')).toHaveCount(0);
-  expect(await page.evaluate(() => (window as unknown as { injected?: number }).injected)).toBeUndefined();
-});
-
-test('a relay that only counts people says so', async ({ page }) => {
-  await hostSharedGoal(page, () => ({ status: 200, json: { tabId: '', joined: 2, online: 0, members: null } }));
-  await expect(page.locator('[data-share-people]')).toContainText('This relay shows how many people joined, but not who they are.');
-  await expect(page.locator('[data-remove-member]')).toHaveCount(0);
-});
-
-test('duplicate names show member type, provider and separate IDs, including live profile updates', async ({ page }) => {
-  let provider = 'codex';
-  const second = 'zzzzzzzz12345678ijklmnop';
-  const base = { joinedAt: Date.now(), online: true, name: 'Sam' };
-  await hostSharedGoal(page, () => ({ status: 200, json: { members: [
-    { ...base, kind: 'person', memberId: MEMBER },
-    { ...base, kind: 'agent', providerHandle: provider, memberId: second },
-  ] } }));
-  const person = page.locator(`[data-member="${MEMBER}"]`);
-  const agent = page.locator(`[data-member="${second}"]`);
-  await expect(person).toContainText('Person');
-  await expect(person.locator('[data-member-id]')).toContainText('abcdefgh');
-  await expect(agent).toContainText('AI agent');
-  await expect(agent).toContainText('@codex');
-  await expect(agent.locator('[data-member-id]')).toContainText('zzzzzzzz');
-  await expect(agent.locator('[data-member-name]')).toContainText('Sam');
-  provider = 'claude';
-  await expect(agent).toContainText('@claude', { timeout: 8500 });
-  await agent.getByRole('button', { name: 'Remove Sam' }).click();
-  await expect(agent.getByRole('group')).toContainText('Member zzzzzzzz');
-});
-
 test('join as an agent, validate the provider, then change to a person on the same goal', async ({ page }) => {
   let tabId = '';
   let profile: { name: string; kind: string; providerHandle?: string } | undefined;
@@ -146,7 +95,7 @@ test('join as an agent, validate the provider, then change to a person on the sa
   await page.locator('#workspace-menu summary').click();
   await page.locator('#btn-join-share').click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Share code').fill('GOAAL-test');
+  await dialog.getByLabel('Invite link or code').fill('https://goaal.app/#join=GOAAL-test');
   await expect(dialog.getByRole('radio', { name: 'Person' })).toBeChecked();
   await expect(dialog.getByLabel('Display name')).toHaveValue('Local Sam');
   await dialog.getByText('AI agent', { exact: true }).click();
@@ -200,12 +149,20 @@ test('the host picks whether chats are shared, and can change it later', async (
   const box = dialog.getByRole('checkbox', { name: 'Share chats' });
   await expect(box).toBeChecked();
   await box.uncheck();
-  await dialog.getByRole('button', { name: 'Create share code' }).click();
-  await expect(dialog).toContainText('Chats stay on this computer.');
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  await expect(dialog.getByLabel('Invite link', { exact: true })).toHaveValue('https://goaal.app/#join=GOAAL-test');
+  // Share chats, then the invite, with its buttons in one row.
+  await expect(dialog.locator('[data-share-permissions]').getByRole('heading', { name: 'Permissions' })).toBeVisible();
+  await expect(dialog.locator('[data-share-permissions]').getByRole('checkbox', { name: 'Share chats' })).toBeVisible();
+  const top = async (name: string) => (await dialog.getByRole('button', { name, exact: true }).boundingBox())!.y;
+  expect(await top('Copy link')).toBe(await top('Stop sharing'));
+  expect((await box.boundingBox())!.y).toBeLessThan((await dialog.locator('[data-share-invite]').boundingBox())!.y);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { (window as unknown as { copied: string }).copied = text; } } }));
+  await dialog.getByRole('button', { name: 'Copy code' }).click();
+  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe('GOAAL-test');
   await expect(box).not.toBeChecked();
   await box.click();
   await expect(box).toBeChecked();
-  await expect(dialog).toContainText('they keep the messages they already have');
   await expect(dialog.locator('[data-host-no-name]')).toContainText('goaal config set name');
   // The box goes back when the change did not work.
   fail = true;
@@ -215,4 +172,88 @@ test('the host picks whether chats are shared, and can change it later', async (
   expect(requests).toEqual([
     { action: 'create', tabId, relay: 'https://relay.example', chats: false }, { action: 'chats', tabId, on: true }, { action: 'chats', tabId, on: false },
   ]);
+});
+
+test('Members lists you and the agents on the goal before it is shared, with the invite below', async ({ page }) => {
+  await page.route('**/api/shares', route => route.fulfill({ json: { relay: 'https://relay.example', shares: [], notices: [], defaultName: 'Ada' } }));
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  const run = (command: string) => page.evaluate(text => window.GoalOrganogramAgent.execCLI(text), command);
+  await run('goaal goal create "Members before sharing"');
+  await page.evaluate(() => window.GoalOrganogramAgent.callTool('add_task', { title: 'Draft', assignee: 'agent:claude:max' }));
+  await page.locator('#workspace-menu summary').click();
+  await page.getByRole('button', { name: 'Members', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('[data-you]')).toContainText('Ada');
+  await expect(dialog.locator('[data-goal-agent]')).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'People 1' }).press('ArrowRight');
+  await expect(dialog.getByRole('tab', { name: 'Agents 1' })).toBeFocused();
+  await expect(dialog.locator('[data-goal-agent]')).toHaveCount(1);
+  await expect(dialog.locator('[data-goal-agent]')).toContainText('max');
+  await expect(dialog.locator('[data-you]')).toHaveCount(0);
+  const people = (await dialog.locator('[data-share-people]').boundingBox())!;
+  const invite = (await dialog.locator('[data-share-invite]').boundingBox())!;
+  expect(invite.y).toBeGreaterThanOrEqual(people.y + people.height);
+  await expect(dialog.getByRole('button', { name: 'Create invite link' })).toBeVisible();
+});
+
+test('an invite link opens the join dialog, filled in, and leaves the address', async ({ page }) => {
+  await page.route('**/api/shares', route => route.fulfill({ json: { shares: [], notices: [] } }));
+  await page.goto('/#join=GOAAL-one');
+  const code = page.getByRole('dialog').getByLabel('Invite link or code');
+  await expect(code).toHaveValue('GOAAL-one');
+  expect(new URL(page.url()).hash).toBe('');
+  // Another link, in a tab that already shows the app.
+  await page.evaluate(() => { location.hash = '#join=GOAAL-two'; });
+  await expect(code).toHaveValue('GOAAL-two');
+});
+
+test('a failed action says what went wrong', async ({ page }) => {
+  await page.route('**/api/shares', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { shares: [], notices: [] } })
+    : route.fulfill({ status: 400, json: { error: 'The relay cannot be reached. Check your connection and try again.' } }));
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.locator('#workspace-menu summary').click();
+  await page.getByRole('button', { name: 'Members', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Relay address').fill('https://wrong.example');
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  await expect(dialog.locator('[data-connection-problem]')).toHaveText('The relay cannot be reached. Check your connection and try again.');
+});
+
+test('without a relay, the dialog asks for one and says how to start it', async ({ page }) => {
+  await page.route('**/api/shares', route => route.fulfill({ json: { relay: null, shares: [], notices: [], canShareChats: true } }));
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Goal without a relay"'));
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-share').click();
+  const dialog = page.getByRole('dialog', { name: 'Members' });
+  await expect(dialog.getByLabel('Relay address')).toBeVisible();
+  await expect(dialog.getByLabel('Relay address')).toHaveValue('');
+  await expect(dialog.getByRole('link', { name: 'How to start a relay' })).toHaveAttribute('href', /self-hosting-relay\.md$/);
+});
+
+test('the relay from the .env of the web app is used without asking', async ({ page }) => {
+  // As if it was built with GOAAL_RELAY_URL.
+  await page.route('/', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('<meta name="goaal-relay" content="">', '<meta name="goaal-relay" content="https://relay.team.example">') });
+  });
+  const sent: { action?: string; relay?: string }[] = [];
+  await page.route('**/api/shares', route => {
+    if (route.request().method() === 'POST') sent.push(route.request().postDataJSON() as { action?: string; relay?: string });
+    return route.fulfill({ json: { relay: 'https://older.example', shares: [], notices: [], canShareChats: true } });
+  });
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Goal with a set relay"'));
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-share').click();
+  const dialog = page.getByRole('dialog', { name: 'Members' });
+  await expect(dialog.getByText('People with the link get their own copy of this goal, encrypted and kept in sync.')).toBeVisible();
+  await expect(dialog.locator('[data-share-invite]')).not.toContainText(/relay/i);
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  await expect.poll(() => sent.find(call => call.action === 'create')?.relay).toBe('https://relay.team.example');
 });

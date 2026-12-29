@@ -9,7 +9,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { Download, Plus, Trash2, Upload } from '@lucide/vue';
 import { ATTACHMENT_ACCEPT, attachmentLabel, attachmentLoaded, downloadAttachment, EMPTY_ATTACHMENTS_NOTE, UNLOADED_ATTACHMENT_NOTE, validAttachments } from '../../app/attachments-view.ts';
 import { attachFiles, clearAttachRequest, findNode, removeAttachment, state } from '../../app/store.ts';
-import type { Attachment } from '../../../../core/src/shared/types.ts';
+import type { Attachment } from '../../../../server/src/shared/types.ts';
 import AttachmentPreview from './AttachmentPreview.vue';
 import AttachmentThumb from './AttachmentThumb.vue';
 

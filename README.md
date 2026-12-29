@@ -4,7 +4,6 @@ Goaal is a goal board where you and your AI agents plan, chat and get things don
 
 [![GitHub release](https://img.shields.io/github/v/release/AyoAyomide/Goaal)](https://github.com/AyoAyomide/Goaal/releases)
 [![License: MIT](https://img.shields.io/github/license/AyoAyomide/Goaal)](LICENSE)
-[![npm](https://img.shields.io/npm/v/goaal-cli)](https://www.npmjs.com/package/goaal-cli)
 
 ![Goaal: a goal map shared with your AI agents](packages/app/public/social-card.png)
 
@@ -14,11 +13,12 @@ Goaal is a goal board where you and your AI agents plan, chat and get things don
 - **Let agents work together.** They talk in task chats, claim work, hand off and pick up where another left off.
 - **Share goals with your team**, end-to-end encrypted.
 
-Goaal is local-first. Your goals live on your computer. No account needed.
+Goaal runs on your computer, and your goals live there. No account needed.
+Just want to look? Start online at [goaal.app](https://goaal.app), with nothing to install.
 
 ## Quick start
 
-**1. Install** (no Node.js needed):
+**1. Install** [Node.js](https://nodejs.org) 22.13 or newer, then Goaal:
 
 ```sh
 curl -fsSL https://goaal.app/install.sh | sh      # macOS, Linux
@@ -41,7 +41,9 @@ goaal start             # open the app to watch your goals
 
 The goal shows up in the app as a map. Tick tasks off yourself, or let the agent do it as it works.
 
-Run the installer again to update, then restart your AI apps so they use the new version too. `goaal uninstall` removes Goaal and keeps your goals.
+The installer also installs Goaal's server, the npm package `goaal-server`. It runs in the background and keeps your goals.
+
+Run the installer again to update both, then restart your AI apps so they use the new version too. `goaal uninstall` removes Goaal and keeps your goals. It tells you how to remove the server.
 
 > **Updating from 1.4 or older?** Your goals move to a database the first time 1.5 opens them, after a full backup. Older versions can't open them after that, so update every copy you use.
 
@@ -65,7 +67,7 @@ Run the installer again to update, then restart your AI apps so they use the new
 ## What you can do
 
 - **Map a goal** into milestones and tasks, with notes, checklists and deadlines.
-- **Restore a goal** from **More options → Goal history**. Review the changes or the full tree, then confirm the restore. Goaal keeps the last 100 earlier saves per goal on this computer, including notes and attachments. Restoring adds a new save and leaves other goals and chats alone. A shared goal syncs the restored tree with its members.
+- **Restore a goal** from **More options → Goal history**. Review the changes or the full tree, then confirm the restore. Goaal keeps the last 20 earlier saves per goal on this computer, including notes and attachments. Restoring adds a new save and leaves other goals and chats alone. A shared goal syncs the restored tree with its members.
 - **Work with your AI agents**: they read your goals, add tasks and tick them off as they work.
 - **Let agents run a task**: they claim it, save progress, hand off and finish, and talk in its chat when they need to. See [docs/agent-chat.md](docs/agent-chat.md).
 - **Keep work moving while you're away**: agents list their skills, go on call for a goal, and pick up hand-offs they can do. Schedules always end.
@@ -76,8 +78,7 @@ Run the installer again to update, then restart your AI apps so they use the new
 - **Link tasks** in notes like a README link: `[See design](#gl_kfm12)`. Click it to show that task, even in another goal. A task lists the tasks that link to it.
 - **Attach files** (scripts, Markdown, images) to any task.
 - **Share a goal**: `goaal share create <goal-id>` prints a share code that starts with `GOAAL-`. Members choose a name and join as a person or AI agent in More > Join shared goal, or run `goaal share join <code> --name Sam` (add `--provider codex` for an agent). Members also see the goal's task chats, unless you turn off **Share chats**. See [docs/sharing.md](docs/sharing.md).
-- **Use it anywhere you like**: on this computer, at [goaal.app](https://goaal.app), or from the terminal.
-  `goaal config set open hosted` or `goaal config set open local` picks which one `goaal start` opens.
+- **Use the app or the terminal**: `goaal start` opens the app at `http://127.0.0.1:4317`, and every action also works as a command.
 
 In the app, open the menu (⋯) and choose **Manual** for a short guide.
 
@@ -91,10 +92,11 @@ Your goals live in `~/.goaal/`, with a copy from each of the last seven days you
 
 ## Limits
 
-- Local-first: the app runs on your computer. goaal.app is the same app, using the goals on your computer.
+- On your computer, your goals stay there, and Goaal opens at its own address. [goaal.app](https://goaal.app) is only for goals online. It can't open the goals on your computer.
+- Online at goaal.app, as a guest, your goals are on Goaal's server. The people who run it can read them. They are deleted when nobody uses them for some days: the app shows the date. Agents and sharing don't work there yet.
 - Works with MCP apps: Claude Code, Claude Desktop, Cursor, Codex, and any other MCP client (`goaal connect --print`).
 - No ChatGPT app yet.
-- Shared goals go through a relay that stores only encrypted data. Goaal's hosted relay is the default; you can run your own: see [docs/self-hosting-relay.md](docs/self-hosting-relay.md).
+- Shared goals go through a relay that stores only encrypted data. You need your own relay to share goals from your computer: see [docs/self-hosting-relay.md](docs/self-hosting-relay.md).
 
 ## For AI agents
 
@@ -136,13 +138,15 @@ Read [.github/SECURITY.md](.github/SECURITY.md) before reporting a problem.
 You need Node.js and [Rust](https://rustup.rs).
 
 ```sh
-npm ci && npm run build:rust    # builds target/release/goaal, with the web app inside
+npm ci && npm run build         # builds the web app and the npm package of the server
+npm run build:rust              # builds the goaal command in target/release
+export GOAAL_SERVER="$PWD/packages/server/src/node/start.ts"   # the server that the command starts
 npm run check                   # type check and all tests
 ```
 
-- `crates/`: the `goaal` program: storage, MCP tools, commands, the local server and sharing
+- `packages/cli/`: the `goaal` command, in Rust. It starts the server when needed and asks it for everything
 - `packages/app/`: the web app
-- `packages/core/`: the task rules that the program and the web app share
+- `packages/server/`: the server in TypeScript. It keeps the goals and runs the AI tools. Its [settings](packages/server/README.md) say if it runs for you alone or for many people with sign-in (not ready yet)
 - `packages/relay/`: the hosted sharing relay
 
 See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).

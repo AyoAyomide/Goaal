@@ -16,7 +16,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,12 +29,16 @@ jobs:
       # Goaal's relay, which the sharing tests use.
       - run: npm ci --prefix packages/relay
       - run: npm run typecheck --prefix packages/relay && npm test --prefix packages/relay
+      - run: npm run cloudflare:typecheck -w @goaal/server
+      # The npm package of the server, as it goes to Cloudflare.
+      - run: npm run build && npx wrangler deploy --dry-run --config build/goaal-server/wrangler.jsonc
       - run: npx playwright install --with-deps chromium
+      # Also builds the Rust program: the tests run its commands.
       - run: npm run check
 
-  # The Rust version (docs/rust-migration.md), on every system it will ship for.
+  # The goaal command, on every system it ships for, with the server from this folder.
   rust:
-    name: Rust on ${{ matrix.name }}
+    name: Command on ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -46,9 +50,6 @@ jobs:
           - { name: Linux x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
           - { name: Linux arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
           - { name: Windows x64, os: windows-latest, target: x86_64-pc-windows-msvc }
-    env:
-      # aws-lc-rs brings its own assembled files, so Windows does not need NASM.
-      AWS_LC_SYS_PREBUILT_NASM: 1
     defaults:
       run:
         shell: bash
@@ -64,8 +65,6 @@ jobs:
       # Goaal's relay, which the sharing tests use.
       - run: npm ci --prefix packages/relay
       - run: npm run build:web
-      - run: npm run build:notices
-      - run: npm run build:rules && npm run build:tools && npm run build:commands
       # rust-toolchain.toml names the version.
       - run: rustup target add ${{ matrix.target }}
       - run: npm run test:rust -- --target ${{ matrix.target }}
@@ -77,8 +76,15 @@ jobs:
           node scripts/check-size.ts "$file"
           "$file" self-check
           node scripts/smoke-binary.ts "$file"
-      # The commands, AI tools and local API of the program that ships, from the outside.
-      - name: Test the program
+      - name: The same with the server from its npm package
+        run: |
+          file="target/${{ matrix.target }}/release/goaal"; folder="$RUNNER_TEMP/npm"
+          if [ "$RUNNER_OS" = Windows ]; then file="$file.exe"; else folder="$folder/bin"; fi
+          npm run build:notices && npm run build:server -- --pack
+          npm install -g --prefix "$RUNNER_TEMP/npm" ./build/goaal-server-*.tgz
+          node scripts/smoke-binary.ts "$file" 4399 "$folder"
+      # The commands, AI tools and local API, from the outside.
+      - name: Test the command with the server
         run: |
           file="$PWD/target/${{ matrix.target }}/release/goaal"
           [ "$RUNNER_OS" != Windows ] || file="$(cygpath -m "$file").exe"
@@ -92,12 +98,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: npm run build:web && npm run build:notices && npm run build:rules && npm run build:tools && npm run build:commands
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo install --locked cargo-deny@0.22.3

@@ -1,0 +1,68 @@
+import { createRouter, onError, wrongMethod } from './router.ts';
+import type { Routes } from './router.ts';
+import { routePath } from './path.ts';
+import routeMD from './middleware/index.ts';
+import errorHandler from '../errors/errorHandler.ts';
+import Echo from '../helpers/@response.ts';
+import type { ChatEnv, GoalEnv, Handler } from '../types/_interface.ts';
+import { MAX_WORKSPACE_BYTES } from '../shared/attachments.ts';
+import { logger } from '../helpers/@logger.ts';
+import { addChatRoutes } from './chatRoutes.ts';
+import { addFileRoutes } from './fileRoutes.ts';
+import { addGoalRoutes } from './goalRoutes.ts';
+import Info from './service/info.ts';
+import ShareStatus from './service/shareStatus.ts';
+import ShareCreate from './service/shareCreate.ts';
+import ShareChats from './service/shareChats.ts';
+import ShareJoin from './service/shareJoin.ts';
+import ShareProfile from './service/shareProfile.ts';
+import ShareStop from './service/shareStop.ts';
+import ShareLeave from './service/shareLeave.ts';
+import ShareMembers from './service/shareMembers.ts';
+import ShareRemove from './service/shareRemove.ts';
+import ShareDismiss from './service/shareDismiss.ts';
+
+// `action` in the body of POST /api/shares.
+const shareActions = new Map<unknown, Handler>([
+  ['create', c => new ShareCreate(c).execute()],
+  ['chats', c => new ShareChats(c).execute()],
+  ['join', c => new ShareJoin(c).execute()],
+  ['profile', c => new ShareProfile(c).execute()],
+  ['stop', c => new ShareStop(c).execute()],
+  ['leave', c => new ShareLeave(c).execute()],
+  ['members', c => new ShareMembers(c).execute()],
+  ['remove', c => new ShareRemove(c).execute()],
+  ['dismiss', c => new ShareDismiss(c).execute()],
+]);
+
+const failed = (message: string) => onError((error, route) => errorHandler(error, route, message));
+// Sharing says what went wrong, such as a code that is not valid.
+const explain = onError(error => Echo.Error(400, (error as Error).message));
+
+// Goals, chats and images: what Vite's dev server also answers.
+export function boardRoutes(): Routes {
+  const route = createRouter();
+
+  addGoalRoutes(route as unknown as Routes<GoalEnv>, { maxBodyBytes: MAX_WORKSPACE_BYTES, logger });
+  addFileRoutes(route as unknown as Routes<GoalEnv>, { logger });
+
+  addChatRoutes(route as unknown as Routes<ChatEnv>, { logger });
+
+  return route;
+}
+
+// The whole local API.
+export default (): Routes => {
+  const route = boardRoutes();
+  const unexpected = failed('Goaal could not answer.');
+
+  route.all(routePath.info, unexpected, ...routeMD.infoMD, c => new Info(c).execute());
+
+  route.get(routePath.shares, explain, ...routeMD.shareStatusMD, c => new ShareStatus(c).execute());
+
+  route.post(routePath.shares, explain, ...routeMD.shareActionMD, c => shareActions.get(c.var.body!.action)?.(c) ?? Echo.Error(400, 'Unknown action.'));
+
+  route.all(routePath.shares, wrongMethod('Use GET or POST.'));
+
+  return route;
+};

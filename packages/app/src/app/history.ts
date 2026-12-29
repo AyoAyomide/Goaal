@@ -1,8 +1,8 @@
 // Undo and redo. Each change is kept as the goals before and after it. Undoing merges the
 // difference into the current goals, so changes made meanwhile by an AI assistant or another
 // device stay. The store (store.ts) owns the workspace and applies what this module returns.
-import { mergeWorkspace } from '../../../core/src/shared/merge.ts';
-import type { Tab, Workspace } from '../../../core/src/shared/types.ts';
+import { mergeWorkspace } from '../../../server/src/shared/merge.ts';
+import type { Tab, Workspace } from '../../../server/src/shared/types.ts';
 
 const MAX_STEPS = 100;
 // Typing in one field without a pause this long is a single step.

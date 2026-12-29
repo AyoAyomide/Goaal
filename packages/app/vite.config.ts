@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import type { Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -8,19 +8,28 @@ import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
 import ts from 'typescript';
 import tailwindConfig from './tailwind.config.ts';
-import { goalApi } from '../core/src/local/vite-api.ts';
+import { relayUrl } from '../server/src/node/share-crypto.ts';
+import { goalApi } from '../server/src/node/vite-api.ts';
 
-// The hosted site is served from a sub-path (GOAAL_BASE=/sub-path/);
-// goaal's own copy is served from /.
-const base = process.env.GOAAL_BASE || '/';
+// The settings of the website: see .env.example. A value in the environment wins over one in .env.
+// With GOAAL_SITE=<name>, .env.<name> counts too: goaal.app has .env.goaal (see wrangler.jsonc).
+const settings = loadEnv(process.env.GOAAL_SITE || 'production', fileURLToPath(new URL('./', import.meta.url)), 'GOAAL_');
+const base = settings.GOAAL_BASE || '/';
 
 // Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
 // works as a header: see public/_headers.
-// connect-src and img-src allow this computer's goaal app, which the hosted site talks to.
-const LOCAL_APP = 'http://127.0.0.1:* http://localhost:*';
+const cloud = settings.GOAAL_CLOUD_URL?.trim() ? new URL(settings.GOAAL_CLOUD_URL.trim()).origin : '';
+// The page never calls the relay itself: Goaal's server on the computer does. So it is not in the CSP.
+const relay = settings.GOAAL_RELAY_URL?.trim() ? relayUrl(settings.GOAAL_RELAY_URL) : '';
+const addresses = (): Plugin => ({
+  name: 'goaal-addresses',
+  transformIndexHtml: html => html
+    .replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`)
+    .replace('<meta name="goaal-relay" content="">', `<meta name="goaal-relay" content="${relay}">`),
+});
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' blob: data: ${LOCAL_APP}`, "font-src 'self'", `connect-src 'self' ${LOCAL_APP}`,
+  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud}`}`,
   "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 const contentSecurityPolicy = (): Plugin => ({
@@ -32,7 +41,7 @@ const contentSecurityPolicy = (): Plugin => ({
 const here = fileURLToPath(new URL('./', import.meta.url));
 
 // Static pages and files in public/ for search engines and AI agents (see tests/e2e/seo.spec.ts).
-const SITE_PAGES = ['planner-for-ai-agents', 'group-chat-for-ai-agents', 'shared-goals'];
+const SITE_PAGES = ['planner-for-ai-agents', 'group-chat-for-ai-agents', 'shared-goals', 'privacy'];
 const SITE_FILES = new RegExp(`/(${SITE_PAGES.join('|')})(/|$)|/(llms|llms-full|robots)\\.txt$|/sitemap\\.xml$|/install\\.(sh|ps1|md)$|/docs/.+\\.md$`);
 
 // src/theme.ts must run as a plain (non-module) script before the page paints, so it is
@@ -69,6 +78,7 @@ export default defineConfig({
     vue(),
     goalApi(),
     contentSecurityPolicy(),
+    addresses(),
     VitePWA({
       registerType: 'prompt',
       // A deferred script, so registering the service worker never holds up the first paint.

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { mergeWorkspace } from '../../../core/src/shared/merge.ts';
-import type { Workspace } from '../../../core/src/shared/types.ts';
+import { mergeWorkspace } from '../../../server/src/shared/merge.ts';
+import type { Workspace } from '../../../server/src/shared/types.ts';
 import { useGoals } from './program.ts';
 
 const goals = useGoals();
@@ -61,10 +61,12 @@ test('keeps offline edits through reload and sends them to the file after reconn
   await context.setOffline(true);
   await cli(page, `goaal goal create "${title}"`);
   await expect(page.locator('#save-status')).toContainText('Offline');
+  await expect(page.locator('#sync-icon')).toHaveAttribute('data-sync', 'offline');
   await page.reload();
   await expect(page.locator('#tabs-container')).toContainText(title);
   await context.setOffline(false);
   await saved(page);
+  await expect(page.locator('#sync-icon')).toHaveCount(0);
   const disk: { workspace: Workspace } = await (await request.get('/api/workspace')).json();
   expect(disk.workspace.tabs.some(tab => tab.tree.title === title)).toBe(true);
 });
@@ -108,42 +110,16 @@ test('merges independent changes without reviving deleted tasks', () => {
   expect(merged.tabs[0].tree.children.map(node => node.id).sort()).toEqual(['three', 'two']);
 });
 
-test('keeps saved attachment bodies out of browser storage and restores them from the file', async ({ page, context }) => {
+test('a save that Goaal refuses is said in words, and goes away once it works', async ({ page }) => {
   await page.goto('/');
   await saved(page);
-  await page.evaluate(() => navigator.serviceWorker.ready);
-  const title = `Cached files ${Date.now()}`;
-  await cli(page, `goaal goal create "${title}"`);
-  await cli(page, 'goaal task add "Cached task"');
-  const card = page.locator('[data-node-card]', { has: page.locator('[data-node-title]', { hasText: 'Cached task' }) });
-  const chooserEvent = page.waitForEvent('filechooser');
-  await card.locator('[data-node-attach]').click();
-  const body = `console.log("cached body ${Date.now()}");\n`;
-  await (await chooserEvent).setFiles([{ name: 'cached.js', mimeType: 'text/javascript', buffer: Buffer.from(body) }]);
+  let full = true;
+  await page.route('**/api/workspace', route => full && route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: 'No space left' } }) : route.continue());
+  await cli(page, `goaal goal create "Refused ${Date.now()}"`);
+  const status = page.locator('#save-status');
+  await expect(status).toContainText('Goaal could not save to your goals file.');
+  await expect(status).toHaveAttribute('data-state', 'error');
+  await expect(page.locator('#sync-icon')).toHaveCount(0);
+  full = false;
   await saved(page);
-
-  // An old full-workspace copy is dropped once the sync cache holds the goals.
-  await page.evaluate(() => localStorage.setItem('goal_organogram_workspace_v2', '{"tabs":[]}'));
-  await page.reload();
-  await saved(page);
-  const storage = await page.evaluate(() => ({ ...localStorage }));
-  expect(storage.goal_organogram_workspace_v2).toBeUndefined();
-  const cache = JSON.parse(storage.goal_organogram_file_sync_v1);
-  expect(cache.baseIsLocal).toBe(true);
-  expect(cache.base).toBeUndefined();
-  expect(storage.goal_organogram_file_sync_v1).not.toContain('cached body');
-  expect(JSON.parse(storage.goal_organogram_view_v1).viewports).toBeTruthy();
-
-  await context.setOffline(true);
-  await page.reload();
-  await expect(page.locator('#tabs-container')).toContainText(title);
-  await card.locator('[data-node-title]').click();
-  const details = card.locator('[data-node-details]');
-  await expect(details).toContainText('Opens after reconnecting to the file');
-  await context.setOffline(false);
-  await saved(page);
-  if (!await details.isVisible()) await card.locator('[data-node-title]').click();
-  await details.getByRole('tab', { name: 'Attachments' }).click();
-  await details.getByRole('button', { name: 'Preview cached.js', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Preview cached.js', exact: true }).locator('pre code')).toHaveText(body);
 });

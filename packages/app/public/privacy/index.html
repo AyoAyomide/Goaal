@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Privacy Policy | Goaal</title>
+    <meta name="description" content="How Goaal handles your data locally and in online guest mode, how long data is retained, and how to delete it.">
+    <link rel="canonical" href="https://goaal.app/privacy/">
+    <meta name="theme-color" content="#4f46e5">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Goaal">
+    <meta property="og:url" content="https://goaal.app/privacy/">
+    <meta property="og:title" content="Privacy Policy | Goaal">
+    <meta property="og:description" content="How Goaal handles your data locally and in online guest mode, how long data is retained, and how to delete it.">
+    <meta property="og:image" content="https://goaal.app/social-card.png">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="640">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Privacy Policy | Goaal">
+    <meta name="twitter:description" content="How Goaal handles your data locally and in online guest mode, how long data is retained, and how to delete it.">
+    <meta name="twitter:image" content="https://goaal.app/social-card.png">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="alternate" type="text/plain" title="Goaal for AI agents" href="/llms.txt">
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --surface-subtle: #f1f5f9;
+        --text: #0f172a;
+        --muted: #475569;
+        --subtle: #64748b;
+        --line: #e2e8f0;
+        --accent: #4f46e5;
+        --accent-hover: #4338ca;
+        --accent-soft: #eef2ff;
+        --accent-border: #c7d2fe;
+        --emerald: #059669;
+        --emerald-soft: #ecfdf5;
+        --nav-bg: rgba(248, 250, 252, 0.85);
+        --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #121212;
+          --surface: #1b1b1d;
+          --surface-subtle: #232326;
+          --text: #f4f4f5;
+          --muted: #a1a1aa;
+          --subtle: #71717a;
+          --line: #27272a;
+          --accent: #818cf8;
+          --accent-hover: #a5b4fc;
+          --accent-soft: rgba(99, 102, 241, 0.14);
+          --accent-border: rgba(129, 140, 248, 0.28);
+          --emerald: #34d399;
+          --emerald-soft: rgba(52, 211, 153, 0.12);
+          --nav-bg: rgba(18, 18, 18, 0.85);
+          --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.7 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      a {
+        color: var(--accent);
+        text-underline-offset: 3px;
+        text-decoration-thickness: 1px;
+        transition: color 0.15s ease;
+      }
+
+      a:hover {
+        color: var(--accent-hover);
+      }
+
+      a:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+
+      /* Top navigation */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: var(--nav-bg);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .topbar-inner {
+        max-width: 50rem;
+        margin: 0 auto;
+        padding: 0.85rem 1.25rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.6rem;
+        color: var(--text);
+        text-decoration: none;
+        font-weight: 700;
+        font-size: 1.05rem;
+        letter-spacing: -0.01em;
+      }
+
+      .brand:hover {
+        color: var(--text);
+      }
+
+      .nav-cta {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.45rem 0.9rem;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        color: var(--text);
+        text-decoration: none;
+        font-size: 0.875rem;
+        font-weight: 500;
+        box-shadow: var(--shadow-sm);
+        transition: border-color 0.15s ease, background 0.15s ease;
+        white-space: nowrap;
+      }
+
+      .nav-cta:hover {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      /* Main container */
+      main,
+      footer {
+        max-width: 50rem;
+        margin: 0 auto;
+        padding: 0 1.25rem;
+      }
+
+      /* Hero */
+      .hero {
+        padding: 3rem 0 2rem;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.25rem 0.7rem;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-border);
+        color: var(--accent);
+        font-size: 0.8rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        margin-bottom: 1rem;
+      }
+
+      h1 {
+        font-size: clamp(2rem, 4vw, 2.6rem);
+        line-height: 1.15;
+        letter-spacing: -0.03em;
+        margin: 0 0 0.85rem;
+      }
+
+      .lead {
+        font-size: 1.1rem;
+        line-height: 1.6;
+        color: var(--muted);
+        margin: 0 0 1.25rem;
+        max-width: 40rem;
+      }
+
+      .meta-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem 1.25rem;
+        font-size: 0.875rem;
+        color: var(--subtle);
+      }
+
+      .meta-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+      }
+
+      .meta-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--emerald);
+      }
+
+      /* Quick jump nav */
+      .toc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 1.5rem 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .toc a {
+        display: inline-block;
+        padding: 0.3rem 0.7rem;
+        border-radius: 8px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 0.85rem;
+        font-weight: 500;
+        transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+      }
+
+      .toc a:hover {
+        color: var(--text);
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+      }
+
+      /* Summary grid */
+      .summary-section {
+        padding: 2rem 0 0.5rem;
+      }
+
+      .section-label {
+        font-size: 0.78rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--subtle);
+        margin: 0 0 1rem;
+      }
+
+      .summary-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.9rem;
+      }
+
+      @media (max-width: 600px) {
+        .summary-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .summary-card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 1.15rem 1.2rem;
+        box-shadow: var(--shadow-sm);
+      }
+
+      .summary-icon {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        display: grid;
+        place-items: center;
+        margin-bottom: 0.75rem;
+      }
+
+      .summary-icon.emerald {
+        background: var(--emerald-soft);
+        color: var(--emerald);
+      }
+
+      .summary-card h3 {
+        font-size: 0.98rem;
+        font-weight: 650;
+        margin: 0 0 0.35rem;
+        color: var(--text);
+      }
+
+      .summary-card p {
+        font-size: 0.9rem;
+        line-height: 1.55;
+        margin: 0;
+        color: var(--muted);
+      }
+
+      /* Policy sections */
+      section.policy-section {
+        padding: 2.25rem 0 0;
+        scroll-margin-top: 4.5rem;
+      }
+
+      section.policy-section + section.policy-section {
+        margin-top: 2rem;
+        border-top: 1px solid var(--line);
+      }
+
+      h2 {
+        font-size: 1.35rem;
+        line-height: 1.3;
+        letter-spacing: -0.02em;
+        margin: 0 0 0.85rem;
+        color: var(--text);
+      }
+
+      p {
+        margin: 0 0 0.95rem;
+        color: var(--muted);
+      }
+
+      p:last-child {
+        margin-bottom: 0;
+      }
+
+      strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      ul.policy-list {
+        margin: 0.75rem 0 1rem;
+        padding-left: 1.25rem;
+        color: var(--muted);
+      }
+
+      ul.policy-list li {
+        margin-bottom: 0.55rem;
+      }
+
+      ul.policy-list li:last-child {
+        margin-bottom: 0;
+      }
+
+      /* Info callout */
+      .callout {
+        margin: 1.25rem 0 0;
+        padding: 1rem 1.15rem;
+        border-radius: 12px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--accent);
+        box-shadow: var(--shadow-sm);
+      }
+
+      .callout-title {
+        font-size: 0.92rem;
+        font-weight: 650;
+        color: var(--text);
+        margin: 0 0 0.3rem;
+      }
+
+      .callout p {
+        font-size: 0.92rem;
+        margin: 0;
+      }
+
+      /* Deletion steps card */
+      .action-card {
+        margin: 1.1rem 0 1.25rem;
+        padding: 1.2rem 1.25rem;
+        border-radius: 14px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow-sm);
+      }
+
+      .action-card-title {
+        font-size: 0.95rem;
+        font-weight: 650;
+        color: var(--text);
+        margin: 0 0 0.5rem;
+      }
+
+      .action-steps {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.45rem;
+        margin: 0.75rem 0 0.75rem;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+
+      .step-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.25rem 0.65rem;
+        border-radius: 7px;
+        background: var(--surface-subtle);
+        border: 1px solid var(--line);
+        color: var(--text);
+        font-weight: 600;
+        font-size: 0.85rem;
+      }
+
+      .step-arrow {
+        color: var(--subtle);
+        font-size: 0.85rem;
+      }
+
+      /* Contact cards */
+      .contact-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.85rem;
+        margin: 1rem 0 1.1rem;
+      }
+
+      @media (max-width: 600px) {
+        .contact-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .contact-card {
+        display: block;
+        padding: 1rem 1.15rem;
+        border-radius: 12px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        text-decoration: none;
+        box-shadow: var(--shadow-sm);
+        transition: border-color 0.15s ease, transform 0.15s ease;
+      }
+
+      .contact-card:hover {
+        border-color: var(--accent-border);
+        transform: translateY(-1px);
+      }
+
+      .contact-card-title {
+        display: block;
+        font-size: 0.95rem;
+        font-weight: 650;
+        color: var(--text);
+        margin-bottom: 0.2rem;
+      }
+
+      .contact-card-desc {
+        display: block;
+        font-size: 0.88rem;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+
+      /* Footer */
+      footer {
+        margin-top: 3.5rem;
+        padding-top: 1.5rem;
+        padding-bottom: 3rem;
+        border-top: 1px solid var(--line);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1.5rem;
+        font-size: 0.9rem;
+        color: var(--subtle);
+      }
+
+      .footer-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 1.25rem;
+      }
+
+      .footer-links a {
+        color: var(--muted);
+        text-decoration: none;
+      }
+
+      .footer-links a:hover {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/">
+          <svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true">
+            <rect width="512" height="512" rx="112" fill="#4f46e5"/>
+            <path d="M256 185 L150 350 M256 185 L362 350" stroke="#fff" stroke-width="22" stroke-linecap="round"/>
+            <circle cx="256" cy="160" r="42" fill="#fff"/>
+            <circle cx="150" cy="365" r="38" fill="#a5b4fc"/>
+            <circle cx="362" cy="365" r="38" fill="#6ee7b7"/>
+          </svg>
+          <span>Goaal</span>
+        </a>
+        <a class="nav-cta" href="/">Open Goaal &rarr;</a>
+      </div>
+    </header>
+
+    <main>
+      <div class="hero">
+        <span class="eyebrow">Privacy Policy</span>
+        <h1>Privacy</h1>
+        <p class="lead">Goaal is built to respect your work. Here is a clear overview of what data is stored when you use Goaal locally or online, how it is protected, and how to delete it.</p>
+        <div class="meta-row">
+          <span class="meta-pill"><span class="meta-dot" aria-hidden="true"></span>Last updated: December 28, 2026</span>
+        </div>
+        <ul class="toc" aria-label="Page sections">
+          <li><a href="#local">Local mode</a></li>
+          <li><a href="#online">Online guest mode</a></li>
+          <li><a href="#infrastructure">Infrastructure</a></li>
+          <li><a href="#delete">Retention &amp; deletion</a></li>
+          <li><a href="#contact">Contact</a></li>
+        </ul>
+      </div>
+
+      <div class="summary-section" aria-labelledby="at-a-glance">
+        <p class="section-label" id="at-a-glance">At a glance</p>
+        <div class="summary-grid">
+          <div class="summary-card">
+            <div class="summary-icon emerald" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>
+            </div>
+            <h3>Local-first by default</h3>
+            <p>When you run Goaal on your own computer, your workspaces stay on your device and are never uploaded to our servers.</p>
+          </div>
+          <div class="summary-card">
+            <div class="summary-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3>No ads, no data selling</h3>
+            <p>We do not sell your data, run third-party advertising trackers, or use your goals to train AI models.</p>
+          </div>
+          <div class="summary-card">
+            <div class="summary-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </div>
+            <h3>Temporary guest mode</h3>
+            <p>Online guest workspaces require no account and expire automatically after 30 days of inactivity.</p>
+          </div>
+          <div class="summary-card">
+            <div class="summary-icon emerald" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+            </div>
+            <h3>Instant deletion</h3>
+            <p>Delete your online guest workspace whenever you want directly from the Goaal interface.</p>
+          </div>
+        </div>
+      </div>
+
+      <section class="policy-section" id="local">
+        <h2>Using Goaal on your computer</h2>
+        <p>When you run Goaal locally, your goals, tasks, notes, files, and chats are stored directly in a folder on your device. The web interface displays your local workspace without transmitting its contents to Goaal's servers.</p>
+        <p>If you connect third-party AI agents to your local workspace, those agents access data according to their own providers' terms and privacy policies.</p>
+        <p><strong>End-to-end encrypted shared goals:</strong> If you choose to <a href="/shared-goals/">share a local goal</a> with others, your goal content, chats, and participant names are encrypted on your device before passing through our sync relay. The relay only handles encrypted data and automatically removes inactive shared goals after 90 days or when sharing is stopped.</p>
+      </section>
+
+      <section class="policy-section" id="online">
+        <h2>Using Goaal online as a guest</h2>
+        <p>Guest mode lets you try Goaal immediately without creating an account, so we do not ask for your name or email address. To operate your workspace, we store:</p>
+        <ul class="policy-list">
+          <li><strong>Workspace content:</strong> The goals, tasks, notes, dates, files, chats, and revision history you create in guest mode.</li>
+          <li><strong>Session metadata:</strong> A random session identifier and expiration date used to manage your guest workspace.</li>
+          <li><strong>Browser storage:</strong> Your session access key, a local copy of your workspace, and display preferences (such as dark mode) are saved in your browser.</li>
+        </ul>
+        <p>To keep the service reliable and prevent abuse, we also record basic operational telemetry (such as request type, status, and response time) and temporarily process network signals for rate limiting. Operational logs do not include your goal content.</p>
+
+        <div class="callout">
+          <p class="callout-title">Security &amp; encryption in guest mode</p>
+          <p>Online guest workspaces are protected in transit and stored on our hosting infrastructure, but unlike local shared goals, they are <strong>not end-to-end encrypted</strong>. We do not access user workspaces except when necessary to operate the service, resolve technical issues, or comply with applicable law. As a general precaution, avoid storing passwords, API keys, or other sensitive credentials in guest workspaces.</p>
+        </div>
+      </section>
+
+      <section class="policy-section" id="infrastructure">
+        <h2>Infrastructure &amp; third parties</h2>
+        <p>Goaal's online service is hosted on <strong>Cloudflare</strong>, which provides our global network, compute, and data storage. Because Cloudflare handles incoming network requests, it processes standard connection metadata such as IP addresses across its global network. You can review <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener noreferrer">Cloudflare's Privacy Policy</a> for details.</p>
+        <p><strong>Cookies &amp; tracking:</strong> Goaal does not use advertising networks, third-party analytics, or tracking cookies. Standard security protections provided by our hosting infrastructure may operate automatically to protect the service from abuse.</p>
+        <p><strong>No data sales or AI training:</strong> We never sell your personal or workspace data, and we never use your goals or chats to train AI models.</p>
+      </section>
+
+      <section class="policy-section" id="delete">
+        <h2>Retention &amp; deletion</h2>
+        <p>Guest workspaces are designed to be temporary. If a guest workspace is inactive for <strong>30 days</strong>, it is scheduled for automatic deletion. Goaal shows your current expiration date at the top of the app.</p>
+
+        <div class="action-card">
+          <p class="action-card-title">Delete your online guest workspace anytime</p>
+          <div class="action-steps" aria-label="Steps to delete your guest workspace">
+            <span class="step-chip">Open Goaal</span>
+            <span class="step-arrow" aria-hidden="true">&rarr;</span>
+            <span class="step-chip">Guest</span>
+            <span class="step-arrow" aria-hidden="true">&rarr;</span>
+            <span class="step-chip">Delete my goals now</span>
+          </div>
+          <p>This removes your goals, files, chats, and history from our active servers and clears the local copy stored in your browser.</p>
+        </div>
+
+        <ul class="policy-list">
+          <li><strong>Backups &amp; recovery:</strong> Deleted items and automated disaster-recovery backups may remain in protected infrastructure storage for up to 30 days before being permanently overwritten.</li>
+          <li><strong>Clearing browser data:</strong> Because your guest access key is stored only in your browser, clearing your browser storage first will unlink your device from the workspace. Unlinked workspaces expire and are removed automatically after 30 days of inactivity.</li>
+        </ul>
+      </section>
+
+      <section class="policy-section" id="contact">
+        <h2>Questions &amp; updates</h2>
+        <p>If you have questions about how Goaal handles privacy or want to report a concern, you can reach us through GitHub:</p>
+        <div class="contact-grid">
+          <a class="contact-card" href="https://github.com/AyoAyomide/Goaal/issues" rel="noopener noreferrer">
+            <span class="contact-card-title">General questions &rarr;</span>
+            <span class="contact-card-desc">Open a public GitHub issue for general privacy or product questions.</span>
+          </a>
+          <a class="contact-card" href="https://github.com/AyoAyomide/Goaal/security/advisories/new" rel="noopener noreferrer">
+            <span class="contact-card-title">Private report &rarr;</span>
+            <span class="contact-card-desc">Submit a private security or privacy inquiry via GitHub Advisories.</span>
+          </a>
+        </div>
+        <p>When this policy changes, we update the date at the top of the page. You can review past revisions in our <a href="https://github.com/AyoAyomide/Goaal" rel="noopener noreferrer">public repository on GitHub</a>.</p>
+      </section>
+    </main>
+
+    <footer>
+      <span>&copy; Goaal</span>
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a href="/">Home</a>
+        <a href="/shared-goals/">Shared goals</a>
+        <a href="/llms.txt">For AI agents (llms.txt)</a>
+        <a href="https://github.com/AyoAyomide/Goaal" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </footer>
+  </body>
+</html>

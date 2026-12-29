@@ -3,7 +3,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { FileCode, FileText, Image } from '@lucide/vue';
 import { attachmentImageUrl, attachmentLoaded } from '../../app/attachments-view.ts';
-import type { Attachment } from '../../../../core/src/shared/types.ts';
+import type { Attachment } from '../../../../server/src/shared/types.ts';
 
 const props = defineProps<{ file: Attachment }>();
 
@@ -11,12 +11,16 @@ const url = ref<string | null>(null);
 let release: (() => void) | null = null;
 
 // A sync can replace the record with an equal one, so watch what identifies the picture.
-watch(() => [props.file.id, props.file.sha256, attachmentLoaded(props.file)], () => {
+watch(() => [props.file.id, props.file.sha256, attachmentLoaded(props.file)], async (_now, _before, onCleanup) => {
+  let isCurrent = true;
+  onCleanup(() => { isCurrent = false; });
   release?.();
   release = null;
   url.value = null;
   if (props.file.kind !== 'image' || !attachmentLoaded(props.file)) return;
-  const image = attachmentImageUrl(props.file);
+  const image = await attachmentImageUrl(props.file).catch(() => null);
+  if (!image) return;
+  if (!isCurrent) { image.revoke(); return; }
   url.value = image.url;
   release = image.revoke;
 }, { immediate: true });

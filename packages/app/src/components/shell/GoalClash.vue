@@ -4,7 +4,7 @@
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { findClash } from '../../../../core/src/shared/short-ids.ts';
+import { findClash } from '../../../../server/src/shared/short-ids.ts';
 import { giveGoalNewLetters, state } from '../../app/store.ts';
 
 const KEY = 'goal_organogram_kept_clashes';

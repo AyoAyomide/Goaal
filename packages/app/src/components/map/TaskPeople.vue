@@ -7,7 +7,7 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { Check, UserPlus, X } from '@lucide/vue';
 import { loadPeople, me as myself, peopleFor } from '../../app/people.ts';
 import { assignNode, findNode, findTabOf } from '../../app/store.ts';
-import { parsePerson, personLabel, readPerson, samePerson } from '../../../../core/src/shared/task-people.ts';
+import { parsePerson, personLabel, readPerson, samePerson } from '../../../../server/src/shared/task-people.ts';
 import PersonAvatar from './PersonAvatar.vue';
 
 const props = defineProps<{ nodeId: string }>();

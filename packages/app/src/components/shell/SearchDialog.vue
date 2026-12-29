@@ -10,10 +10,10 @@ import { Check, Eye, Search } from '@lucide/vue';
 import { revealNode, state } from '../../app/store.ts';
 import type { AppNode } from '../../app/model.ts';
 import { closeSearch, taskSearch } from '../../app/task-search.ts';
-import { personLabel } from '../../../../core/src/shared/task-people.ts';
-import { searchTasks } from '../../../../core/src/shared/search.ts';
-import type { SearchResult } from '../../../../core/src/shared/search.ts';
-import { usesReview } from '../../../../core/src/shared/task-state.ts';
+import { personLabel } from '../../../../server/src/shared/task-people.ts';
+import { searchTasks } from '../../../../server/src/shared/search.ts';
+import type { SearchResult } from '../../../../server/src/shared/search.ts';
+import { usesReview } from '../../../../server/src/shared/task-state.ts';
 
 const query = ref('');
 const active = ref(0);

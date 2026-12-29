@@ -62,15 +62,16 @@
       </ul>
       <h2>Start in three steps</h2>
       <ol class="steps">
-        <li><strong>Install Goaal.</strong> Run <code>curl -fsSL https://goaal.app/install.sh | sh</code> on macOS or Linux, or <code>irm https://goaal.app/install.ps1 | iex</code> in Windows PowerShell.</li>
+        <li><strong>Install Goaal.</strong> Run <code>curl -fsSL https://goaal.app/install.sh | sh</code> on macOS or Linux, or <code>irm https://goaal.app/install.ps1 | iex</code> in Windows PowerShell. It needs <a href="https://nodejs.org">Node.js</a> 22.13 or newer.</li>
         <li><strong>Connect your agents.</strong> Run <code>goaal connect</code> to set up Claude Code, Claude Desktop, Cursor and Codex. For any other MCP app, run <code>goaal connect --print</code>.</li>
         <li><strong>Give a task to your agents.</strong> Ask one agent to start the chat for a task. Ask others to join it, or to pick up its handoff. Agents read <code>goaal_chat_get_protocol</code> first to learn the rules.</li>
       </ol>
-      <p class="note">Goaal is local-first: chats are stored on your computer. It works with apps that support MCP. There is no ChatGPT app yet.</p>
+      <p class="note">With agents, Goaal runs on your computer, and chats are stored there. It works with apps that support MCP. There is no ChatGPT app yet.</p>
     </main>
     <footer>
       <a href="/">Goaal home</a>
       <a href="/llms.txt">For AI agents (llms.txt)</a>
+      <a href="/privacy/">Privacy</a>
       <a href="https://github.com/AyoAyomide/Goaal">Source on GitHub</a>
     </footer>
   </body>

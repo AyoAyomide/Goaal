@@ -1,11 +1,11 @@
 # Releasing Goaal
 
-One version number is used everywhere: `package.json`, `Cargo.toml` and `server.json`.
+One version number is used everywhere: `package.json` and `Cargo.toml`.
 A version with a dash, such as `2.1.0-beta.1`, is a beta. The installers skip betas unless someone asks for one.
 
 ## Before a release
 
-1. Set the version in the three files, then run `cargo check` and `npm install` so that the lock files follow. The root `package.json` is never published: `npm run build:npm` makes the npm packages.
+1. Set the version in both files, then run `cargo check` and `npm install` so that the lock files follow.
 2. Move the notes in `CHANGELOG.md` from **Unreleased** to the new version.
 3. Run `npm run check`.
 4. Run the **Release** workflow by hand on GitHub. It builds and tests every program, and publishes nothing.
@@ -13,18 +13,36 @@ A version with a dash, such as `2.1.0-beta.1`, is a beta. The installers skip be
 
 ## Release
 
-1. Push a tag with the same version, such as `v2.1.0`. The workflow builds, tests and publishes the GitHub release.
-2. Publish to npm by hand. Download the `packaged` files of that run, and publish the system packages first:
+1. Push a tag with the same version, such as `v2.1.0`. The workflow builds and tests everything. Then it publishes the server
+   on npm as `goaal-server`, and after that the GitHub release.
 
-   ```bash
-   for system in darwin-arm64 darwin-x64 linux-arm64 linux-x64 win32-x64; do
-     npm publish "packages/goaal-cli-$system-2.1.0.tgz" --access public
-   done
-   npm publish packages/goaal-cli-2.1.0.tgz --access public
-   ```
+The programs need the server of their own version, so npm comes first. The program itself is not on npm any more:
+`goaal-cli` stays at 1.5.0.
 
-   For a beta, add `--tag beta` to every `npm publish`. Without it, everyone gets the beta.
-3. Publish `server.json` to the MCP registry.
+### Once, before the first release with the server
+
+npm can only trust this workflow for a package that exists. So publish the first version by hand, from a clean checkout:
+
+1. Run `npm ci && npm run build:web && npm run build:notices && npm run build:server -- --pack`.
+2. Run `npm login`, then `npm publish ./build/goaal-server-<version>.tgz --access public`. For a beta, add `--tag beta`.
+3. On npmjs.com, open the settings of `goaal-server`. Under **Trusted publisher**, choose GitHub Actions, the repository
+   `AyoAyomide/Goaal` and the workflow `release.yml`.
+
+## The website and the server online
+
+Cloudflare deploys the website, the server and the relay from `main`, all in the same way: the root directory is
+`packages/app`, `packages/server` or `packages/relay`, there is no build command, and the deploy command is `npx wrangler deploy`.
+The settings are in the `wrangler.jsonc` of each folder.
+
+The website's own settings are in [`packages/app/.env.goaal`](../packages/app/.env.goaal), such as the address of the server
+where visitors can start online.
+
+To host the site yourself, copy [`packages/app/.env.example`](../packages/app/.env.example) to `packages/app/.env`, set
+`GOAAL_CLOUD_URL` to the address of your server, and build it. Without that, the site only says how to install
+Goaal on a computer.
+
+Put the server online first: see [its README](../packages/server/README.md). It must allow the site's address in
+`GOAAL_ALLOWED_ORIGINS`. While the site can't reach the server, it doesn't offer to start online.
 
 ## Go back to an older version
 

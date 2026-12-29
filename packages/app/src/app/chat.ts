@@ -9,9 +9,10 @@
 //   servers, which send every post and can't search). more: there are older posts.
 // Actions: toggleChat(), closeChat(), openThread(postId | null, focusId?), showOlder(),
 //   searchPosts(text).
+import { APP_OFFLINE } from './connection-problem.ts';
 import { reactive, watch } from 'vue';
-import { apiFetch } from '../local-api.ts';
-import type { ChatHistory, ChatHistoryThread, ChatOnCall } from '../../../core/src/shared/types.ts';
+import { apiFetch, pollEvery } from '../local-api.ts';
+import type { ChatHistory, ChatHistoryThread, ChatOnCall } from '../../../server/src/shared/types.ts';
 import { activeTab } from './store.ts';
 
 // /api/events does not serve the hosted site, so the open panel polls, like the goals do.
@@ -55,7 +56,7 @@ watch(query, () => wake());
 async function fetchHistory(goalId: string, asked: string): Promise<ChatHistory> {
   let response: Response;
   try { response = await apiFetch(`/api/chats?goalId=${encodeURIComponent(goalId)}&${asked}`); }
-  catch { throw new Error('Could not reach goaal on this computer. Trying again…'); }
+  catch { throw new Error(`${APP_OFFLINE} Trying again…`); }
   if (response.status === 404) throw new Error('Update goaal on this computer to see chats here.');
   if (!response.ok) throw new Error('Could not load the chats. Trying again…');
   return response.json() as Promise<ChatHistory>;
@@ -81,7 +82,7 @@ async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
       if (!isCurrent()) return;
       chat.error = (error as Error).message;
     }
-    if (asked === query()) await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, POLL_MS); });
+    if (asked === query()) await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, pollEvery(POLL_MS)); });
   }
 }
 

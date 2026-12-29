@@ -1,0 +1,269 @@
+## About
+
+Goaal's server. It keeps the goals and runs the AI tools. The web app, the `goaal` command and AI agents all
+use it.
+
+**It is one server, and its settings say how it runs.** All of them are in [`.env.example`](.env.example).
+
+| | Without sign-in (`GOAAL_AUTH=none`) | With sign-in (`GOAAL_AUTH=openid`) |
+| --- | --- | --- |
+| For | One person, on this computer | Many people, each with their own goals. Guests too |
+| Runs on | Node.js | Node.js or Cloudflare |
+| Goals are in | The control and shard databases | The same |
+| Files are in | A folder | A folder, or R2 on Cloudflare |
+| Has | Everything | Goals, tasks, notes, files, agent chats and work. No sharing yet |
+
+It refuses to start when other computers could reach it without sign-in, or when a setting is missing or wrong.
+
+**With sign-in, it is not ready for use yet.** `packages/auth` and the web app's sign-in are not built.
+
+## How the code is split
+
+| Place | What it does |
+| --- | --- |
+| `src/config.ts` | Reads and checks every setting |
+| `src/app.ts` | The server: puts the checks, the routes and the web app together |
+| `src/access/` | Who may ask: `this-computer.ts` without sign-in, `signed-in.ts` and `token.ts` with it |
+| `src/routes/` | The `/api` routes. `goalRoutes.ts`, `fileRoutes.ts` and `chatRoutes.ts` are the same with and without sign-in |
+| `src/models/`, `src/shared/`, `src/tools/` | The goal rules, tables and AI tools |
+| `src/models/gateway.ts` | The only way to the goals with sign-in |
+| `src/node/own-goals.ts` | The goals of the one person without sign-in, in the same databases |
+| `src/node/move-old-data.ts` | Moves the goals of Goaal 2.0 and older to these databases, once. `src/models/old-data/` reads them |
+| `src/node/` | Starts it on Node.js, and what needs a computer's disk: sharing, commands |
+| `src/cloudflare/` | Starts it on Cloudflare, and opens Cloudflare's SQLite and R2 |
+
+Keep goal rules, routes and checks out of `node/` and `cloudflare/`.
+
+## The databases
+
+There are two kinds of SQLite database. People and teams are rows in them. Without sign-in there is one person
+with one workspace, and everything else is the same.
+
+| Database | Holds |
+| --- | --- |
+| Control: `control.db` | People, sign-ins, workspaces, members, and which shard has each workspace |
+| Shard: `shard_0.db`, `shard_1.db`, ... | The goals of many workspaces. Every shard has the same tables |
+
+On Cloudflare each of them is a Durable Object.
+
+- `src/models/gateway.ts` asks the control database about every request: who this is, their role, and where the
+  workspace is. Then it asks that shard. Never use a shard in another way.
+- Every question to a shard names the workspace.
+- To grow, raise `GOAAL_SHARDS`. New workspaces go to the shard with the fewest. To make room in a full shard,
+  move a workspace: see below.
+- A deleted goal is hidden at once, and removed after 30 days (`GOAAL_DELETED_DAYS`). Only the newest 100 are kept
+  (`GOAAL_MAX_DELETED_GOALS`).
+- Each goal keeps its last 20 earlier versions (`GOAAL_MAX_VERSIONS`). Most of them are in files: see [History](#history).
+- With sign-in, all goals of a workspace together can be 7.2 MB, without images: 90% of `GOAAL_MAX_BODY_MB`. The web
+  app sends them all when it saves, so with more, people could not even delete anymore.
+- With sign-in, a workspace can store 100 MB of goals and chats together (`GOAAL_MAX_DATA_MB`). Deleted goals
+  count too, and so does history that is not in files yet. The database counts it by itself, in `shard_workspaces.data_bytes`. On disk it can be more, because of
+  the text search and the indexes. When it is full:
+  1. The oldest history that is not in files yet is removed, of any goal.
+  2. Then the goals that were deleted first are removed for good, with their chats.
+  3. Only then new goals, tasks, chats and images are refused, with a 413 that says why. People can still read, edit,
+     delete and finish work. Edits can go 5% over the limit.
+- The chats and the work on tasks go with their goal: a deleted goal keeps them, read-only, and gets them back when
+  it returns.
+
+## Guests
+
+With sign-in on, people can also start without one. A guest is a user with an end date, in the same tables as
+everyone else.
+
+- `POST /api/guest` makes one, and answers with a token. It works like a sign-in token, for the guest and for their
+  agents. The control database keeps only its hash.
+- The goals of a guest are deleted when nobody used them for 7 days (`GOAAL_GUEST_DAYS`). The date moves at most once
+  a day, so they can stay up to a day longer. After that date the token stops at once, and the goals are
+  removed within a day, with their files, chats and history.
+- A guest can also delete everything at once, with `DELETE /api/account`. The token stops first. What can't be removed
+  right then, such as when R2 doesn't answer, goes within a day. Cloudflare can still bring a database back to an earlier
+  time for 30 days.
+- A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS`, `GOAAL_GUEST_MAX_DATA_MB`,
+  `GOAAL_GUEST_MAX_HISTORY_MB` and `GOAAL_GUEST_MAX_FILES_MB`. Goals and chats together can be 2 MB, history 5 MB and
+  images 10 MB. One address can have about 400 guests at once, so all of them full take about 7 GB at most, and less
+  than 1 GB of that is in the databases.
+- One address can start 50 guests a day (`GOAAL_GUESTS_PER_ADDRESS`). The database keeps a hash of the address
+  until the day is over, and never the address itself.
+- When a guest signs in, the web app sends the guest's token to `POST /api/guest/keep`, before anything else:
+
+  | Who signs in | What happens |
+  | --- | --- |
+  | Someone new | The guest becomes a user. The goals stay where they are |
+  | Someone with goals in their account | The account gets the guest's workspace, as a second one |
+  | Someone with an account without goals | The guest's workspace becomes the first one, so the goals are there at once |
+
+  A workspace that nothing was ever saved in is removed, whoever it was from.
+
+  Someone can have 5 workspaces of their own (`GOAAL_MAX_WORKSPACES`), and each has its own limits. An account that has
+  them all gets a 413, and the guest keeps the goals and the token.
+
+  No goals are copied. The guest's token ends, so agents need new access. It is fine to ask twice.
+
+## Files
+
+Text files are inside their goal. An image is stored apart, and the goal has its name: the SHA-256 of its bytes.
+
+- `GOAAL_FILES` says where images are: a folder on Node.js, `r2` on Cloudflare. Each is at
+  `<workspace ID>/<SHA-256>`. So workspaces never share one, and a workspace that moves to another shard keeps them.
+- The shard knows which images a workspace has (`files`), and which tasks show them (`attachments`).
+- With sign-in, a workspace can store 100 MB of images (`GOAAL_MAX_FILES_MB`). An image can be 1 MB.
+- A goal can only get an image that its workspace has stored.
+- Once a day, images are removed that nothing used for 24 hours. Earlier versions and deleted goals that are still
+  kept count as use.
+
+## History
+
+Earlier versions of goals take the most space, and people rarely open them. So they go from the database to files, at
+`<workspace ID>/history/<name>`, in the same folder or bucket as the images. The database keeps the list.
+
+- A save puts the old version in the database, in the same step as the goal. It never waits for a file. A background job
+  writes the file 10 minutes later (`GOAAL_HISTORY_DELAY_MINUTES`), and only then clears the copy in the database.
+- When a file can't be written, the version stays in the database, and the job tries again later. Opening and
+  restoring a version works in both places.
+- With sign-in, a workspace can store 100 MB of history (`GOAAL_MAX_HISTORY_MB`), in files or not. Over that, the
+  oldest versions go first, of any goal. It never stops a save.
+- The file of a version that is removed goes the next time the job runs. On Node.js it stays as long as there is a daily copy of the
+  database that can still name it (`GOAAL_BACKUPS`).
+- If you go back to an older copy of a database in another way, such as Cloudflare's point-in-time recovery, versions that were removed
+  since then are in the list, but can't be opened.
+
+## Older data
+
+The first start without sign-in moves `goaal.db`, or the files of Goaal 1.x, to these databases:
+
+1. Copy everything old to `backups/before-shards-<date>/`, and read it from there.
+2. Put it in a shard in one step, and compare it with what was read.
+3. Name it in the control database. Only this switches over.
+4. Remove the old files, and write a `workspace.json` that older versions refuse.
+
+If one of the first three steps fails, the old files stay in use, and the next question about the goals tries
+again. The 30 days of a goal that was deleted before begin on the day of the move.
+
+`backups/` also gets a copy of each database before the first save of a day (`GOAAL_BACKUPS`), and all goals as JSON
+before a save that deletes something. Copy such a JSON file over `workspace.json` to go back to it.
+
+### Move a workspace to another shard
+
+`gateway.moveWorkspace(workspaceId, shardId)` does it (`src/models/move.ts`). No route can reach it. While it
+runs, everyone in that workspace gets a 503. Other workspaces go on.
+
+1. The control database and the old shard close the workspace.
+2. Every table with a `workspace_id` is copied, a few MB at a time. Then the count and a hash of the rows are
+   compared. If they differ, the copy is removed and people go on with the original.
+3. The control database points to the new shard, and the old shard removes its rows.
+
+It can stop anywhere. The `moves` table has every move that is not finished. Node.js finishes them when the server
+starts and once a day, and Cloudflare an hour after they began.
+
+On Node.js, stop the server and run this from the Goaal folder. In the npm package it is `server/move-workspace.js`:
+
+```sh
+node packages/server/scripts/move-workspace.ts --data-dir <folder> --workspace <id> --to shard_1
+```
+
+On Cloudflare there is no command for it yet.
+
+A new shard table needs nothing for this, if it has a `workspace_id` and all its rows can be copied as they are. A
+table with one `INTEGER PRIMARY KEY` gets new numbers in the same order, so no other table may refer to them. The
+text search is made again from the goals.
+
+## Routes with sign-in
+
+Every route except `info` and `guest` needs `Authorization: Bearer <token>`: a token of the sign-in service, or of a guest.
+Errors are `{ error }`.
+
+Someone can have more than one workspace. A request is about their own one, unless the header `Goaal-Workspace` has the ID of
+another.
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses |
+| `POST /api/guest` | A new guest: `{ token, expiresAt }`. 429: too many from this address today |
+| `POST /api/guest/keep` | `{ token }`, the one of the guest, sent with a sign-in -> `{ kept: true }` |
+| `GET /api/account` | `{ guest, expiresAt, workspaces: [{ id, name, role }] }`. `expiresAt`: when a guest's goals are deleted. The first workspace is the one that is used without the header |
+| `DELETE /api/account` | Deletes a guest now, with everything they stored: `{ deleted: true }`. 403 for someone who signed in |
+| `GET /api/workspace` | `{ revision, workspace }` |
+| `GET /api/workspace?since=<revision>` | Only what changed after it: `{ revision, since, order, changed }`. `order` has the ID of every goal, so one that is missing was deleted. The full answer when the server can't tell |
+| `PUT /api/workspace` | The saved goals. 409: someone saved first, with what is saved |
+| `GET /api/goal-history?goalId&version?` | The earlier versions of a goal, or one of them |
+| `POST /api/attachments` | Stores an image, sent as `application/octet-stream`: `{ sha256, size }` |
+| `GET /api/attachments/<sha256>` | The image. 404: this workspace does not have it |
+| `GET /api/chats?goalId&limit?&post?&search?` | The agent chats of a goal, or part of them |
+| `POST /api/chats` | `{ reopened }`: the user sent a task back from Review |
+| `GET /api/work?goalId` | `{ work }`: who works on the goal's tasks now |
+
+401: sign in again, or the goals of this guest were deleted. 403: the account is closed, or may only look. 413: too large, or over a limit. 422: a goal
+has an image that is not stored. 429: too many requests. 503: the sign-in could not be checked, or the goals are being moved.
+
+A goal can be 1.5 MB, and so can the saved progress of one task, because Cloudflare stores at most 2 MB in one value.
+A goal can hold 64 MB of chat messages. A user can make 300 requests a minute.
+Goals are not end-to-end encrypted: whoever runs the server can read them.
+
+## Run it
+
+People install it from npm, as `goaal-server`: see [its README there](npm-readme.md). `npm run build:server` makes that package in
+`build/goaal-server`: one JavaScript file for each way to start it, with the libraries in it, and the web app.
+
+From the source:
+
+```sh
+npm start        # from the Goaal folder, after `npm run build`
+npm stop
+```
+
+As on Cloudflare, without a Cloudflare account:
+
+```sh
+npm run cloudflare -w @goaal/server                          # http://127.0.0.1:8790
+npm run --silent cloudflare -w @goaal/server -- --token sam   # a sign-in for the test user "sam", for one day
+```
+
+## Host it on Node.js
+
+- Put a proxy with HTTPS in front of it. The proxy must also limit requests by address: the server only
+  limits each user. Set `GOAAL_ADDRESS_HEADER` to the header in which the proxy writes the address, or all
+  guests count as one address.
+- Back up `control.db`, every `shard_*.db` and the folder with files (`files` in the data folder), together. Use
+  SQLite's own backup, or stop the server first. Copy the files last. With sign-in, the server makes no copies itself.
+- Run one server for each data folder.
+
+## Host it on Cloudflare
+
+Live at `https://api.goaal.app`, deployed by Cloudflare Workers Builds from `main` (root directory `packages/server`), in the
+same way as the relay. Its settings are in `wrangler.jsonc`. To host your own:
+
+Sign in with `npx wrangler login`. Then, in the Goaal folder, make the package and the bucket for images. Later, only make
+the package again.
+
+```bash
+npm ci && npm run build
+```
+
+```bash
+npx wrangler r2 bucket create goaal-files
+```
+
+```bash
+npx wrangler deploy --config build/goaal-server/wrangler.jsonc --domain api.example.com \
+  --var GOAAL_AUTH_ISSUER:https://example.com --var GOAAL_AUTH_AUDIENCE:goaal --var 'GOAAL_AUTH_KEYS:{"keys":[]}' \
+  --var GOAAL_ALLOWED_ORIGINS:https://example.com
+```
+
+With this empty list of keys only guests can use the server, and nobody can sign in. With a sign-in service, set
+`GOAAL_AUTH_ISSUER`, `GOAAL_AUTH_AUDIENCE` and `GOAAL_AUTH_KEYS_URL` instead.
+
+Give all of these settings with every deploy: one without them makes the server refuse everyone. The goals stay.
+
+`npx wrangler tail goaal-server` shows requests while they happen. Goals and tokens are not in it, but the addresses of
+people are. Cloudflare keeps only the server's own lines: route, status and time.
+
+## Tests
+
+There are 60 server tests, for the parts that matter most. There are also 60 frontend tests.
+
+```sh
+npm run test:server     # from the Goaal folder
+npm test                # the frontend, in a browser
+npm run cloudflare:typecheck -w @goaal/server
+```

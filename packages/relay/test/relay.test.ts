@@ -358,7 +358,7 @@ describe('logs', () => {
 });
 
 describe('room proof', () => {
-  it('matches the vector in Goaal (packages/core/tests/share-code.test.ts)', async () => {
+  it('matches the vector in Goaal (packages/server/tests/share-code.test.ts)', async () => {
     expect(await roomProof('A'.repeat(43), 'AbCdEfGhIjKlMnOpQrStUvWx')).toBe('3nZCjw418XVRdzFZiVVUHJj-yM8coqxON8PDD_q7TsQ');
   });
 });
