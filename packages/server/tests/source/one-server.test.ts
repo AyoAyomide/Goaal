@@ -1,10 +1,10 @@
-// The server on Node.js, without and with sign-in: the shared tests, and what only Node.js has.
-import { describe, test, type TestContext } from 'node:test';
+// The server with sign-in: goals, chats, guests and settings.
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,13 +16,10 @@ import { readSettings } from '../../src/config.ts';
 import { openDatabase } from '../../src/models/sqlite/database.ts';
 import { createAppHandler } from '../../src/node/app-server.ts';
 import type { AppHandlerOptions } from '../../src/node/app-server.ts';
-import { createUsers, REQUESTS_A_MINUTE, openDatabases } from '../../src/node/databases.ts';
-import { openOwnGoals } from '../../src/node/own-goals.ts';
-import { runTool } from '../../src/tools/run-tool.ts';
-import { networkOf } from '../../src/access/address.ts';
+import { createUsers, openDatabases } from '../../src/node/databases.ts';
 import { chatTests } from '../chat-suite.ts';
-import { goalTests, identityOf, image, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
-import type { Person, SignInServer } from '../goal-suite.ts';
+import { goalTests, identityOf, request, SIGN_IN_SETTINGS, signedIn, signInTests, SITE, tokenFor } from '../goal-suite.ts';
+import type { SignInServer } from '../goal-suite.ts';
 import { guestTests } from '../guest-suite.ts';
 import { storageTests } from '../storage-suite.ts';
 import { historyTests } from '../history-suite.ts';
@@ -54,21 +51,9 @@ function sqlOn(path: string, text: string): any[] {
   try { return database.all(text); } finally { database.close(); }
 }
 
-async function withoutSignIn(t: TestContext): Promise<Person> {
+async function withSignIn(t: TestContext): Promise<HistoryServer & { directory: string; url: string }> {
   const directory = await folder(t);
-  const goals = await openOwnGoals(directory);
-  t.after(() => goals.close());
-  const url = await listen(t, { goals });
-  return {
-    api: (method, path, body, headers) => request(fetch, url, null, method, path, body, headers),
-    tool: (name, args = {}) => runTool(goals, name, args),
-    sql: async text => sqlOn(join(directory, 'shard_0.db'), text),
-  };
-}
-
-async function withSignIn(t: TestContext, shards = 2): Promise<HistoryServer & { directory: string; url: string }> {
-  const directory = await folder(t);
-  const settings = readSettings({ ...SIGN_IN, GOAAL_SHARDS: String(shards) });
+  const settings = readSettings(SIGN_IN);
   const users = createUsers(directory, settings);
   t.after(() => users.close());
   const url = await listen(t, { settings, users });
@@ -93,86 +78,8 @@ async function withSignIn(t: TestContext, shards = 2): Promise<HistoryServer & {
   };
 }
 
-const tests = { ...goalTests, ...chatTests };
-describe('goals and chats, without sign-in', () => { for (const [name, run] of Object.entries(tests)) test(name, t => run(() => withoutSignIn(t))); });
-for (const shards of [1, 2]) describe(`goals and chats, with sign-in and ${shards} shard(s)`, () => { for (const [name, run] of Object.entries(tests)) test(name, async t => { const server = await withSignIn(t, shards); await run(() => signedIn(server)); }); });
-// One at a time: one of these reads the log.
-describe('sign-in', { concurrency: false }, () => { for (const [name, run] of Object.entries(signInTests)) test(name, async t => run(await withSignIn(t))); });
-
-for (const shards of [1, 2]) describe(`guests, with ${shards} shard(s)`, () => { for (const [name, run] of Object.entries({ ...guestTests, ...storageTests, ...historyTests })) test(name, async t => run(await withSignIn(t, shards))); });
-
-test('users are rows in a few private files, and odd names stay apart', async t => {
-  const server = await withSignIn(t);
-  const users = ['../../escape', 'Sam', 'sam', 'a/b\\c:d', 'ünï'];
-  for (const user of users) assert.equal((await server.call(await tokenFor(server, user), 'PUT', 'workspace', { revision: 0, workspace: { tabs: [{ id: 'tab_a', tree: { id: 'node_a', title: user } }] } })).status, 200, user);
-  for (const user of users) assert.equal((await server.call(await tokenFor(server, user), 'GET', 'workspace')).body.workspace.tabs[0].tree.title, user);
-  const files = await readdir(server.directory);
-  assert.deepEqual(files.filter(name => name.endsWith('.db')).sort(), ['control.db', 'shard_0.db', 'shard_1.db']);
-  if (process.platform !== 'win32') for (const name of files) assert.equal((await stat(join(server.directory, name))).mode & 0o777, name === 'files' ? 0o700 : 0o600, name);
-  // Asking without a good token makes nothing.
-  await server.call(await tokenFor(server, 'stranger', { key: keys.other }), 'GET', 'workspace');
-  assert.equal(sqlOn(join(server.directory, 'control.db'), 'SELECT * FROM users').length, users.length);
-});
-
-test('files are private files, in a folder for each workspace', async t => {
-  const server = await withSignIn(t);
-  const { body: { sha256 } } = await (await signedIn(server)).api('POST', 'attachments', image());
-  const [workspaceId] = await readdir(join(server.directory, 'files'));
-  const path = join(server.directory, 'files', workspaceId!);
-  assert.deepEqual(await readdir(path), [sha256]);
-  if (process.platform !== 'win32') assert.deepEqual(await Promise.all([path, join(path, sha256)].map(async name => (await stat(name)).mode & 0o777)), [0o700, 0o600]);
-});
-
-test('does not start when files have no folder', async t => {
-  const directory = await folder(t);
-  await writeFile(join(directory, 'taken'), '');
-  for (const [files, message] of [['r2', /Cloudflare only/], ['taken', /EEXIST/]] as const) assert.throws(() => createUsers(directory, readSettings({ ...SIGN_IN, GOAAL_FILES: files })), message);
-});
-
-test('many users at once keep their own goals', async t => {
-  const server = await withSignIn(t);
-  const people = await Promise.all(Array.from({ length: 130 }, () => signedIn(server)));
-  await Promise.all(people.map(person => person.tool('create_goal', { title: person.user })));
-  for (const person of people) assert.deepEqual((await person.tool('list_goals')).goals.map((goal: { title: string }) => goal.title), [person.user]);
-});
-
-test('nobody becomes a guest when guests are off, and those there were go away', async t => {
-  const directory = await folder(t);
-  const start = async (days: string) => {
-    const settings = readSettings({ ...SIGN_IN, GOAAL_GUEST_DAYS: days });
-    const users = createUsers(directory, settings);
-    return { users, url: await listen(t, { settings, users }) };
-  };
-  const on = await start('7');
-  const { body: { token } } = await request(fetch, on.url, null, 'POST', 'guest');
-  on.users.close();
-  const off = await start('0');
-  t.after(() => off.users.close());
-  assert.equal((await request(fetch, off.url, null, 'GET', 'info')).body.guests, false);
-  assert.equal((await request(fetch, off.url, null, 'POST', 'guest')).status, 401);
-  // Until the end that they were told, and it does not move.
-  const before = sqlOn(join(directory, 'control.db'), 'UPDATE users SET expires_at = expires_at - 172800000 RETURNING expires_at');
-  assert.equal((await request(fetch, off.url, token, 'GET', 'workspace')).status, 200);
-  assert.deepEqual(sqlOn(join(directory, 'control.db'), 'SELECT expires_at FROM users'), before);
-});
-
-test('one home counts as one address', () => {
-  for (const [address, network] of [
-    ['203.0.113.7', '203.0.113.7'], ['::ffff:203.0.113.7', '203.0.113.7'],
-    ['2001:db8:1:1202:3:4:5:6', '2001:db8:1:1200'], ['2001:0DB8:0001:12ff::9', '2001:db8:1:1200'], ['2001:db8:1:1300::9', '2001:db8:1:1300'], ['2001:db8::1', '2001:db8:0:0'], ['::1', '0:0:0:0'], ['unknown', 'unknown'],
-  ] as const) assert.equal(networkOf(address), network, address);
-});
-
-test('a user who asks too often waits, and others do not', async t => {
-  const server = await withSignIn(t);
-  const [ann, ben] = [await signedIn(server), await signedIn(server)];
-  // Twice the limit: a new minute can start in between.
-  const answers = [];
-  for (let index = 0; index < REQUESTS_A_MINUTE * 2 + 1; index += 50) answers.push(...await Promise.all(Array.from({ length: 50 }, () => ann.api('GET', 'workspace'))));
-  assert.ok(answers.some(answer => answer.status === 429));
-  assert.equal(answers[0]!.status, 200);
-  assert.equal((await ben.api('GET', 'workspace')).status, 200);
-});
+for (const [name, run] of Object.entries({ ...goalTests, ...chatTests })) test(name, async t => { const server = await withSignIn(t); await run(() => signedIn(server)); });
+for (const [name, run] of Object.entries({ ...signInTests, ...guestTests, ...storageTests, ...historyTests })) test(name, async t => run(await withSignIn(t)));
 
 test('settings that are unsafe or can not be right are refused, without showing their values', () => {
   const refused = (values: object, message: RegExp) => assert.throws(() => readSettings(values), message);

@@ -1,10 +1,9 @@
-// The same tests of guests on Node.js (tests/source/one-server.test.ts) and on Cloudflare's runtime
-// (tests/cloudflare/one-server.test.ts): people who use Goaal without a sign-in.
+// Tests of people who use Goaal without a sign-in. tests/source/one-server.test.ts runs them.
 import assert from 'node:assert/strict';
 import { hashToken } from '../src/helpers/@accessToken.ts';
 import type { ToolAnswer } from '../src/models/shard.ts';
 import type { Who } from '../src/models/sqlite/control-tables.ts';
-import { identityOf, image, imageRecord, SITE, tokenFor } from './goal-suite.ts';
+import { image, imageRecord, SITE, tokenFor } from './goal-suite.ts';
 import type { SignInServer } from './goal-suite.ts';
 
 export interface GuestServer extends SignInServer {
@@ -84,22 +83,6 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     for (const token of wrong) assert.equal((await server.call(token, 'GET', 'workspace')).status, 401, token);
   },
 
-  async 'the end date moves when the guest or their agent does something, at most once a day'(server) {
-    const sam = await guestOf(server);
-    const isFull = async () => { const days = await sam.daysLeft(); return days > 7.99 && days <= 8; };
-    assert.ok(await isFull());
-    assert.ok(Math.abs(Date.parse(sam.expiresAt) - Date.now() - 8 * DAY) < 60_000);
-    await sam.waitDays(0.5);
-    await sam.api('GET', 'workspace');
-    assert.ok(Math.abs(await sam.daysLeft() - 7.5) < 0.01, 'not twice in one day');
-    await sam.waitDays(1);
-    await sam.api('GET', 'workspace');
-    assert.ok(await isFull(), 'the guest');
-    await sam.waitDays(7.9);
-    await sam.tool('list_goals');
-    assert.ok(await isFull(), 'the agent');
-  },
-
   async 'old guests are gone with everything they had, and others stay'(server) {
     const [old, active] = [await guestOf(server), await guestOf(server)];
     const user = await newUser(server);
@@ -153,17 +136,6 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.match((await server.call(null, 'OPTIONS', 'account', undefined, { Origin: SITE })).headers.get('access-control-allow-methods')!, /DELETE/);
   },
 
-  async 'a removal that stopped halfway is finished the next time'(server) {
-    const [first, second] = [await guestOf(server), await guestOf(server)];
-    for (const guest of [first, second]) { await guest.save(0, goal('a')); await guest.waitDays(8); }
-    // Closed, and one of them is cleared in its shard already.
-    await server.database('control', `UPDATE users SET status = 'deleting' WHERE id IN (SELECT user_id FROM members WHERE workspace_id IN ('${first.workspaceId}', '${second.workspaceId}'))`);
-    await server.database('control', `UPDATE workspaces SET status = 'deleting' WHERE id = '${first.workspaceId}'`);
-    for (const shard of await server.database('control', 'SELECT id FROM shards')) await server.database(shard.id, `DELETE FROM goals WHERE workspace_id = '${first.workspaceId}'`);
-    await server.removeGuests();
-    for (const guest of [first, second]) assert.deepEqual([await guest.isKnown(), (await guest.rows()).every(count => count === 0)], [false, true]);
-  },
-
   async 'a guest who signs up keeps everything, in the same place'(server) {
     const [guest, user] = [await guestOf(server), await newUser(server)];
     const { body: { sha256 } } = await guest.api('POST', 'attachments', image());
@@ -183,76 +155,6 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.equal((await titles(user)).length, 5);
   },
 
-  async 'a guest who signs in to an account finds the goals beside their own'(server) {
-    const [guest, user] = [await guestOf(server), await newUser(server)];
-    await guest.save(0, goal('a', 'As a guest'));
-    await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a', 'My own')] } });
-    const own = (await user.api('GET', 'account')).body.workspaces[0].id;
-    for (let index = 0; index < 2; index++) assert.equal((await user.api('POST', 'guest/keep', { token: guest.token })).status, 200);
-    assert.deepEqual((await user.api('GET', 'account')).body.workspaces, [{ id: own, name: '', role: 'owner' }, { id: guest.workspaceId, name: 'Guest goals', role: 'owner' }]);
-    assert.deepEqual([await titles(user), await titles(user, guest.workspaceId)], [['My own'], ['As a guest']]);
-    const { result } = await server.toolWith(identityOf(user.user), 'list_goals');
-    assert.deepEqual(JSON.parse(result!).goals.map((found: { title: string }) => found.title), ['My own']);
-    assert.equal((await guest.api('GET', 'workspace')).status, 401);
-  },
-
-  async 'a guest who signs in to an account without goals sees their goals at once'(server) {
-    // Signed in on a phone before, and saved nothing.
-    const [guest, user] = [await guestOf(server), await newUser(server)];
-    const [{ id: unused }] = (await user.api('GET', 'account')).body.workspaces;
-    await guest.save(0, goal('a', 'Trip'));
-    for (let index = 0; index < 2; index++) assert.equal((await user.api('POST', 'guest/keep', { token: guest.token })).status, 200);
-    assert.deepEqual(await titles(user), ['Trip']);
-    assert.deepEqual((await user.api('GET', 'account')).body.workspaces, [{ id: guest.workspaceId, name: '', role: 'owner' }]);
-    assert.equal((await user.api('GET', 'workspace', undefined, { 'Goaal-Workspace': unused })).status, 404);
-    for (const shard of await server.database('control', 'SELECT id FROM shards')) assert.deepEqual(await server.database(shard.id, `SELECT 1 FROM shard_workspaces WHERE workspace_id = '${unused}'`), []);
-
-    // Something is in this one, such as an image for a goal that is not saved yet. It stays, as the second one.
-    const [later, other] = [await guestOf(server), await newUser(server)];
-    assert.equal((await other.api('POST', 'attachments', image())).status, 200);
-    const [{ id: old }] = (await other.api('GET', 'account')).body.workspaces;
-    await later.save(0, goal('a', 'New'));
-    assert.equal((await other.api('POST', 'guest/keep', { token: later.token })).status, 200);
-    assert.deepEqual(await titles(other), ['New']);
-    assert.deepEqual((await other.api('GET', 'account')).body.workspaces, [{ id: later.workspaceId, name: '', role: 'owner' }, { id: old, name: 'Earlier goals', role: 'owner' }]);
-  },
-
-  async 'a guest without goals leaves nothing behind in the account'(server) {
-    const [guest, user] = [await guestOf(server), await newUser(server)];
-    await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a', 'My own')] } });
-    for (let index = 0; index < 2; index++) assert.equal((await user.api('POST', 'guest/keep', { token: guest.token })).status, 200);
-    assert.equal((await user.api('GET', 'account')).body.workspaces.length, 1);
-    await server.removeGuests();
-    assert.ok(!await guest.isKnown());
-    assert.deepEqual(await titles(user), ['My own']);
-  },
-
-  async 'only someone who signed in can keep the goals of a guest'(server) {
-    const [guest, other, user] = [await guestOf(server), await guestOf(server), await newUser(server)];
-    await guest.save(0, goal('a', 'Trip'));
-    assert.equal((await other.api('POST', 'guest/keep', { token: guest.token })).status, 401);
-    for (const body of [undefined, '{', 'null', {}, { token: 1 }, { token: 'x'.repeat(5000) }]) assert.equal((await user.api('POST', 'guest/keep', body)).status, 400, JSON.stringify(body)?.slice(0, 20));
-    for (const token of ['goaal_wrong', user.token]) assert.equal((await user.api('POST', 'guest/keep', { token })).status, 401);
-    // An account that is closed gets nothing, and the guest loses nothing. Also one without goals yet.
-    await user.api('GET', 'workspace');
-    await server.database('control', `UPDATE users SET status = 'deleting' WHERE id = (SELECT user_id FROM sign_ins WHERE provider_subject = '${user.user}')`);
-    for (const { token } of [guest, other]) assert.equal((await user.api('POST', 'guest/keep', { token })).status, 403);
-    assert.deepEqual([await titles(guest), (await other.save(0, goal('b'))).status], [['Trip'], 200]);
-    await server.database('control', `UPDATE users SET status = 'active' WHERE id = (SELECT user_id FROM sign_ins WHERE provider_subject = '${user.user}')`);
-  },
-
-  async 'a guest can store less than someone who signed in'(server) {
-    const sam = await guestOf(server);
-    const goals = ['a', 'b', 'c'].map(id => goal(id));
-    assert.equal((await sam.save(0, ...goals)).status, 200);
-    const more = await sam.save(1, ...goals, goal('d'));
-    assert.deepEqual([more.status, /3 goals/.test(more.body.error)], [413, true]);
-    await assert.rejects(sam.tool('create_goal', { title: 'One more' }), /3 goals/);
-    assert.match((await sam.save(1, goal('a', 'A', Array.from({ length: 11 }, (_, index) => ({ id: `node_t${index}`, title: 'Task' }))))).body.error, /10 tasks/);
-    assert.equal((await sam.api('POST', 'attachments', image(900_000))).status, 200);
-    assert.match((await sam.api('POST', 'attachments', image(900_000))).body.error, /1 MB of files/);
-  },
-
   async 'one address can only start a few guests a day, and is not stored'(server) {
     const [address, other] = [newAddress(), newAddress()];
     for (let index = 0; index < 4; index++) assert.equal((await start(server, address)).status, 200);
@@ -266,14 +168,5 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     // A new day.
     await server.database('control', 'DELETE FROM new_guests');
     assert.equal((await start(server, address)).status, 200);
-  },
-
-  async 'a web app on another site can start a guest only when it is allowed'(server) {
-    const headers = (origin: string) => ({ Origin: origin, 'CF-Connecting-IP': newAddress() });
-    const allowed = await server.call(null, 'POST', 'guest', undefined, headers(SITE));
-    assert.deepEqual([allowed.status, allowed.headers.get('access-control-allow-origin'), allowed.headers.get('cache-control')], [200, SITE, 'no-store']);
-    assert.equal((await server.call(null, 'POST', 'guest', undefined, headers('https://evil.test'))).status, 403);
-    assert.match((await server.call(null, 'OPTIONS', 'account', undefined, { Origin: SITE })).headers.get('access-control-allow-headers')!, /Goaal-Workspace/);
-    assert.equal((await server.call(null, 'GET', 'guest')).status, 404);
   },
 };

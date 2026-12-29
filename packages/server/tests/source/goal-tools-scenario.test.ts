@@ -10,7 +10,7 @@ import { runScenario } from '../goal-tools-scenario.ts';
 
 const file = new URL('../goal-tools-scenario.json', import.meta.url);
 
-test('every goal tool answers as recorded, for goal-suite.ts to compare with', async t => {
+test('every goal tool answers as recorded', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'goaal-scenario-'));
   const goals = await openOwnGoals(directory);
   t.after(async () => { goals.close(); await rm(directory, { recursive: true, force: true }); });

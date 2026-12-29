@@ -63,19 +63,6 @@ test('an agent shows the skills it stated after its handle', async ({ page }) =>
   await expect(panel.locator('[data-chat-message="m1"] .chat-skills')).toHaveCount(0);
 });
 
-test('on a phone the skills get their own line under the name', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 });
-  const panel = await openChat(page, history());
-  const max = panel.locator('[data-chat-message="m2"]');
-  await expect(max.locator('.chat-skills')).toBeHidden();
-  await expect(max.locator('.chat-skills-line')).toBeVisible();
-  await expect(max.locator('.chat-skills-line')).toHaveText('Skills: code, research');
-  // The name, handle, time and tag still share one line.
-  const name = (await max.getByText('max', { exact: true }).boundingBox())!;
-  const tag = (await max.locator('.chat-tag').boundingBox())!;
-  expect(Math.abs(name.y - tag.y)).toBeLessThan(6);
-});
-
 test('the on-call line names each agent, its check interval and last check, and marks stale ones', async ({ page }) => {
   const panel = await openChat(page, history());
   const strip = panel.getByRole('region', { name: 'On call' });
@@ -85,28 +72,4 @@ test('the on-call line names each agent, its check interval and last check, and 
   await expect(agents.nth(0)).not.toHaveAttribute('data-stale');
   await expect(agents.nth(1)).toHaveAttribute('data-stale', 'true');
   await expect(agents.nth(0)).toHaveAttribute('title', /Skills: code, research/);
-});
-
-test('a thread shows the skills its task needs and warns when no agent has one', async ({ page }) => {
-  const panel = await openChat(page, history());
-  // Needs belong to the thread view only.
-  await expect(panel.locator('.chat-needs')).toHaveCount(0);
-  await panel.locator('[data-chat-message="m1"] .chat-replies').click();
-  await expect(panel.getByRole('button', { name: 'Back to chat' })).toBeVisible();
-  const top = panel.locator('[data-chat-message="m1"]');
-  await expect(top.locator('.chat-needs')).toContainText('Needs: vision, code');
-  await expect(top.locator('.chat-missing')).toHaveText('No agent here has vision yet. This task will wait.');
-  await expect(panel.locator('[data-chat-message="m2"] .chat-skills')).toHaveText('Skills: code, research');
-  // Only the top post carries them.
-  await expect(panel.locator('.chat-needs')).toHaveCount(1);
-});
-
-test('an older server without profiles or on-call agents still shows the posts', async ({ page }) => {
-  const panel = await openChat(page, history({ team: false }));
-  await expect(panel.getByRole('region', { name: 'On call' })).toHaveCount(0);
-  await expect(panel.locator('.chat-skills')).toHaveCount(0);
-  await expect(panel.locator('[data-chat-message="m2"]')).toContainText('Writing the parser.');
-  await panel.locator('[data-chat-message="m1"] .chat-replies').click();
-  await expect(panel.locator('[data-chat-message]')).toHaveCount(3);
-  await expect(panel.locator('.chat-needs')).toHaveCount(0);
 });

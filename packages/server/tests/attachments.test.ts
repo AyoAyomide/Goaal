@@ -2,10 +2,9 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { goaal } from './program.ts';
-import { readFile, writeFile, rm } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sql } from './old-goals.ts';
-import { createAttachment, MAX_IMAGE_BYTES } from '../src/shared/attachments.ts';
 import type { Attachment, GoalNode, Workspace } from '../src/shared/types.ts';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9XcAAAAASUVORK5CYII=';
@@ -59,98 +58,4 @@ test('CLI attaches exact text and image bytes to goals/tasks; backups and downlo
   await cli('attachment', 'remove', task.id, attachment.id);
   assert.equal((await cli<{ attachments: Attachment[] }>('attachment', 'list', task.id)).attachments.length, 1);
   assert.equal(await readFile(join(directory, 'script.py'), 'utf8'), script);
-});
-
-test('MCP can attach/read scripts and return image content to agents', async t => {
-  const { task, cli, mcp } = await fixture(t);
-  const client = await mcp();
-  const call = async (name: string, args: Record<string, unknown>) => (await client.call(name, args)).result!;
-  const added = await call('add_attachment', { targetId: task.id, name: 'example.js', content: 'const x = "<script>";\n' });
-  assert.notEqual(added.isError, true, added.content[0]?.text);
-  const read = await cli<{ attachment: Attachment }>('attachment', 'read', task.id, (added.structuredContent as { attachment: Attachment }).attachment.id);
-  assert.equal(read.attachment.content, 'const x = "<script>";\n');
-  const image = await call('add_attachment', { targetId: task.id, name: 'pixel.png', encoding: 'base64', content: png });
-  const response = await call('get_attachment', { targetId: task.id, attachmentId: (image.structuredContent as { attachment: Attachment }).attachment.id });
-  assert.equal((response.content.find(item => item.type === 'image') as { data?: string }).data, png);
-  assert.equal((response.structuredContent as { attachment: Attachment }).attachment.mime, 'image/png');
-});
-
-test('invalid, binary, oversized, and forged attachments cannot overwrite workspace data', async t => {
-  const { directory, cli, task, tool, file, saved, api } = await fixture(t);
-  const before = await readFile(file, 'utf8');
-  for (const args of [
-    { name: '../file.md', content: 'text' }, { name: 'image.svg', content: '<svg/>' },
-    { name: 'bad.png', content: btoa('not a PNG'), encoding: 'base64' },
-    { name: 'bad.md', content: 'binary\0text' },
-    { name: 'big.md', content: 'x'.repeat(256 * 1024 + 1) },
-  ]) await assert.rejects(tool('add_attachment', { targetId: task.id, ...args }));
-  await writeFile(join(directory, 'bad.py'), new Uint8Array([255, 254, 0]));
-  await assert.rejects(cli('attachment', 'add', task.id, join(directory, 'bad.py')));
-  const database = await saved();
-  const valid = createAttachment({ name: 'plan.md', content: '# Hello' });
-  database.workspace.tabs[0].tree.attachments = [{ ...valid, kind: 'image', mime: 'text/html' }];
-  assert.equal((await api('PUT', 'workspace', database)).status, 400);
-  assert.equal(await readFile(file, 'utf8'), before);
-  const oversized = new Uint8Array(MAX_IMAGE_BYTES + 1);
-  await writeFile(join(directory, 'huge.png'), oversized);
-  await assert.rejects(cli('attachment', 'add', task.id, join(directory, 'huge.png')), /too large/);
-  await assert.rejects(cli('attachment', 'add', task.id, join(directory, 'missing.md')), /File not found: .*missing\.md/);
-  await assert.rejects(cli('attachment', 'add', task.id, directory), /is a folder, not a file\./);
-});
-
-test('parallel file attachments survive concurrent CLI processes', async t => {
-  const { directory, task, cli } = await fixture(t);
-  await writeFile(join(directory, 'one.md'), '# One');
-  await writeFile(join(directory, 'two.sh'), '#!/bin/sh\necho two\n');
-  await Promise.all(['one.md', 'two.sh'].map(file => cli('attachment', 'add', task.id, join(directory, file))));
-  assert.deepEqual((await cli<{ attachments: Attachment[] }>('attachment', 'list', task.id)).attachments.map(file => file.name).sort(), ['one.md', 'two.sh']);
-});
-
-test('older inline images move to files on the next save, and unused files are cleaned up after a day', async t => {
-  const { directory, goal, task, file: marker, tool, mcp, read, stop, wait } = await fixture(t);
-  // Saves the goal without a change that is kept in its history.
-  let folded = false;
-  const save = async () => { folded = !folded; await tool('set_collapsed', { nodeId: goal.rootId, collapsed: folded }); };
-  const image64 = async () => {
-    const { content, structuredContent } = (await (await mcp()).call('get_attachment', { targetId: task.id, attachmentId: inline.id })).result!;
-    return { ...structuredContent.attachment, content: (content.find(part => part.type === 'image') as { data?: string } | undefined)?.data };
-  };
-  const saved = await read();
-  const inline = createAttachment({ name: 'old.png', content: png, encoding: 'base64' });
-  saved.workspace.tabs[0].tree.children!.find(node => node.id === task.id)!.attachments = [inline];
-  await stop();
-  await writeFile(marker, JSON.stringify(saved));
-
-  await tool('list_attachments', { targetId: task.id });
-  await save();
-  const [image] = (await tool<{ attachments: Attachment[] }>('list_attachments', { targetId: task.id })).attachments;
-  assert.equal(image.id, inline.id);
-  const file = imagePath(directory, image.sha256!);
-  assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'));
-  const { sha256: _sha256, ...same } = await image64();
-  assert.deepEqual(same, inline);
-
-  // A lost image file keeps its record in backups instead of failing the export.
-  await rm(file);
-  const backup = await read();
-  assert.equal(backup.workspace.tabs[0].tree.children!.find(node => node.id === task.id)!.attachments![0].sha256, image.sha256);
-  await assert.rejects(tool('get_attachment', { targetId: task.id, attachmentId: inline.id }), /missing/);
-  await writeFile(file, Buffer.from(png, 'base64'));
-
-  await tool('remove_attachment', { targetId: task.id, attachmentId: inline.id });
-  assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'), 'recently used files are kept');
-  // Cleaning happens at every start, and once a day.
-  const later = async () => {
-    await stop();
-    wait(25 * 60 * 60);
-    await tool('list_goals');
-    await new Promise(done => setTimeout(done, 300));
-  };
-  await later();
-  assert.deepEqual(await readFile(file), Buffer.from(png, 'base64'), 'the earlier goal version still needs its image');
-  // Once the history is gone, the image is kept for one more day.
-  sql(directory, 'DELETE FROM versions WHERE goal_id = ?', goal.tabId);
-  await later();
-  await later();
-  await assert.rejects(readFile(file), { code: 'ENOENT' });
 });

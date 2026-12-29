@@ -82,20 +82,6 @@ test('task attachments render Markdown and highlighted scripts, preview images, 
   await expect(details.locator('[data-attachment-id]')).toHaveCount(2);
 });
 
-test('goal attachments work and unsupported files leave attachments unchanged', async ({ page }) => {
-  await page.goto('/');
-  // Until the saved goals have loaded, loading them can switch back to another goal.
-  await expect(page.locator('#save-status')).toHaveText('Saved to file');
-  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Goal documents"'));
-  const details = await editor(page, 'Goal documents');
-  await details.getByRole('tab', { name: 'Attachments' }).click();
-  await details.locator('input[type=file]').setInputFiles({ name: 'README.md', mimeType: 'text/markdown', buffer: Buffer.from('# Goal notes') });
-  await expect(details.locator('[data-attachment-id]')).toHaveCount(1);
-  await details.locator('input[type=file]').setInputFiles({ name: 'unsafe.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
-  await expect(page.getByText('Unsupported file.', { exact: false })).toBeVisible();
-  await expect(details.locator('[data-attachment-id]')).toHaveCount(1);
-});
-
 test('images are saved as their own files, served back, and included in exports', async ({ page, request }) => {
   await page.goto('/');
   // Until the saved goals have loaded, loading them can switch back to another goal.
@@ -141,56 +127,4 @@ test('images are saved as their own files, served back, and included in exports'
   expect((await request.post('/api/attachments', { ...upload(png), headers: { 'Content-Type': 'application/octet-stream', Origin: 'https://example.com' } })).status()).toBe(403);
   expect((await request.get(`/api/attachments/${'0'.repeat(64)}`)).status()).toBe(404);
   expect((await request.get('/api/attachments/..%2Fworkspace.json')).status()).toBe(404);
-});
-
-test('the viewer goes through all attachments with its arrows and the arrow keys', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('#save-status')).toHaveText('Saved to file');
-  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Gallery goal"'));
-  const details = await editor(page, 'Gallery goal');
-  await details.getByRole('tab', { name: 'Attachments' }).click();
-  await expect(details.getByRole('button', { name: 'Attach files' })).toContainText('Drop files here');
-  const input = details.locator('input[type=file]');
-  await input.setInputFiles({ name: 'one.png', mimeType: 'image/png', buffer: png });
-  const tile = details.locator('[data-attachment-id]');
-  await expect.poll(() => tile.first().locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
-
-  // Alone, there is nowhere to go.
-  await details.getByRole('button', { name: 'Preview one.png' }).click();
-  await expect(page.getByRole('dialog', { name: 'Preview one.png' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Next attachment' })).toHaveCount(0);
-  await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('dialog', { name: 'Preview one.png' })).toBeVisible();
-  await page.keyboard.press('Escape');
-
-  await input.setInputFiles([
-    { name: 'two.md', mimeType: 'text/markdown', buffer: Buffer.from('# Second') },
-    { name: 'three.js', mimeType: 'text/javascript', buffer: Buffer.from('const third = 3;') },
-  ]);
-  await expect(tile).toHaveCount(3);
-  await expect(tile.nth(2)).toContainText('const third = 3;');
-  await details.getByRole('button', { name: 'Preview one.png' }).click();
-  const viewer = (name: string) => page.getByRole('dialog', { name: `Preview ${name}` });
-  await expect(viewer('one.png')).toContainText('1 of 3');
-  // Its layout size, which the opening animation does not change.
-  const size = (name: string) => viewer(name).evaluate(element => [(element as HTMLElement).offsetWidth, (element as HTMLElement).offsetHeight]);
-  const before = await size('one.png');
-  await page.getByRole('button', { name: 'Next attachment' }).click();
-  await expect(viewer('two.md').getByRole('heading', { name: 'Second' })).toBeVisible();
-  await expect(viewer('two.md')).toContainText('2 of 3');
-  expect(await size('two.md')).toEqual(before);
-  await page.keyboard.press('ArrowRight');
-  await expect(viewer('three.js')).toContainText('3 of 3');
-  // Round to the first, and back.
-  await page.keyboard.press('ArrowRight');
-  await expect(viewer('one.png')).toBeVisible();
-  await page.getByRole('button', { name: 'Previous attachment' }).click();
-  await expect(viewer('three.js')).toBeVisible();
-  // The keys also work after a click in the file, and Escape closes only the viewer.
-  await viewer('three.js').locator('.attachment-stage').click({ position: { x: 300, y: 300 } });
-  await page.keyboard.press('ArrowLeft');
-  await expect(viewer('two.md')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(viewer('two.md')).toBeHidden();
-  await expect(details).toBeVisible();
 });

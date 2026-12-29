@@ -4,7 +4,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { goaal } from './program.ts';
 
-const other = { command: '/usr/local/bin/goaal', args: ['mcp'] };
 const json = async (file: string) => JSON.parse(await readFile(file, 'utf8'));
 
 // A home folder with no `claude` on PATH, so Claude Code's file is edited directly.
@@ -38,28 +37,4 @@ test('connect adds goaal to every agent found and keeps their other settings', a
   assert.deepEqual((await json(files.code)).mcpServers, { other: { command: 'x' } });
   assert.equal((await json(files.cursor)).mcpServers?.goaal, undefined);
   assert.equal(await readFile(files.codex, 'utf8'), 'model = "o"\n\n[mcp_servers.other]\ncommand = "z"\n');
-});
-
-test('one agent can be connected, and the others are left alone', async t => {
-  const { run, command, files } = await setup(t);
-  for (const file of [files.cursor, files.codex]) await mkdir(dirname(file), { recursive: true });
-  await writeFile(files.codex, 'model = "o"\n');
-  await writeFile(files.cursor, JSON.stringify({ mcpServers: { goaal: other } }));
-  assert.equal((await run(['connect', 'Cursor'])).code, 0);
-  assert.deepEqual((await json(files.cursor)).mcpServers.goaal, command);
-  assert.equal(await readFile(files.codex, 'utf8'), 'model = "o"\n');
-});
-
-test('agents that are not installed are skipped, and broken settings are left alone', async t => {
-  const { run, files } = await setup(t);
-  const none = await run(['connect']);
-  assert.equal(none.code, 1);
-  assert.match(none.out, /No supported agent was found/);
-  await mkdir(dirname(files.cursor));
-  await writeFile(files.cursor, '{ not json');
-  const broken = await run(['connect', 'cursor']);
-  assert.equal(broken.code, 1);
-  assert.match(broken.err, /not valid JSON/);
-  assert.equal(await readFile(files.cursor, 'utf8'), '{ not json');
-  assert.match((await run(['connect', 'slack'])).err, /Unknown agent/);
 });

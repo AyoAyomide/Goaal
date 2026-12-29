@@ -1,6 +1,5 @@
-// The same calls to every goal, task and note tool. goal-suite.ts compares the answers with
-// goal-tools-scenario.json, so that they are the same wherever the server runs.
-// tests/source/goal-tools-scenario.test.ts records them again, with UPDATE_SCENARIO=1.
+// Calls to every goal, task and note tool. tests/source/goal-tools-scenario.test.ts compares the answers with
+// goal-tools-scenario.json, and records them again with UPDATE_SCENARIO=1.
 export type CallTool = (name: string, args?: Record<string, unknown>) => Promise<any>;
 export interface Step { tool: string; result?: unknown; error?: string }
 

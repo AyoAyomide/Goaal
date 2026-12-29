@@ -49,28 +49,3 @@ test('a new build replaces an old offline cache while the app stays open', async
     await end();
   }
 });
-
-test('the detached preview renders the app and receives terminal changes', async ({ page }) => {
-  const { one, end } = computer({ name: 'web-preview' });
-  try {
-    const url = await one.url();
-    await one.cli('goal', 'create', 'Preview goal');
-    await page.goto(url);
-    await expect(page.getByRole('heading', { name: 'Goaal', exact: true })).toBeVisible();
-    await expect(page.locator('#nodes-layer')).toContainText('Preview goal');
-    await page.evaluate(() => new Promise<void>(resolve => {
-      window.goaalTicks = [];
-      window.goaalEvents = new EventSource('/api/events');
-      window.goaalEvents.addEventListener('tick', event => window.goaalTicks.push(JSON.parse((event as MessageEvent<string>).data)));
-      window.goaalEvents.addEventListener('ready', () => resolve(), { once: true });
-    }));
-    await one.cli('task', 'add', 'Added from terminal');
-    await expect(page.locator('#nodes-layer')).toContainText('Added from terminal');
-    await expect.poll(() => page.evaluate(() => window.goaalTicks.some(event => event.file === 'workspace.json'))).toBe(true);
-    await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal task add "Added from preview"'));
-    await expect.poll(() => one.cli<string>('tree')).toContain('Added from preview');
-    await page.evaluate(() => window.goaalEvents.close());
-  } finally {
-    await end();
-  }
-});

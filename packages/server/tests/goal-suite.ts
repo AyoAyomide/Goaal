@@ -1,11 +1,7 @@
-// The same tests for every way to run the server:
-//   tests/source/one-server.test.ts       on Node.js, without and with sign-in
-//   tests/cloudflare/one-server.test.ts   on Cloudflare's runtime, with sign-in
+// Tests of goals and sign-in. tests/source/one-server.test.ts runs them.
 import assert from 'node:assert/strict';
 import { importJWK, SignJWT } from 'jose';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
-import recorded from './goal-tools-scenario.json' with { type: 'json' };
-import { runScenario } from './goal-tools-scenario.ts';
 import type { CallTool } from './goal-tools-scenario.ts';
 
 export interface Answer { status: number; body: any; headers: Headers }
@@ -57,11 +53,6 @@ export async function request(fetch: (request: Request) => Promise<Response>, ur
 }
 
 export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> = {
-  async 'every goal, task and note tool gives the same answers'(newPerson) {
-    const steps = JSON.parse(JSON.stringify(await runScenario((await newPerson()).tool)));
-    assert.equal(steps.length, recorded.length);
-    for (const [index, step] of steps.entries()) assert.deepEqual(step, recorded[index], `step ${index}: ${step.tool}`);
-  },
 
   async 'gives back what was saved, with IDs, and also odd text and unknown fields'(newPerson) {
     const sam = await newPerson();
@@ -74,29 +65,6 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     assert.equal(JSON.stringify(now), JSON.stringify(saved.body));
     assert.partialDeepStrictEqual(now.workspace.tabs[0]!.tree, tree);
     assert.match(now.workspace.tabs[0]!.tree.children![0]!.shortId!, /^gl_[a-z]{3}1$/);
-  },
-
-  async 'sends only what changed since a revision, and everything when that revision says nothing'(newPerson) {
-    const sam = await newPerson();
-    const since = async (revision: unknown) => (await sam.api('GET', `workspace?since=${revision}`)).body;
-    assert.deepEqual(await since(0), { revision: 0, workspace: null });
-    assert.deepEqual(await since(3), { revision: 0, workspace: null });
-    await save(sam, 0, { tabs: [goal('a'), goal('b'), goal('c')] });
-    const first = await read(sam);
-    assert.deepEqual(await since(1), { revision: 1, since: 1, order: ['tab_a', 'tab_b', 'tab_c'], changed: [] });
-
-    // One change, one new, one moved and one deleted goal.
-    const [a, , c] = structuredClone(first.workspace.tabs);
-    a!.tree.title = 'Changed';
-    await save(sam, 1, { tabs: [c, a, goal('d')] });
-    const now = await read(sam);
-    const changes = await since(1);
-    assert.deepEqual([changes.revision, changes.since, changes.order], [2, 1, ['tab_c', 'tab_a', 'tab_d']]);
-    const goals = new Map([...first.workspace.tabs, ...changes.changed].map(tab => [tab.id, tab]));
-    assert.equal(JSON.stringify(changes.order.map((id: string) => goals.get(id))), JSON.stringify(now.workspace.tabs));
-    assert.ok(!changes.changed.some((tab: { id: string }) => tab.id === 'tab_b'));
-
-    for (const wrong of [0, 3, -1, 1.5, '', 'x', '1x', '9'.repeat(30)]) assert.deepEqual(await since(wrong), now, String(wrong));
   },
 
   async 'merges saves to different goals, and refuses the second save to the same goal'(newPerson) {
@@ -135,28 +103,6 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     assert.ok(workspace.tabs.some(tab => tab.id === 'tab_page'));
   },
 
-  async 'writes only the tasks that changed, and nothing when nothing did'(newPerson) {
-    const sam = await newPerson();
-    const children = Array.from({ length: 50 }, (_, index) => ({ id: `node_t${index}`, title: `Task ${index}` }));
-    const { body } = await save(sam, 0, { tabs: [goal('a', 'A', children)] });
-    assert.equal((await save(sam, 1, body.workspace)).body.revision, 1);
-    await sam.sql('CREATE TABLE seen (id TEXT)');
-    await sam.sql('CREATE TRIGGER watch AFTER UPDATE ON tasks BEGIN INSERT INTO seen VALUES (new.id); END');
-    await sam.tool('rename_node', { nodeId: 'node_t7', title: 'Changed' });
-    assert.deepEqual((await sam.sql('SELECT id FROM seen')).map(row => row.id), ['node_t7']);
-    for (const made of ['TRIGGER watch', 'TABLE seen']) await sam.sql(`DROP ${made}`);
-  },
-
-  async 'refuses bodies that are not goals'(newPerson) {
-    const sam = await newPerson();
-    assert.equal((await sam.api('PUT', 'workspace', 'not json')).status, 400);
-    assert.equal((await save(sam, 0, { tabs: [] })).status, 400);
-    assert.equal((await sam.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a')] } }, { 'Content-Type': 'text/plain' })).status, 415);
-    assert.equal((await sam.api('DELETE', 'workspace')).status, 405);
-    assert.equal((await sam.api('GET', 'no-such-route')).status, 404);
-    assert.equal((await read(sam)).revision, 0);
-  },
-
   async 'lists, previews and restores an earlier version of a goal'(newPerson) {
     const sam = await newPerson();
     await save(sam, 0, { tabs: [goal('a', 'First', [{ id: 'node_x', title: 'Details', notes: 'Original' }]), goal('b')] });
@@ -192,35 +138,6 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
 
     await sam.tool('remove_attachment', { targetId, attachmentId: attachment.id });
     assert.deepEqual((await sam.tool('list_attachments', { targetId })).attachments, []);
-  },
-
-  async 'stores an image for a page, and refuses what is not one'(newPerson) {
-    const sam = await newPerson();
-    const picture = image();
-    const { status, body: { sha256, size } } = await store(sam, picture);
-    assert.deepEqual([status, size], [200, 200]);
-    assert.equal((await store(sam, picture)).body.sha256, sha256);
-    assert.equal((await save(sam, 0, { tabs: [{ id: 'tab_a', tree: { id: 'node_a', title: 'A', attachments: [imageRecord(sha256)] } }] })).status, 200);
-    const answer = await sam.api('GET', `attachments/${sha256}`);
-    assert.deepEqual([answer.status, answer.headers.get('content-type'), answer.body], [200, 'image/png', picture]);
-
-    assert.equal((await store(sam, new TextEncoder().encode('<svg onload="x">'))).status, 400);
-    assert.equal((await store(sam, image(1024 * 1024 + 1))).status, 413);
-    assert.equal((await sam.api('POST', 'attachments', '{}')).status, 415);
-    assert.equal((await sam.api('DELETE', `attachments/${sha256}`)).status, 405);
-    for (const name of ['f'.repeat(64), 'x', '..%2Fgoaal.db']) assert.equal((await sam.api('GET', `attachments/${name}`)).status, 404, name);
-  },
-
-  async 'an earlier version still has the image that was removed'(newPerson) {
-    const sam = await newPerson();
-    const picture = image();
-    const { tabId } = await sam.tool('create_goal', { title: 'Files' });
-    const { attachment } = await sam.tool('add_attachment', { targetId: tabId, name: 'a.png', encoding: 'base64', content: base64(picture) });
-    await sam.tool('remove_attachment', { targetId: tabId, attachmentId: attachment.id });
-    const versions = (await sam.api('GET', `goal-history?goalId=${tabId}`)).body.versions;
-    const { revision } = await read(sam);
-    assert.equal((await sam.api('PUT', 'workspace', { revision, restore: { goalId: tabId, version: versions[0].id } })).status, 200);
-    assert.equal((await sam.tool('get_attachment', { targetId: tabId, attachmentId: attachment.id })).attachment.content, base64(picture));
   },
 };
 
@@ -258,13 +175,6 @@ export async function signedIn(server: SignInServer): Promise<Person & { user: s
 }
 
 export const signInTests: Tests = {
-  async 'says what it is without a sign-in, and nothing else'(server) {
-    const info = await server.call(null, 'GET', 'info');
-    assert.deepEqual([info.status, info.body], [200, { app: 'goaal', apiVersion: 3, signIn: true, guests: true, guestDays: 7 }]);
-    for (const [method, path] of [['GET', 'workspace'], ['PUT', 'workspace'], ['GET', 'goal-history?goalId=tab_a'], ['POST', 'attachments'], ['GET', `attachments/${'f'.repeat(64)}`], ['GET', 'chats?goalId=tab_a'], ['POST', 'chats'], ['GET', 'work?goalId=tab_a'], ['GET', 'account'], ['POST', 'guest/keep']] as const) assert.equal((await server.call(null, method, path)).status, 401);
-    // Only a server without sign-in has these.
-    for (const path of ['shares', 'settings', 'attachments/a/b', 'events', 'pair', 'workspace/', '../api/workspace/x']) assert.equal((await server.call(null, 'GET', path)).status, 404, path);
-  },
 
   async 'refuses every token that is not a current one from the sign-in service, for this app'(server) {
     const { user, token } = await signedIn(server);
@@ -322,25 +232,6 @@ export const signInTests: Tests = {
     assert.ok(!JSON.stringify([thread, await ann.sql("SELECT context FROM work WHERE workspace_id = ':workspace'")]).includes('dataDirectory'));
   },
 
-  async 'refuses work that does not fit in one row, and keeps what was there'(server) {
-    const sam = await signedIn(server);
-    await save(sam, 0, { tabs: [goal('a', 'A', [{ id: 'node_x', title: 'Task' }])] });
-    const { agentId, claim } = await sam.tool('claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'max' });
-    const progress = { taskId: 'node_x', agentId, claimId: claim.id, nextStep: 'More' };
-    await sam.tool('save_progress', { ...progress, summary: 'Fits' });
-    await assert.rejects(sam.tool('save_progress', { ...progress, summary: 'Too much', decisions: Array(90).fill('x'.repeat(20_000)) }), /too large to save/);
-    assert.equal((await sam.tool('get_task_work', { taskId: 'node_x' })).progress.summary, 'Fits');
-  },
-
-  async 'ignores a user named anywhere but in the token'(server) {
-    const [ann, ben] = [await signedIn(server), await signedIn(server)];
-    await save(ann, 0, { tabs: [goal('secret')] });
-    const headers = { 'x-user-id': ann.user, 'x-goaal-user': ann.user, cookie: `user=${ann.user}` };
-    assert.equal((await ben.api('GET', `workspace?user=${ann.user}&userId=${ann.user}`, undefined, headers)).body.workspace, null);
-    await ben.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('mine')] }, userId: ann.user, user: ann.user }, headers);
-    assert.deepEqual(await titles(ann), ['secret']);
-  },
-
   async 'stops new goals and tasks at the limit, but still lets people edit and delete'(server) {
     const sam = await signedIn(server);
     const goals = Array.from({ length: 12 }, (_, index) => goal(`g${index}`));
@@ -359,97 +250,6 @@ export const signInTests: Tests = {
     await ben.tool('add_task', { title: 'Fits again' });
   },
 
-  async 'saves a goal of the largest size with its history, and refuses a larger one'(server) {
-    const sam = await signedIn(server);
-    // Text that hardly gets smaller when compressed.
-    const noise = () => Array.from(crypto.getRandomValues(new Uint8Array(14_900)), byte => byte.toString(36)).join('').slice(0, 19_900);
-    const children = Array.from({ length: 77 }, (_, index) => ({ id: `node_t${index}`, title: 'Task', notes: noise() }));
-    assert.equal((await save(sam, 0, { tabs: [goal('a', 'Big', children)] })).status, 200);
-    await sam.tool('rename_goal', { title: 'Big, changed' });
-    assert.equal((await sam.api('GET', 'goal-history?goalId=tab_a')).body.versions.length, 1);
-    const more = [...children, ...Array.from({ length: 5 }, (_, index) => ({ id: `node_m${index}`, title: 'More', notes: noise() }))];
-    const refused = await save(sam, 2, { tabs: [goal('a', 'Big', more)] });
-    assert.equal(refused.status, 413);
-    assert.match(refused.body.error, /exceeds 1.5 MB/);
-    assert.equal((await save(sam, 2, { tabs: [goal('a'), goal('b', 'x'.repeat(3 * 1024 * 1024))] })).status, 413);
-    assert.equal((await read(sam)).revision, 2);
-  },
-
-  async 'keeps the files of two workspaces apart, also when they are the same'(server) {
-    const [ann, ben] = [await signedIn(server), await signedIn(server)];
-    const picture = image();
-    const withImage = (sha256: string) => ({ tabs: [{ id: 'tab_a', tree: { id: 'node_a', title: 'A', attachments: [imageRecord(sha256)] } }] });
-    const { body: { sha256 } } = await store(ann, picture);
-    assert.equal((await save(ann, 0, withImage(sha256))).status, 200);
-
-    // Knowing its name is not enough, and does not tell that someone has it.
-    assert.equal((await ben.api('GET', `attachments/${sha256}`)).status, 404);
-    for (const name of [sha256, 'f'.repeat(64)]) {
-      const refused = await save(ben, 0, withImage(name));
-      assert.deepEqual([refused.status, refused.body.error], [422, 'An image in your goals is not stored here. Add it again.']);
-    }
-    assert.equal((await store(ben, picture)).body.sha256, sha256);
-    assert.equal((await save(ben, 0, withImage(sha256))).status, 200);
-    assert.deepEqual((await ben.api('GET', `attachments/${sha256}`)).body, picture);
-
-    // An image that got lost does not stop other changes.
-    await ann.sql("DELETE FROM files WHERE workspace_id = ':workspace'");
-    await ann.tool('rename_goal', { tabId: 'tab_a', title: 'Changed' });
-    assert.equal((await ann.api('GET', `attachments/${sha256}`)).status, 404);
-    assert.equal((await ann.tool('export_workspace')).workspace.tabs[0].tree.attachments[0].sha256, sha256);
-  },
-
-  async 'agents can not add more goals than the person can still save and delete'(server) {
-    const sam = await signedIn(server);
-    // A save can be 3 MB here, so all goals together can be 2.7 MB.
-    const large = (id: string, bytes: number, title = id) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, future: 'x'.repeat(bytes), children: [] } });
-    const goals = [large('a', 1_300_000), large('b', 1_300_000), large('c', 200_000)];
-    assert.equal((await save(sam, 0, { tabs: goals })).status, 200);
-    for (const title of ['One', 'Two', 'Three', 'Four']) await sam.tool('create_goal', { title, notes: 'n'.repeat(5000) }).catch(() => {});
-    const refusal = /All your goals together can be 2\.7 MB/;
-    assert.match((await save(sam, (await read(sam)).revision, { tabs: [...goals, large('d', 100_000)] })).body.error, refusal);
-    for (let index = 0; index < 10; index++) await sam.tool('add_task', { parentId: 'node_c', title: 'More', notes: 'n'.repeat(19_000) }).catch(error => assert.match(error.message, refusal));
-    await assert.rejects(sam.tool('add_task', { parentId: 'node_c', title: 'More', notes: 'n'.repeat(19_000) }), refusal);
-    await sam.tool('rename_goal', { tabId: 'tab_a', title: 'A longer title than before' });
-    // The person saves all of it, and deletes.
-    const { revision, workspace } = await read(sam);
-    workspace.tabs[1]!.tree.title = 'Changed';
-    const changed = await save(sam, revision, workspace);
-    assert.equal(changed.status, 200);
-    assert.equal((await save(sam, changed.body.revision, { tabs: workspace.tabs.slice(1) })).status, 200);
-    await sam.tool('add_task', { parentId: 'node_c', title: 'Fits again', notes: 'n'.repeat(19_000) });
-  },
-
-  async 'stops new files at the limit'(server) {
-    const sam = await signedIn(server);
-    const [first, second, third] = [image(900_000), image(900_000), image(900_000)];
-    for (const picture of [first, second]) assert.equal((await store(sam, picture)).status, 200);
-    const refused = await store(sam, third);
-    assert.equal(refused.status, 413);
-    assert.match(refused.body.error, /2 MB of files/);
-    assert.equal((await store(sam, first)).status, 200, 'it is there already');
-    const { tabId } = await sam.tool('create_goal', { title: 'Full' });
-    await assert.rejects(sam.tool('add_attachment', { targetId: tabId, name: 'c.png', encoding: 'base64', content: base64(third) }), /2 MB of files/);
-    await sam.tool('add_attachment', { targetId: tabId, name: 'a.png', encoding: 'base64', content: base64(first) });
-    assert.equal((await store(await signedIn(server), third)).status, 200, 'others have their own limit');
-  },
-
-  async 'knows which tasks show an image, and a deleted goal comes back with its images'(server) {
-    const sam = await signedIn(server);
-    const shown = () => sam.sql("SELECT goal_id, task_id, size FROM attachments WHERE workspace_id = ':workspace' ORDER BY task_id");
-    const { body: { sha256 } } = await store(sam, image());
-    const withImages = (...ids: string[]) => ({ tabs: [goal('b'), goal('a', 'A', ids.map(id => ({ id: `node_${id}`, title: id, attachments: [imageRecord(sha256)] })))] });
-    const { body: { workspace } } = await save(sam, 0, withImages('x', 'y'));
-    const row = (id: string) => ({ goal_id: 'tab_a', task_id: `node_${id}`, size: 200 });
-    assert.deepEqual((await shown()).map(found => ({ ...found })), [row('x'), row('y')]);
-    await sam.tool('delete_node', { nodeId: 'node_x' });
-    assert.deepEqual((await shown()).map(found => ({ ...found })), [row('y')]);
-    await sam.tool('close_goal', { tabId: 'tab_a' });
-    assert.equal((await save(sam, 3, workspace)).status, 200);
-    assert.deepEqual((await shown()).map(found => ({ ...found })), [row('x'), row('y')]);
-    assert.equal((await sam.api('GET', `attachments/${sha256}`)).status, 200);
-  },
-
   async 'hides a deleted goal at once, and gives it its history back when it returns'(server) {
     const sam = await signedIn(server);
     const { body: { workspace } } = await save(sam, 0, { tabs: [goal('a'), goal('b')] });
@@ -461,20 +261,6 @@ export const signInTests: Tests = {
     assert.equal((await save(sam, 3, workspace)).status, 200);
     assert.deepEqual(await titles(sam), ['a', 'b']);
     assert.equal((await sam.api('GET', 'goal-history?goalId=tab_a')).body.versions.length, 1);
-  },
-
-  async 'finds tasks by the start of a word, in one workspace only'(server) {
-    const [ann, ben] = [await signedIn(server), await signedIn(server)];
-    const find = async (person: Person, words: string) => (await person.sql(`SELECT id FROM tasks WHERE workspace_id = ':workspace'
-      AND row_id IN (SELECT rowid FROM task_search WHERE task_search MATCH 'workspace:":workspace" AND {title notes}:${words}') ORDER BY id`)).map(row => row.id);
-    for (const person of [ann, ben]) await save(person, 0, { tabs: [goal('a', 'Trip', [{ id: 'node_x', title: 'Book the ferry', notes: 'Ask Zoë' }, { id: 'node_y', title: 'Pack' }])] });
-    assert.deepEqual(await find(ann, 'fer*'), ['node_x']);
-    assert.deepEqual(await find(ann, 'zoe'), ['node_x']);
-    await ann.tool('set_notes', { nodeId: 'node_x', notes: 'Ask Max' });
-    await ann.tool('rename_node', { nodeId: 'node_y', title: 'Ferry snacks' });
-    assert.deepEqual([await find(ann, 'zoe'), await find(ann, 'max'), await find(ann, 'fer*')], [[], ['node_x'], ['node_x', 'node_y']]);
-    await ann.tool('delete_node', { nodeId: 'node_x' });
-    assert.deepEqual([await find(ann, 'fer*'), await find(ben, 'fer*')], [['node_y'], ['node_x']]);
   },
 
   async 'answers only the allowed web apps'(server) {

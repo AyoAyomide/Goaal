@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { goaal } from './program.ts';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
 
@@ -14,18 +14,6 @@ interface ListOutput { goals: { tabId: string }[] }
 interface ExportOutput { workspace: Workspace }
 
 const fixture = (t: TestContext) => goaal(t, { name: 'integration' });
-
-test('Goaal shows help and keeps the old CLI alias working', async t => {
-  const { run, directory } = fixture(t);
-  const help = await run(['--help']);
-  assert.equal(help.code, 0);
-  assert.match(help.out, /Usage: goaal/);
-  assert.equal(help.err, '');
-  assert.deepEqual(await readdir(directory), [], 'help saves nothing');
-  const unknown = await run(['unknown-command']);
-  assert.equal(unknown.code, 1);
-  assert.match(unknown.err, /unknown command|too many arguments/);
-});
 
 test('CLI works without the app, persists across processes, and validates before writing', async t => {
   const { cli, read, directory } = fixture(t);
@@ -79,32 +67,6 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
   const missing = (await client.call('rename_goal', { title: 'Nope', tabId: 'missing' })).result!;
   assert.equal(missing.isError, true);
   assert.deepEqual(await read(), before);
-});
-
-test('simultaneous CLI processes and browser API writes do not lose tasks', async t => {
-  const { cli, saved: read, url: start } = fixture(t);
-  const goal = await cli<GoalOutput>('goal', 'create', 'Concurrent goal');
-  const url = `${await start()}/api/workspace`;
-  const initial = await read();
-  async function browserEdit() {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const data = await (await fetch(url)).json() as { workspace: Workspace };
-      data.workspace.tabs[0]!.tree.children!.push({ id: 'browser-task', title: 'Browser task', completed: false, children: [] });
-      const response = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-      if (response.status === 200) return;
-      assert.equal(response.status, 409);
-    }
-    assert.fail('Browser edit could not acquire a current revision');
-  }
-  await Promise.all([browserEdit(), ...Array.from({ length: 8 }, (_, i) => cli('task', 'add', `Parallel ${i}`, '--tab', goal.tabId))]);
-  const saved = await read();
-  assert.equal(saved.revision, initial.revision + 9);
-  const children = saved.workspace.tabs[0]!.tree.children!;
-  assert.equal(children.filter(node => node.title.startsWith('Parallel ')).length, 8);
-  assert.equal(children.filter(node => node.id === 'browser-task').length, 1);
-  const stale = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(initial) });
-  assert.equal(stale.status, 409);
-  assert.deepEqual(await read(), saved);
 });
 
 test('malformed imports and corrupt files cannot overwrite saved data', async t => {

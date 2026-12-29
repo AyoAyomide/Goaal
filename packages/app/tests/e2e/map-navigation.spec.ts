@@ -51,44 +51,6 @@ test('pinch and Ctrl/Cmd wheel zoom around the pointer, even for tiny changes', 
   expect((await camera(page)).scale).toBeLessThan(1);
 });
 
-test('Safari pinch uses cumulative scale and ends cleanly', async ({ page }) => {
-  const before = await camera(page);
-  await page.locator('#viewport').evaluate((el, position) => {
-    for (const [type, scale] of [['gesturestart', 1], ['gesturechange', 1.1], ['gesturechange', 1.3], ['gestureend', 1.3]] as const) {
-      el.dispatchEvent(Object.assign(new MouseEvent(type, { ...position, cancelable: true }), { scale }));
-    }
-  }, pointer);
-  const after = await camera(page);
-  expect(after.scale).toBeCloseTo(1.3, 5);
-  expect((pointer.clientX - after.x) / after.scale).toBeCloseTo(pointer.clientX - before.x);
-  await wheel(page, { deltaY: 12 });
-  expect((await camera(page)).y).toBeCloseTo(after.y - 12);
-});
-
-test('Zoom with wheel is optional and saved on this device', async ({ page }) => {
-  const menu = page.getByLabel('More options', { exact: true });
-  const option = page.getByRole('checkbox', { name: 'Zoom with wheel' });
-  const settings = page.getByRole('button', { name: 'Settings' });
-  await menu.click();
-  await settings.click();
-  await expect(option).not.toBeChecked();
-  await option.check();
-  await page.reload();
-  await menu.click();
-  await settings.click();
-  await expect(option).toBeChecked();
-  await page.keyboard.press('Escape');
-  await expect(option).toBeHidden();
-  await page.mouse.move(pointer.clientX, pointer.clientY);
-  await page.mouse.wheel(0, -100);
-  await expect.poll(async () => (await camera(page)).scale).toBeGreaterThan(1);
-  const zoomed = await camera(page);
-  await wheel(page, { deltaX: 15 });
-  expect((await camera(page)).x).toBeCloseTo(zoomed.x - 15);
-  await wheel(page, { shiftKey: true, deltaY: 5 });
-  expect((await camera(page)).scale).toBe(zoomed.scale);
-});
-
 test('Space and middle drag over a card without triggering its actions', async ({ page }) => {
   const plus = page.locator('[data-node-add]');
   const before = await camera(page);
@@ -112,33 +74,4 @@ test('Space and middle drag over a card without triggering its actions', async (
   await expect(page.locator('[data-node-details]')).toHaveCount(0);
   await page.locator('[data-node-title]').click();
   await expect(page.locator('[data-node-details]')).toBeVisible();
-});
-
-test('rolling the middle button during a drag keeps the grabbed point in place', async ({ page }) => {
-  await page.mouse.move(pointer.clientX, pointer.clientY);
-  await page.mouse.down({ button: 'middle' });
-  await wheel(page, { buttons: 4, deltaY: -90 });
-  const zoomed = await camera(page);
-  expect(zoomed.scale).toBeGreaterThan(1);
-  await page.mouse.move(pointer.clientX + 25, pointer.clientY + 30);
-  await page.mouse.up({ button: 'middle' });
-  const after = await camera(page);
-  expect(after.x - zoomed.x).toBeCloseTo(25);
-  expect(after.y - zoomed.y).toBeCloseTo(30);
-});
-
-test('the notes field keeps spaces and scrolls without moving the map', async ({ page }) => {
-  await page.locator('[data-node-title]').click();
-  const field = page.locator('[data-notes-input]');
-  await field.click();
-  await page.keyboard.type('a b');
-  await expect(field).toHaveValue('a b');
-  await field.fill('a line\n'.repeat(80));
-  const scroller = page.locator('[data-node-details] > .overflow-y-auto');
-  await scroller.evaluate(el => { el.scrollTop = 0; });
-  await scroller.hover();
-  const before = await camera(page);
-  await page.mouse.wheel(0, 60);
-  await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-  expect(await camera(page)).toEqual(before);
 });

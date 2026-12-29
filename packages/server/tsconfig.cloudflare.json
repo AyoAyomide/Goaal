@@ -1,11 +1,11 @@
 {
-  // Type-checks what runs on Cloudflare Workers: src/cloudflare, what it uses, and its tests.
+  // Type-checks what runs on Cloudflare Workers: src/cloudflare, and what it uses.
   "compilerOptions": {
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "lib": ["ES2023", "ES2024.Collection"],
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "node"],
+    "types": ["@cloudflare/workers-types", "node"],
     "strict": true,
     "noImplicitOverride": true,
     "allowImportingTsExtensions": true,
@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/cloudflare", "tests/cloudflare", "vitest.config.ts"]
+  "include": ["src/cloudflare"]
 }

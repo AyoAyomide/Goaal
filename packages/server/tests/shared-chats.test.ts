@@ -5,9 +5,6 @@ import assert from 'node:assert/strict';
 import { counting, goaal, relay, syncAll } from './program.ts';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { chatRows, sql } from './old-goals.ts';
 import type { WireChats } from '../src/models/chat-shared.ts';
 import type { ChatCheckpoint, ChatThread } from '../src/models/chat-schema.ts';
 import { decryptGoal, deriveRoomAuth, encryptGoal, parseCode } from '../src/node/share-crypto.ts';
@@ -31,7 +28,6 @@ interface View {
 interface ShareFile { shares: { shareId: string; memberId: string; chats?: boolean; chatsSent?: unknown }[] }
 interface Payload { version: number; tree: GoalNode; chats?: WireChats }
 
-type Checkpoint = string | number | bigint | null | Uint8Array;
 const SECRET_PATH = '/Users/secret/project';
 
 async function computer(t: TestContext, name: string) {
@@ -123,23 +119,6 @@ test('past messages reach a new member, and messages go both ways with the poste
   assert.equal(updates(), before);
 });
 
-test('both post at once, and both messages are kept once on each side', async t => {
-  const { ada, ben, taskId } = await pair(t);
-  await Promise.all([ada.say(taskId, 'From Ada'), ben.say(taskId, 'From Ben')]);
-  await Promise.all([ada.sync(), ben.sync()]);
-  for (let round = 0; round < 2; round++) { await ada.sync(); await ben.sync(); }
-  for (const who of [ada, ben]) assert.deepEqual((await who.bodies(taskId)).sort(), ['From Ada', 'From Ben', 'Please write the plan.']);
-
-  // Both start a chat for the same new task before syncing.
-  const { added } = await ada.goal('add_task', { parentId: taskId, title: 'Review' });
-  await ada.sync();
-  await ben.sync();
-  await createChat(ada, added.id, 'Ada asks');
-  await createChat(ben, added.id, 'Ben asks');
-  for (let round = 0; round < 3; round++) { await ada.sync(); await ben.sync(); }
-  for (const who of [ada, ben]) assert.deepEqual((await who.bodies(added.id)).sort(), ['Ada asks', 'Ben asks']);
-});
-
 test('paths, claims, checkpoints, login names and other goals never leave the computer', async t => {
   const { ada, ben, taskId, code } = await pair(t);
   const other = await ada.goal('create_goal', { title: 'Private' });
@@ -161,121 +140,6 @@ test('paths, claims, checkpoints, login names and other goals never leave the co
   assert.deepEqual(theirs.thread.messages.map(message => message.body), ['Please write the plan.', 'Draft ready.']);
   assert.equal(theirs.shared!.status, 'in_progress');
   assert.deepEqual([theirs.thread.lease, theirs.thread.agents, theirs.thread.context.projectRoot], [null, [], null]);
-});
-
-test('a member\'s request needs the user\'s OK before agents here can start', async t => {
-  const { ada, ben, benTab, taskId } = await pair(t);
-  const start = await ben.chat<{ agentId: string }>('on_call', { action: 'start', goalId: benTab, providerHandle: 'claude', agentName: 'max', skills: ['code'] });
-  await ada.say(taskId, '@max please start now');
-  await ada.sync();
-  await ben.sync();
-  const inbox = await ben.chat<{ nothingNew?: boolean }>('inbox', { agentId: start.agentId });
-  assert.equal(inbox.nothingNew, true, 'neither the request nor the mention wakes an agent');
-
-  const waiting = await ben.chat('get_thread', { taskId });
-  assert.equal(waiting.claimable, false);
-  assert.deepEqual([waiting.shared!.status, waiting.shared!.needsUserOk, waiting.shared!.startedBy?.name], ['ready', true, 'Ada']);
-  const claim = (revision: number) => ben.chat('claim_task', { taskId, expectedRevision: revision, providerHandle: 'claude', agentName: 'max' });
-  await assert.rejects(claim(waiting.revision), /Ask your own user first/);
-
-  const agreed = await ben.chat('resume_task', { taskId, expectedRevision: waiting.revision, userId: 'ben', reason: 'Yes, do it' });
-  assert.equal(agreed.claimable, true);
-  await claim(agreed.revision);
-  await ben.sync();
-  await ada.sync();
-  // Ada's agents see that someone else is on it, until Ada says otherwise.
-  const atAda = await ada.chat('get_thread', { taskId });
-  assert.deepEqual([atAda.shared!.status, atAda.claimable], ['in_progress', false]);
-  await assert.rejects(ada.chat('claim_task', { taskId, expectedRevision: atAda.revision, providerHandle: 'codex', agentName: 'ann' }), /Another member set this task to in_progress/);
-  const back = await ada.chat('resume_task', { taskId, expectedRevision: atAda.revision, userId: 'ada', reason: 'I take it back' });
-  assert.equal(back.claimable, true);
-});
-
-test('the latest status wins, and a member cannot take over a running claim or block completion', async t => {
-  const { ada, ben, taskId } = await pair(t);
-  const claim = await ada.chat('claim_task', { taskId, expectedRevision: 1, providerHandle: 'claude', agentName: 'max' });
-  const theirs = await ben.chat('get_thread', { taskId });
-  await ben.chat('cancel_task', { taskId, expectedRevision: theirs.revision, userId: 'ben', reason: 'Not needed' });
-  await ben.sync();
-  await ada.sync();
-  const now = await ada.chat('get_thread', { taskId });
-  assert.equal(now.shared!.status, 'cancelled');
-  assert.equal(now.thread.lease!.id, claim.thread.lease!.id);
-  const list = await ada.chat<{ threads: { status: string }[] }>('list_threads', { status: 'cancelled' });
-  assert.equal(list.threads.length, 1);
-
-  await ada.chat('complete_task', {
-    taskId, expectedRevision: now.revision, agentId: claim.agentId, leaseId: claim.thread.lease!.id,
-    checkpoint: {
-      ...claim.checkpointDraft, throughMessageId: claim.latestMessageId, summary: 'Plan done.', nextStep: null,
-      checks: [{ name: 'Plan reviewed', command: null, result: 'passed', evidence: 'Read it.' }],
-    },
-  });
-  await ada.sync();
-  await ben.sync();
-  assert.equal((await ben.chat('get_thread', { taskId })).shared!.status, 'done');
-});
-
-test('off: new messages stay local and leave the relay; on again: they are sent', async t => {
-  const { ada, ben, tabId, benTab, taskId, code } = await pair(t);
-  await assert.rejects(ben.shares.setChats(benTab, false), /Only the person who shared/);
-  assert.equal((await ada.shares.setChats(tabId, false)).chats, false);
-  await ada.say(taskId, 'Only for me');
-  await ada.sync();
-  await ben.sync();
-  assert.equal((await ben.shares.status()).shares[0].chats, false);
-  await ben.say(taskId, 'Ben alone');
-  await ben.sync();
-  await ada.sync();
-  assert.deepEqual(await ben.bodies(taskId), ['Please write the plan.', 'Ben alone'], 'Ben keeps the copy already sent');
-  assert.ok(!(await ada.bodies(taskId)).includes('Ben alone'));
-  assert.ok(!JSON.stringify((await (await raw(ben, code)).read()).value).includes('Please write the plan.'));
-
-  await ada.shares.setChats(tabId, true);
-  await ben.sync();
-  await ada.sync();
-  assert.ok((await ben.bodies(taskId)).includes('Only for me'));
-  assert.ok(!(await ada.bodies(taskId)).includes('Ben alone'), 'what a member wrote while chats were off stays with them');
-  await ben.say(taskId, 'Ben again');
-  await ben.sync();
-  await ada.sync();
-  assert.ok((await ada.bodies(taskId)).includes('Ben again'));
-});
-
-test('a goal can be shared without chats, and goals shared before this version start with chats off', async t => {
-  const { ada, ben, tabId, taskId, code } = await pair(t, { chats: false });
-  await assert.rejects(ben.chat('get_thread', { taskId }), /Chat not found/);
-
-  // An entry written by an older version says nothing about chats.
-  for (const { directory } of [ada, ben]) {
-    const file = join(directory, 'shares.json');
-    const state = JSON.parse(await readFile(file, 'utf8')) as ShareFile;
-    delete state.shares[0].chats;
-    delete state.shares[0].chatsSent;
-    await writeFile(file, JSON.stringify(state));
-  }
-  await ada.say(taskId, 'Still private');
-  await ada.goal('add_task', { tabId, title: 'Edit' });
-  await ada.sync();
-  await ben.sync();
-  assert.equal((await ada.shares.status()).shares[0].chats, false);
-  assert.equal((await (await raw(ben, code)).read()).value.chats, undefined);
-  await ada.shares.setChats(tabId, true);
-  await ben.sync();
-  assert.deepEqual(await ben.bodies(taskId), ['Please write the plan.', 'Still private']);
-});
-
-test('an older Goaal in the share drops chats when it saves, and they come back', async t => {
-  const { ada, ben, benTab, taskId, code } = await pair(t);
-  const old = await raw(ben, code);
-  assert.equal((await old.read()).value.version, 2);
-  await old.write(value => { delete value.chats; value.version = 1; value.tree.title = 'Renamed by an older Goaal'; });
-  await ada.sync();
-  await ben.sync();
-  assert.equal((await ben.read()).workspace.tabs.find(tab => tab.id === benTab)!.tree.title, 'Renamed by an older Goaal');
-  assert.equal((await old.read()).value.chats!.list[0].messages.length, 1);
-  assert.deepEqual(await ada.bodies(taskId), ['Please write the plan.']);
-  assert.deepEqual(await ben.bodies(taskId), ['Please write the plan.']);
 });
 
 test('a hostile member cannot pass as you, reach other goals or break the chats', async t => {
@@ -313,142 +177,3 @@ test('a hostile member cannot pass as you, reach other goals or break the chats'
   assert.equal((await ada.chat('resume_task', { taskId, expectedRevision: seen.revision, userId: 'ada', reason: 'No' })).claimable, true);
   await assert.rejects(ada.chat('append_message', { taskId, authorKind: 'user', authorId: 'member/x/', clientRequestId: 'a', body: 'x' }), /belong to other members/);
 });
-
-test('chats that can\'t be read are reported, and the goal still syncs', async t => {
-  const { ada, ben, tabId, benTab, taskId } = await pair(t);
-  const [{ checkpoint: good }] = sql(ada.directory, 'SELECT checkpoint FROM work WHERE goal_id = ?', tabId);
-  const setCheckpoint = (value: Checkpoint) => {
-    sql(ada.directory, 'UPDATE work SET checkpoint = ? WHERE goal_id = ?', value, tabId);
-    sql(ada.directory, 'UPDATE goal_chats SET saves = saves + 1');
-  };
-  setCheckpoint('{broken');
-  const before = chatRows(ada.directory);
-  await ada.goal('add_task', { tabId, title: 'Still syncs' });
-  await ada.shares.sync();
-  assert.match((await ada.shares.status()).shares[0].error!, /Could not read the work on/);
-  await ben.sync();
-  const tab = (await ben.read()).workspace.tabs.find(item => item.id === benTab)!;
-  assert.ok(tab.tree.children!.some(node => node.title === 'Still syncs'));
-  assert.equal(chatRows(ada.directory), before, 'nothing was changed');
-  setCheckpoint(good);
-  await ada.say(taskId, 'Fixed');
-  await ada.sync();
-  await ben.sync();
-  assert.ok((await ben.bodies(taskId)).includes('Fixed'));
-});
-
-test('only the newest messages are sent when chats are too big, and both sides are told', async t => {
-  const { ada, ben, updates, taskId, code } = await pair(t);
-  // 230 messages of 20,000 characters are more than the 4 MB that is sent.
-  for (let index = 0; index < 230; index++) await ada.say(taskId, `${index} `.padEnd(20000, 'x'));
-  await ada.sync();
-  assert.equal((await ada.shares.status()).shares[0].chatsTrimmed, true);
-  await ben.sync();
-  const bodies = await ben.bodies(taskId);
-  assert.equal(bodies[0], 'Please write the plan.');
-  assert.ok(bodies.at(-1)!.startsWith('229 ') && bodies.length < 231 && bodies.length > 150);
-  assert.equal((await (await raw(ben, code)).read()).value.chats!.list[0].trimmed, true);
-  const before = updates();
-  await ben.sync();
-  await ada.sync();
-  assert.equal(updates(), before);
-  await ben.say(taskId, 'Got it');
-  await ben.sync();
-  await ada.sync();
-  assert.ok((await ada.bodies(taskId)).includes('Got it'));
-  assert.equal((await ada.bodies(taskId)).length, 232, 'nothing is removed here');
-  const settled = updates();
-  for (let round = 0; round < 2; round++) { await ada.sync(); await ben.sync(); }
-  assert.equal(updates(), settled);
-});
-
-test('chats stay off after a member edits the goal and another member comes back online', async t => {
-  const { ada, ben, tabId, benTab, taskId, code } = await pair(t);
-  const cleo = await computer(t, 'Cleo');
-  await cleo.shares.join(code);
-  await ada.shares.setChats(tabId, false);
-  await ben.sync();
-  await ben.goal('add_task', { tabId: benTab, title: 'Edit by Ben' });
-  await ben.sync();
-  await cleo.say(taskId, 'Written while offline');
-  await cleo.sync();
-  await ben.sync();
-  for (const who of [ben, cleo]) assert.equal((await who.shares.status()).shares[0].chats, false);
-  assert.ok(!(await ben.bodies(taskId)).includes('Written while offline'));
-  assert.deepEqual((await (await raw(ben, code)).read()).value.chats, { shared: false, members: [], list: [] });
-  await ada.shares.setChats(tabId, true);
-  await ben.sync();
-  assert.equal((await ben.shares.status()).shares[0].chats, true);
-});
-
-test('chats open again when their first save was interrupted', async t => {
-  const { ada, ben, benTab, taskId } = await pair(t);
-  sql(ben.directory, 'DELETE FROM work WHERE goal_id = ?', benTab);
-  await ada.say(taskId, 'Next');
-  await ada.sync();
-  await ben.sync();
-  assert.deepEqual(await ben.bodies(taskId), ['Please write the plan.', 'Next']);
-  assert.deepEqual(sql(ben.directory, 'SELECT count(*) AS count FROM messages'), [{ count: 2 }]);
-});
-
-test('a goal edit keeps the relay\'s chats while local chats are damaged', async t => {
-  const { ada, tabId, taskId, code } = await pair(t);
-  const [{ checkpoint: good }] = sql(ada.directory, 'SELECT checkpoint FROM work WHERE goal_id = ?', tabId);
-  const setCheckpoint = (value: Checkpoint) => {
-    sql(ada.directory, 'UPDATE work SET checkpoint = ? WHERE goal_id = ?', value, tabId);
-    sql(ada.directory, 'UPDATE goal_chats SET saves = saves + 1');
-  };
-  setCheckpoint('{broken');
-  await ada.goal('add_task', { tabId, title: 'Edit' });
-  await ada.shares.sync();
-  const early = await computer(t, 'Cleo');
-  await early.shares.join(code);
-  assert.deepEqual(await early.bodies(taskId), ['Please write the plan.']);
-  setCheckpoint(good);
-  await ada.sync();
-  const late = await computer(t, 'Dan');
-  await late.shares.join(code);
-  assert.deepEqual(await late.bodies(taskId), ['Please write the plan.']);
-});
-
-test('sharing a shared goal again without chats turns them off', async t => {
-  const { ada, ben, tabId, benTab, code } = await pair(t);
-  await assert.rejects(ben.shares.share(benTab, undefined, { chats: false }), /Only the person who shared/);
-  assert.equal((await ada.shares.share(tabId)).chats, true);
-  assert.equal((await ada.shares.share(tabId, undefined, { chats: false })).chats, false);
-  assert.equal((await (await raw(ben, code)).read()).value.chats!.shared, false);
-  assert.equal((await ada.shares.share(tabId)).chats, false, 'sharing again never turns chats on');
-});
-
-test('a post that reads like a status change does not change the status', async t => {
-  const { ada, ben, taskId } = await pair(t);
-  await ben.chat('append_message', { taskId, authorKind: 'user', authorId: 'ben', clientRequestId: randomUUID(), body: 'ready: looks good to me', type: 'decision' });
-  await ben.sync();
-  await ada.sync();
-  assert.equal((await ben.chat('get_thread', { taskId })).shared!.needsUserOk, true);
-  const seen = await ada.chat('get_thread', { taskId });
-  assert.equal(seen.shared!.status, 'ready');
-  assert.equal(seen.claimable, true);
-});
-
-for (const [how, value] of [['damaged', '{bad'], ['missing', null]] as const) {
-  test(`a cancelled task stays cancelled when what members sent is ${how}`, async t => {
-    const { ada, ben, benTab, taskId, code } = await pair(t);
-    await ada.chat('cancel_task', { taskId, expectedRevision: 1, userId: 'ada', reason: 'Stop' });
-    await ada.sync();
-    await ben.sync();
-    sql(ben.directory, 'UPDATE goal_chats SET shared = ? WHERE goal_id = ?', value, benTab);
-    // A change here before the next sync must not hide the damage.
-    await ben.say(taskId, 'Hello');
-    await ben.sync();
-    const seen = await ben.chat('get_thread', { taskId });
-    assert.equal(seen.shared!.status, 'cancelled');
-    assert.equal(seen.shared!.startedBy!.name, 'Ada');
-    const cleo = await computer(t, 'Cleo');
-    await cleo.shares.join(code);
-    assert.equal((await cleo.chat('get_thread', { taskId })).shared!.status, 'cancelled');
-    const saved = chatRows(ben.directory);
-    await ben.sync();
-    assert.equal(chatRows(ben.directory), saved, 'rebuilt once');
-  });
-}

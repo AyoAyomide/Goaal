@@ -23,5 +23,5 @@
   },
   "include": ["packages/server", "scripts", "packages/app/tests", "packages/app/*.config.ts"],
   // Runs on Cloudflare Workers: packages/server/tsconfig.cloudflare.json checks it.
-  "exclude": ["node_modules", "packages/server/src/cloudflare", "packages/server/tests/cloudflare", "packages/server/vitest.config.ts"]
+  "exclude": ["node_modules", "packages/server/src/cloudflare"]
 }

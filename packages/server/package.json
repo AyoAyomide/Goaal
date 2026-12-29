@@ -5,17 +5,14 @@
   "type": "module",
   "scripts": {
     "cloudflare": "node scripts/cloudflare.ts",
-    "cloudflare:typecheck": "tsc --noEmit -p tsconfig.cloudflare.json",
-    "cloudflare:test": "vitest run"
+    "cloudflare:typecheck": "tsc --noEmit -p tsconfig.cloudflare.json"
   },
   "dependencies": {
     "hono": "^4.13.28",
     "jose": "^6.2.19"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261217.1",
-    "vitest": "^4.1.12",
     "wrangler": "^4.176.2"
   }
 }

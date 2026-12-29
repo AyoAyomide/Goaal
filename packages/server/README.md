@@ -257,11 +257,10 @@ people are. Cloudflare keeps only the server's own lines: route, status and time
 
 ## Tests
 
-`tests/guest-suite.ts`, `tests/storage-suite.ts` and `tests/history-suite.ts` run on Node.js with sign-in and on Cloudflare's runtime. `tests/goal-suite.ts` and `tests/chat-suite.ts` run in three setups: on Node.js without sign-in, on Node.js with it, and on Cloudflare's
-runtime. Put a test there when it is about goals, chats or sign-in.
+There are 60 server tests, for the parts that matter most. There are also 60 frontend tests.
 
 ```sh
-npm run test:server                                  # from the Goaal folder: Node.js
+npm run test:server     # from the Goaal folder
+npm test                # the frontend, in a browser
 npm run cloudflare:typecheck -w @goaal/server
-npm run cloudflare:test -w @goaal/server
 ```

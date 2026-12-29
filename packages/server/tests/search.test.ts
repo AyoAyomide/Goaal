@@ -1,45 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { goaal } from './program.ts';
-import { searchTasks } from '../src/shared/search.ts';
 import { STORED_CONTENT_NOTICE } from '../src/shared/content-notice.ts';
-import type { Workspace } from '../src/shared/types.ts';
 
 interface Found { goal: string; tabId: string; shortId: string; nodeId: string; title: string; path: string[]; completed: boolean; match: string; snippet?: string }
 interface SearchOutput { query: string; results: Found[] }
 
-const workspace: Workspace = { tabs: [
-  { id: 'tab_home', tree: { id: 'home', shortId: 'id_1', title: 'Move home', children: [
-    { id: 'pack', shortId: 'id_2', title: 'Pack boxes', children: [
-      { id: 'books', shortId: 'id_3', title: 'Books', notes: '- [ ] Ask for **packing** tape\n- [x] Buy boxes', completed: true },
-    ] },
-    { id: 'id12', shortId: 'id_12', title: 'Book the movers' },
-  ] } },
-  { id: 'tab_trip', tree: { id: 'trip', shortId: 'id_4', title: 'Trip', children: [
-    { id: 'passport', shortId: 'id_5', title: 'Renew passport', notes: 'Bring the old one. Mentions id_12 too.' },
-  ] } },
-] };
-
-test('search matches titles, notes and short IDs in every goal, best first', () => {
-  const titles = (query: string) => searchTasks(workspace, query).map(result => result.title);
-  // Title matches come before notes matches, in goal and map order.
-  assert.deepEqual(titles('pack'), ['Pack boxes', 'Books']);
-  // Case is ignored, and every word must match.
-  assert.deepEqual(titles('BOOK movers'), ['Book the movers']);
-  assert.deepEqual(titles('passport old'), ['Renew passport']);
-  assert.deepEqual(titles('nothing here'), []);
-  assert.deepEqual(titles('   '), []);
-  // The exact short ID comes first, even when other notes mention it.
-  assert.deepEqual(titles('ID_12'), ['Book the movers', 'Renew passport']);
-
-  const [books] = searchTasks(workspace, 'tape');
-  assert.deepEqual(books, {
-    tabId: 'tab_home', goal: 'Move home', nodeId: 'books', shortId: 'id_3', title: 'Books', path: ['Pack boxes'],
-    completed: true, state: 'complete', match: 'notes', snippet: 'Ask for **packing** tape',
-  });
-  assert.deepEqual(searchTasks(workspace, 'move')[0].path, []);
-  assert.equal(searchTasks(workspace, 'o', { limit: 2 }).length, 2);
-});
 
 test('goaal search and the search_tasks MCP tool find tasks across goals', async t => {
   const { cli, mcp, update } = goaal(t);

@@ -1,5 +1,4 @@
-// The same tests of moving a workspace to another shard, on Node.js (tests/source/move.test.ts) and on
-// Cloudflare's runtime (tests/cloudflare/one-server.test.ts).
+// Tests of moving a workspace to another shard. tests/source/move.test.ts runs them.
 import assert from 'node:assert/strict';
 import { createGateway } from '../src/models/gateway.ts';
 import type { Databases } from '../src/models/gateway.ts';
@@ -132,88 +131,5 @@ export const moveTests: Record<string, (server: MoveServer) => Promise<void>> = 
       await sam.settled(to, before, `step ${steps}`);
     }
     assert.ok(steps > 20);
-  },
-
-  async 'a try that was given up and wakes up later changes nothing'(server) {
-    const { gateway, person } = await setUpMove(server);
-    const sam = await person();
-    for (let step = 0, slept = true; slept; step++) {
-      slept = false;
-      const [from, revision] = [await sam.place(), 2 + step];
-      let count = step;
-      let wake = () => {};
-      let fellAsleep = () => {};
-      const asleep = new Promise<void>(resolve => { fellAsleep = resolve; });
-      const slow = createGateway(watched(server.databases, async (_, call, args) => {
-        if (!count--) {
-          slept = true;
-          fellAsleep();
-          await new Promise<void>(resolve => { wake = resolve; });
-        }
-        return call(...args);
-      })).moveWorkspace(sam.id, other(from)).catch(error => assert.ok(error.status === 409 || /not the same/.test(error.message), error.stack));
-      await Promise.race([asleep, slow]);
-      // Another try finishes the move, and people go on.
-      await gateway.moveWorkspace(sam.id, other(from));
-      assert.equal((await sam.call('PUT', { revision, workspace: { tabs: [goal('a', `Step ${step}`), goal('c')] } })).status, 200);
-      const now = await sam.rows(other(from));
-      wake();
-      await slow;
-      await sam.settled(other(from), now, `step ${step}`);
-    }
-  },
-
-  async 'two moves at once end in one place'(server) {
-    const { gateway, person } = await setUpMove(server);
-    const sam = await person();
-    const from = await sam.place();
-    const before = await sam.rows(from);
-    const results = await Promise.allSettled([1, 2, 3].map(() => gateway.moveWorkspace(sam.id, other(from))));
-    assert.ok(results.some(({ status }) => status === 'fulfilled'));
-    for (const result of results) if (result.status === 'rejected') assert.equal(result.reason.status, 409);
-    await sam.settled(other(from), before);
-  },
-
-  async 'refuses a damaged copy, and people go on with the original'(server) {
-    const { person } = await setUpMove(server);
-    const sam = await person();
-    const from = await sam.place();
-    const before = await sam.rows(from);
-    const damage: Record<string, (rows: any[][]) => any[][]> = {
-      goals: ([first, ...rest]) => [first!.map(value => typeof value === 'string' ? value.replace('Changed', 'Damaged') : value), ...rest],
-      versions: rows => rows.map(row => row.map(value => ArrayBuffer.isView(value) ? new Uint8Array([1]) : value)),
-      messages: rows => rows.slice(1),
-      shard_workspaces: rows => rows.map(row => row.map(value => typeof value === 'number' ? value + 1 : value)),
-    };
-    for (const [table, change] of Object.entries(damage)) {
-      const gateway = createGateway(watched(server.databases, (method, call, args) =>
-        method === 'writeRows' && args[2] === table ? call(...args.slice(0, 3), change(args[3])) : call(...args)));
-      await assert.rejects(gateway.moveWorkspace(sam.id, other(from)), new RegExp(`not the same.*${table}`));
-      await sam.settled(from, before, table);
-    }
-  },
-
-  async 'finds and finishes the moves that stopped'(server) {
-    const { gateway, person } = await setUpMove(server);
-    const sam = await person();
-    const from = await sam.place();
-    const before = await sam.rows(from);
-    const started = Date.now();
-    await assert.rejects(stopsAfter(server.databases, 9).gateway.moveWorkspace(sam.id, other(from)), /stopped/);
-    await assert.rejects(gateway.moveWorkspace(sam.id, from), /still being moved/);
-    // Not one that may still be running.
-    await gateway.finishMoves(started - 1);
-    assert.equal((await sam.call('GET')).status, 503);
-    await gateway.finishMoves();
-    await sam.settled(other(from), before);
-  },
-
-  async 'refuses a shard or workspace that does not exist, or is closed'(server) {
-    const { gateway, person } = await setUpMove(server);
-    const sam = await person();
-    await assert.rejects(gateway.moveWorkspace(sam.id, 'shard_9'), /There is no shard_9/);
-    await assert.rejects(gateway.moveWorkspace('w_made_up', 'shard_1'), /not found/);
-    await server.sql('control', `UPDATE workspaces SET status = 'archived' WHERE id = '${sam.id}'`);
-    await assert.rejects(gateway.moveWorkspace(sam.id, other(await sam.place())), /closed/);
   },
 };

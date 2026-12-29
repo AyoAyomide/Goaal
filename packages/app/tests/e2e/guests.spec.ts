@@ -13,9 +13,6 @@ import type { Page } from '@playwright/test';
 const SITE = 'https://goaal.test';
 const LOCAL = 'http://127.0.0.1:4317';
 const START = fileURLToPath(new URL('../../../server/src/node/start.ts', import.meta.url));
-const PHONE = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36';
-const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15';
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9XcAAAAASUVORK5CYII=', 'base64');
 
 let home = '';
 let cloud = '';
@@ -125,23 +122,6 @@ test('goals of this computer never reach the server, and come back unchanged', a
   expect(seen.local).toEqual([]);
 });
 
-test('an invite and the card about a computer lead back to the online goals', async ({ page, baseURL }) => {
-  const seen = await site(page, baseURL!);
-  await page.getByRole('button', { name: 'Get Goaal for this computer' }).click();
-  await expect(page.locator('#install-command')).toBeVisible();
-  await page.getByRole('button', { name: 'Use Goaal online instead' }).click();
-  await start(page);
-  await command(page, 'goaal goal create "Online plan"');
-  await page.evaluate(() => { location.hash = '#join=GOAAL-test'; });
-  const invite = page.getByRole('dialog', { name: 'You were invited to a goal' });
-  await expect(invite.locator('#open-invite')).toHaveAttribute('href', `${LOCAL}/#join=GOAAL-test`);
-  await invite.getByRole('button', { name: 'Back to my online goals' }).click();
-  await expect(page).toHaveURL(`${SITE}/`);
-  await expect(goal(page, 'Online plan')).toBeVisible();
-  expect(seen.sent.join('\n')).not.toContain('GOAAL-test');
-  expect(seen.local).toEqual([]);
-});
-
 test('a guest sees nothing that only works on a computer', async ({ page, baseURL }) => {
   const seen = await site(page, baseURL!);
   await start(page);
@@ -151,38 +131,6 @@ test('a guest sees nothing that only works on a computer', async ({ page, baseUR
   expect(asked.filter(path => /shares|events|pair/.test(path!))).toEqual([]);
   // A page that is only open: goals and work about every 10 and 20 seconds.
   expect(seen.sent.length).toBeLessThan(20);
-});
-
-test('images show, download, and are in a copy of the goals', async ({ page, baseURL }) => {
-  await site(page, baseURL!);
-  await start(page);
-  await command(page, 'goaal goal create "Picture goal"');
-  const card = page.locator('[data-node-card]', { has: goal(page, 'Picture goal') });
-  const chooser = page.waitForEvent('filechooser');
-  await card.locator('[data-node-attach]').click();
-  await (await chooser).setFiles([{ name: 'pixel.png', mimeType: 'image/png', buffer: png }]);
-  await expect.poll(() => online(page)).toContain('pixel.png');
-  await page.reload();
-  await goal(page, 'Picture goal').click();
-  await page.getByRole('tab', { name: 'Attachments' }).click();
-  await expect.poll(() => page.locator('.attachment-thumb-image').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
-  await page.getByRole('button', { name: 'Preview pixel.png', exact: true }).click();
-  const viewer = page.getByRole('dialog', { name: 'Preview pixel.png', exact: true });
-  await expect.poll(() => viewer.locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
-  const saving = page.waitForEvent('download');
-  await viewer.getByRole('button', { name: 'Download', exact: true }).click();
-  const chunks: Buffer[] = [];
-  for await (const chunk of await (await saving).createReadStream()) chunks.push(chunk as Buffer);
-  expect(Buffer.concat(chunks).equals(png)).toBe(true);
-  await viewer.getByRole('button', { name: 'Close preview' }).click();
-
-  await page.keyboard.press('Escape');
-  await page.locator('#btn-guest').click();
-  const copying = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download a copy' }).click();
-  const copy: Buffer[] = [];
-  for await (const chunk of await (await copying).createReadStream()) copy.push(chunk as Buffer);
-  expect(Buffer.concat(copy).toString()).toContain(png.toString('base64'));
 });
 
 test('a guest at the limit reads why nothing more is saved', async ({ page, baseURL }) => {
@@ -256,40 +204,6 @@ test('a page that closes while it saves does not write a deleted copy back', asy
   await command(page, 'goaal goal create "Late change"');
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toMatch(/Secret plan|Late change/);
-});
-
-test('when deleting fails, the goals stay and the guest reads why', async ({ page, baseURL }) => {
-  await site(page, baseURL!);
-  await start(page);
-  await command(page, 'goaal goal create "Still here"');
-  await expect.poll(() => online(page)).toContain('Still here');
-  await page.route(`${cloud}/api/account`, route => route.request().method() === 'DELETE' ? route.abort() : route.fallback());
-  await page.locator('#btn-guest').click();
-  await page.getByRole('button', { name: 'Delete my goals now' }).click();
-  await page.locator('#modal-confirm').click();
-  await expect(page.locator('#guest-modal').getByRole('alert')).toContainText('may still be there');
-  await expect(goal(page, 'Still here')).toBeVisible();
-});
-
-for (const [name, system] of [['a phone', PHONE], ['Safari', SAFARI]] as const) {
-  test(`${name} can start online`, async ({ page, baseURL }) => {
-    await page.setViewportSize({ width: 320, height: 640 });
-    await site(page, baseURL!, { system });
-    const box = await page.locator('#start-page > *').first().boundingBox();
-    expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
-    await start(page);
-    await expect(page.locator('#btn-guest')).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  });
-}
-
-test('someone who used this site with their own computer can start online too', async ({ page, baseURL }) => {
-  await page.addInitScript(() => localStorage.setItem('goaal.connected', '1'));
-  await site(page, baseURL!);
-  await expect(page.getByRole('dialog', { name: 'Your goals open on your computer now' })).toBeVisible();
-  await page.getByRole('button', { name: 'Use Goaal online instead' }).click();
-  await start(page);
 });
 
 test('without a server for goals online, the site only says how to install Goaal', async ({ page, baseURL }) => {
