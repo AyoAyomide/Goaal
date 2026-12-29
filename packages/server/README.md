@@ -230,6 +230,9 @@ npm run --silent cloudflare -w @goaal/server -- --token sam   # a sign-in for th
 
 ## Host it on Cloudflare
 
+Live at `https://api.goaal.app`, deployed by Cloudflare Workers Builds from `main` (root directory `packages/server`), in the
+same way as the relay. Its settings are in `wrangler.jsonc`. To host your own:
+
 Sign in with `npx wrangler login`. Then, in the Goaal folder, make the package and the bucket for images. Later, only make
 the package again.
 

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "cloudflare": "node scripts/cloudflare.ts",
+    "deploy": "wrangler deploy",
     "cloudflare:typecheck": "tsc --noEmit -p tsconfig.cloudflare.json"
   },
   "dependencies": {
