@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { delimiter, dirname, join } from 'node:path';
 import { freePort, goaal, PROGRAM, SERVER } from './program.ts';
 
@@ -94,6 +96,21 @@ test('without the server, the goaal command says what to install', async t => {
   mcp.send({ id: 2, method: 'ping' });
   assert.deepEqual(await mcp.next(), { jsonrpc: '2.0', id: 2, result: {} });
   assert.equal(await mcp.end(), 0);
+});
+
+test('a server that is too old: the goaal command says how to update it', async t => {
+  const one = goaal(t);
+  // Answers like a server from before the goaal command needed one.
+  const old = createServer((_req, res) => res.end(JSON.stringify({ app: 'goaal', pid: process.pid, directory: one.directory })));
+  await new Promise<void>(done => old.listen(0, '127.0.0.1', done));
+  t.after(() => old.close());
+  const state = { pid: process.pid, port: (old.address() as AddressInfo).port, token: 'token', directory: one.directory, startedAt: '' };
+  const script = join(one.home, 'old-server.mjs');
+  await writeFile(script, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(join(one.directory, 'preview.json'))}, ${JSON.stringify(JSON.stringify(state))}); console.log('{}');`);
+  const { code, err } = await one.run(['list'], { env: { GOAAL_SERVER: script } });
+  assert.equal(code, 1);
+  assert.match(err, /too old for this version of goaal\. Update it with: npm install -g goaal-server@latest/);
+  await rm(join(one.directory, 'preview.json'));
 });
 
 test('an app that starts goaal without a PATH finds the server where it ran before', async t => {

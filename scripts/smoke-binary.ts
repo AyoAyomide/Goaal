@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Smoke test for a built `goaal` program with the server in this folder: version, web app, CLI, MCP, stop.
-// Needs `npm ci` and `npm run build:web` first.
+// Smoke test for a built `goaal` program with its server: version, web app, CLI, MCP, stop.
+// The server is the one in this folder, which needs `npm ci` and `npm run build:web` first. Or name the folder that
+// npm installed the program goaal-server in.
 // Uses a throwaway data and cache folder, so it never touches a real workspace.
 //
-//   node scripts/smoke-binary.ts release/goaal-darwin-arm64 [port]
+//   node scripts/smoke-binary.ts release/goaal-darwin-arm64 [port] [folder]
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,11 +13,12 @@ import { promisify } from 'node:util';
 
 const binary = resolve(process.argv[2] || '');
 const port = Number(process.argv[3] || 4399);
+const serverFolder = process.argv[4] && resolve(process.argv[4]);
 const home = mkdtempSync(join(tmpdir(), 'goaal-smoke-'));
 const dataDir = join(home, 'data');
 const env = { ...process.env, GOAAL_CACHE_DIR: join(home, 'cache'), HOME: home, USERPROFILE: home,
-  GOAAL_SERVER: resolve(import.meta.dirname, '../packages/server/src/node/start.ts'),
-  PATH: [dirname(process.execPath), ...(process.platform === 'win32' ? [process.env.SystemRoot + '\\System32'] : ['/usr/bin', '/bin'])].join(delimiter) };
+  GOAAL_SERVER: serverFolder ? '' : resolve(import.meta.dirname, '../packages/server/src/node/start.ts'),
+  PATH: [...serverFolder ? [serverFolder] : [], dirname(process.execPath), ...(process.platform === 'win32' ? [process.env.SystemRoot + '\\System32'] : ['/usr/bin', '/bin'])].join(delimiter) };
 const goaal = (...args: string[]): string => execFileSync(binary, ['--data-dir', dataDir, ...args], { env, encoding: 'utf8', timeout: 60000 });
 const check = (ok: boolean, message: string): void => { if (!ok) throw new Error(message); console.log(`ok - ${message}`); };
 

@@ -36,7 +36,7 @@ const manifest = {
   display_name: 'Goaal',
   version: pkg.version,
   description: 'Goaal is a goal board where you and your AI agents plan, chat and get things done.',
-  long_description: 'Plan goals with your AI agents. Let agents work together in task chats: claim, hand off, resume. Share goals with your team, end-to-end encrypted. Goaal keeps your goals, tasks, notes, chats, and attached files in a folder on your computer (~/.goaal by default). Claude can list, create, and update them. Install the goaal app as well to see and edit the same goals in your browser.',
+  long_description: 'Plan goals with your AI agents. Let agents work together in task chats: claim, hand off, resume. Share goals with your team, end-to-end encrypted. Goaal keeps your goals, tasks, notes, chats, and attached files in a folder on your computer (~/.goaal by default). Claude can list, create, and update them. It needs Node.js and Goaal\'s server: run npm install -g goaal-server, then goaal-server.',
   author: { name: 'Goaal contributors', url: 'https://github.com/AyoAyomide/Goaal' },
   homepage: 'https://github.com/AyoAyomide/Goaal#readme',
   repository: { type: 'git', url: 'https://github.com/AyoAyomide/Goaal.git' },

@@ -31,6 +31,8 @@ jobs:
       - run: npm run typecheck --prefix packages/relay && npm test --prefix packages/relay
       # The server in Cloudflare's runtime.
       - run: npm run cloudflare:typecheck -w @goaal/server && npm run cloudflare:test -w @goaal/server
+      # The npm package of the server, as it goes to Cloudflare.
+      - run: npm run build && npx wrangler deploy --dry-run --config build/goaal-server/wrangler.jsonc
       - run: npx playwright install --with-deps chromium
       # Also builds the Rust program: the tests run its commands.
       - run: npm run check
@@ -75,6 +77,13 @@ jobs:
           node scripts/check-size.ts "$file"
           "$file" self-check
           node scripts/smoke-binary.ts "$file"
+      - name: The same with the server from its npm package
+        run: |
+          file="target/${{ matrix.target }}/release/goaal"; folder="$RUNNER_TEMP/npm"
+          if [ "$RUNNER_OS" = Windows ]; then file="$file.exe"; else folder="$folder/bin"; fi
+          npm run build:notices && npm run build:server -- --pack
+          npm install -g --prefix "$RUNNER_TEMP/npm" ./build/goaal-server-*.tgz
+          node scripts/smoke-binary.ts "$file" 4399 "$folder"
       # The commands, AI tools and local API, from the outside.
       - name: Test the command with the server
         run: |

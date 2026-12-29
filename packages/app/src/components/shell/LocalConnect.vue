@@ -159,7 +159,7 @@ async function pair(): Promise<void> {
           tabindex="0"
           class="mt-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
-          <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Paste this into {{ shell }} and press Enter. Goaal installs and opens by itself.</p>
+          <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Paste this into {{ shell }} and press Enter. Goaal installs and opens by itself. It needs <a class="font-medium text-indigo-600 dark:text-indigo-300 hover:underline" href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> 22.13 or newer.</p>
           <div class="mt-2 flex items-stretch gap-2">
             <code id="local-connect-install" class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap rounded-lg bg-slate-100 dark:bg-neutral-900 px-3 py-2 text-[11px] font-mono">{{ firstCommand }}</code>
             <Button type="button" size="small" severity="secondary" :aria-label="copied === firstCommand ? 'Copied' : 'Copy install command'" @click="copy(firstCommand)">
