@@ -255,7 +255,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     // On a computer, ending a share there is still fine: it deletes what the relay holds.
     if (!mayUse(entry.relay) && (onlyRelay || (action !== 'stop' && action !== 'leave'))) throw new Error(words[entry.role]);
     const text = JSON.stringify(body);
-    if (Buffer.byteLength(text) > maxText) throw new Error(`This goal is too large to share (${maxBytes / MB} MB at most, including images).`);
+    if (Buffer.byteLength(text) > maxText) throw new Error(`This goal is too large to share (${maxBytes / MB} MB at most, including attached files).`);
     const response = await request(`${entry.relay}/v2/share/${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${await proofFor(entry)}`, ...(hostToken ? { 'x-host-token': hostToken } : {}) },

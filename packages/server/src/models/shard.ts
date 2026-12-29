@@ -14,7 +14,11 @@ import { CALL_PATH, isForAgents, MCP_PATH } from '../routes/path.ts';
 import { addShareRoutes } from '../routes/shareRoutes.ts';
 import { answerMcp } from '../tools/mcp.ts';
 import { answerCommand } from '../tools/commands.ts';
+import { attachBytesToTask } from '../tools/attachment-tools.ts';
 import { runTool } from '../tools/run-tool.ts';
+import Echo from '../helpers/@response.ts';
+import { createUploadTicketStore } from './upload-tickets.ts';
+import { formatBytes } from '../shared/attachments.ts';
 import type { ChatEnv, GoalEnv, ShareEnv } from '../types/_interface.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import type { GoalRepository } from './goal-rules.ts';
@@ -45,6 +49,8 @@ export interface Shard extends MoveTables {
   deleteWorkspace(workspaceId: string): Promise<void>;
   // Answers a goal, file, chat or share route, an AI agent, or the goaal command.
   answer(access: Access, request: Request): Promise<Response>;
+  // Completes a single-use file upload link created by create_attachment_upload.
+  upload(token: string, request: Request): Promise<Response>;
   // The tools that agents use. An error is an answer too: Cloudflare logs one that
   // is thrown, and its text can hold a goal's title.
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer>;
@@ -83,6 +89,7 @@ function readOnly({ repository, chats, shares, changes }: Place): Place {
 export function createShard(database: SqlDatabase, { limits, guests, kept, maxBodyBytes, relay, shareSync, maxShareBytes }: Settings, contents: FileContents, copies: Hooks = {}): LocalShard {
   const tables = createShardTables(database, kept);
   const history = createHistory(tables.history, contents, copies.oldestBackup);
+  const uploadTickets = createUploadTicketStore();
   const routes = createRouter<ShareEnv>();
   addGoalRoutes(routes as unknown as Routes<GoalEnv>, { maxBodyBytes, logger: privateLogger });
   addFileRoutes(routes as unknown as Routes<GoalEnv>, { logger: privateLogger });
@@ -148,10 +155,33 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
   async function answerAgent(access: Access, request: Request): Promise<Response> {
     // Goaal never sends anything by itself, so there is no stream to listen to. One would keep this shard awake.
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
-    if (new URL(request.url).pathname === CALL_PATH) return withShares(access, true, async place => Response.json(await answerCommand(place, request, maxBodyBytes)));
+    const url = new URL(request.url);
+    const shardId = request.headers.get('goaal-shard') || undefined;
+    const createUpload = ({ targetId, name, addedBy, maxFileBytes }: { targetId: string; name: string; addedBy?: string; maxFileBytes: number }) => {
+      const { token, expiresAt } = uploadTickets.create({ workspaceId: access.workspaceId, ...(access.guest ? { guest: true } : {}), targetId, name, addedBy, maxFileBytes }, shardId);
+      return { uploadUrl: `${url.origin}/api/attachments/upload/${token}`, expiresAt: new Date(expiresAt).toISOString(), maxBytes: maxFileBytes };
+    };
+    const callLimit = Math.max(maxBodyBytes, Math.ceil(limits.maxFileBytes * 4 / 3) + 64 * 1024);
+    if (url.pathname === CALL_PATH) return withShares(access, true, async place => Response.json(await answerCommand({ ...place, maxFileBytes: limits.maxFileBytes, createUpload }, request, callLimit)));
     const body = await readBytes(request, maxBodyBytes);
     if (!body) throw new RefusedError(413, `This is larger than ${maxBodyBytes / 1024 / 1024} MB.`);
-    return withShares(access, true, place => answerMcp(place, new Request(request.url, { method: 'POST', headers: request.headers, body }), String(API_VERSION)));
+    return withShares(access, true, place => answerMcp({ ...place, maxFileBytes: limits.maxFileBytes, createUpload }, new Request(request.url, { method: 'POST', headers: request.headers, body }), String(API_VERSION)));
+  }
+
+  async function upload(token: string, request: Request): Promise<Response> {
+    if (request.method !== 'PUT') return new Response(null, { status: 405, headers: { Allow: 'PUT' } });
+    const ticket = uploadTickets.consume(token);
+    if (!ticket) return Echo.Error(404, 'This upload link has expired or was already used.');
+    const bytes = await readBytes(request, ticket.maxFileBytes);
+    if (!bytes) return Echo.Error(413, `File is too large (${formatBytes(ticket.maxFileBytes)} maximum).`);
+    try {
+      const result = await withShares({ workspaceId: ticket.workspaceId, role: 'owner', ...(ticket.guest ? { guest: true } : {}) }, false, ({ repository }) =>
+        attachBytesToTask(repository, { targetId: ticket.targetId, name: ticket.name, bytes, addedBy: ticket.addedBy, maxFileBytes: ticket.maxFileBytes }));
+      return Echo.Passed(result);
+    } catch (error) {
+      if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
+      return Echo.Error(400, error instanceof Error ? error.message : 'Could not attach file.');
+    }
   }
 
   return {
@@ -172,10 +202,11 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
     },
     answer: (access, request) => isForAgents(new URL(request.url).pathname)
       ? answerAgent(access, request)
-      : withShares(access, request.method === 'GET', async ({ repository, chats, shares }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, inOrder: action => action() }, { trusted: true }))),
+      : withShares(access, request.method === 'GET', async ({ repository, chats, shares }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, maxFileBytes: limits.maxFileBytes, inOrder: action => action() }, { trusted: true }))),
+    upload,
     callTool: (access, name, args = {}) => withShares(access, true, async place => {
       try {
-        return { result: JSON.stringify(await runTool(place, name, args)) };
+        return { result: JSON.stringify(await runTool({ ...place, maxFileBytes: limits.maxFileBytes }, name, args)) };
       } catch (error) { return { error: (error as Error).message }; }
     }),
     storeHistory: history.store,

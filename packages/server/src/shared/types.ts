@@ -1,7 +1,7 @@
 // Shapes of Goaal's data, shared by the web app, the local server, the MCP server and
 // the CLI. Type-only: nothing here exists at runtime.
 
-export type AttachmentKind = 'image' | 'markdown' | 'script';
+export type AttachmentKind = 'image' | 'markdown' | 'script' | 'video' | 'audio' | 'pdf' | 'file';
 export type AttachmentEncoding = 'utf8' | 'base64';
 
 export interface AttachmentFormat {
@@ -11,8 +11,8 @@ export interface AttachmentFormat {
   encoding: AttachmentEncoding;
 }
 
-// A file on a task. Text files and images being sent around carry `content`; images
-// saved on disk carry `sha256` instead and are stored apart: see models/workspace-files.ts.
+// A file on a task. Small text files (up to 256 KB) carry `content` inline; binary files and larger
+// text files carry `sha256` instead and are stored apart: see models/workspace-files.ts.
 export interface Attachment extends AttachmentFormat {
   id: string;
   name: string;
@@ -20,6 +20,7 @@ export interface Attachment extends AttachmentFormat {
   sha256?: string;
   size: number;
   createdAt: string;
+  addedBy?: string;
 }
 
 // Someone who worked on a task. `id` is the person or agent, so a merge finds the same one.

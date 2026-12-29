@@ -1,8 +1,8 @@
-<!-- The picture of one attachment tile: the image itself, or the first lines of a text file. -->
+<!-- The picture of one attachment tile: the image itself, the first lines of a text file, or a kind icon. -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { FileCode, FileText, Image } from '@lucide/vue';
-import { attachmentImageUrl, attachmentLoaded } from '../../app/attachments-view.ts';
+import { File, FileArchive, FileCode, FileText, Film, Image, Music } from '@lucide/vue';
+import { attachmentMediaUrl, attachmentLoaded } from '../../app/attachments-view.ts';
 import type { Attachment } from '../../../../server/src/shared/types.ts';
 
 const props = defineProps<{ file: Attachment }>();
@@ -18,7 +18,7 @@ watch(() => [props.file.id, props.file.sha256, attachmentLoaded(props.file)], as
   release = null;
   url.value = null;
   if (props.file.kind !== 'image' || !attachmentLoaded(props.file)) return;
-  const image = await attachmentImageUrl(props.file).catch(() => null);
+  const image = await attachmentMediaUrl(props.file).catch(() => null);
   if (!image) return;
   if (!isCurrent) { image.revoke(); return; }
   url.value = image.url;
@@ -26,8 +26,19 @@ watch(() => [props.file.id, props.file.sha256, attachmentLoaded(props.file)], as
 }, { immediate: true });
 onBeforeUnmount(() => release?.());
 
-const lines = computed(() => props.file.kind === 'image' ? '' : (props.file.content ?? '').slice(0, 600).trim());
-const icon = computed(() => props.file.kind === 'image' ? Image : props.file.kind === 'markdown' ? FileText : FileCode);
+const lines = computed(() => (props.file.kind === 'markdown' || props.file.kind === 'script') ? (props.file.content ?? '').slice(0, 600).trim() : '');
+const icon = computed(() => {
+  switch (props.file.kind) {
+    case 'image': return Image;
+    case 'video': return Film;
+    case 'audio': return Music;
+    case 'markdown':
+    case 'pdf': return FileText;
+    case 'script': return FileCode;
+    default:
+      return /\.(zip|tar|gz|tgz|7z|rar)$/i.test(props.file.name) ? FileArchive : File;
+  }
+});
 </script>
 
 <template>

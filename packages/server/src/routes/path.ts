@@ -35,5 +35,6 @@ export const routePath = {
   work: '/work',
   attachments: '/attachments',
   attachment: '/attachments/:sha256',
+  attachmentUpload: '/attachments/upload/:token',
   shares: '/shares',
 };

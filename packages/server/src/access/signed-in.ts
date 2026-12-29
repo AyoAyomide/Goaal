@@ -16,7 +16,7 @@ import type { AppUsers } from './apps.ts';
 import type { AppEnv } from './this-computer.ts';
 import { identityOf } from './token.ts';
 
-export interface Users extends AppUsers, Pick<Gateway, 'answer' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest' | 'agentsSince' | 'addAgents' | 'endAgents'> {
+export interface Users extends AppUsers, Pick<Gateway, 'answer' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest' | 'agentsSince' | 'addAgents' | 'endAgents'> {
   // False: too many requests.
   mayAsk(who: Who): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
@@ -31,12 +31,13 @@ const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH] = ['account', 'guest', 
 // Which of someone's workspaces a request is about, by its ID. Without it: their own.
 const WORKSPACE_HEADER = 'Goaal-Workspace';
 
+const UPLOAD_PATH = ROUTE_PREFIX + routePath.attachmentUpload;
 // The route as the log shows it: `:sha256`, and not which file.
-const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...APP_PATHS, MCP_PATH, CALL_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, users: Users): void {
-  const { allowedOrigins, maxBodyBytes, logRequests, guests, addressHeader, relay, mcpUrl } = settings;
+  const { allowedOrigins, maxBodyBytes, maxFileBytes, logRequests, guests, addressHeader, relay, mcpUrl } = settings;
   const tooMany = () => new RefusedError(429, 'Too many requests. Wait a minute and try again.');
 
   // Lets the allowed web apps read the answers, also the refused ones, and writes one line to the log.
@@ -78,7 +79,12 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   };
 
   const sizeMD: MiddlewareHandler<AppEnv> = async (c, next) => {
-    if (Number(c.req.header('content-length')) > maxBodyBytes) return Echo.Error(413, `Your goals exceed ${maxBodyBytes / 1024 / 1024} MB.`);
+    const isUpload = c.req.path === ROUTE_PREFIX + routePath.attachments || c.req.path.startsWith(`${ROUTE_PREFIX}/attachments/upload/`);
+    const isCall = c.req.path === CALL_PATH;
+    const limit = isUpload ? Math.max(maxBodyBytes, maxFileBytes) : isCall ? Math.max(maxBodyBytes, Math.ceil(maxFileBytes * 4 / 3) + 64 * 1024) : maxBodyBytes;
+    if (Number(c.req.header('content-length')) > limit) {
+      return Echo.Error(413, isUpload ? `File is too large (${maxFileBytes / 1024 / 1024} MB maximum).` : `Your goals exceed ${limit / 1024 / 1024} MB.`);
+    }
     await next();
   };
 
@@ -86,7 +92,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   app.use(MCP_PATH, answerMD, originMD, tryMD);
   if (mcpUrl) for (const path of APP_PATHS) app.use(path, answerMD, tryMD);
 
-  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null, mcp: mcpAddress(settings) }));
+  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, maxFileBytes, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null, mcp: mcpAddress(settings) }));
 
   const isoTime = (time: number | null): string | null => time === null ? null : new Date(time).toISOString();
   app.post(GUEST_PATH, async c => {
@@ -120,6 +126,8 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   });
 
   if (mcpUrl) appRoutes(app, settings, mcpUrl, users, signedInMD);
+
+  app.put(UPLOAD_PATH, sizeMD, c => users.upload(c.req.param('token') ?? '', c.req.raw));
 
   for (const path of [...GOAL_PATHS, MCP_PATH, CALL_PATH]) {
     app.all(path, signedInMD, sizeMD, c => {

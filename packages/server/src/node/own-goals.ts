@@ -28,6 +28,7 @@ const MOVING_FILE = 'moving.json';
 export interface OwnRepository extends GoalRepository { directory: string }
 export interface OwnGoals {
   directory: string;
+  maxFileBytes: number;
   repository: OwnRepository;
   chats: ChatRepository;
   // Opens the goals now, and moves older data first. Every call below does that too when it is needed, so
@@ -149,7 +150,7 @@ export function createOwnGoals(folder?: string, { settings = readSettings({}), s
     attachments: forward(place => place.repository.attachments, 'save', 'read', 'inline', 'inlineWorkspace'),
   };
   return {
-    directory, repository, open,
+    directory, maxFileBytes: settings.maxFileBytes, repository, open,
     close() {
       closed = true;
       databases?.close();

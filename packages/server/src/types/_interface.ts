@@ -10,6 +10,7 @@ import type { SettingsStore } from '../node/settings.ts';
 // What the goal routes work on, with and without sign-in (models/shard.ts).
 export interface GoalEnv {
   repository: GoalRepository;
+  maxFileBytes?: number;
   // Runs one save or read of the workspace at a time.
   inOrder<T>(action: () => Promise<T>): Promise<T>;
 }

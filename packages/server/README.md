@@ -126,14 +126,14 @@ everyone else.
 
 ## Files
 
-Text files are inside their goal. An image is stored apart, and the goal has its name: the SHA-256 of its bytes.
+Small text files (up to 256 KB) are inside their goal. Binary files and larger text files are stored apart, and the goal has their name: the SHA-256 of their bytes.
 
-- `GOAAL_FILES` says where images are: a folder on Node.js, `r2` on Cloudflare. Each is at
+- `GOAAL_FILES` says where files are: a folder on Node.js, `r2` on Cloudflare. Each is at
   `<workspace ID>/<SHA-256>`. So workspaces never share one, and a workspace that moves to another shard keeps them.
-- The shard knows which images a workspace has (`files`), and which tasks show them (`attachments`).
-- With sign-in, a workspace can store 100 MB of images (`GOAAL_MAX_FILES_MB`). An image can be 1 MB.
-- A goal can only get an image that its workspace has stored.
-- Once a day, images are removed that nothing used for 24 hours. Earlier versions and deleted goals that are still
+- The shard knows which files a workspace has (`files`), and which tasks show them (`attachments`).
+- With sign-in, a workspace can store 100 MB of files (`GOAAL_MAX_FILES_MB`; 10 MB for guests via `GOAAL_GUEST_MAX_FILES_MB`). One file can be 10 MB (`GOAAL_MAX_FILE_MB`).
+- A goal can only get a file that its workspace has stored.
+- Once a day, files are removed that nothing used for 24 hours. Earlier versions and deleted goals that are still
   kept count as use.
 
 ## History

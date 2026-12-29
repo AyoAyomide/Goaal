@@ -86,8 +86,10 @@ test('an exported goal goes to a new file, and back from the encodings of Window
 test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file', async t => {
   const { cli, mcp, read } = fixture(t);
   const client = await mcp();
-  const { result: { tools } } = await client.request<{ result: { tools: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[] } }>('tools/list');
-  assert.equal(tools.length, 53);
+  const { result: { tools } } = await client.request<{ result: { tools: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; _meta?: Record<string, unknown> }[] } }>('tools/list');
+  assert.equal(tools.length, 54);
+  assert.deepEqual(tools.find(tool => tool.name === 'add_attachment')!._meta?.['openai/fileParams'], ['file']);
+  assert.ok(tools.some(tool => tool.name === 'create_attachment_upload'));
   assert.equal(tools.find(tool => tool.name === 'list_goals')!.annotations!.readOnlyHint, true);
   assert.equal(tools.find(tool => tool.name === 'delete_node')!.annotations!.destructiveHint, true);
   const created = (await client.call('create_goal', { title: 'MCP goal', template: 'skill' })).result!;

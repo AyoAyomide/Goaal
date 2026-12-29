@@ -27,6 +27,7 @@ export interface Gateway {
   find(who: Who, workspaceId?: string): Promise<{ access: Access; shardId: string }>;
   // Without a workspace ID: the person's own workspace. `who` must come from access/token.ts.
   answer(who: Who, request: Request, workspaceId?: string): Promise<Response>;
+  upload(token: string, request: Request): Promise<Response>;
   callTool(who: Who, name: string, args?: Record<string, unknown>, workspaceId?: string): Promise<ToolAnswer>;
 
   account(who: Who): Promise<Account>;
@@ -119,7 +120,15 @@ export function createGateway(databases: Databases): Gateway {
     find,
     async answer(who, request, workspaceId) {
       const { access, shardId } = await (isForAgents(new URL(request.url).pathname) ? find : findPerson)(who, workspaceId);
-      return shard(shardId).answer(access, request);
+      const passed = new Request(request);
+      passed.headers.set('goaal-shard', shardId);
+      return shard(shardId).answer(access, passed);
+    },
+    async upload(token, request) {
+      const dot = token.indexOf('.');
+      const shardId = dot > 0 ? token.slice(0, dot) : '';
+      if (!/^shard_\d+$/.test(shardId)) throw new RefusedError(404, 'This upload link has expired or was already used.');
+      return shard(shardId).upload(token, request);
     },
     async callTool(who, name, args, workspaceId) {
       const { access, shardId } = await find(who, workspaceId);

@@ -1,7 +1,7 @@
 // Images in goals. A goal keeps only a record of each image, and its bytes are stored elsewhere: in the
 // data folder (attachment-store.ts), or for a workspace in a shard (workspace-files.ts).
 import type { Attachment, GoalNode, Workspace } from '../shared/types.ts';
-import { attachmentBytes, inlineImage, isStoredImage, storedImage } from '../shared/attachments.ts';
+import { attachmentBytes, inlineFile, isStoredFile, MAX_TEXT_BYTES, storedFile } from '../shared/attachments.ts';
 
 export interface ImageBytes {
   // Returns the SHA-256 of the bytes, which is the name of the image.
@@ -34,22 +34,28 @@ export function attachmentLists(...trees: GoalNode[]): AttachmentListNode[] {
 const listsOf = (workspace: Workspace) => attachmentLists(...workspace.tabs.map(tab => tab.tree));
 
 export function storedImages(...trees: GoalNode[]): Set<string> {
-  return new Set(attachmentLists(...trees).flatMap(node => node.attachments.filter(isStoredImage).map(image => image.sha256)));
+  return new Set(attachmentLists(...trees).flatMap(node => node.attachments.filter(isStoredFile).map(file => file.sha256)));
 }
 
 export function createImageRecords({ save, read }: ImageBytes) {
   async function inline(attachment: Attachment): Promise<Attachment> {
-    return isStoredImage(attachment) ? inlineImage(attachment, Buffer.from(await read(attachment.sha256)).toString('base64')) : attachment;
+    if (!isStoredFile(attachment)) return attachment;
+    const bytes = await read(attachment.sha256);
+    const content = attachment.encoding === 'utf8'
+      ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+      : Buffer.from(bytes).toString('base64');
+    return inlineFile(attachment, content);
   }
   return {
     inline,
-    // Stores inline base64 images (older files, CLI/MCP, imports), and leaves their records.
+    // Stores inline binary files and large text files (> 256 KB), and leaves their records.
     async externalize(workspace: Workspace): Promise<void> {
       for (const node of listsOf(workspace)) {
-        node.attachments = await Promise.all(node.attachments.map(async attachment =>
-          attachment.kind === 'image' && !isStoredImage(attachment)
-            ? storedImage(attachment, await save(attachmentBytes(attachment)))
-            : attachment));
+        node.attachments = await Promise.all(node.attachments.map(async attachment => {
+          if (isStoredFile(attachment)) return attachment;
+          if (attachment.encoding !== 'base64' && attachment.size <= MAX_TEXT_BYTES) return attachment;
+          return storedFile(attachment, await save(attachmentBytes(attachment, Math.max(attachment.size, 100 * 1024 * 1024))));
+        }));
       }
     },
     // A missing image keeps its record, so one lost file never blocks a backup.
