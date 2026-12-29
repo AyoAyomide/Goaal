@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "goaal": {
+      "type": "streamable-http",
+      "url": "https://mcp.goaal.app/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://mcp.goaal.app/oauth/authorize",
+            "tokenUrl": "https://mcp.goaal.app/oauth/token",
+            "registrationUrl": "https://mcp.goaal.app/oauth/register",
+            "client": {
+              "mode": "dcr"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "goaal",
+  "version": "1.0.0",
+  "description": "Plan goals as small steps, and let your AI agents work on them with you.",
+  "author": {
+    "name": "Goaal contributors",
+    "url": "https://github.com/AyoAyomide/Goaal"
+  },
+  "homepage": "https://goaal.app",
+  "repository": "https://github.com/AyoAyomide/Goaal",
+  "license": "MIT",
+  "keywords": [
+    "goals",
+    "tasks",
+    "planner",
+    "ai-agents"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Goaal",
+        "shortDescription": "Plan goals with your AI agents",
+        "longDescription": "Goaal is a goal board where you and your AI agents plan, chat and get things done. Ask ChatGPT to break a goal into small steps, find what is left to do, and keep each task up to date. You see every change on the board at goaal.app.\n\nYou can start without an account. Goals of a guest are deleted when nobody uses them for some days. The people who run the server can read the goals, so don’t put passwords in them. You can remove ChatGPT’s access at any time in Goaal.",
+        "developerName": "Goaal contributors",
+        "category": "Productivity",
+        "capabilities": [
+          "Read goals and tasks",
+          "Create and change goals and tasks",
+          "Delete goals and tasks"
+        ],
+        "websiteURL": "https://goaal.app",
+        "supportURL": "https://github.com/AyoAyomide/Goaal/issues",
+        "privacyPolicyURL": "https://goaal.app/privacy/",
+        "defaultPrompt": [
+          "Break my goal into small steps in Goaal.",
+          "What is left to do in my goals?",
+          "Work on the next open task in my goal."
+        ],
+        "brandColor": "#4F46E5",
+        "brandColorDark": "#A5B4FC",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      }
+    }
+  }
+}
