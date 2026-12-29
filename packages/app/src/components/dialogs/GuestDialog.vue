@@ -46,7 +46,7 @@ function onVisible(value: boolean): void {
       <p v-if="date">Your goals are deleted on <strong id="guest-delete-date" class="text-slate-900 dark:text-neutral-50">{{ date }}</strong> if you don’t use Goaal before then. Using it moves this date.</p>
       <p>Only this browser can open them. If you clear its data, you lose your goals.</p>
       <p>Your goals are on Goaal’s server, and the people who run it can read them. Don’t put passwords in them. <a id="guest-privacy" :href="privacy" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">Privacy</a></p>
-      <p>You can’t sign in yet. To be safe, download a copy. You can import it later, here or in Goaal on your computer.</p>
+      <p>You can’t sign in yet. To be safe, download a copy. You can import it later in Settings, here or in Goaal on your computer.</p>
       <div class="border-t border-slate-200 dark:border-neutral-700 pt-3">
         <Button id="guest-delete" type="button" label="Delete my goals now" severity="danger" text size="small" class="-ml-2" :loading="guest.deleting" @click="askDelete()" />
         <p v-if="guest.error" role="alert" class="mt-1 text-red-600 dark:text-red-400">{{ guest.error }}</p>

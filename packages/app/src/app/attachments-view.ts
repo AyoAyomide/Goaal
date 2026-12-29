@@ -82,23 +82,45 @@ async function uploadImage(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   try {
     response = await apiFetch('/api/attachments', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes, signal: AbortSignal.timeout(30000) });
   } catch {
-    throw new Error('Images are saved to the Goaal file. Reconnect, then attach the image again.');
+    throw new Error('Images are saved to the Goaal file. Reconnect, then try again.');
   }
   const result: { error?: string; sha256: string } = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || `Image upload failed (${response.status}).`);
   return result.sha256;
 }
 
+function nodesWithAttachments(trees: GoalNode[]): GoalNode[] {
+  const found: GoalNode[] = [];
+  const walk = (node: GoalNode): void => { if (node.attachments) found.push(node); (node.children || []).forEach(walk); };
+  trees.forEach(walk);
+  return found;
+}
+
+// Stores the images of goals from a file, and leaves only their records in the goals. With the images inside,
+// the goals can be too large to save. A record of an image that is not stored here would stop every save, so it
+// is taken out. Returns the names of those.
+export async function storeImages(trees: GoalNode[]): Promise<string[]> {
+  const missing: string[] = [];
+  for (const node of nodesWithAttachments(trees)) {
+    const kept = await Promise.all(node.attachments!.map(async attachment => {
+      if (attachment.kind !== 'image') return attachment;
+      if (!isStoredImage(attachment)) return storedImage(attachment, await uploadImage(attachmentBytes(attachment)));
+      const response = await apiFetch(imagePath(attachment.sha256), { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(30000) });
+      if (response.status === 404) { missing.push(attachment.name); return null; }
+      if (!response.ok) throw new Error(`Could not check ${attachment.name} (${response.status}).`);
+      return attachment;
+    }));
+    node.attachments = kept.filter(attachment => attachment !== null);
+  }
+  return missing;
+}
+
 // Backups carry image bytes inline so they can be imported on another machine.
-// A missing image file keeps its record, so one lost file never blocks a backup.
+// A missing image file keeps its record, so one lost file never blocks a backup. The file with one goal leaves it out.
 export async function inlineImages(workspace: Workspace): Promise<Workspace> {
   // A JSON copy: the workspace may be a Vue reactive proxy, which structuredClone refuses.
   const copy: Workspace = JSON.parse(JSON.stringify(workspace));
-  const lists: GoalNode[] = [];
-  const walk = (node: GoalNode): void => { if (node.attachments) lists.push(node); (node.children || []).forEach(walk); };
-  copy.tabs.forEach(tab => walk(tab.tree));
-  for (const node of lists) {
-    // Only nodes with attachments were collected.
+  for (const node of nodesWithAttachments(copy.tabs.map(tab => tab.tree))) {
     node.attachments = await Promise.all(node.attachments!.map(async attachment => {
       if (!isStoredImage(attachment)) return attachment;
       const response = await apiFetch(imagePath(attachment.sha256));

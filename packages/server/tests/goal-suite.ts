@@ -139,6 +139,43 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     await sam.tool('remove_attachment', { targetId, attachmentId: attachment.id });
     assert.deepEqual((await sam.tool('list_attachments', { targetId })).attachments, []);
   },
+
+  async 'exports one goal, and imports it next to the goals of someone else'(newPerson) {
+    const [sam, ann] = [await newPerson(), await newPerson()];
+    await sam.tool('create_goal', { title: 'Private diary' });
+    const { tabId } = await sam.tool('create_goal', { title: 'Trip', deadline: '2030-05-01T10:00:00Z' });
+    const { added: pack } = await sam.tool('add_task', { tabId, title: 'Pack', notes: '- [x] Hat\n- [ ] Shoes', assignee: 'person:Zoë' });
+    const { added: shoes } = await sam.tool('add_task', { parentId: pack.id, title: 'Shoes', completed: true });
+    const { tree } = await sam.tool('get_goal_map', { tabId });
+    await sam.tool('add_note', { tabId, nodeId: tree.id, text: `See [shoes](#${tree.children[0].children[0].shortId})` });
+    const [picture, plan] = [image(), '\uFEFF# Plan\r\n'];
+    await sam.tool('add_attachment', { targetId: shoes.id, name: 'a.png', encoding: 'base64', content: base64(picture) });
+    await sam.tool('add_attachment', { targetId: tabId, name: 'plan.md', content: plan });
+    await sam.tool('add_attachment', { targetId: pack.id, name: 'list.sh', content: 'echo hat\n' });
+
+    // Any task finds its goal. Without one, it must be clear which goal is meant.
+    await assert.rejects(sam.tool('export_goal'), /Several goals exist/);
+    const file = await sam.tool('export_goal', { tabId: tree.children[0].shortId });
+    assert.equal(file.title, 'Trip');
+    assert.doesNotMatch(JSON.stringify(file), /Private diary/);
+
+    await ann.tool('create_goal', { title: 'Garden' });
+    const before = (await read(ann)).workspace.tabs[0]!.tree;
+    const { importedTabIds } = await ann.tool('import_workspace', { data: JSON.parse(JSON.stringify(file)) });
+    const { tabs } = (await read(ann)).workspace;
+    assert.deepEqual(tabs.map(tab => tab.tree.title), ['Garden', 'Trip']);
+    assert.deepEqual(tabs[0]!.tree, before);
+    const copy = tabs.find(tab => tab.id === importedTabIds[0])!.tree;
+    const [packed] = copy.children!;
+    assert.equal(copy.deadline, '2030-05-01T10:00:00.000Z');
+    assert.equal(copy.notes, `See [shoes](#${packed!.children![0]!.shortId})`);
+    assert.equal(packed!.notes, '- [x] Hat\n- [ ] Shoes');
+    assert.equal(packed!.assignee, 'person:Zoë');
+    assert.equal(packed!.children![0]!.completed, true);
+    assert.equal(copy.attachments![0]!.content, plan);
+    assert.equal(packed!.attachments![0]!.content, 'echo hat\n');
+    assert.deepEqual((await ann.api('GET', `attachments/${packed!.children![0]!.attachments![0]!.sha256}`)).body, picture);
+  },
 };
 
 export interface TokenOptions { issuer?: string; audience?: string; expires?: number; key?: string }

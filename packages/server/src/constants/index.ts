@@ -9,4 +9,5 @@ export const MAX_SHARE_BODY = 16 * 1024;
 export const API_VERSION = 3;
 
 // Bump when the goaal command needs something new from the server (tools/commands.ts, tools/mcp.ts).
-export const COMMANDS_VERSION = 1;
+// 2: export_goal.
+export const COMMANDS_VERSION = 2;

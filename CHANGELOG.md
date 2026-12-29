@@ -11,7 +11,21 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - **Connect Claude, ChatGPT and other apps to your goals online, without a key.** Add `https://mcp.goaal.app/mcp` as a connector in the app. The app sends you to goaal.app, where you allow it, also without an account.
 - **See and remove connected apps.** **More > Settings > MCP / CLI** lists each app, with when it was connected and last used. A removed app loses access at once, and the others go on.
 - For your own server, set `GOAAL_MCP_URL`.
+- **Export and import one goal.** **More > Export goal** saves only the open goal, with its notes, images and files, in a file named after it. **More > Import goal** adds it next to your other goals, here or in another Goaal. The command is `goaal goal export`, and agents have `export_goal`.
+- `goaal export` and `goaal goal export` have `--output <file>`, which saves a new file.
 - `packages/connector` has a folder for ChatGPT, Claude, Gemini and Grok, with the address and a skill for each app.
+
+### Changed
+
+- **Export and Import of all your goals are now in Settings**, as **Export workspace** and **Import workspace**.
+- Importing a workspace asks before it replaces all your goals.
+- **Rules in a workspace that you import in the app apply only after you agree to them**, as with one goal. A file can come from anyone.
+
+### Fixed
+
+- The app can import a backup made with `goaal export`. Before, it said "Invalid JSON file", but had already replaced your goals.
+- An import with many images no longer stops goals online from saving. The app now stores each image first.
+- `goaal import` and the app can read a file that Windows PowerShell made with `goaal export > backup.json`.
 
 ## [2.2.0] - 2026-12-29
 

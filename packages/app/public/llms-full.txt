@@ -77,8 +77,9 @@ The MCP server is `goaal mcp`. It talks over stdio.
 - `set_task_state(tabId?, nodeId, state, by?, reason?)`: Move a task to open, review or complete. In a goal with a review step (reviewStep in get_goal_map), set review when you finish, and complete only when your user asks. open sends a task in Review back: its assignee, notes and checkboxes stay, and its finished chat can be claimed again. review and open are refused in goals without the step.
 - `set_review_step(tabId?, on)`: Turn the review step of a goal on or off. Only when your user asks. On: finished work waits in Review until the user approves it. Off: tasks are only open or complete, and tasks in Review become complete if all their checkboxes and subtasks are done, else open.
 - `delete_node(tabId?, nodeId)`: Delete a task and its descendants. Cannot delete a goal root.
-- `export_workspace()`: Read the saved workspace as an importable JSON backup.
-- `import_workspace(data, mode?)`: Import an exported workspace, a single goal.json file from a deleted goal folder or an older Goaal, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).
+- `export_goal(tabId?)`: Read one goal as an importable JSON file, with its tasks, notes, images and files. Nothing of other goals is in it. missingImages names images that could not be read and are not in it. Add it to another Goaal with import_workspace.
+- `export_workspace()`: Read the saved workspace, with all goals, as an importable JSON backup. For one goal, use export_goal.
+- `import_workspace(data, mode?)`: Import an exported workspace, a goal from export_goal, a single goal.json file from a deleted goal folder or an older Goaal, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).
 
 ### Working on a task
 
@@ -146,7 +147,7 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--person <name>`: Only tasks assigned to this person
   - `--state <state>`: Only tasks that are open, review or complete
   - `--limit <number>`: Show at most this many results (default 50)
-- `goaal goal`: Create, rename, or close goals, and turn on their review step
+- `goaal goal`: Create, rename, export or close goals, and turn on their review step
 - `goaal goal create <title>`: Start a goal, empty or from a template
   - `--template <name>`: blank, webapp, skill, or fitness
   - `--deadline <iso>`: Deadline with timezone
@@ -157,6 +158,8 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal goal review <tabId>`: Turn the review step on or off: finished work then waits for your OK
   - `--on`: Turn it on
   - `--off`: Turn it off
+- `goaal goal export <tabId>`: Print one goal as JSON, with its images and files, to import elsewhere
+  - `--output <file>`: Save it in this new file instead of printing it
 - `goaal goal close <tabId>`: Delete a goal and all its tasks
 - `goaal task`: Manage tasks and milestones
 - `goaal task add <title>`: Add a task to a goal, or under another task
@@ -297,6 +300,7 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `goaal share stop [goalId]`: Stop sharing a goal you shared; everyone keeps their own copy
 - `goaal share leave [goalId]`: Stop syncing a goal someone shared with you; your copy is kept
 - `goaal export`: Print an importable workspace JSON backup
+  - `--output <file>`: Save it in this new file instead of printing it
 - `goaal import <file>`: Append goals from a JSON backup or a single goal file
   - `--replace`: Replace all existing goals
 - `goaal auth`: Connect the goaal command to your goals online, with a key from the web app

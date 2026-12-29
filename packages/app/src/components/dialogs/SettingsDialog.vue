@@ -1,9 +1,9 @@
-<!-- "Settings" dialog: dark mode, wheel zoom, the goal's review step, and the way to MCP / CLI. -->
+<!-- "Settings" dialog: dark mode, wheel zoom, the goal's review step, the way to MCP / CLI, and the whole workspace in a file. -->
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import Dialog from 'primevue/dialog';
-import { ChevronRight, Settings } from '@lucide/vue';
-import { activeTab, closeDialog, isDark, openDialog, state, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
+import { ChevronRight, Download, Settings, Upload } from '@lucide/vue';
+import { activeTab, closeDialog, exportWorkspaceFile, importWorkspaceFile, isDark, openDialog, state, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
 import { usesReview } from '../../../../server/src/shared/task-state.ts';
 
 const visible = computed(() => state.ui.dialog === 'settings');
@@ -12,6 +12,15 @@ const visible = computed(() => state.ui.dialog === 'settings');
 function onReviewStep(event: Event): void {
     toggleReviewStep();
     (event.target as HTMLInputElement).checked = usesReview(activeTab.value.tree);
+}
+
+const importInput = ref<HTMLInputElement | null>(null);
+
+function onImportChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) void importWorkspaceFile(file);
 }
 
 function onVisible(value: boolean): void {
@@ -61,6 +70,15 @@ const box = 'w-4 h-4 shrink-0 accent-indigo-600';
         MCP / CLI
         <ChevronRight class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
       </button>
+      <button id="btn-export-workspace" type="button" :class="row" title="Save all your goals to a JSON file" @click="exportWorkspaceFile()">
+        Export workspace
+        <Download class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+      </button>
+      <button id="btn-import-workspace" type="button" :class="row" title="Replace all your goals with those in a JSON file" @click="importInput?.click()">
+        Import workspace
+        <Upload class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+      </button>
+      <input id="input-import-workspace" ref="importInput" type="file" accept=".json" class="hidden" @change="onImportChange">
     </div>
   </Dialog>
 </template>
