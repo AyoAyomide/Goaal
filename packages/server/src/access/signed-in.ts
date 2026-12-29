@@ -6,7 +6,7 @@ import { API_VERSION } from '../constants/index.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { privateLogger } from '../helpers/@logger.ts';
 import Echo from '../helpers/@response.ts';
-import { ROUTE_PREFIX, routePath } from '../routes/path.ts';
+import { MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
 import type { Gateway } from '../models/gateway.ts';
 import type { Who } from '../models/sqlite/control-tables.ts';
@@ -14,7 +14,7 @@ import { addressOf } from './address.ts';
 import type { AppEnv } from './this-computer.ts';
 import { identityOf } from './token.ts';
 
-export interface Users extends Pick<Gateway, 'answer' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest'> {
+export interface Users extends Pick<Gateway, 'answer' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest' | 'agentsSince' | 'addAgents' | 'endAgents'> {
   // False: too many requests.
   mayAsk(who: Who): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
@@ -24,12 +24,12 @@ export interface Users extends Pick<Gateway, 'answer' | 'account' | 'addGuest' |
 const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attachments, routePath.attachment, routePath.chats, routePath.work, routePath.shares].map(path => ROUTE_PREFIX + path);
 const INFO_PATH = ROUTE_PREFIX + routePath.info;
 // Only a server with sign-in has these.
-const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH] = ['account', 'guest', 'guest/keep'].map(path => `${ROUTE_PREFIX}/${path}`) as [string, string, string];
+const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH] = ['account', 'guest', 'guest/keep', 'agents'].map(path => `${ROUTE_PREFIX}/${path}`) as [string, string, string, string];
 // Which of someone's workspaces a request is about, by its ID. Without it: their own.
 const WORKSPACE_HEADER = 'Goaal-Workspace';
 
 // The route as the log shows it: `:sha256`, and not which file.
-const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, MCP_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logRequests, guests, addressHeader, relay }: Settings, signIn: SignIn, users: Users): void {
@@ -78,6 +78,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
   };
 
   app.use(`${ROUTE_PREFIX}/*`, answerMD, originMD, tryMD);
+  app.use(MCP_PATH, answerMD, originMD, tryMD);
 
   app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null }));
 
@@ -105,7 +106,14 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
     return Echo.Passed({ deleted: true });
   });
 
-  for (const path of GOAL_PATHS) {
+  app.get(AGENTS_PATH, signedInMD, async c => Echo.Passed({ since: isoTime(await users.agentsSince(c.get('who')!)) }));
+  app.post(AGENTS_PATH, signedInMD, async c => Echo.Passed(await users.addAgents(c.get('who')!)));
+  app.delete(AGENTS_PATH, signedInMD, async c => {
+    await users.endAgents(c.get('who')!);
+    return Echo.Passed({ ended: true });
+  });
+
+  for (const path of [...GOAL_PATHS, MCP_PATH]) {
     app.all(path, signedInMD, sizeMD, c => {
       const passed = new Request(c.req.raw);
       // The token stays here: the goals do not need it.

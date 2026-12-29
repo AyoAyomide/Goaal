@@ -3,6 +3,7 @@
 // ask that shard. Nothing else may use a shard.
 import RefusedError from '../errors/refusedError.ts';
 import { hashToken, newAccessToken } from '../helpers/@accessToken.ts';
+import { MCP_PATH } from '../routes/path.ts';
 import { createMover } from './move.ts';
 import { newId } from './sqlite/control-tables.ts';
 import type { Access, Account, ControlTables, Identity, Place, Who } from './sqlite/control-tables.ts';
@@ -25,6 +26,10 @@ export interface Gateway {
   callTool(who: Who, name: string, args?: Record<string, unknown>, workspaceId?: string): Promise<ToolAnswer>;
 
   account(who: Who): Promise<Account>;
+  // The access that AI agents have to someone's goals: since when, a new one instead of it, and none anymore.
+  agentsSince(who: Who): Promise<number | null>;
+  addAgents(who: Who): Promise<{ token: string }>;
+  endAgents(who: Who): Promise<void>;
   // A guest: someone with goals and a token, but no sign-in. `address`: see access/address.ts.
   addGuest(address: string): Promise<{ token: string; expiresAt: number }>;
   // Someone who was a guest signed in. The goals become theirs, and the guest's token ends.
@@ -77,6 +82,13 @@ export function createGateway(databases: Databases): Gateway {
     return place;
   }
 
+  // The person themself, and not an agent with a token of their own.
+  async function findPerson(who: Who, workspaceId?: string) {
+    const place = await find(who, workspaceId);
+    if (place.access.agent) throw new RefusedError(403, 'This access is for AI agents only. Use it at /mcp.');
+    return place;
+  }
+
   // The number that are gone. One that fails is tried again later, and must not stop the others.
   async function clear(closed: { workspaceId: string; shardId: string }[]): Promise<number> {
     let removed = 0;
@@ -93,7 +105,7 @@ export function createGateway(databases: Databases): Gateway {
   return {
     find,
     async answer(who, request, workspaceId) {
-      const { access, shardId } = await find(who, workspaceId);
+      const { access, shardId } = await (new URL(request.url).pathname === MCP_PATH ? find : findPerson)(who, workspaceId);
       return shard(shardId).answer(access, request);
     },
     async callTool(who, name, args, workspaceId) {
@@ -101,8 +113,22 @@ export function createGateway(databases: Databases): Gateway {
       return shard(shardId).callTool(access, name, args);
     },
     async account(who) {
-      await find(who);
+      await findPerson(who);
       return control().account(who);
+    },
+    async agentsSince(who) {
+      await findPerson(who);
+      return control().agentsSince(who);
+    },
+    async addAgents(who) {
+      await findPerson(who);
+      const token = newAccessToken();
+      await control().setAgents(who, hashToken(token));
+      return { token };
+    },
+    async endAgents(who) {
+      await findPerson(who);
+      await control().setAgents(who, null);
     },
     async addGuest(address) {
       const no = await control().countGuest(address);

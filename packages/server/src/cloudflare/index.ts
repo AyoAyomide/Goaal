@@ -52,6 +52,8 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
 
   find(who: Who, workspaceId?: string): Place { return this.tables.find(who, workspaceId); }
   account(who: Who): Account { return this.tables.account(who); }
+  agentsSince(who: Who): number | null { return this.tables.agentsSince(who); }
+  setAgents(who: Who, tokenHash: string | null): void { this.tables.setAgents(who, tokenHash); }
   shardForNew(): string { return this.tables.shardForNew(); }
   add(identity: Identity, workspaceId: string, shardId: string): boolean { return this.tables.add(identity, workspaceId, shardId); }
 
@@ -153,8 +155,7 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
 
 const shardOf = (env: WorkerEnv) => (shardId: string) => env.SHARDS.get(env.SHARDS.idFromName(shardId));
 
-// The MCP server will use it too.
-export const gatewayOf = (env: WorkerEnv) => createGateway({
+const gatewayOf = (env: WorkerEnv) => createGateway({
   control: () => env.CONTROL.get(env.CONTROL.idFromName('control')),
   shard: shardOf(env),
 });

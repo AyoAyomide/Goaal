@@ -4,7 +4,7 @@ import InputText from 'primevue/inputtext';
 import type { ProfileDraft } from '../../app/sharing.ts';
 
 const draft = defineModel<ProfileDraft>({ required: true });
-defineProps<{ disabled: boolean }>();
+defineProps<{ disabled: boolean; host?: boolean }>();
 </script>
 
 <template>
@@ -25,7 +25,7 @@ defineProps<{ disabled: boolean }>();
       Provider handle
       <InputText v-model="draft.providerHandle" class="text-sm font-normal" placeholder="codex, claude, gemini" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="33" />
     </label>
-    <p>The host can see this profile. Other members see it on what you post in shared chats. It applies only to this goal.</p>
+    <p><template v-if="host">Members</template><template v-else>The host can see this profile. Other members</template> see it on what you post in shared chats. It applies only to this goal.</p>
   </fieldset>
 </template>
 

@@ -24,11 +24,11 @@ import type { MemberProfile } from '../../../server/src/shared/member-profile.ts
 import { apiFetch, inCloud } from '../local-api.ts';
 import { computed, reactive } from 'vue';
 import { APP_OFFLINE, isConnectionProblem, isTimeout, TOO_SLOW } from './connection-problem.ts';
-import { inviteCode, takeInvite } from './invite.ts';
+import { inviteCode, isOnlineInvite, showInvite, takeInvite } from './invite.ts';
 import { activeTab, closeDialog, openDialog, showToast, state } from './store.ts';
 import '../styles/share.css';
 
-const POLL_MS = 5000;
+const POLL_MS = inCloud ? 10_000 : 5000;
 
 // What /api/shares reports for one shared goal.
 export interface ShareInfo {
@@ -92,10 +92,10 @@ export const sharing: SharingState = reactive<SharingState>({ status: null, avai
 
 // Static texts of the share / join dialogs.
 export const SHARE_TEXT = {
-  unavailable: 'Sharing needs the Goaal app. Run goaal in a terminal, then open this page from it.',
+  unavailable: inCloud ? 'Goaal could not load who is on this goal. Trying again…' : 'Sharing needs the Goaal app. Run goaal in a terminal, then open this page from it.',
   title: 'Members',
-  intro: 'People with the link get their own copy of this goal, encrypted and kept in sync.',
-  relayNeeded: 'Goaal sends shared goals through a relay, and you need your own.',
+  intro: inCloud ? 'People with the link get their own copy of this goal, kept in sync.' : 'People with the link get their own copy of this goal, encrypted and kept in sync.',
+  relayNeeded: inCloud ? 'This server has no relay, so goals can’t be shared.' : 'Goaal sends shared goals through a relay, and you need your own.',
   relayHelp: 'How to start a relay',
   relayHelpUrl: 'https://github.com/AyoAyomide/Goaal/blob/main/docs/self-hosting-relay.md',
   relayLabel: 'Relay address',
@@ -108,10 +108,10 @@ export const SHARE_TEXT = {
   chats: 'Share chats',
   chatsNew: 'Everyone who joins sees this goal’s task chats, with past messages.',
   chatsOn: 'Members see this goal’s task chats, with past messages. If you turn this off, they keep the messages they already have.',
-  chatsOff: 'Chats stay on this computer. If you turn this on, members get all of this goal’s chats, with past messages.',
-  chatsNoName: 'Members see a member ID on your posts. To show your name, run: goaal config set name "Your name"',
+  chatsOff: 'Members don’t see the chats. If you turn this on, members get all of this goal’s chats, with past messages.',
+  chatsNoName: 'Members see a member ID on your posts. To show your name, choose Edit profile.',
   chatsMemberOn: 'Task chats are shared. Everyone in this goal sees what you and your agents post, with your name.',
-  chatsMemberOff: 'Task chats are not shared. What you post stays on this computer.',
+  chatsMemberOff: 'Task chats are not shared. Members don’t see what you post.',
   chatsTrimmed: 'The chats are too big to send in full. Only the newest messages are shared.',
   copy: 'Copy link',
   copyCode: 'Copy code',
@@ -125,12 +125,12 @@ export const SHARE_TEXT = {
   you: 'You',
   host: 'Host',
   joined: 'Joined',
-  onlyYou: 'Only on this computer',
+  onlyYou: inCloud ? 'Not shared' : 'Only on this computer',
   peopleTab: 'People',
   agentsTab: 'Agents',
   agentsEmpty: 'No agents on this goal yet.',
-  agentHere: 'on this computer',
-  agentElsewhere: 'on another computer',
+  agentHere: inCloud ? 'yours' : 'on this computer',
+  agentElsewhere: inCloud ? 'of another member' : 'on another computer',
   agentWith: (name: string) => `with ${name}`,
   hostSeesAll: 'Only the person who shared this goal can see everyone who joined, and invite more people.',
   peopleLoading: 'Loading members…',
@@ -309,6 +309,8 @@ export async function removeShareMember(tabId: string, member: Pick<ShareMember,
 
 // An invite link opens the join dialog, filled in.
 function openInvite(): void {
+  // StartPage.vue shows an invite that can't be opened online.
+  if (inCloud) { showInvite(); if (!isOnlineInvite.value) return; }
   const code = takeInvite();
   if (!code) return;
   sharing.invite = code;
@@ -332,10 +334,8 @@ let started = false;
 export function startSharing(): void {
   if (started) return;
   started = true;
-  // Goals online can't be shared yet. StartPage.vue shows an invite.
-  if (inCloud) return;
   openInvite();
   addEventListener('hashchange', openInvite);
   void refreshSharing();
-  setInterval(refreshSharing, POLL_MS);
+  setInterval(() => { if (!inCloud || !document.hidden) void refreshSharing(); }, POLL_MS);
 }

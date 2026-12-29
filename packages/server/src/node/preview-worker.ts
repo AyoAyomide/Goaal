@@ -11,7 +11,7 @@ import { statePath } from './preview.ts';
 import type { PreviewState, WorkerConfig, WorkerMessage } from './preview.ts';
 import { answerNode, createEnv } from './api.ts';
 import { answerCommand } from './commands.ts';
-import { answerMcp } from './mcp.ts';
+import { answerMcp } from '../tools/mcp.ts';
 import { COMMANDS_VERSION } from '../constants/index.ts';
 import { readSettings } from '../config.ts';
 import { createUsers } from './databases.ts';
@@ -70,7 +70,7 @@ const server = createServer((req, res) => {
     } else if (path === '/api/goaal/call' && req.method === 'POST') {
       void answerNode(req, res, request => answerCommand(env!, request));
     } else if (path === '/api/goaal/mcp' && req.method === 'POST') {
-      void answerNode(req, res, request => answerMcp(env!, request));
+      void answerNode(req, res, request => answerMcp(env!, request, VERSION));
     } else res.writeHead(404).end();
     return;
   }

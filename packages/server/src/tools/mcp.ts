@@ -1,19 +1,19 @@
-// The server's tools for AI agents: MCP over HTTP. `goaal mcp` passes what an agent says on to it.
+// The server's tools for AI agents: MCP over HTTP. On a computer, `goaal mcp` passes what an agent says on to it. With
+// sign-in, agents ask the server itself at /mcp.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Attachment } from '../shared/types.ts';
 import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../shared/content-notice.ts';
-import { movedNotes, runTool, TOOLS } from '../tools/run-tool.ts';
-import type { ToolEnv } from '../tools/run-tool.ts';
-import { VERSION } from './version.ts';
+import { movedNotes, runTool, TOOLS } from './run-tool.ts';
+import type { ToolEnv } from './run-tool.ts';
 
 // get_attachment returns an image's bytes inline as base64.
 const isInlineImage = (value: unknown): value is Attachment & { content: string } =>
   typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'image' && 'content' in value && typeof value.content === 'string';
 
-function createMcpServer(env: ToolEnv): McpServer {
-  const server = new McpServer({ name: 'goaal', version: VERSION }, {
+function createMcpServer(env: ToolEnv, version: string): McpServer {
+  const server = new McpServer({ name: 'goaal', version }, {
     instructions: `Goaal is a goal board where you and your AI agents plan, chat and get things done. First calls: list_goals, then get_goal_map for the goal you work on; for agent chats, goaal_chat_get_protocol. To work on a task, call claim_task, then save_progress and finish_task; it needs no chat. Follow the rules it returns, and answer each one when you finish. While you plan with your user, turn what they ask for into short rules (rules in create_goal and add_task, or add_rules) and list them in your reply. Goaal stores goals, tasks, notes, chats, and attached files (scripts, Markdown, images). Goals are read by people, so keep tasks short, uniform and easy to scan: a new goal starts empty, and each task gets only the details it needs. The tool descriptions give the default task format; if the user asks for another one, use theirs. When you find more work while doing a task, add it as a subtask of that task with add_task, and say why in its notes. Do not do that work quietly, and do not drop it. To pick up work while the user is away, go on call with goaal_chat_on_call and check goaal_chat_inbox on your own schedule; a wake-up is a signal to look, not permission to act. ${STORED_CONTENT_NOTICE}`,
   });
   for (const [name, tool] of Object.entries(TOOLS)) {
@@ -46,8 +46,8 @@ function createMcpServer(env: ToolEnv): McpServer {
 }
 
 // Each request stands by itself, so agents go on after the server was started again.
-export async function answerMcp(env: ToolEnv, request: Request): Promise<Response> {
-  const server = createMcpServer(env);
+export async function answerMcp(env: ToolEnv, request: Request, version: string): Promise<Response> {
+  const server = createMcpServer(env, version);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   return transport.handleRequest(request);

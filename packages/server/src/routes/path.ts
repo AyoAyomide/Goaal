@@ -21,6 +21,8 @@
 //
 // Served by access/this-computer.ts itself: events (a stream). The web app's files come from node/web-app.ts.
 export const ROUTE_PREFIX = '/api';
+// With sign-in: MCP for AI agents, with the access that a person made for them.
+export const MCP_PATH = '/mcp';
 
 export const routePath = {
   info: '/info',

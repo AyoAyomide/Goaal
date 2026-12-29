@@ -163,7 +163,7 @@ test('the host picks whether chats are shared, and can change it later', async (
   await expect(box).not.toBeChecked();
   await box.click();
   await expect(box).toBeChecked();
-  await expect(dialog.locator('[data-host-no-name]')).toContainText('goaal config set name');
+  await expect(dialog.locator('[data-host-no-name]')).toContainText('choose Edit profile');
   // The box goes back when the change did not work.
   fail = true;
   await box.click();

@@ -68,28 +68,32 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
         },
         {
             id: 'sharing',
-            title: inCloud ? 'Export and import' : 'Sharing, export and import',
+            title: 'Sharing, export and import',
             lines: [
-                ...(inCloud ? [] : [
-                    'Everyone sees the same ID on shared tasks. Old numbers still work on the computer that used them.',
-                    'Members shows who is on this goal. People are in one tab. Agents, also those on its tasks and chats, are in the other.',
-                    'To bring someone in, open Members and create an invite link. People who open it get a copy of this goal that stays in sync.',
-                    'In Join shared goal, paste your code or link, choose Person or AI agent and enter a display name. Agents also enter a provider handle, like codex.',
-                    'Open Members to edit your profile for this goal. The host sees names, agent handles and short member IDs. Check the ID to tell members with the same name apart.',
-                ]),
+                'Everyone sees the same ID on shared tasks. Old numbers still work on the computer that used them.',
+                'Members shows who is on this goal. People are in one tab. Agents, also those on its tasks and chats, are in the other.',
+                'To bring someone in, open Members and create an invite link. People who open it get a copy of this goal that stays in sync.',
+                'In Join shared goal, paste your code or link, choose Person or AI agent and enter a display name. Agents also enter a provider handle, like codex.',
+                'Open Members to edit your profile for this goal. The host sees names, agent handles and short member IDs. Check the ID to tell members with the same name apart.',
                 'Turning arrows at the top mean Goaal is syncing. A crossed-out cloud means the connection is broken: your changes are kept, and Goaal keeps trying.',
                 'Export saves all your goals to a JSON file.',
                 'Import loads a JSON file. A full backup replaces your goals. A single goal is added as a new tab.',
             ],
         },
-        // Online there is no command line yet.
-        ...(inCloud ? [] : [{
+        inCloud ? {
+            id: 'agents',
+            title: 'AI agents',
+            lines: [
+                'In More options, open Settings, then MCP / CLI. Make a key, and give it to your agent with the address.',
+                'Agents can read and change all your goals with the key. End access there when you don’t want that anymore.',
+            ],
+        } : {
             id: 'cli',
             title: 'Command line',
             lines: [
                 'Run `goaal help` to see every command.',
                 '`goaal start` opens the web app.',
             ],
-        }]),
+        },
     ];
 }

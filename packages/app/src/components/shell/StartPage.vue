@@ -57,14 +57,15 @@ async function copy(text: string): Promise<void> {
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">Opening Goaal…</h2>
       </template>
 
-      <template v-else-if="card === 'online'">
-        <h2 id="start-page-title" class="mt-4 text-base font-semibold">Plan your goals with Goaal</h2>
-        <p :class="paragraph">Break a big goal into small steps, and tick them off. No account, nothing to install.</p>
-        <Button id="start-online" type="button" class="mt-4 w-full" label="Start now" :loading="guest.starting" @click="startOnline()" />
+      <template v-else-if="card === 'online' || card === 'join'">
+        <h2 id="start-page-title" class="mt-4 text-base font-semibold">{{ card === 'join' ? 'You were invited to a goal' : 'Plan your goals with Goaal' }}</h2>
+        <p v-if="card === 'join'" :class="paragraph">You get your own copy, and it stays in sync with everyone on it. No account, nothing to install.</p>
+        <p v-else :class="paragraph">Break a big goal into small steps, and tick them off. No account, nothing to install.</p>
+        <Button id="start-online" type="button" class="mt-4 w-full" :label="card === 'join' ? 'Join the goal' : 'Start now'" :loading="guest.starting" @click="startOnline()" />
         <p v-if="guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ guest.error }}</p>
         <p :class="small">Your goals are saved on Goaal’s server, and only this browser can open them. They are deleted {{ unused }}. The people who run the server can read them, so don’t put passwords in them. <a id="start-privacy" :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a></p>
-        <div v-if="platform !== 'mobile'" class="mt-5 border-t border-slate-200 dark:border-neutral-700 pt-4">
-          <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Do you want to plan with AI agents, or keep your goals on your own computer?</p>
+        <div v-if="card === 'online' && platform !== 'mobile'" class="mt-5 border-t border-slate-200 dark:border-neutral-700 pt-4">
+          <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Do you want to keep your goals on your own computer?</p>
           <Button id="show-computer" type="button" size="small" severity="secondary" class="mt-2" label="Get Goaal for this computer" @click="showComputer()" />
         </div>
       </template>
@@ -79,10 +80,10 @@ async function copy(text: string): Promise<void> {
       <template v-else-if="card === 'invite'">
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">You were invited to a goal</h2>
         <template v-if="platform === 'mobile'">
-          <p :class="paragraph">Shared goals open in Goaal on a computer. Copy the invite link and open it there.</p>
+          <p :class="paragraph">This goal was shared from a computer, and opens in Goaal on a computer. Copy the invite link and open it there.</p>
         </template>
         <template v-else>
-          <p :class="paragraph">Shared goals open in Goaal on your computer. Start Goaal there first.</p>
+          <p :class="paragraph">This goal was shared from a computer, and opens in Goaal on your computer. Start Goaal there first.</p>
           <a id="open-invite" :href="localInviteLink(shownInvite)" target="_blank" rel="noopener" :class="main">Open the invite in Goaal</a>
           <p :class="small">Does nothing open? Copy the link, and paste it in Goaal under More &gt; Join shared goal.</p>
         </template>

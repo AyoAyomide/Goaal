@@ -4,7 +4,6 @@ import { computed } from 'vue';
 import Dialog from 'primevue/dialog';
 import { ChevronRight, Settings } from '@lucide/vue';
 import { activeTab, closeDialog, isDark, openDialog, state, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
-import { inCloud } from '../../local-api.ts';
 import { usesReview } from '../../../../server/src/shared/task-state.ts';
 
 const visible = computed(() => state.ui.dialog === 'settings');
@@ -58,7 +57,7 @@ const box = 'w-4 h-4 shrink-0 accent-indigo-600';
         Allow Review
         <input id="review-step" type="checkbox" :class="box" :checked="usesReview(activeTab.tree)" @change="onReviewStep">
       </label>
-      <button v-if="!inCloud" id="btn-agent-bridge" type="button" :class="row" title="Open the console for agents and commands" @click="openDialog('agent')">
+      <button id="btn-agent-bridge" type="button" :class="row" title="Open the console for agents and commands" @click="openDialog('agent')">
         MCP / CLI
         <ChevronRight class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
       </button>

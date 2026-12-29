@@ -103,6 +103,18 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.match(sam.token, /^goaal_[\w-]{43}$/);
     assert.equal((await sam.save(0, goal('a', 'Trip', [{ id: 'node_x', title: 'Pack' }]))).status, 200);
     await sam.tool('rename_node', { nodeId: 'node_x', title: 'Pack light' });
+
+    // The agent has a token of its own, for the goals only, until the guest ends it.
+    const ask = (token: string, method: string, params: object) => server.call(token, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method, params }, { Accept: 'application/json, text/event-stream' });
+    assert.equal((await sam.api('GET', 'agents')).body.since, null);
+    const [old, token] = [(await sam.api('POST', 'agents')).body.token, (await sam.api('POST', 'agents')).body.token];
+    assert.ok(Date.parse((await sam.api('GET', 'agents')).body.since));
+    assert.equal((await ask(old, 'tools/list', {})).status, 401);
+    assert.ok((await ask(token, 'tools/list', {})).body.result.tools.length > 20);
+    assert.match(JSON.stringify((await ask(token, 'tools/call', { name: 'get_goal_map', arguments: { tabId: 'tab_a' } })).body.result), /Pack light/);
+    for (const [method, path] of [['GET', 'workspace'], ['POST', 'agents'], ['GET', 'account'], ['DELETE', 'account']]) assert.ok([401, 403].includes((await server.call(token, method!, path!)).status), `${method} ${path}`);
+    await sam.api('DELETE', 'agents');
+    assert.equal((await ask(token, 'tools/list', {})).status, 401);
     const { claim } = await sam.tool('claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'max' });
     assert.ok(claim.id);
     assert.equal((await sam.api('GET', 'workspace')).body.workspace.tabs[0].tree.children[0].title, 'Pack light');

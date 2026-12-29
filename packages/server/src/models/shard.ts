@@ -1,6 +1,7 @@
 // One shard, as the gateway uses it. The same on Node.js (node/databases.ts) and on Cloudflare
 // (cloudflare/index.ts). Everything asked of it names a workspace and a role that the gateway has checked.
 import type { GoalLimits, Settings } from '../config.ts';
+import { API_VERSION } from '../constants/index.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { privateLogger } from '../helpers/@logger.ts';
 import { addChatRoutes } from '../routes/chatRoutes.ts';
@@ -8,7 +9,9 @@ import { addFileRoutes } from '../routes/fileRoutes.ts';
 import { addGoalRoutes } from '../routes/goalRoutes.ts';
 import { bindings, createRouter } from '../routes/router.ts';
 import type { Routes } from '../routes/router.ts';
+import { MCP_PATH } from '../routes/path.ts';
 import { addShareRoutes } from '../routes/shareRoutes.ts';
+import { answerMcp } from '../tools/mcp.ts';
 import { runTool } from '../tools/run-tool.ts';
 import type { ChatEnv, GoalEnv, ShareEnv } from '../types/_interface.ts';
 import type { ChatRepository } from './chat-repository.ts';
@@ -38,7 +41,7 @@ export interface Shard extends MoveTables {
   hasGoals(workspaceId: string): boolean;
   // Removes everything of a workspace, files too. It can stop anywhere, and be run again.
   deleteWorkspace(workspaceId: string): Promise<void>;
-  // Answers a goal, file, chat or share route.
+  // Answers a goal, file, chat or share route, or an AI agent.
   answer(access: Access, request: Request): Promise<Response>;
   // The tools that agents use. An error is an answer too: Cloudflare logs one that
   // is thrown, and its text can hold a goal's title.
@@ -156,8 +159,9 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
       await contents.deleteAll(workspaceId);
       moves.dropWorkspace(workspaceId, Number.MAX_SAFE_INTEGER);
     },
-    answer: (access, request) => withShares(access, request.method === 'GET', async ({ repository, chats, shares }) =>
-      routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, inOrder: action => action() }, { trusted: true }))),
+    answer: (access, request) => new URL(request.url).pathname === MCP_PATH
+      ? withShares(access, true, place => answerMcp(place, request, String(API_VERSION)))
+      : withShares(access, request.method === 'GET', async ({ repository, chats, shares }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, inOrder: action => action() }, { trusted: true }))),
     callTool: (access, name, args = {}) => withShares(access, true, async place => {
       try {
         return { result: JSON.stringify(await runTool(place, name, args)) };
