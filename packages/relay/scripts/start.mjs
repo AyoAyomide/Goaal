@@ -31,6 +31,7 @@ const config = JSON.parse(readFileSync(join(ROOT, 'wrangler.jsonc'), 'utf8').rep
 delete config.$schema;
 delete config.ratelimits;
 config.main = join(ROOT, config.main);
+config.vars.SERVER_ONLY = '0';
 for (const name of Object.keys(config.vars)) config.vars[name] = process.env[name] ?? config.vars[name];
 const file = join(data, 'wrangler.json');
 writeFileSync(file, JSON.stringify(config, null, 2));

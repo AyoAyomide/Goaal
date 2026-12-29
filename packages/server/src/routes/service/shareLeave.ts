@@ -1,10 +1,10 @@
-import type { RouteContext } from '../../types/_interface.ts';
+import type { RouteContext, ShareEnv } from '../../types/_interface.ts';
 import Echo from '../../helpers/@response.ts';
 import { textOf } from '../../helpers/@rules.ts';
 
 export default class ShareLeave {
-  readonly c: RouteContext;
-  constructor(c: RouteContext) { this.c = c; }
+  readonly c: RouteContext<ShareEnv>;
+  constructor(c: RouteContext<ShareEnv>) { this.c = c; }
 
   async execute(): Promise<Response> {
     const { env: { shares }, var: { body = {} } } = this.c;

@@ -6,7 +6,7 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
       // Smaller limits so the tests can reach them quickly.
-      miniflare: { bindings: { MAX_MEMBERS: '3', MAX_BODY_MB: '1', CREATE_LIMIT_PER_HOUR: '5' } },
+      miniflare: { bindings: { SERVER_ONLY: '0', MAX_MEMBERS: '3', MAX_BODY_MB: '1', CREATE_LIMIT_PER_HOUR: '5' } },
     }),
   ],
   test: { include: ['test/**/*.test.ts'] },

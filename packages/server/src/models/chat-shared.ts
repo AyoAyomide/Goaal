@@ -221,7 +221,7 @@ export function wireDigest(wire: WireChats | null, me: string): string {
 
 export interface MergeOptions {
   goalId: string;
-  dataDirectory: string;
+  dataDirectory?: string;
   me: string;
   now: number;
   // Tasks of other goals here: a member must not be able to add a chat to those.

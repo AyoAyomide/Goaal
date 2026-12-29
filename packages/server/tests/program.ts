@@ -19,8 +19,9 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
-import { deriveRoomAuth, parseCode } from '../src/node/share-crypto.ts';
-import type { EncryptedPayload } from '../src/node/share-crypto.ts';
+import { deriveRoomAuth } from '../src/models/share-crypto.ts';
+import { parseCode } from '../src/shared/share-code.ts';
+import type { EncryptedPayload } from '../src/models/share-crypto.ts';
 
 type Args = Record<string, unknown>;
 type Value = string | number | bigint | null | Uint8Array;

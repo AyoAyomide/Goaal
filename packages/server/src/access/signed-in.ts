@@ -21,7 +21,7 @@ export interface Users extends Pick<Gateway, 'answer' | 'account' | 'addGuest' |
   mayTry?(address: string): boolean | Promise<boolean>;
 }
 
-const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attachments, routePath.attachment, routePath.chats, routePath.work].map(path => ROUTE_PREFIX + path);
+const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attachments, routePath.attachment, routePath.chats, routePath.work, routePath.shares].map(path => ROUTE_PREFIX + path);
 const INFO_PATH = ROUTE_PREFIX + routePath.info;
 // Only a server with sign-in has these.
 const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH] = ['account', 'guest', 'guest/keep'].map(path => `${ROUTE_PREFIX}/${path}`) as [string, string, string];
@@ -32,7 +32,7 @@ const WORKSPACE_HEADER = 'Goaal-Workspace';
 const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
-export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logRequests, guests, addressHeader }: Settings, signIn: SignIn, users: Users): void {
+export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logRequests, guests, addressHeader, relay }: Settings, signIn: SignIn, users: Users): void {
   const tooMany = () => new RefusedError(429, 'Too many requests. Wait a minute and try again.');
 
   // Lets the allowed web apps read the answers, also the refused ones, and writes one line to the log.
@@ -79,7 +79,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
 
   app.use(`${ROUTE_PREFIX}/*`, answerMD, originMD, tryMD);
 
-  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, signIn: true, guests: guests.days > 0, guestDays: guests.days }));
+  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null }));
 
   const isoTime = (time: number | null): string | null => time === null ? null : new Date(time).toISOString();
   app.post(GUEST_PATH, async c => {

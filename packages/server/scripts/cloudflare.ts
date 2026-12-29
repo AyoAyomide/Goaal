@@ -47,11 +47,13 @@ if (values.token !== undefined) {
 
 const config = JSON.parse(readFileSync(join(ROOT, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
 delete config.$schema;
+// Set GOAAL_RELAY_URL to share goals.
+delete config.services;
 // Behind a reverse proxy everyone has the same address: set such a limit in the proxy.
 config.ratelimits = config.ratelimits.filter((limit: { name: string }) => limit.name !== 'REQUEST_LIMITER');
 config.main = join(ROOT, config.main);
 // Not goaal.app's own values.
-for (const name of ['GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS', 'GOAAL_ALLOWED_ORIGINS']) config.vars[name] = '';
+for (const name of ['GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS', 'GOAAL_ALLOWED_ORIGINS', 'GOAAL_RELAY_URL']) config.vars[name] = '';
 for (const name of Object.keys(config.vars)) config.vars[name] = process.env[name] ?? config.vars[name];
 const isLocalSignIn = !config.vars.GOAAL_AUTH_ISSUER;
 if (isLocalSignIn) Object.assign(config.vars, LOCAL, { GOAAL_AUTH_KEYS_URL: '', GOAAL_AUTH_KEYS: JSON.stringify({ keys: [(await localKey()).publicKey] }) });

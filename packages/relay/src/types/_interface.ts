@@ -9,6 +9,8 @@ export interface Env {
   GOALS: R2Bucket;
   // Missing in some local setups; then only the create limit applies.
   REQUEST_LIMITER?: RateLimit;
+  // 1: only for the Goaal server in the same account.
+  SERVER_ONLY?: string;
   MAX_BODY_MB?: string;
   MAX_MEMBERS?: string;
   ONLINE_SECONDS?: string;

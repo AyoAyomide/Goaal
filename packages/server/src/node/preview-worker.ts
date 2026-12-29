@@ -19,7 +19,8 @@ import { createAppHandler } from './app-server.ts';
 import { createJsonEvents } from './json-events.ts';
 import { createOwnGoals } from './own-goals.ts';
 import type { OwnGoals } from './own-goals.ts';
-import { createShares, startShareWatcher } from './share-sync.ts';
+import { openShares } from './share-file.ts';
+import { startShareWatcher } from './share-watcher.ts';
 import { VERSION } from './version.ts';
 
 // The first message of startPreview in preview.ts. Not an argument: other users of this computer can read those.
@@ -151,7 +152,7 @@ try {
   process.send!({ type: 'ready', state, notes } satisfies WorkerMessage);
   // Keep shared goals in sync with the relay while the app runs: over a WebSocket per share
   // when the relay supports it, otherwise by polling every few seconds.
-  if (settings.backgroundSync && goals) shareWatcher = startShareWatcher(createShares(goals), {
+  if (settings.backgroundSync && goals) shareWatcher = startShareWatcher(openShares(goals), {
     onError: message => console.error('Shared goal sync failed:', message),
   });
   // Push local edits to socket relays right away instead of waiting for the next check.

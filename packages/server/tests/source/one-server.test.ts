@@ -53,7 +53,8 @@ function sqlOn(path: string, text: string): any[] {
 
 async function withSignIn(t: TestContext): Promise<HistoryServer & { directory: string; url: string }> {
   const directory = await folder(t);
-  const settings = readSettings(SIGN_IN);
+  // Asks the relay each time, so that a test does not have to wait.
+  const settings = readSettings({ ...SIGN_IN, GOAAL_RELAY_URL: process.env.GOAAL_TEST_RELAY_URL, GOAAL_SHARE_SYNC_SECONDS: '0.001' });
   const users = createUsers(directory, settings);
   t.after(() => users.close());
   const url = await listen(t, { settings, users });

@@ -13,8 +13,8 @@
 //   GET  work                    ?goalId -> { work }: who works on the goal's tasks now
 //   POST attachments             image bytes -> { sha256, size }
 //   GET  attachments/:sha256     the image
-//   GET  shares                  the shared goals of this computer
-//   POST shares                  { action, ... }: see shareActions in routes.ts
+//   GET  shares                  the shared goals
+//   POST shares                  { action, ... }: see shareActions in shareRoutes.ts
 //
 // goaal.app and the server for goals online update at different times. Keep these addresses and answers
 // working, and raise API_VERSION (constants/index.ts) when goaal.app must know about a change.

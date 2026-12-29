@@ -8,7 +8,7 @@ import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
 import ts from 'typescript';
 import tailwindConfig from './tailwind.config.ts';
-import { relayUrl } from '../server/src/node/share-crypto.ts';
+import { relayUrl } from '../server/src/shared/share-code.ts';
 import { goalApi } from '../server/src/node/vite-api.ts';
 
 // The settings of the website: see .env.example. A value in the environment wins over one in .env.
