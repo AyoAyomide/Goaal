@@ -8,11 +8,18 @@
     "cloudflare:typecheck": "tsc --noEmit -p tsconfig.cloudflare.json"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "hono": "^4.13.28",
-    "jose": "^6.2.19"
+    "jose": "^6.2.19",
+    "proper-lockfile": "^4.1.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^24.19.5",
+    "@types/proper-lockfile": "^4.1.4",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.1",
     "wrangler": "^4.176.2"
   }
 }
