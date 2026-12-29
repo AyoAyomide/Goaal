@@ -1,6 +1,7 @@
 // Goals online, for a guest. As in landing.spec.ts, a made-up address is answered with this build. Here the page
 // also names a server for goals online: a real one, with sign-in on, that the page asks from another origin.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +12,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 const SITE = 'https://goaal.test';
+const MCP = 'https://mcp.goaal.test';
 const LOCAL = 'http://127.0.0.1:4317';
 const START = fileURLToPath(new URL('../../../server/src/node/start.ts', import.meta.url));
 
@@ -24,7 +26,7 @@ const server = async (...args: string[]): Promise<string> => (await promisify(ex
     GOAAL_APP_PORT: '4417',
     GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}',
     GOAAL_RELAY_URL: process.env.GOAAL_TEST_RELAY_URL, GOAAL_SHARE_SYNC_SECONDS: '0.1',
-    GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUESTS_PER_ADDRESS: '1000',
+    GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_MCP_URL: MCP, GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUESTS_PER_ADDRESS: '1000',
   },
 })).stdout;
 
@@ -158,13 +160,13 @@ test('a guest shares a goal, another joins with the link, and an agent works on 
   await page.locator('#workspace-menu summary').click();
   await page.locator('#btn-settings').click();
   await page.getByRole('button', { name: 'MCP / CLI' }).click();
-  await expect(page.locator('#agent-address')).toHaveText(`${cloud}/mcp`);
+  await expect(page.locator('#agent-address')).toHaveText(`${MCP}/mcp`);
   await page.getByRole('button', { name: 'Make a key' }).click();
   await expect(page.locator('#agent-login')).toHaveText(`goaal auth login --server ${cloud}`);
   await expect(page.locator('#agent-key')).toHaveText(/^goaal_/);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   const { url, headers } = JSON.parse((await page.locator('#agent-settings').textContent())!).mcpServers.goaal;
-  const ask = () => fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_goals', arguments: {} } }) });
+  const ask = () => fetch(url.replace(MCP, cloud), { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_goals', arguments: {} } }) });
   expect(await (await ask()).text()).toContain('Trip to Rome');
   await page.getByRole('button', { name: 'End access' }).click();
   await expect(page.locator('#agent-settings')).toHaveCount(0);
@@ -251,5 +253,50 @@ test('without a server for goals online, the site only says how to install Goaal
   const seen = await site(page, baseURL!, { online: false });
   await expect(page.getByRole('dialog', { name: 'Goaal on your computer' })).toBeVisible();
   await expect(page.getByText('online instead')).toHaveCount(0);
+  expect(seen.local).toEqual([]);
+});
+
+test('someone connects an app without an account, and removes it', async ({ page, baseURL }) => {
+  const app = 'https://chat.test';
+  const { client_id } = await (await fetch(`${cloud}/oauth/register`, { method: 'POST', body: JSON.stringify({ client_name: 'Chat', redirect_uris: [`${app}/back`] }) })).json() as { client_id: string };
+  const verifier = 'a-secret-that-only-the-app-knows-0123456789';
+  const query = new URLSearchParams({ client_id, redirect_uri: `${app}/back`, response_type: 'code', state: 'x', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: `${MCP}/mcp` });
+  const address = (await fetch(`${cloud}/oauth/authorize?${query}`, { redirect: 'manual' })).headers.get('location')!;
+  expect(address).toMatch(/^https:\/\/goaal\.test\/#connect=/);
+  await page.route(`${app}/**`, route => route.fulfill({ contentType: 'text/html', body: 'Back in the app' }));
+
+  const seen = await site(page, baseURL!, { address });
+  const card = page.getByRole('dialog', { name: 'Connect “Chat” to your goals?' });
+  await expect(card.locator('#connect-host')).toContainText('chat.test');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-connect.png` });
+  await card.getByRole('button', { name: 'Continue without an account' }).click();
+  await card.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(page.locator('body')).toHaveText('Back in the app');
+  const back = new URL(page.url());
+  expect([back.origin, back.searchParams.get('state'), back.searchParams.get('iss')]).toEqual([app, 'x', MCP]);
+
+  const body = new URLSearchParams({ grant_type: 'authorization_code', client_id, redirect_uri: `${app}/back`, code_verifier: verifier, code: back.searchParams.get('code')! });
+  const { access_token } = await (await fetch(`${cloud}/oauth/token`, { method: 'POST', body })).json() as { access_token: string };
+  const ask = (name: string, args: object) => fetch(`${cloud}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${access_token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+  expect((await ask('create_goal', { title: 'Made in the chat' })).status).toBe(200);
+
+  // The person sees what the app did, and removes the app.
+  await page.goto(SITE);
+  await expect(goal(page, 'Made in the chat')).toBeVisible();
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-settings').click();
+  await page.getByRole('button', { name: 'MCP / CLI' }).click();
+  await expect(page.locator('#connected-apps')).toContainText('chat.test');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-apps.png` });
+  await page.getByRole('button', { name: 'Remove Chat' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).last().click();
+  await expect(page.locator('#connected-apps')).toHaveCount(0);
+  expect((await ask('list_goals', {})).status).toBe(401);
+
+  // Without a yes, the app gets nothing.
+  await page.goto('about:blank');
+  await page.goto(address);
+  await page.getByRole('button', { name: 'Don’t allow' }).click();
+  await expect(page).toHaveURL(`${app}/back?error=access_denied&state=x&iss=${encodeURIComponent(MCP)}`);
   expect(seen.local).toEqual([]);
 });

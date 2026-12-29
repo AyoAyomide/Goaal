@@ -6,6 +6,7 @@ import { hashToken, newAccessToken } from '../helpers/@accessToken.ts';
 import { isForAgents } from '../routes/path.ts';
 import { createMover } from './move.ts';
 import { newId } from './sqlite/control-tables.ts';
+import type { AskingApp, ConnectedApp, TokenPair } from './sqlite/app-tables.ts';
 import type { Access, Account, ControlTables, Identity, Place, Who } from './sqlite/control-tables.ts';
 import type { Shard, ToolAnswer } from './shard.ts';
 
@@ -17,6 +18,9 @@ export interface Databases {
   control(): Remote<ControlTables>;
   shard(shardId: string): Remote<Omit<Shard, 'cleanUp' | 'storeHistory'>>;
 }
+
+export interface AppAccess { access: string; renew: string }
+const hashPair = ({ access, renew }: AppAccess): TokenPair => ({ access: hashToken(access), renew: hashToken(renew) });
 
 export interface Gateway {
   // Where someone's goals are. Someone new who signed in gets a workspace.
@@ -30,6 +34,15 @@ export interface Gateway {
   agentsSince(who: Who): Promise<number | null>;
   addAgents(who: Who): Promise<{ token: string }>;
   endAgents(who: Who): Promise<void>;
+  // The apps that someone connected. The person allows one, and gets a code for it. `binding`: what the app must know
+  // to use that code.
+  apps(who: Who): Promise<ConnectedApp[]>;
+  allowApp(who: Who, app: AskingApp, binding: string): Promise<{ code: string }>;
+  endApps(who: Who, id?: string): Promise<void>;
+  // The app itself asks for its access, and renews it. Null: that does not work, or not anymore.
+  connectApp(code: string, binding: string): Promise<AppAccess | null>;
+  renewApp(renew: string, clientHash: string): Promise<AppAccess | null>;
+
   // A guest: someone with goals and a token, but no sign-in. `address`: see access/address.ts.
   addGuest(address: string): Promise<{ token: string; expiresAt: number }>;
   // Someone who was a guest signed in. The goals become theirs, and the guest's token ends.
@@ -129,6 +142,30 @@ export function createGateway(databases: Databases): Gateway {
     async endAgents(who) {
       await findPerson(who);
       await control().setAgents(who, null);
+    },
+    async apps(who) {
+      await findPerson(who);
+      return control().apps(who);
+    },
+    async allowApp(who, app, binding) {
+      const { access } = await findPerson(who);
+      const code = newAccessToken();
+      const no = await control().addCode(who, access.workspaceId, hashToken(code + binding), app);
+      if (no === 'full') throw new RefusedError(413, 'You connected too many apps. Remove one first, in Goaal under More > Settings > MCP / CLI.');
+      if (no) throw new RefusedError(...REFUSED[no]);
+      return { code };
+    },
+    async endApps(who, id) {
+      await findPerson(who);
+      await control().endApps(who, id);
+    },
+    async connectApp(code, binding) {
+      const pair = { access: newAccessToken(), renew: newAccessToken() };
+      return await control().useCode(hashToken(code + binding), hashPair(pair)) ? pair : null;
+    },
+    async renewApp(renew, clientHash) {
+      const pair = { access: newAccessToken(), renew: newAccessToken() };
+      return await control().renewApp(hashToken(renew), clientHash, hashPair(pair)) ? pair : null;
     },
     async addGuest(address) {
       const no = await control().countGuest(address);

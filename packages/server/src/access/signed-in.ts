@@ -11,14 +11,17 @@ import readBytes from '../routes/middleware/body/readBytes.ts';
 import type { Gateway } from '../models/gateway.ts';
 import type { Who } from '../models/sqlite/control-tables.ts';
 import { addressOf } from './address.ts';
+import { APP_PATHS, appRoutes, APPS_PATH, askForAccess, mcpAddress } from './apps.ts';
+import type { AppUsers } from './apps.ts';
 import type { AppEnv } from './this-computer.ts';
 import { identityOf } from './token.ts';
 
-export interface Users extends Pick<Gateway, 'answer' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest' | 'agentsSince' | 'addAgents' | 'endAgents'> {
+export interface Users extends AppUsers, Pick<Gateway, 'answer' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest' | 'agentsSince' | 'addAgents' | 'endAgents'> {
   // False: too many requests.
   mayAsk(who: Who): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
-  mayTry?(address: string): boolean | Promise<boolean>;
+  // `forApps`: for the paths of agents and apps. Everyone who uses ChatGPT, for example, comes from its few addresses.
+  mayTry?(address: string, forApps: boolean): boolean | Promise<boolean>;
 }
 
 const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attachments, routePath.attachment, routePath.chats, routePath.work, routePath.shares].map(path => ROUTE_PREFIX + path);
@@ -29,10 +32,11 @@ const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH] = ['account', 'guest', 
 const WORKSPACE_HEADER = 'Goaal-Workspace';
 
 // The route as the log shows it: `:sha256`, and not which file.
-const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, MCP_PATH, CALL_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...APP_PATHS, MCP_PATH, CALL_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
-export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logRequests, guests, addressHeader, relay }: Settings, signIn: SignIn, users: Users): void {
+export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, users: Users): void {
+  const { allowedOrigins, maxBodyBytes, logRequests, guests, addressHeader, relay, mcpUrl } = settings;
   const tooMany = () => new RefusedError(429, 'Too many requests. Wait a minute and try again.');
 
   // Lets the allowed web apps read the answers, also the refused ones, and writes one line to the log.
@@ -50,6 +54,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
         c.header('Access-Control-Max-Age', '86400');
       }
     }
+    if (mcpUrl && path === MCP_PATH && c.res.status === 401) c.header('WWW-Authenticate', askForAccess(mcpUrl));
     if (logRequests) console.log(JSON.stringify({ route: loggedRoute(path), method, status: c.res.status, ms: Date.now() - started }));
   };
 
@@ -61,7 +66,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
   };
 
   const tryMD: MiddlewareHandler<AppEnv> = async (c, next) => {
-    if (users.mayTry && !await users.mayTry(addressOf(c, addressHeader))) throw tooMany();
+    if (users.mayTry && !await users.mayTry(addressOf(c, addressHeader), c.req.path === MCP_PATH || APP_PATHS.includes(c.req.path))) throw tooMany();
     await next();
   };
 
@@ -79,8 +84,9 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
 
   app.use(`${ROUTE_PREFIX}/*`, answerMD, originMD, tryMD);
   app.use(MCP_PATH, answerMD, originMD, tryMD);
+  if (mcpUrl) for (const path of APP_PATHS) app.use(path, answerMD, tryMD);
 
-  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null }));
+  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null, mcp: mcpAddress(settings) }));
 
   const isoTime = (time: number | null): string | null => time === null ? null : new Date(time).toISOString();
   app.post(GUEST_PATH, async c => {
@@ -112,6 +118,8 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
     await users.endAgents(c.get('who')!);
     return Echo.Passed({ ended: true });
   });
+
+  if (mcpUrl) appRoutes(app, settings, mcpUrl, users, signedInMD);
 
   for (const path of [...GOAL_PATHS, MCP_PATH, CALL_PATH]) {
     app.all(path, signedInMD, sizeMD, c => {

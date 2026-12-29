@@ -1,0 +1,10 @@
+{
+  "name": "goaal",
+  "version": "1.0.0",
+  "description": "Plan goals as small steps, and let your AI agents work on them with you.",
+  "mcpServers": {
+    "goaal": {
+      "httpUrl": "https://mcp.goaal.app/mcp"
+    }
+  }
+}

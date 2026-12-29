@@ -21,6 +21,8 @@
     // namespace_id is any number unique in your account.
     // For each address, before the sign-in is checked:
     { "name": "REQUEST_LIMITER", "namespace_id": "7741", "simple": { "limit": 600, "period": 60 } },
+    // The same for agents and apps. Everyone who uses ChatGPT or Claude online comes from a few addresses:
+    { "name": "APP_LIMITER", "namespace_id": "7743", "simple": { "limit": 6000, "period": 60 } },
     // For each user:
     { "name": "USER_LIMITER", "namespace_id": "7742", "simple": { "limit": 300, "period": 60 } }
   ],
@@ -29,11 +31,16 @@
     // Sign-in must be on. With an empty list of keys, only guests can use the server.
     "GOAAL_AUTH": "openid",
     "GOAAL_AUTH_KEYS_URL": "",
-    // These four are goaal.app's own. In the npm package they are empty, and then every request is refused.
+    // These five are goaal.app's own. In the npm package they are empty, and then every request is refused.
     "GOAAL_AUTH_ISSUER": "https://goaal.app",
     "GOAAL_AUTH_AUDIENCE": "goaal",
     "GOAAL_AUTH_KEYS": "{\"keys\":[]}",
     "GOAAL_ALLOWED_ORIGINS": "https://goaal.app",
+    // Apps such as ChatGPT and Claude connect here, at /mcp. Empty: agents need a key that the person makes.
+    "GOAAL_MCP_URL": "https://mcp.goaal.app",
+    "GOAAL_APP_ACCESS_MINUTES": "60",
+    "GOAAL_APP_DAYS": "90",
+    "GOAAL_MAX_APPS": "20",
     // All shared goals go through this relay. Empty: goals can't be shared.
     "GOAAL_RELAY_URL": "https://relay.goaal.app",
     "GOAAL_SHARE_SYNC_SECONDS": "8",
