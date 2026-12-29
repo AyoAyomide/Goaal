@@ -1,7 +1,7 @@
 // What the goaal command (packages/cli) asks the server to do: any tool that agents have, and what only people do, such
 // as sharing and settings. On a computer, node/preview-worker.ts checks who asks. Online, access/signed-in.ts does.
 import type { Workspace } from '../shared/types.ts';
-import { attachmentFormat, MAX_IMAGE_BYTES, MAX_TEXT_BYTES } from '../shared/attachments.ts';
+import { attachmentFormat, DEFAULT_MAX_FILE_BYTES, formatBytes } from '../shared/attachments.ts';
 import { memberProfile } from '../shared/member-profile.ts';
 import { resolveTabId } from '../shared/short-ids.ts';
 import { personLabel } from '../shared/task-people.ts';
@@ -40,9 +40,10 @@ function settingsOf({ settings }: CommandEnv): SettingsStore {
 
 const COMMANDS: Record<string, Command> = {
   // How a file must be sent. Refuses it before the command reads it.
-  attachment_format(_env, { name, size }) {
-    const { kind, encoding } = attachmentFormat(name);
-    if (Number(size) > (kind === 'image' ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES)) throw new Error('File is too large. Images: 1 MB; text: 256 KB.');
+  attachment_format(env, { name, size }) {
+    const { encoding } = attachmentFormat(name);
+    const maxBytes = env.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+    if (Number(size) > maxBytes) throw new Error(`File is too large (${formatBytes(maxBytes)} maximum).`);
     return { encoding };
   },
   person_labels: (_env, { people }) => (people as string[]).map(personLabel),

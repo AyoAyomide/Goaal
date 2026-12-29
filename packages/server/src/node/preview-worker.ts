@@ -13,6 +13,13 @@ import type { PreviewState, WorkerConfig, WorkerMessage } from './preview.ts';
 import { answerNode, createEnv } from './api.ts';
 import { answerCommand } from '../tools/commands.ts';
 import { answerMcp } from '../tools/mcp.ts';
+import { attachBytesToTask } from '../tools/attachment-tools.ts';
+import type { CreateUploadResult } from '../tools/attachment-tools.ts';
+import { createUploadTicketStore } from '../models/upload-tickets.ts';
+import readBytes from '../routes/middleware/body/readBytes.ts';
+import Echo from '../helpers/@response.ts';
+import { formatBytes } from '../shared/attachments.ts';
+import RefusedError from '../errors/refusedError.ts';
 import { COMMANDS_VERSION } from '../constants/index.ts';
 import { readSettings } from '../config.ts';
 import { createUsers } from './databases.ts';
@@ -51,10 +58,19 @@ console.error = (...parts: unknown[]) => {
 const answerAloud = (request: Request): Promise<Response> => {
   const warnings: string[] = [];
   return said.run(warnings, async () => {
-    const answer = await answerCommand(env!, request);
+    const answer = await answerCommand(localToolEnv(), request);
     return Response.json({ ...answer, notes: [...answer.notes, ...warnings] });
   });
 };
+
+const uploadTickets = createUploadTicketStore();
+const localCreateUpload = ({ targetId, name, addedBy, maxFileBytes }: { targetId: string; name: string; addedBy?: string; maxFileBytes: number }): CreateUploadResult => {
+  const { token: ticketToken, expiresAt } = uploadTickets.create({ workspaceId: 'local', targetId, name, addedBy, maxFileBytes });
+  return { uploadUrl: `http://127.0.0.1:${state!.port}/api/attachments/upload/${ticketToken}`, expiresAt: new Date(expiresAt).toISOString(), maxBytes: maxFileBytes };
+};
+const localToolEnv = () => ({ ...env!, createUpload: localCreateUpload });
+
+const UPLOAD_PREFIX = '/api/attachments/upload/';
 
 const server = createServer((req, res) => {
   const path = req.url?.split('?')[0];
@@ -88,8 +104,28 @@ const server = createServer((req, res) => {
     } else if (path === '/api/goaal/call' && req.method === 'POST') {
       void answerNode(req, res, answerAloud);
     } else if (path === '/api/goaal/mcp' && req.method === 'POST') {
-      void answerNode(req, res, request => answerMcp(env!, request, VERSION));
+      void answerNode(req, res, request => answerMcp(localToolEnv(), request, VERSION));
     } else res.writeHead(404).end();
+    return;
+  }
+  if (!users && path?.startsWith(UPLOAD_PREFIX) && req.method === 'PUT') {
+    if (req.headers.host !== `127.0.0.1:${state!.port}` || req.headers.origin) {
+      res.writeHead(403).end();
+      return;
+    }
+    const ticketToken = path.slice(UPLOAD_PREFIX.length);
+    void answerNode(req, res, async request => {
+      const ticket = uploadTickets.consume(ticketToken);
+      if (!ticket) return Echo.Error(404, 'This upload link has expired or was already used.');
+      const bytes = await readBytes(request, ticket.maxFileBytes);
+      if (!bytes) return Echo.Error(413, `File is too large (${formatBytes(ticket.maxFileBytes)} maximum).`);
+      try {
+        return Echo.Passed(await attachBytesToTask(env!.repository, { targetId: ticket.targetId, name: ticket.name, bytes, addedBy: ticket.addedBy, maxFileBytes: ticket.maxFileBytes }));
+      } catch (error) {
+        if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
+        return Echo.Error(400, error instanceof Error ? error.message : 'Could not attach file.');
+      }
+    });
     return;
   }
   handler!(req, res);

@@ -18,7 +18,7 @@ test('no other site may ask anything, goaal.app included', async t => {
     assert.equal(preflight.status, 403);
     assert.equal(preflight.headers.get('access-control-allow-private-network'), null);
   }
-  assert.deepEqual({ ...await (await fetch(`${url}/api/info`)).json(), version: 'x' }, { app: 'goaal', version: 'x', apiVersion: 3 });
+  assert.deepEqual({ ...await (await fetch(`${url}/api/info`)).json(), version: 'x' }, { app: 'goaal', version: 'x', apiVersion: 3, maxFileBytes: 10 * 1024 * 1024 });
   assert.equal((await fetch(`${url}/api/workspace`)).status, 200);
   assert.equal((await call('/api/workspace', url)).status, 200);
 });

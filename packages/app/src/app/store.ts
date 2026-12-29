@@ -1060,7 +1060,7 @@ export async function attachFiles(nodeId: string, files: File[]): Promise<void> 
     state.ui.attachingNodeIds.push(nodeId);
     try {
         if (files.length + (findNode(nodeId)?.node.attachments?.length || 0) > MAX_ATTACHMENTS) throw new Error(`Up to ${MAX_ATTACHMENTS} attachments per task or goal.`);
-        const attachments = await Promise.all(files.map(readAttachment));
+        const attachments = await Promise.all(files.map(file => readAttachment(file)));
         const current = findNode(nodeId)?.node;
         if (!current) throw new Error('This task or goal no longer exists.');
         if ((current.attachments?.length || 0) + attachments.length > MAX_ATTACHMENTS) throw new Error(`Up to ${MAX_ATTACHMENTS} attachments per task or goal.`);
@@ -1126,7 +1126,7 @@ export async function exportGoalFile(): Promise<void> {
         const { tabs: [{ tree }] } = await inlineImages({ tabs: [goal] });
         const file = goalFile(tree);
         saveJson(`${fileName(tree.title)}.json`, file);
-        showToast(file.missingImages ? `Goal exported, but without missing images: ${file.missingImages.join(', ')}` : 'Goal exported as JSON');
+        showToast(file.missingImages ? `Goal exported, but without missing files: ${file.missingImages.join(', ')}` : 'Goal exported as JSON');
     } catch (error) {
         showToast((error as Error).message);
     }

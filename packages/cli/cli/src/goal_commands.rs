@@ -569,7 +569,7 @@ fn attachment(app: &App, call: &Call, name: &str) -> Result<(), Error> {
                 return Ok(print_json(&result)?);
             }
             if attachment["encoding"] != *"utf8" {
-                return Err("Use attachment save to download an image.".into());
+                return Err("Use attachment save to download a binary file.".into());
             }
             Ok(write(&content)?)
         }

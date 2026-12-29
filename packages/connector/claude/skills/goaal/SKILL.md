@@ -26,6 +26,7 @@ Goaal is a goal board that the user and their AI agents share. Use the Goaal con
    you run in. If the user gave you a name of your own, use that one. Set `bot` only if you are always on and work by yourself.
 2. Call `save_progress` after each real step.
 3. Call `finish_task` with proof that it is done. If you find more work, add it as a subtask and say why.
+4. When you create a file for a task (image, Markdown, PDF, ZIP, video, audio, code, etc.), attach it to that task and pass your name in `addedBy`. From a terminal, use `create_attachment_upload` (or `goaal attachment add`) to upload in one step; in chat apps, use `add_attachment`.
 
 ## Take care
 

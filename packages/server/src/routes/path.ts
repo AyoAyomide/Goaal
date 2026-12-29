@@ -37,5 +37,6 @@ export const routePath = {
   seenAgents: '/seen-agents',
   attachments: '/attachments',
   attachment: '/attachments/:sha256',
+  attachmentUpload: '/attachments/upload/:token',
   shares: '/shares',
 };

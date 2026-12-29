@@ -7,14 +7,14 @@ import { fixedIdentity, hasFixedName, identify, isFor, isKnownApp, isOwnHandle, 
 import type { GroupedAgent } from '../shared/known-agents.ts';
 import { isShortId, movedIdNotes } from '../shared/short-ids.ts';
 import { ATTACHMENT_TOOLS, callAttachmentTool } from './attachment-tools.ts';
-import type { FileRepository } from './attachment-tools.ts';
+import type { AttachmentToolOptions, FileRepository } from './attachment-tools.ts';
 import { callChatTool, callGoalToolWithChats, CHAT_TOOLS } from './chat-tools.ts';
 import { GOAL_TOOLS } from './goal-tools.ts';
 import { callWorkTool, isWorkToolName, WORK_TOOLS } from './work-tools.ts';
 
 export const TOOLS = { ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS };
 // `agent`: who asks, as far as the connection shows it. Without it, an agent is taken at its word.
-export interface ToolEnv { repository: FileRepository; chats: ChatRepository; agents?: Agents; agent?: GroupedAgent }
+export interface ToolEnv extends AttachmentToolOptions { repository: FileRepository; chats: ChatRepository; agents?: Agents; agent?: GroupedAgent }
 
 // The tools in which an agent says who it is.
 const IDENTIFIES = new Set(['claim_task', 'goaal_chat_claim_task', 'goaal_chat_join', 'goaal_chat_on_call']);
@@ -64,13 +64,13 @@ function requireOwnId({ agent }: ToolEnv, { authorKind, authorId, agentId }: Rec
 }
 
 export async function runTool(env: ToolEnv, name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const { repository, chats } = env;
+  const { repository, chats, maxFileBytes, createUpload, fileFetch } = env;
   const args = IDENTIFIES.has(name) ? await withIdentity(env, input) : withWorker(env, input);
   // One that says who it is gets its ID checked with its name.
   if (!IDENTIFIES.has(name) || args.providerHandle === undefined) requireOwnId(env, args);
   if (isWorkToolName(name)) return callWorkTool(chats, name, args);
   if (Object.hasOwn(CHAT_TOOLS, name)) return callChatTool(chats, name, args);
-  if (Object.hasOwn(ATTACHMENT_TOOLS, name)) return callAttachmentTool(repository, name, args);
+  if (Object.hasOwn(ATTACHMENT_TOOLS, name)) return callAttachmentTool(repository, name, args, { maxFileBytes, createUpload, fileFetch });
   return await callGoalToolWithChats(chats, name, args) as Record<string, unknown>;
 }
 

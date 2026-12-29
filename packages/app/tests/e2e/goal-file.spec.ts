@@ -149,7 +149,7 @@ test.describe('without the copies of images that the app keeps for offline use',
     const downloading = page.waitForEvent('download');
     await menu(page, 'Export goal');
     const file = await read<GoalNode & { missingImages: string[] }>(await downloading);
-    await expect(page.locator('#toast')).toContainText('without missing images: lost.png');
+    await expect(page.locator('#toast')).toContainText('without missing files: lost.png');
     expect(file.missingImages).toEqual(['lost.png']);
     expect(file.attachments!.map(item => item.name)).toEqual(['plan.md']);
 

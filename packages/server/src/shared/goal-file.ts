@@ -1,22 +1,22 @@
 // A file with one goal, and how it differs from a backup of the whole workspace. The web app and the tools use both.
-import { isStoredImage } from './attachments.ts';
+import { isStoredFile } from './attachments.ts';
 import type { GoalNode } from './types.ts';
 
-// missingImages: the names of images that could not be read, and so are not in the file.
+// missingImages: the names of stored files that could not be read (or exceeded export size), and so are not in the file.
 export type GoalFile = GoalNode & { version: number; exportedAt: string; missingImages?: string[] };
 export type OpenedFile = { kind: 'workspace'; workspace: Record<string, unknown> & { tabs: unknown[] } } | { kind: 'goal'; tree: unknown };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
-// Takes a copy of the goal with its images inline, and changes it. An image that is still only a record could not
-// be read. It is left out: another Goaal refuses to save goals with an image that it does not have.
+// Takes a copy of the goal with its files inline, and changes it. A file that is still only a record could not
+// be read. It is left out: another Goaal refuses to save goals with a file that it does not have.
 // The fields of the goal are at the top, because older versions of Goaal can import that too.
 export function goalFile(tree: GoalNode): GoalFile {
   const missingImages: string[] = [];
   const walk = (node: GoalNode): void => {
-    if (node.attachments?.some(isStoredImage)) {
-      missingImages.push(...node.attachments.filter(isStoredImage).map(image => image.name));
-      node.attachments = node.attachments.filter(attachment => !isStoredImage(attachment));
+    if (node.attachments?.some(isStoredFile)) {
+      missingImages.push(...node.attachments.filter(isStoredFile).map(file => file.name));
+      node.attachments = node.attachments.filter(attachment => !isStoredFile(attachment));
     }
     (node.children || []).forEach(walk);
   };

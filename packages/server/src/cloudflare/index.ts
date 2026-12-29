@@ -129,6 +129,7 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
   disconnectAgents(workspaceId: string): void { this.shard.disconnectAgents(workspaceId); }
   deleteWorkspace(workspaceId: string): Promise<void> { return this.shard.deleteWorkspace(workspaceId); }
   answer(access: Access, request: Request): Promise<Response> { return this.shard.answer(access, request); }
+  upload(token: string, request: Request): Promise<Response> { return this.shard.upload(token, request); }
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer> { return this.shard.callTool(access, name, args); }
 
   // See models/sqlite/move-tables.ts.
