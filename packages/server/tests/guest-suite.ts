@@ -138,9 +138,11 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     const BACK = 'https://chat.test/back';
 
     // The app finds out by itself where to ask.
-    const metadata = /resource_metadata="https:\/\/mcp\.goaal\.test\/(.+)"/.exec((await ask(null)).headers.get('www-authenticate') ?? '')![1];
+    const [, metadata, scope] = /resource_metadata="https:\/\/mcp\.goaal\.test\/([^"]+)", scope="(\w+)"/.exec((await ask(null)).headers.get('www-authenticate') ?? '')!;
     assert.deepEqual([(await server.call(null, 'GET', `../${metadata}`)).body.resource, (await server.call(null, 'GET', 'info')).body.mcp], ['https://mcp.goaal.test/mcp', 'https://mcp.goaal.test/mcp']);
     assert.equal((await server.call(null, 'GET', '../.well-known/oauth-authorization-server')).body.token_endpoint, 'https://mcp.goaal.test/oauth/token');
+    // Apps such as ChatGPT expect a server to name what they may do.
+    for (const path of [metadata, '.well-known/oauth-authorization-server']) assert.deepEqual((await server.call(null, 'GET', `../${path}`)).body.scopes_supported, [scope], path);
 
     const register = (name: string, ...redirects: string[]) => server.call(null, 'POST', '../oauth/register', { client_name: name, redirect_uris: redirects });
     for (const bad of ['http://chat.test/back', 'javascript:alert(1)', 'https://chat.test@evil.test/', 'https://chat.test/#x']) assert.equal((await register('Chat', bad)).status, 400, bad);
@@ -164,6 +166,7 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     // A stolen code is of no use without the secret of the app, and it works once.
     for (const stolen of [{ code_verifier: 'guess' }, { redirect_uri: 'https://evil.test/' }, { client_id: 'app_x' }]) assert.equal((await token({ ...chat.grant, ...stolen })).body.error, 'invalid_grant');
     const first = (await token(chat.grant)).body;
+    assert.equal(first.scope, scope);
     assert.equal((await token(chat.grant)).body.error, 'invalid_grant');
     assert.match(JSON.stringify((await ask(first.access_token)).body), /Trip/);
     // It is only for the goals, not for the account.

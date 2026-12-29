@@ -29,10 +29,14 @@ export const APPS_PATH = `${ROUTE_PREFIX}/apps`;
 // The ones that an app asks itself.
 export const APP_PATHS = [RESOURCE_PATH, RESOURCE_PATH + MCP_PATH, SERVER_PATH, REGISTER_PATH, AUTHORIZE_PATH, TOKEN_PATH];
 
+// What an app may do. There is only one choice, so whatever an app asks for, it gets this. Apps such
+// as ChatGPT expect a server to name it.
+const SCOPE = 'goals';
+
 // The address of MCP, which people give to their app.
 export const mcpAddress = ({ mcpUrl }: Pick<Settings, 'mcpUrl'>): string | null => mcpUrl ? mcpUrl + MCP_PATH : null;
 // Sent with a 401, so that an app knows where to ask for access.
-export const askForAccess = (mcpUrl: string): string => `Bearer resource_metadata="${mcpUrl}${RESOURCE_PATH}${MCP_PATH}"`;
+export const askForAccess = (mcpUrl: string): string => `Bearer resource_metadata="${mcpUrl}${RESOURCE_PATH}${MCP_PATH}", scope="${SCOPE}"`;
 
 // Only the app that asked can use the code: it must know the secret behind `challenge`.
 const bindingOf = (clientId: string, redirect: string, challenge: string): string => JSON.stringify([clientId, redirect, challenge]);
@@ -52,7 +56,7 @@ export function appRoutes(app: Hono<AppEnv>, { allowedOrigins, apps: { accessTim
   const isoTime = (time: number): string => new Date(time).toISOString();
 
   // `resource` must be what the app was given.
-  const resource = (name: string) => () => Echo.Passed({ resource: name, authorization_servers: [mcpUrl], bearer_methods_supported: ['header'], resource_name: 'Goaal' });
+  const resource = (name: string) => () => Echo.Passed({ resource: name, authorization_servers: [mcpUrl], scopes_supported: [SCOPE], bearer_methods_supported: ['header'], resource_name: 'Goaal' });
   app.get(RESOURCE_PATH + MCP_PATH, resource(address));
   app.get(RESOURCE_PATH, resource(address));
   app.get(SERVER_PATH, () => Echo.Passed({
@@ -60,6 +64,7 @@ export function appRoutes(app: Hono<AppEnv>, { allowedOrigins, apps: { accessTim
     authorization_endpoint: mcpUrl + AUTHORIZE_PATH,
     token_endpoint: mcpUrl + TOKEN_PATH,
     registration_endpoint: mcpUrl + REGISTER_PATH,
+    scopes_supported: [SCOPE],
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     token_endpoint_auth_methods_supported: ['none'],
@@ -73,7 +78,7 @@ export function appRoutes(app: Hono<AppEnv>, { allowedOrigins, apps: { accessTim
     if (!client) return wrong('invalid_redirect_uri', 'redirect_uris must be https:// addresses, or on http://localhost or http://127.0.0.1.');
     return Echo.Json(201, {
       client_id: clientIdOf(client), client_name: client.name, redirect_uris: client.redirects,
-      token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'],
+      token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], scope: SCOPE,
     });
   });
 
@@ -99,7 +104,7 @@ export function appRoutes(app: Hono<AppEnv>, { allowedOrigins, apps: { accessTim
     } else if (get('grant_type') === 'refresh_token') access = await users.renewApp(get('refresh_token'), hashToken(get('client_id')));
     else return wrong('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token.');
     if (!access) return wrong('invalid_grant', 'This access has ended. Connect to Goaal again.');
-    return Echo.Passed({ access_token: access.access, token_type: 'Bearer', expires_in: accessTime / 1000, refresh_token: access.renew });
+    return Echo.Passed({ access_token: access.access, token_type: 'Bearer', expires_in: accessTime / 1000, refresh_token: access.renew, scope: SCOPE });
   });
 
   // For the website, with the person's own access.
