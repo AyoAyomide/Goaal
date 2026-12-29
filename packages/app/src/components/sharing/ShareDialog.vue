@@ -397,7 +397,8 @@ function onVisible(value: boolean): void {
               <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
             </label>
           </details>
-          <label v-else class="share-label">
+          <p v-if="!savedRelayHost" data-relay-needed>{{ SHARE_TEXT.relayNeeded }} <a :href="SHARE_TEXT.relayHelpUrl" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">{{ SHARE_TEXT.relayHelp }}</a></p>
+          <label v-if="!savedRelayHost" class="share-label">
             {{ SHARE_TEXT.relayLabel }}
             <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
           </label>

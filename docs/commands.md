@@ -1,7 +1,7 @@
 # Commands
 
 Most commands print JSON, so agents and scripts can read it. A few print plain text instead:
-`goaal tree` prints a text tree. `start`, `pair`, `unpair`, `connect`, `disconnect` and `uninstall`
+`goaal tree` prints a text tree. `start`, `connect`, `disconnect` and `uninstall`
 print short sentences. `config get <key>` prints just the value, and `attachment read --raw` prints
 the file's text as it is. Run `goaal help` for the full list,
 or `goaal help <command>` (such as `goaal help task add`) for one command.
@@ -11,18 +11,14 @@ or `goaal help <command>` (such as `goaal help task add`) for one command.
 | Command | What it does |
 | --- | --- |
 | `goaal` or `goaal start` | Start the background app and open the web app. |
-| `goaal start --local` / `--hosted` | Open this computer's copy, or [goaal.app](https://goaal.app). |
-| `goaal config set open local` / `hosted` | Pick which one `goaal start` opens by default. |
-| `goaal config get` / `goaal config get open` | Show all settings, or one. |
+| `goaal config get` / `goaal config get name` | Show all settings, or one. |
 | `goaal status` | Show whether the background app is running, and where. |
 | `goaal stop` | Stop Goaal. Your goals are kept. |
-| `goaal pair` / `goaal unpair` | Let a browser use your goals at goaal.app, or undo that for every browser. |
 | `goaal uninstall` | Remove Goaal. Your goals are kept unless you pass `--delete-data`. |
 
-The local copy runs at [127.0.0.1:4317](http://127.0.0.1:4317) (change it with `--port` or
-`GOAAL_APP_PORT`). Both copies show the same goals, which stay on your computer.
-goaal.app must be paired once per browser: `goaal start --hosted` does it for you.
-Safari blocks websites from reaching apps on your computer, so use the local copy there.
+Goaal opens at [127.0.0.1:4317](http://127.0.0.1:4317) (change it with `--port` or `GOAAL_APP_PORT`).
+Only this computer can open it. [goaal.app](https://goaal.app) is only for goals online, and can't
+open the goals on your computer.
 
 ## Goals and tasks
 

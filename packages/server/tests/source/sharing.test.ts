@@ -1,5 +1,5 @@
-// Sharing with another default relay than the real one, and the watcher's sockets: only the code can
-// be given those.
+// Goals that Goaal 2.0 shared through the hosted relay, and the watcher's sockets: only the code can be given a
+// hosted relay that runs here.
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,16 +9,16 @@ import { join } from 'node:path';
 import type { GoalRepository } from '../../src/models/goal-rules.ts';
 import { callGoalTool } from '../../src/tools/goal-tools.ts';
 import { openOwnGoals } from '../../src/node/own-goals.ts';
-import { createShares, DEFAULT_RELAY_URL, startShareWatcher } from '../../src/node/share-sync.ts';
+import { createShares, HOSTED_RELAY_URL, startShareWatcher } from '../../src/node/share-sync.ts';
 import { relay } from '../program.ts';
-import { makeCode, parseCode } from '../../src/node/share-crypto.ts';
+import { parseCode } from '../../src/node/share-crypto.ts';
 
-async function computer(t: TestContext, name: string, defaultRelay = '') {
+async function computer(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `goaal-${name}-`));
   const goals = await openOwnGoals(directory);
   t.after(async () => { goals.close(); await rm(directory, { recursive: true, force: true }); });
   const { repository } = goals;
-  return { directory, repository, shares: createShares(goals, { defaultRelay }), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
+  return { directory, repository, goals, shares: createShares(goals), call: (tool: string, args: Record<string, unknown> = {}) => callGoalTool(repository, tool, args) as Promise<{ tabId: string }> };
 }
 
 const titles = async (repository: GoalRepository, tabId: string) => {
@@ -27,40 +27,46 @@ const titles = async (repository: GoalRepository, tabId: string) => {
   return tab ? (tab.tree.children ?? []).map(node => node.title).filter(title => !title.startsWith('Milestone')).sort() : null;
 };
 
-test('the relay for new shares can be set, and a share needs one', async t => {
-  const hub = await relay(t);
-  const ada = await computer(t, 'ada');
-  const goal = await ada.call('create_goal', { title: 'Needs a relay' });
+test('a goal on the hosted relay stops syncing, says why, and can be shared again', async t => {
+  assert.equal(HOSTED_RELAY_URL, 'https://relay.goaal.app', 'old share codes depend on this address: never change it');
   const saved = process.env.GOAAL_RELAY_URL;
   delete process.env.GOAAL_RELAY_URL;
   t.after(() => { if (saved !== undefined) process.env.GOAAL_RELAY_URL = saved; });
-  await assert.rejects(ada.shares.share(goal.tabId), /No relay is set/);
-  await assert.rejects(ada.shares.setRelay('http://relay.example.com'), /https/);
-  assert.equal((await ada.shares.setRelay(hub.url)).relay, hub.url);
-  assert.equal((await ada.shares.status()).relay, hub.url);
-  const { code } = await ada.shares.share(goal.tabId);
-  assert.equal(parseCode(code).relay, hub.url, 'with no default relay, the code holds the relay');
-  assert.equal((await ada.shares.setRelay('')).relay, null);
+  const hub = await relay(t);
+  const [ada, ben, cy] = [await computer(t, 'ada'), await computer(t, 'ben'), await computer(t, 'cy')];
+  const goal = await ada.call('create_goal', { title: 'Shared with 2.0' });
+  const joined = await ben.shares.join((await ada.shares.share(goal.tabId, hub.url)).code);
+
+  // The same folders, opened by a Goaal for which that relay is the hosted one.
+  const now = ({ goals }: { goals: Parameters<typeof createShares>[0] }) => createShares(goals, { hostedRelay: hub.url });
+  const [host, member, other] = [now(ada), now(ben), now(cy)];
+  const { shares: [share], relay: usual } = await host.status();
+  assert.equal(usual, null, 'the relay of the last share is not offered again');
+  assert.match(share!.error!, /stop sharing, then share it through your own relay/);
+  assert.match((await member.status()).shares[0]!.error!, /The host can share it again/);
+  assert.deepEqual(await host.connections(), []);
+  await ada.call('add_task', { tabId: goal.tabId, title: 'Stays here' });
+  assert.deepEqual(await host.sync(), { synced: 0 });
+  await assert.rejects(host.members(goal.tabId), /does not sync anymore/);
+  // Its codes leave the address out, as those of 2.0 did.
+  await assert.rejects(other.join(share!.code), /Ask the host to share it again/);
+  assert.throws(() => parseCode(share!.code), /relay/i);
+
+  await member.leave(joined.tabId);
+  assert.ok(await titles(ben.repository, joined.tabId), 'Ben keeps his copy');
+  assert.deepEqual(await host.stop(goal.tabId), { tabId: goal.tabId, stopped: true });
+  assert.deepEqual((await host.status()).shares, []);
+  await assert.rejects(host.share(goal.tabId), /needs your own relay/);
 });
 
-test('new shares use the default relay, and its codes leave the address out', async t => {
-  assert.equal(DEFAULT_RELAY_URL, 'https://relay.goaal.app', 'share codes depend on this address: never change it');
+test('a share on the hosted relay can be ended when that relay does not answer', async t => {
   const hub = await relay(t);
-  const saved = process.env.GOAAL_RELAY_URL;
-  delete process.env.GOAAL_RELAY_URL;
-  t.after(() => { if (saved !== undefined) process.env.GOAAL_RELAY_URL = saved; });
-  const ada = await computer(t, 'ada', hub.url);
-  const ben = await computer(t, 'ben', hub.url);
-  assert.deepEqual(await ada.shares.setRelay(''), { relay: hub.url, default: hub.url });
-  const goal = await ada.call('create_goal', { title: 'On the default relay' });
-  const { code, relay: used } = await ada.shares.share(goal.tabId);
-  assert.equal(used, hub.url);
-  const withAddress = makeCode({ relay: hub.url, shareId: parseCode(code, hub.url).shareId, key: parseCode(code, hub.url).key });
-  assert.ok(code.length < withAddress.length, 'the code leaves the default relay out');
-  assert.equal((await ben.shares.join(code)).role, 'member');
-  // A Goaal with another default cannot tell where the share is, and says so.
-  const old = await computer(t, 'old');
-  await assert.rejects(old.shares.join(code), /relay/i);
+  const ada = await computer(t, 'ada');
+  const goal = await ada.call('create_goal', { title: 'Closed' });
+  await ada.shares.share(goal.tabId, hub.url);
+  const closed = (async () => Response.json({ success: false, errors: 'no' }, { status: 403 })) as typeof fetch;
+  await assert.rejects(createShares(ada.goals, { fetch: closed }).stop(goal.tabId));
+  assert.equal((await createShares(ada.goals, { fetch: closed, hostedRelay: hub.url }).stop(goal.tabId)).stopped, true);
 });
 
 test('the background watcher keeps a shared goal in sync (by polling on relays without sockets)', async t => {

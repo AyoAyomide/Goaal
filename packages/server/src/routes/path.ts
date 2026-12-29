@@ -1,8 +1,6 @@
-// The local API, used by the web app on this computer and by goaal.app once it is paired:
+// The API of the web app. On this computer, only its own page may use it:
 //
-//   GET  info                    { app, version, apiVersion, paired }
-//   GET  settings                { open, hostedUrl, name? }
-//   PUT  settings                { open }
+//   GET  info                    { app, version, apiVersion }
 //   GET  workspace               ?since -> { revision, workspace }, or what changed after revision `since`:
 //                                  { revision, since, order: [goal IDs], changed: [goals] }
 //   PUT  workspace               { revision, workspace, changes? } or { revision, restore: { goalId, version } }
@@ -18,15 +16,14 @@
 //   GET  shares                  the shared goals of this computer
 //   POST shares                  { action, ... }: see shareActions in routes.ts
 //
-// Installed copies and goaal.app update at different times. Keep these addresses and answers
+// goaal.app and the server for goals online update at different times. Keep these addresses and answers
 // working, and raise API_VERSION (constants/index.ts) when goaal.app must know about a change.
 //
-// Served by local/app-server.ts itself: events (a stream), pair, and the web app's files.
+// Served by access/this-computer.ts itself: events (a stream). The web app's files come from node/web-app.ts.
 export const ROUTE_PREFIX = '/api';
 
 export const routePath = {
   info: '/info',
-  settings: '/settings',
   workspace: '/workspace',
   goalHistory: '/goal-history',
   chats: '/chats',

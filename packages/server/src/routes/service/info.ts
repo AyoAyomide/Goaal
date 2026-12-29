@@ -6,7 +6,7 @@ export default class Info {
   constructor(c: RouteContext) { this.c = c; }
 
   execute(): Response {
-    const { version, apiVersion, caller: { paired } } = this.c.env;
-    return Echo.Passed({ app: 'goaal', version, apiVersion, paired });
+    const { version, apiVersion } = this.c.env;
+    return Echo.Passed({ app: 'goaal', version, apiVersion });
   }
 }

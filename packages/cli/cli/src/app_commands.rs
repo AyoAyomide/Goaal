@@ -1,4 +1,4 @@
-//! The commands for the background app, its settings, and pairing with the hosted web app.
+//! The commands for the background app and its settings.
 use std::env;
 use std::process::{Command, Stdio};
 use std::thread::sleep;
@@ -12,26 +12,13 @@ use crate::output::{print, print_json};
 use crate::server::{Port, Started, start, status, stop};
 use crate::{App, Error, runtime};
 
-const SETTINGS: [(&str, &str); 3] = [("open", "open"), ("hosted-url", "hostedUrl"), ("name", "name")];
+const SETTINGS: [&str; 1] = ["name"];
 
 /// Runs the command if it is one of these. False when it is not.
 pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
     let directory = app.directory();
     match call.path.as_str() {
         "" | "start" => launch(app, call)?,
-        "pair" => {
-            let started = start_app(app, port(call))?;
-            let (code, link) = pairing_link(app, &started)?;
-            print(&format!("Pairing code: {code} (works once, for 10 minutes)"))?;
-            print(&format!("Or open: {link}"))?;
-            if is_on(&call.options, "open") && open_in_browser(&link).is_err() {
-                eprintln!("Could not open a browser.");
-            }
-        }
-        "unpair" => {
-            let count = app.call("unpair", &object! {})?["count"].as_integer().unwrap_or_default();
-            print(&format!("Unpaired {count} browser{}.", if count == 1 { "" } else { "s" }))?;
-        }
         "config get" => match call.args[0].as_str().filter(|key| !key.is_empty()) {
             None => print_json(&settings(app)?)?,
             Some(key) => {
@@ -61,8 +48,8 @@ fn start_app(app: &App, port: Option<u16>) -> Result<Started, Error> {
 }
 
 fn setting(key: &str) -> Result<&'static str, Error> {
-    let found = SETTINGS.iter().find(|(name, _)| *name == key).map(|(_, name)| *name);
-    found.ok_or_else(|| format!("Unknown setting {key}. Use: open, hosted-url, name").into())
+    let found = SETTINGS.iter().find(|name| **name == key).copied();
+    found.ok_or_else(|| format!("Unknown setting {key}. Use: {}", SETTINGS.join(", ")).into())
 }
 
 fn is_on(options: &Object, name: &str) -> bool {
@@ -75,13 +62,9 @@ fn port(call: &Call) -> Option<u16> {
 }
 
 fn launch(app: &App, call: &Call) -> Result<(), Error> {
-    let (hosted, local) = (is_on(&call.options, "hosted"), is_on(&call.options, "local"));
-    if hosted && local {
-        return Err("Use either --hosted or --local.".into());
-    }
     let state = start_app(app, port(call))?;
-    let local_url = state.server.url();
-    print(&format!("Goaal {} at {local_url}", if state.already_running { "is already running" } else { "is running in the background" }))?;
+    let url = state.server.url();
+    print(&format!("Goaal {} at {url}", if state.already_running { "is already running" } else { "is running in the background" }))?;
     if state.updated {
         print("An older Goaal was still running. This version replaced it.")?;
     }
@@ -90,22 +73,10 @@ fn launch(app: &App, call: &Call) -> Result<(), Error> {
     if is_off(&call.options) || is_off(&call.global) {
         return Ok(());
     }
-    let settings = settings(app)?;
-    let hosted = hosted || (!local && settings["open"] == *"hosted");
-    let url = if hosted { pairing_link(app, &state)?.1 } else { local_url.clone() };
     if open_in_browser(&url).is_err() {
-        let shown = if hosted { settings["hostedUrl"].as_str().unwrap_or_default() } else { &local_url };
-        eprintln!("Could not open a browser. Open {shown} yourself.");
+        eprintln!("Could not open a browser. Open {url} yourself.");
     }
     Ok(())
-}
-
-/// The hosted site gets a one-time code after the #, which browsers never send to it.
-fn pairing_link(app: &App, started: &Started) -> Result<(String, String), Error> {
-    let settings = settings(app)?;
-    let code = app.call("pair", &object! {})?["code"].as_str().unwrap_or_default().to_owned();
-    let link = format!("{}#pair={code}&port={}", settings["hostedUrl"].as_str().unwrap_or_default(), started.server.port);
-    Ok((code, link))
 }
 
 /// Opens the web app in the browser.

@@ -9,7 +9,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Start online, without an account.** At [goaal.app](https://goaal.app), choose **Start now**, also on a phone or in Safari. Your goals are on Goaal's server, and the people who run it can read them. They are deleted when nobody uses them for some days; the header shows the date. **Guest > Download a copy** keeps them, and **Guest > Delete my goals now** deletes them at once. The [privacy page](https://goaal.app/privacy/) says what is stored. Agents and sharing still need Goaal on your computer. Your goals on your computer stay there.
-- **Invite links.** Send a link such as `https://goaal.app/#join=GOAAL-…`. It opens Goaal with the join form filled in. If Goaal is not running yet, the invite waits until it is. Share codes still work.
+- **Invite links.** Send a link such as `https://goaal.app/#join=GOAAL-…`. The page leads to Goaal on your computer, with the join form filled in. Share codes still work.
 - **Members.** **More > Share goal** is now **More > Members**. It has a **People** tab and an **Agents** tab, with the invite link below.
 
 ### Changed
@@ -19,7 +19,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - **A goal can be 1.5 MB, without its images.** It was 5 MB. A bigger goal still opens, but it only saves changes that make it smaller.
 - **Goal history keeps the last 20 earlier versions of each goal.** It was 100. `GOAAL_MAX_VERSIONS` changes it. They are now in the `files/` folder, so the database stays small. When your goals move to the new databases, older versions stay only in the backup.
 - A deleted goal is kept for 30 days, with its chats. The `deleted/` folder is gone.
-- [goaal.app](https://goaal.app) looks for Goaal on your computer only after you choose **Use Goaal on this computer**. So your browser doesn't ask about apps on your computer before that. If Goaal opened in this browser before, it still opens by itself.
+- **Goaal on your computer opens only at its own address**, `http://127.0.0.1:4317`. [goaal.app](https://goaal.app) is now only for goals online, and never looks for Goaal on your computer. If you used your goals there, run `goaal start`: they are all still on your computer.
+- **To share goals from your computer, you need your own relay.** Goaal's own relay, `relay.goaal.app`, is now only for goals online. Goals shared through it stop syncing, and everyone keeps their copy. To share one again, stop sharing it, set your relay, and share it with a new code. In `packages/relay`, `npm start` runs a relay on your computer, and `npm run setup` puts one on your Cloudflare account. See [Self-hosting a relay](docs/self-hosting-relay.md).
 - An open page only loads the goals that changed.
 - Each `goaal mcp` now uses about 2 MB, and the program is about 1 MB. The one server that they share uses more memory than before.
 - A small icon in the header shows when Goaal is syncing, or when the connection is broken. It replaces the connection error messages. If Goaal cannot save to your goals file, it still says so in words.
@@ -31,6 +32,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Removed
 
+- `goaal pair`, `goaal unpair`, `goaal start --hosted` and `--local`, and the settings `open` and `hosted-url`. `goaal start` always opens Goaal on this computer.
 - **The npm package.** `goaal-cli` stays at 1.5.0 on npm. To move to the current version, run `npm uninstall -g goaal-cli`,
   install Goaal from [goaal.app](https://goaal.app), then run `goaal connect`. Your goals stay.
 

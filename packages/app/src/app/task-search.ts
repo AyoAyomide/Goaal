@@ -1,7 +1,7 @@
 // The task search box (Cmd/Ctrl+K, or the header's search button). The matching itself lives in
 // packages/server/src/shared/search.ts, shared with the CLI and MCP server; picking a result calls revealNode().
 import { reactive } from 'vue';
-import { connection } from './local-connect.ts';
+import { card } from './start-page.ts';
 import { state } from './store.ts';
 
 export const taskSearch = reactive({ open: false });
@@ -13,7 +13,7 @@ export function otherDialogOpen(): boolean {
 }
 
 export function openSearch(): boolean {
-    if (connection.status !== 'ready' || otherDialogOpen()) return false;
+    if (card.value || otherDialogOpen()) return false;
     taskSearch.open = true;
     return true;
 }

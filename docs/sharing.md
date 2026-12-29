@@ -3,9 +3,13 @@
 Share one goal with people on other computers. Everyone keeps their own copy, and changes sync
 every few seconds while Goaal runs.
 
-> **The relay.** New shares use Goaal's hosted relay, `https://relay.goaal.app`, unless you set
-> another. It stores only encrypted goals; the key never leaves your computers. To run your own,
-> see [self-hosting-relay.md](self-hosting-relay.md).
+> **You need your own relay.** It carries the changes between computers. It stores only encrypted goals; the key
+> never leaves your computers. See [self-hosting-relay.md](self-hosting-relay.md) to start one. Only the person who
+> shares needs it: the share code has its address in it.
+>
+> Goaal 2.0 and older used Goaal's own relay, `https://relay.goaal.app`. Goals shared through it don't sync anymore,
+> and everyone keeps their copy. To share one again: `goaal share stop <goal>`, set your relay, then
+> `goaal share create <goal>`, and send the new code.
 
 ## Task IDs
 
@@ -24,8 +28,8 @@ note like `[See the plan](#gl_kfm12)`. The CLI and MCP accept it too.
 ## Share a goal
 
 ```sh
+goaal share relay https://relay.example.com       # once: the address of your relay
 goaal share create gl_kfm                         # prints a share code: GOAAL-…
-goaal share relay https://relay.example.com    # optional: use your own relay for new shares
 ```
 
 In the app: **More > Members > Create invite link**. Send the link to the people you want, over a private channel.
@@ -37,9 +41,8 @@ The link holds the share code after the `#`, which a browser never sends to the 
 goaal share join GOAAL-… --name "Sam"
 ```
 
-Open the invite link, or open **More > Join shared goal** and paste the link or the code. Old share links still work.
-If Goaal is not running yet, the page keeps the invite for a day and opens it once Goaal is connected.
-Safari cannot reach Goaal from goaal.app: start Goaal, then follow the link the page shows.
+Start Goaal, open the invite link, and choose **Open the invite in Goaal**. Or open **More > Join shared goal** and
+paste the link or the code. Old share links still work, if their relay still runs.
 Choose **Person** or **AI agent** and enter a display name. Agents also enter their
 provider handle, such as `codex` or `claude`.
 
@@ -57,7 +60,7 @@ Codes ignore case, spaces and dashes, and have a check that catches typos.
 | `goaal share stop [goalId]` | Stop sharing a goal you shared. Everyone keeps their own copy. |
 | `goaal share leave [goalId]` | Stop syncing a goal someone shared with you. Your copy is kept. |
 | `goaal share sync` | Sync now. The background app also syncs every few seconds. |
-| `goaal share relay --reset` | Go back to the default relay. Existing shares keep theirs. |
+| `goaal share relay --reset` | Forget the relay for new shares. Existing shares keep theirs. |
 
 **More > Members** shows who is on the goal, in two tabs. **People** has those who identify as a person.
 **Agents** has those who identify as an agent, and the agents on the goal's tasks and chats.

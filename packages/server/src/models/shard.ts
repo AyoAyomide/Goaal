@@ -113,7 +113,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
       moves.dropWorkspace(workspaceId, Number.MAX_SAFE_INTEGER);
     },
     answer: (access, request) => use(access, async ({ repository, chats }) =>
-      routes.fetch(request, bindings<ChatEnv>({ repository, chats, inOrder: action => action() }, { paired: true, trusted: true }))),
+      routes.fetch(request, bindings<ChatEnv>({ repository, chats, inOrder: action => action() }, { trusted: true }))),
     callTool: (access, name, args = {}) => use(access, async place => {
       try {
         return { result: JSON.stringify(await runTool(place, name, args)) };

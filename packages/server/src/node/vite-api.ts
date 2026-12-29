@@ -21,7 +21,7 @@ export function createGoalMiddleware({ directory }: GoalApiOptions = {}): { midd
   const routes = boardRoutes();
   const api = createApi(routes, createEnv(goals));
   return {
-    middleware: (req, res, next) => (hasPath(routes, req.url!.split('?')[0]) ? api(req, res, { paired: true, trusted: false }) : next()),
+    middleware: (req, res, next) => (hasPath(routes, req.url!.split('?')[0]) ? api(req, res, { trusted: false }) : next()),
     dataDirectory: goals.directory,
   };
 }

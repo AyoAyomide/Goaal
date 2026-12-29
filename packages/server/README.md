@@ -29,7 +29,7 @@ It refuses to start when other computers could reach it without sign-in, or when
 | `src/models/gateway.ts` | The only way to the goals with sign-in |
 | `src/node/own-goals.ts` | The goals of the one person without sign-in, in the same databases |
 | `src/node/move-old-data.ts` | Moves the goals of Goaal 2.0 and older to these databases, once. `src/models/old-data/` reads them |
-| `src/node/` | Starts it on Node.js, and what needs a computer's disk: pairing, sharing, commands |
+| `src/node/` | Starts it on Node.js, and what needs a computer's disk: sharing, commands |
 | `src/cloudflare/` | Starts it on Cloudflare, and opens Cloudflare's SQLite and R2 |
 
 Keep goal rules, routes and checks out of `node/` and `cloudflare/`.

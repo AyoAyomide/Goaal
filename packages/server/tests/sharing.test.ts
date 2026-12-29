@@ -122,16 +122,23 @@ test('a wrong key, a tampered payload, or an http relay on another host is refus
   await assert.rejects(ada.shares.share((await ada.tool('create_goal', { title: 'Other' })).tabId, 'http://relay.example.com'), /https/);
 });
 
-test('the relay for new shares can be set, and goes back to the default', async t => {
+test('a share needs a relay of your own, and relay.goaal.app is refused', async t => {
   const hub = await relay(t);
   const ada = computer(t, 'ada', { GOAAL_RELAY_URL: '' });
   const goal = await ada.tool('create_goal', { title: 'Needs a relay' });
+  await assert.rejects(ada.shares.share(goal.tabId), /needs your own relay/);
+  for (const address of ['https://relay.goaal.app', 'https://RELAY.goaal.app/', 'https://relay.goaal.app/x']) {
+    await assert.rejects(ada.shares.setRelay(address), /only for goals online/);
+    await assert.rejects(ada.shares.share(goal.tabId, address), /only for goals online/);
+  }
+  assert.equal((await ada.shares.status()).relay, null);
+  const theirs = computer(t, 'theirs', { GOAAL_RELAY_URL: 'https://relay.goaal.app' });
+  assert.equal((await theirs.shares.status()).relay, null);
   await assert.rejects(ada.shares.setRelay('http://relay.example.com'), /https/);
   assert.equal((await ada.shares.setRelay(hub.url)).relay, hub.url);
   assert.equal((await ada.shares.status()).relay, hub.url);
-  assert.equal(parseCode((await ada.shares.share(goal.tabId)).code).relay, hub.url, 'the code holds a relay that is not the default');
-  const usual = 'https://relay.goaal.app';
-  assert.deepEqual(await ada.shares.setRelay(''), { relay: usual, default: usual }, 'share codes depend on this address: never change it');
+  assert.equal(parseCode((await ada.shares.share(goal.tabId)).code).relay, hub.url, 'the code holds the relay');
+  assert.deepEqual(await ada.shares.setRelay(''), { relay: null });
 });
 
 test('a share code with the wrong key is refused, and nothing is saved', async t => {

@@ -134,7 +134,7 @@ export function goaal(t: TestContext, { name = 'one', directory, env: more = {},
     stop: (tabId: string) => cli('share', 'stop', tabId),
     leave: (tabId: string) => cli('share', 'leave', tabId),
     setChats: (tabId: string, on: boolean) => cli('share', 'chats', on ? 'on' : 'off', tabId),
-    setRelay: (relayUrl: string) => cli<{ relay: string | null; default: string | null }>('share', 'relay', ...(relayUrl ? [relayUrl] : ['--reset'])),
+    setRelay: (relayUrl: string) => cli<{ relay: string | null }>('share', 'relay', ...(relayUrl ? [relayUrl] : ['--reset'])),
     updateProfile: (tabId: string, profile: Profile) => cli('share', 'profile', tabId, ...profileArgs(profile)),
   };
 

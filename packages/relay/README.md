@@ -1,8 +1,8 @@
 ## About
 
-Goaal's share relay. It is the only one: `https://relay.goaal.app` runs it on Cloudflare Workers, and
-people who host their own run it with `npm start`
-(see [self-hosting-relay.md](../../docs/self-hosting-relay.md)).
+Goaal's share relay. People who share goals from their computer run their own, with `npm start` or `npm run setup`
+(see [self-hosting-relay.md](../../docs/self-hosting-relay.md)). `https://relay.goaal.app` runs the same code, and is
+only for goals online at goaal.app. Goaal on a computer refuses it.
 
 - **Live updates.** Each share is one private room: a Durable Object
   (`ROOMS.idFromName(shareId)`). Members keep a WebSocket open to their room and hear at once
@@ -143,8 +143,8 @@ version swap, the limits and the logs. It uses smaller limits (see `vitest.confi
 ## Deploy
 
 Live at `https://relay.goaal.app`, deployed by Cloudflare Workers Builds from `main` (root
-directory `packages/relay`). It is Goaal's default relay since 1.3.1. To deploy it by hand (needs a Cloudflare account; check the current plan limits for
-Workers, SQLite-backed Durable Objects and R2):
+directory `packages/relay`). `npm run setup` puts a relay on your own Cloudflare account. The same by hand (check the
+current plan limits for Workers, SQLite-backed Durable Objects and R2):
 
 1. `cd packages/relay && npm install`
 2. `npx wrangler login`
@@ -154,9 +154,10 @@ Workers, SQLite-backed Durable Objects and R2):
    (or add a custom domain in the dashboard).
 6. Check it: `curl https://<address>/v2/status` shows `"sockets": true`. Then run
    Goaal's tests against it: `GOAAL_TEST_RELAY_URL=https://<address> npm run test:server`.
-7. Set `DEFAULT_RELAY_URL` in `packages/server/src/node/share-sync.ts` to that address and release Goaal.
-   Share codes for the default relay leave the address out, so pick the final address
-   (custom domain) before this step.
+7. Set it on each computer that shares goals: `goaal share relay https://<address>`.
+
+`HOSTED_RELAY_URL` in `packages/server/src/node/share-sync.ts` must stay `https://relay.goaal.app`: share codes from
+Goaal 2.0 and older leave that address out.
 
 ## Change rules
 

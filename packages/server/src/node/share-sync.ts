@@ -25,10 +25,17 @@ import { decryptGoal, decryptMember, deriveRoomAuth, encryptGoal, encryptName, g
 
 const KEPT_NOTICES = 20;
 const KEPT_MEMBERSHIPS = 200;
-// The hosted relay new shares use when no other relay is set: the Cloudflare relay in
-// packages/relay. Share codes for shares on this relay leave the relay out, so never change
-// this address: that would break those codes (not the shares).
-export const DEFAULT_RELAY_URL = 'https://relay.goaal.app';
+// Goaal's own relay is only for goals online. Goaal 2.0 and older used it for everyone, and their share
+// codes leave its address out, so never change it.
+export const HOSTED_RELAY_URL = 'https://relay.goaal.app';
+const RELAY_HELP = 'https://github.com/AyoAyomide/Goaal/blob/main/docs/self-hosting-relay.md';
+const RELAY_TEXT = {
+  none: `Sharing needs your own relay, and none is set. How to start one: ${RELAY_HELP}. Then enter its address, or run goaal share relay <url>.`,
+  refused: `${new URL(HOSTED_RELAY_URL).host} is only for goals online at goaal.app. Use your own relay: ${RELAY_HELP}`,
+  oldCode: 'This goal was shared through Goaal’s own relay, which is only for goals online now. Ask the host to share it again through their own relay.',
+  host: 'This goal does not sync anymore: Goaal’s own relay is only for goals online now. Your copy is kept. To share it again, stop sharing, then share it through your own relay.',
+  member: 'This goal does not sync anymore: Goaal’s own relay is only for goals online now. Your copy is kept. The host can share it again through their own relay.',
+};
 // Relays accept 30 MB requests; keep room for the envelope.
 const MAX_RELAY_BYTES = 30 * 1024 * 1024 - 64 * 1024;
 const NO_CHANGE = Symbol('no change');
@@ -153,9 +160,8 @@ export interface ShareOptions {
   fetch?: typeof globalThis.fetch;
   // Your name for goals others share with you. Default: `goaal config set name`.
   name?: () => Promise<string>;
-  // The relay new shares use when none is set, and that share codes leave out.
-  // Default: DEFAULT_RELAY_URL. Tests pass '' (no default) or a local relay.
-  defaultRelay?: string;
+  // The relay that this Goaal may not use. Default: HOSTED_RELAY_URL. Tests pass one of their own.
+  hostedRelay?: string;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object';
@@ -188,7 +194,14 @@ function canonical(value: unknown): string {
 }
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
-export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'repository' | 'chats'>, { fetch: request = globalThis.fetch, name: nameSetting, defaultRelay = DEFAULT_RELAY_URL }: ShareOptions = {}) {
+export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'repository' | 'chats'>, { fetch: request = globalThis.fetch, name: nameSetting, hostedRelay = HOSTED_RELAY_URL }: ShareOptions = {}) {
+  const isHosted = (address: string): boolean => URL.canParse(address) && new URL(address).host === new URL(hostedRelay).host;
+  // The address of a relay for new shares.
+  function ownRelay(address: unknown): string {
+    const own = relayUrl(address);
+    if (isHosted(own)) throw new Error(RELAY_TEXT.refused);
+    return own;
+  }
   const file = join(repository.directory, 'shares.json');
   const settings = createSettings(repository.directory);
   const myName = async (): Promise<string> => {
@@ -253,7 +266,9 @@ export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'r
   // Every relay call is a POST to /v2/share/<action> that answers { code, data, success }.
   // Each call proves it holds the key (Authorization: Goaal <proof>); relays that do not
   // check the proof ignore the header.
-  async function relay(entry: Pick<ShareEntry, 'relay' | 'key' | 'shareId'>, action: string, body: unknown, { hostToken, time = 20000 }: { hostToken?: string; time?: number } = {}): Promise<RelayReply> {
+  async function relay(entry: Pick<ShareEntry, 'relay' | 'key' | 'shareId' | 'role'>, action: string, body: unknown, { hostToken, time = 20000 }: { hostToken?: string; time?: number } = {}): Promise<RelayReply> {
+    // Ending a share there is still fine: it deletes what the relay holds.
+    if (isHosted(entry.relay) && action !== 'stop' && action !== 'leave') throw new Error(RELAY_TEXT[entry.role]);
     const text = JSON.stringify(body);
     if (Buffer.byteLength(text) > MAX_RELAY_BYTES) throw new Error('This goal is too large to share (30 MB at most, including images).');
     const response = await request(`${entry.relay}/v2/share/${action}`, {
@@ -476,14 +491,23 @@ export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'r
     try { await syncEntry(state, entry); } catch (error) { entry.error = errorMessage(error); }
   }
 
-  // Relay for new shares: GOAAL_RELAY_URL, then the one you set or last used, then the default.
-  const currentRelay = (state: ShareState): string | null => process.env.GOAAL_RELAY_URL || state.relay || defaultRelay || null;
+  // Relay for new shares: GOAAL_RELAY_URL, then the one you set or last used. Goaal 2.0 and older saved the hosted one.
+  const currentRelay = (state: ShareState): string | null => [process.env.GOAAL_RELAY_URL, state.relay].find(address => address && !isHosted(address)) || null;
+
+  // Tells the relay that a share ends. A share on the hosted relay ends here whatever it answers.
+  async function endOnRelay(entry: ShareEntry): Promise<void> {
+    const { shareId, memberId, hostToken } = entry;
+    try {
+      const result = entry.role === 'host' ? await relay(entry, 'stop', { shareId }, { hostToken }) : await relay(entry, 'leave', { shareId, memberId });
+      if (result.status !== 200 && result.status !== 404) throw relayError(result.status, result.data);
+    } catch (error) { if (!isHosted(entry.relay)) throw error; }
+  }
 
   const summary = (entry: ShareEntry, title: string | null): ShareSummary => ({
     tabId: entry.tabId, title, role: entry.role, relay: entry.relay,
     chats: entry.chats ?? false, ...(entry.chatsTrimmed ? { chatsTrimmed: true } : {}),
     ...(entry.role === 'member' ? { memberId: entry.memberId, profile: entry.profile } : {}),
-    code: makeCode(entry, defaultRelay), lastSyncAt: entry.lastSyncAt || null, error: entry.error || null,
+    code: makeCode(entry, hostedRelay), lastSyncAt: entry.lastSyncAt || null, error: (isHosted(entry.relay) ? RELAY_TEXT[entry.role] : entry.error) || null,
   });
 
   return {
@@ -501,8 +525,8 @@ export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'r
           return summary(existing, tab.tree.title);
         }
         const chosen = relayAddress || currentRelay(state);
-        if (!chosen) throw new Error('No relay is set. Enter a relay address, or run goaal share relay <url>.');
-        const address = relayUrl(chosen);
+        if (!chosen) throw new Error(RELAY_TEXT.none);
+        const address = ownRelay(chosen);
         const entry: ShareEntry = { tabId, role: 'host', relay: address, shareId: generateMemberId() + generateMemberId().slice(0, 6), key: generateKey(), memberId, version: 0, base: found.sent(), chats };
         const verifier = await roomVerifier(await proofFor(entry));
         const local = await localChats(entry);
@@ -525,7 +549,8 @@ export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'r
     async join(code: string, input?: unknown) {
       const profile = input === undefined ? undefined : memberProfile(input);
       return withState(async state => {
-        const { relay: address, shareId, key } = parseInvite(code, defaultRelay);
+        const { relay: address, shareId, key } = parseInvite(code, hostedRelay);
+        if (isHosted(address)) throw new Error(RELAY_TEXT.oldCode);
         const already = state.shares.find(item => item.shareId === shareId);
         if (already) throw new Error('This goal is already shared with you. Open it from your goals.');
         // tabId is set once the goal is in the workspace.
@@ -604,7 +629,7 @@ export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'r
     // The shares the background watcher should hold a room socket for.
     async connections(): Promise<ShareConnection[]> {
       const { shares } = await readState();
-      return Promise.all(shares.map(async entry => ({ shareId: entry.shareId, relay: entry.relay, memberId: entry.memberId, auth: await proofFor(entry) })));
+      return Promise.all(shares.filter(entry => !isHosted(entry.relay)).map(async entry => ({ shareId: entry.shareId, relay: entry.relay, memberId: entry.memberId, auth: await proofFor(entry) })));
     },
 
     // Whether a relay can push changes over WebSockets (GET /v2/status answers sockets: true).
@@ -649,13 +674,12 @@ export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'r
       return { tabId, memberId, removed: result.data.removed !== false };
     },
 
-    // Sets the relay for new shares (existing shares keep theirs). An empty value goes
-    // back to the default.
+    // Sets the relay for new shares (existing shares keep theirs). An empty value forgets it.
     async setRelay(address?: string) {
       return withState(async state => {
-        if (address) state.relay = relayUrl(address);
+        if (address) state.relay = ownRelay(address);
         else delete state.relay;
-        return { relay: currentRelay(state), default: defaultRelay || null };
+        return { relay: currentRelay(state) };
       });
     },
 
@@ -668,8 +692,7 @@ export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'r
         const entry = state.shares.find(item => item.tabId === tabId);
         if (!entry) throw new Error('This goal is not shared.');
         if (entry.role !== 'host') throw new Error('Only the person who shared this goal can stop sharing. Use leave instead.');
-        const result = await relay(entry, 'stop', { shareId: entry.shareId }, { hostToken: entry.hostToken });
-        if (result.status !== 200 && result.status !== 404) throw relayError(result.status, result.data);
+        await endOnRelay(entry);
         drop(state, entry);
         return { tabId, stopped: true };
       });
@@ -680,8 +703,7 @@ export function createShares({ repository, chats: chatStore }: Pick<OwnGoals, 'r
         const entry = state.shares.find(item => item.tabId === tabId);
         if (!entry) throw new Error('This goal is not shared.');
         if (entry.role === 'host') throw new Error('You shared this goal. Use stop to end sharing for everyone.');
-        const result = await relay(entry, 'leave', { shareId: entry.shareId, memberId: entry.memberId });
-        if (result.status !== 200 && result.status !== 404) throw relayError(result.status, result.data);
+        await endOnRelay(entry);
         drop(state, entry);
         return { tabId, left: true };
       });

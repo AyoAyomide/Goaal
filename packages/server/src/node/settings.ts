@@ -1,30 +1,14 @@
 // Per-computer Goaal settings, in settings.json in the data folder:
-//   open        which web app `goaal start` opens: the hosted site or this computer's copy
-//   hostedUrl   the hosted site's address (the default can be changed for self-hosting)
 //   name        default name for joined goals without a custom profile (encrypted on
 //               the relay). Not set by default: then the host sees only a member ID.
+// Goaal 2.0 and older also kept `open` and `hostedUrl` there. They do nothing now.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanName } from './share-crypto.ts';
 
-// The hosted web app. It holds no data: it talks to the goaal app on each user's computer.
-// To serve it from your own domain, change this (and the site's deploy workflow), or set
-// GOAAL_HOSTED_URL / `goaal config set hosted-url`.
-export const DEFAULT_HOSTED_URL = 'https://goaal.app/';
 export { API_VERSION } from '../constants/index.ts';
 
-export type OpenPreference = 'local' | 'hosted';
-export interface Settings { open: OpenPreference; hostedUrl: string; name?: string }
-
-export function validHostedUrl(value: string): string {
-  let url: URL;
-  try { url = new URL(value); } catch { throw new Error(`Not a valid address: ${value}`); }
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost');
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) throw new Error('The hosted address must use https:// (http:// only for localhost).');
-  if (!url.pathname.endsWith('/')) url.pathname += '/';
-  url.hash = ''; url.search = '';
-  return url.href;
-}
+export interface Settings { name?: string }
 
 export function createSettings(directory: string) {
   const file = join(directory, 'settings.json');
@@ -34,16 +18,10 @@ export function createSettings(directory: string) {
   }
   return {
     async read(): Promise<Settings> {
-      const saved = await stored();
-      return {
-        open: saved.open === 'hosted' ? 'hosted' : 'local',
-        hostedUrl: process.env.GOAAL_HOSTED_URL ? validHostedUrl(process.env.GOAAL_HOSTED_URL) : saved.hostedUrl ? validHostedUrl(saved.hostedUrl) : DEFAULT_HOSTED_URL,
-        ...(cleanName(saved.name) ? { name: cleanName(saved.name) } : {}),
-      };
+      const name = cleanName((await stored()).name);
+      return name ? { name } : {};
     },
     async write(change: Partial<Settings>): Promise<Settings> {
-      if (change.open !== undefined && change.open !== 'local' && change.open !== 'hosted') throw new Error('open must be local or hosted.');
-      if (change.hostedUrl !== undefined) change.hostedUrl = validHostedUrl(change.hostedUrl);
       const next = { ...await stored(), ...change };
       // An empty name removes it.
       if (change.name !== undefined) {
@@ -60,10 +38,6 @@ export function createSettings(directory: string) {
     // Your name for shared goals, or '' when none is set.
     async name(): Promise<string> {
       return cleanName((await stored()).name);
-    },
-    // Origins allowed to call this computer's API: only the hosted site's.
-    async hostedOrigin(): Promise<string> {
-      return new URL((await this.read()).hostedUrl).origin;
     },
   };
 }
