@@ -6,7 +6,8 @@ Plan goals as small steps, and let ChatGPT work on them with you. Codex uses the
 
 1. Open [ChatGPT Plugins](https://chatgpt.com/plugins), choose the plus button, then **Add custom MCP server**.
 2. Give it the address `https://mcp.goaal.app/mcp`.
-3. ChatGPT sends you to goaal.app, where you allow it. You don't need an account.
+3. Under **Authentication**, choose **OAuth**. ChatGPT finds the rest by itself.
+4. ChatGPT sends you to goaal.app, where you allow it. You don't need an account.
 
 You can remove ChatGPT's access in Goaal under **More > Settings > MCP / CLI**.
 

@@ -79,6 +79,7 @@ It is OAuth, as MCP describes it (`src/access/apps.ts`):
 5. It changes the code for access at `/oauth/token`. That works for an hour (`GOAAL_APP_ACCESS_MINUTES`), and the app
    renews it there. An app that did not do so for 90 days must ask again (`GOAAL_APP_DAYS`).
 
+- There is one scope, `goals`, and every app gets it. Apps such as ChatGPT expect a server to name it.
 - Each app has access of its own, to one workspace, at `/mcp` and `/api/call` only. The control database has hashes only.
 - Each renewal gives a new token. When an old one is used again after 2 minutes, someone else may have it, so the access
   of that app ends.
