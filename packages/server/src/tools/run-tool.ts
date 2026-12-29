@@ -1,4 +1,4 @@
-// Runs any of Goaal's tools by name: for agents (local/mcp.ts) and for the goaal command (local/commands.ts).
+// Runs any of Goaal's tools by name: for agents (mcp.ts) and for the goaal command (commands.ts).
 import type { ChatRepository } from '../models/chat-repository.ts';
 import { isShortId, movedIdNotes } from '../shared/short-ids.ts';
 import { ATTACHMENT_TOOLS, callAttachmentTool } from './attachment-tools.ts';

@@ -2,6 +2,7 @@
 // node/env-file.ts and .env.example), and from the vars in wrangler.jsonc on Cloudflare. The same
 // server runs in both; only these values say how it behaves.
 import { MAX_WORKSPACE_BYTES } from './shared/attachments.ts';
+import { relayUrl } from './shared/share-code.ts';
 
 export const SETTING_NAMES = [
   'GOAAL_HOST', 'GOAAL_APP_PORT',
@@ -10,7 +11,7 @@ export const SETTING_NAMES = [
   'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
   'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
   'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS', 'GOAAL_HISTORY_DELAY_MINUTES',
-  'GOAAL_BACKUPS', 'GOAAL_RELAY_URL', 'GOAAL_BACKGROUND_SYNC',
+  'GOAAL_BACKUPS', 'GOAAL_RELAY_URL', 'GOAAL_SHARE_SYNC_SECONDS', 'GOAAL_MAX_SHARE_MB', 'GOAAL_BACKGROUND_SYNC',
 ] as const;
 export type SettingName = typeof SETTING_NAMES[number];
 const SIGN_IN_NAMES = SETTING_NAMES.filter(name => name.startsWith('GOAAL_AUTH_'));
@@ -66,6 +67,12 @@ export interface Settings {
   backupDays: number;
   // Off in tests, which say themselves when to sync.
   backgroundSync: boolean;
+  // With sign-in: the relay that all shared goals go through. Without it, goals can't be shared there.
+  relay?: string;
+  // With sign-in: how long a shared goal can go without a question to the relay while someone looks at it.
+  shareSync: number;
+  // With sign-in: the largest shared goal, with its images. The server has it in memory as a whole.
+  maxShareBytes: number;
 }
 
 export function parsePort(value: unknown): number {
@@ -151,6 +158,11 @@ export function readSettings(values: object): Settings {
   if (addressHeader && !/^[A-Za-z0-9-]+$/.test(addressHeader)) throw new Error('GOAAL_ADDRESS_HEADER must be the name of a header, such as X-Forwarded-For.');
   const backupDays = Number(text('GOAAL_BACKUPS') ?? (auth === 'openid' ? 0 : 7));
   if (!Number.isInteger(backupDays) || backupDays < 0) throw new Error('GOAAL_BACKUPS must be a whole number of days, or 0 for no copies.');
+  const relayText = text('GOAAL_RELAY_URL');
+  if (relayText && !isUrl(relayText)) throw new Error('GOAAL_RELAY_URL must be an https:// address.');
+  const relay = relayText && relayUrl(relayText);
+  const maxShareBytes = number('GOAAL_MAX_SHARE_MB', 8) * MB;
+  if (maxShareBytes > 30 * MB) throw new Error('GOAAL_MAX_SHARE_MB can be 30 at most: a relay takes no more.');
   const allowedOrigins = (text('GOAAL_ALLOWED_ORIGINS') ?? '').split(',').map(origin => origin.trim()).filter(Boolean);
   for (const origin of allowedOrigins) {
     if (!isUrl(origin) || new URL(origin).origin !== origin) throw new Error('GOAAL_ALLOWED_ORIGINS must be addresses such as https://goaal.app, without a path, separated by commas.');
@@ -172,5 +184,8 @@ export function readSettings(values: object): Settings {
     logRequests: text('GOAAL_LOG_REQUESTS') === '1',
     backupDays,
     backgroundSync: text('GOAAL_BACKGROUND_SYNC') !== '0',
+    relay,
+    shareSync: number('GOAAL_SHARE_SYNC_SECONDS', 8) * 1000,
+    maxShareBytes,
   };
 }

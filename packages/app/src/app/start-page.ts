@@ -4,7 +4,7 @@
 // The site doesn't look for Goaal on this computer. It only says how to install it, and links to its address.
 import { computed, reactive } from 'vue';
 import { askCloud, guest } from './guest.ts';
-import { showInvite, shownInvite, takeInvite } from './invite.ts';
+import { isOnlineInvite, showInvite, shownInvite, takeInvite } from './invite.ts';
 import { DEFAULT_LOCAL_PORT, hosted, inCloud } from '../local-api.ts';
 
 // opening: before the first card. online: start here. computer: how to use Goaal on this computer.
@@ -19,7 +19,13 @@ export const startPage = reactive({
 });
 
 // What the card shows now, or '' for no card.
-export const card = computed<StartView | 'ended' | 'invite'>(() => guest.ended ? 'ended' : shownInvite.value ? 'invite' : startPage.view);
+// join: an invite to a goal online, before someone started. After that, the join dialog opens (sharing.ts).
+export const card = computed<StartView | 'ended' | 'invite' | 'join'>(() => {
+  if (guest.ended) return 'ended';
+  if (!shownInvite.value || startPage.view === 'opening') return startPage.view;
+  if (!isOnlineInvite.value) return 'invite';
+  return inCloud ? '' : guest.allowed ? 'join' : startPage.view;
+});
 
 // What Goaal 2.0 left in this browser when it connected to this site.
 const CONNECTED_KEY = 'goaal.connected';
@@ -86,7 +92,11 @@ export function goBack(): void {
 export async function openSite(): Promise<boolean> {
   readAddress();
   addEventListener('hashchange', readAddress);
-  if (inCloud) return true;
+  if (inCloud) {
+    const asked = askCloud();
+    if (shownInvite.value) await asked;
+    return true;
+  }
   const moved = startPage.view === 'moved' || cameFromComputer();
   await askCloud();
   if (startPage.view === 'opening') startPage.view = moved ? 'moved' : guest.allowed ? 'online' : 'computer';

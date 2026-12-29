@@ -32,6 +32,8 @@ pub fn run() -> Result<(), Error> {
     let asked = server.join().map_err(|_| "not ok - asks a server")??;
     check(asked.starts_with("POST / HTTP/1.1") && answer == "hi", "asks a server")?;
 
+    check(http::tls().is_ok(), "is ready for HTTPS")?;
+
     println!("Self-check passed.");
     Ok(())
 }

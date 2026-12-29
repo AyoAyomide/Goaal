@@ -6,6 +6,7 @@ import type { SqlDatabase } from './database.ts';
 import { prepareSchema } from './schema.ts';
 
 const SCHEMA_VERSION = 1;
+const AGENT_SCOPES = '["agent"]';
 const DAY = 24 * 60 * 60 * 1000;
 
 // moves: the workspaces that are on their way to another shard, until the old shard has forgotten them. Each
@@ -123,7 +124,8 @@ export type Who = Identity | { tokenHash: string };
 export const keyOf = (who: Who): string => 'tokenHash' in who ? who.tokenHash : JSON.stringify([who.provider, who.subject]);
 export type Role = 'owner' | 'admin' | 'member' | 'viewer';
 // Checked here, and only then given to a shard. A guest can keep less.
-export interface Access { workspaceId: string; role: Role; guest?: true }
+// `agent`: the token was made for AI agents, which may use the goals, but not the account.
+export interface Access { workspaceId: string; role: Role; guest?: true; agent?: true }
 // What the control database says about a request. It says no with a word and not an error, because
 // Cloudflare logs an error that is thrown from one database to the other.
 export type Place =
@@ -148,6 +150,11 @@ export interface ControlTables {
   // Adds a person with their own workspace, which must be in the shard already. False: they were added
   // a moment ago by another request, and nothing changed.
   add(identity: Identity, workspaceId: string, shardId: string): boolean;
+
+  // Since when AI agents have access of their own, or null. Only after `find` found the person, as the next one.
+  agentsSince(who: Who): number | null;
+  // Gives agents a new token instead of the one they have. Null: only ends that one.
+  setAgents(who: Who, tokenHash: string | null): void;
 
   // Counts a new guest from this address, or says why there can't be one.
   countGuest(address: string): 'off' | 'too-many' | null;
@@ -195,12 +202,12 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     }
   });
 
-  interface User { id: string; status: string; expiresAt: number | null }
+  interface User { id: string; status: string; expiresAt: number | null; scopes?: string }
   const userOf = ({ provider, subject }: Identity) => database.all<User>(
     'SELECT users.id, users.status, expires_at AS expiresAt FROM sign_ins JOIN users ON users.id = sign_ins.user_id WHERE provider = ? AND provider_subject = ?', provider, subject)[0];
   // Only while the token works. A guest is gone as soon as their time is over, also when nothing is removed yet.
   const holderOf = (tokenHash: string, now: number) => database.all<User>(`
-    SELECT users.id, users.status, users.expires_at AS expiresAt FROM access_tokens JOIN users ON users.id = user_id
+    SELECT users.id, users.status, users.expires_at AS expiresAt, scopes FROM access_tokens JOIN users ON users.id = user_id
     WHERE token_hash = ? AND revoked_at IS NULL AND status = 'active'
       AND (access_tokens.expires_at IS NULL OR access_tokens.expires_at > ?) AND (users.expires_at IS NULL OR users.expires_at > ?)`, tokenHash, now, now)[0];
 
@@ -234,7 +241,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
         ORDER BY joined_at, workspaces.id LIMIT 1`, user.id, ...(workspaceId === undefined ? [] : [workspaceId]));
       if (!workspace) return { no: 'not-found' };
       if (workspace.status !== 'active') return { no: workspace.status === 'moving' ? 'moving' : 'gone' };
-      return { access: { workspaceId: workspace.id, role: workspace.role, ...(user.expiresAt === null ? {} : { guest: true }) }, shardId: workspace.shardId };
+      return { access: { workspaceId: workspace.id, role: workspace.role, ...(user.expiresAt === null ? {} : { guest: true }), ...(user.scopes === AGENT_SCOPES ? { agent: true } : {}) }, shardId: workspace.shardId };
     },
     account(who) {
       const user = 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
@@ -245,6 +252,17 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
           WHERE user_id = ? AND status IN ('active', 'moving') ORDER BY kind = 'personal' AND role = 'owner' DESC, joined_at, workspaces.id`, user?.id ?? ''),
       };
     },
+    agentsSince(who) {
+      const user = 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
+      return database.all<{ at: number }>('SELECT created_at AS at FROM access_tokens WHERE user_id = ? AND scopes = ? AND revoked_at IS NULL', user?.id ?? '', AGENT_SCOPES)[0]?.at ?? null;
+    },
+    setAgents: (who, tokenHash) => database.transaction('write', () => {
+      const now = Date.now();
+      const user = 'tokenHash' in who ? holderOf(who.tokenHash, now) : userOf(who);
+      if (!user) return;
+      database.run('DELETE FROM access_tokens WHERE user_id = ? AND scopes = ?', user.id, AGENT_SCOPES);
+      if (tokenHash) database.run("INSERT INTO access_tokens (id, user_id, name, token_hash, scopes, created_at) VALUES (?, ?, 'AI agents', ?, ?, ?)", newId('t'), user.id, tokenHash, AGENT_SCOPES, now);
+    }),
     shardForNew() {
       const [shard] = database.all<{ id: string }>(`SELECT id FROM shards WHERE accepts_new = 1
         ORDER BY (SELECT COUNT(*) FROM workspaces WHERE shard_id = shards.id), created_at, id LIMIT 1`);
@@ -285,7 +303,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       // An earlier try did it, and its answer got lost.
       if (account && database.all('SELECT 1 FROM access_tokens WHERE token_hash = ? AND user_id = ?', tokenHash, account.id).length) return null;
       const guest = holderOf(tokenHash, now);
-      if (!guest || guest.expiresAt === null) return 'ended';
+      if (!guest || guest.expiresAt === null || guest.scopes === AGENT_SCOPES) return 'ended';
       if (account && !isEmpty) {
         // Each workspace has its own limits, so without this someone could store any amount.
         const [{ own }] = database.all<{ own: number }>("SELECT count(*) AS own FROM members WHERE user_id = ? AND role = 'owner'", account.id);
@@ -311,7 +329,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     closeGuest: tokenHash => database.transaction('write', () => {
       const now = Date.now();
       const guest = holderOf(tokenHash, now);
-      if (!guest) return 'ended';
+      if (!guest || guest.scopes === AGENT_SCOPES) return 'ended';
       if (guest.expiresAt === null) return 'user';
       // From here the token does not work, also when the workspace is being moved and has to wait.
       database.run('UPDATE users SET expires_at = ? WHERE id = ?', now, guest.id);

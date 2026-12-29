@@ -1,25 +1,27 @@
-// What the goaal command (packages/cli) asks this server to do: any tool that agents have, and what
-// only people do, such as sharing and settings. preview-worker.ts checks who asks.
-import { AsyncLocalStorage } from 'node:async_hooks';
+// What the goaal command (packages/cli) asks the server to do: any tool that agents have, and what only people do, such
+// as sharing and settings. On a computer, node/preview-worker.ts checks who asks. Online, access/signed-in.ts does.
 import type { Workspace } from '../shared/types.ts';
-import type { Env } from '../types/_interface.ts';
 import { attachmentFormat, MAX_IMAGE_BYTES, MAX_TEXT_BYTES } from '../shared/attachments.ts';
 import { memberProfile } from '../shared/member-profile.ts';
 import { resolveTabId } from '../shared/short-ids.ts';
 import { personLabel } from '../shared/task-people.ts';
-import { movedNotes, runTool } from '../tools/run-tool.ts';
+import type { Shares } from '../models/shares.ts';
+import { movedNotes, runTool } from './run-tool.ts';
+import type { ToolEnv } from './run-tool.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
-import type { Settings } from './settings.ts';
+import type { Settings, SettingsStore } from '../node/settings.ts';
 
 // An import holds a whole backup, with its images.
 const MAX_CALL_BYTES = 256 * 1024 * 1024;
 
+// Goals online have no settings of their own.
+export interface CommandEnv extends ToolEnv { shares: Shares; settings?: SettingsStore }
 type Input = Record<string, unknown>;
-type Command = (env: Env, input: Input) => unknown;
+type Command = (env: CommandEnv, input: Input) => unknown;
 const text = (value: unknown): string | undefined => typeof value === 'string' && value ? value : undefined;
 
 // A goal can be named by its ID or the short ID of any task in it. With one goal, it is optional.
-async function goalId({ repository }: Env, value: unknown): Promise<string> {
+async function goalId({ repository }: CommandEnv, value: unknown): Promise<string> {
   const workspace: Workspace = (await repository.read()).workspace ?? { tabs: [] };
   const name = text(value);
   if (!name) {
@@ -31,6 +33,11 @@ async function goalId({ repository }: Env, value: unknown): Promise<string> {
   return id;
 }
 
+function settingsOf({ settings }: CommandEnv): SettingsStore {
+  if (!settings) throw new Error('goaal config is only for Goaal on this computer. For your name in a shared goal, use: goaal share profile <goal> --name "Sam"');
+  return settings;
+}
+
 const COMMANDS: Record<string, Command> = {
   // How a file must be sent. Refuses it before the command reads it.
   attachment_format(_env, { name, size }) {
@@ -39,8 +46,8 @@ const COMMANDS: Record<string, Command> = {
     return { encoding };
   },
   person_labels: (_env, { people }) => (people as string[]).map(personLabel),
-  settings_read: ({ settings }) => settings.read(),
-  settings_write: ({ settings }, { change }) => settings.write(change as Partial<Settings>),
+  settings_read: env => settingsOf(env).read(),
+  settings_write: (env, { change }) => settingsOf(env).write(change as Partial<Settings>),
   async share_create(env, { goal, relay, chats }) {
     const result = await env.shares.share(await goalId(env, goal), text(relay), { chats: chats !== false });
     return { ...result, note: 'Send the code only to people you trust: anyone with it can read and edit this goal. They join with: goaal share join <code>' };
@@ -60,24 +67,14 @@ const COMMANDS: Record<string, Command> = {
   share_leave: async (env, { goal }) => env.shares.leave(await goalId(env, goal)),
 };
 
-// What the server logs while it runs a command, such as a damaged file that it left out, is also for the
-// person who typed the command. The rest only goes to preview.log.
-const said = new AsyncLocalStorage<string[]>();
-const log = console.error;
-console.error = (...parts: unknown[]) => {
-  log(...parts);
-  said.getStore()?.push(parts.map(String).join(' '));
-};
-
-// POST {name, input, ids}. Answers {result} or {error}, and notes: IDs that have changed, and warnings.
-export async function answerCommand(env: Env, request: Request): Promise<Response> {
+// A request is {name, input, ids}. The answer is {result} or {error}, and notes: IDs that have changed.
+export async function answerCommand(env: CommandEnv, request: Request, maxBytes = MAX_CALL_BYTES): Promise<{ result?: unknown; error?: string; notes: string[] }> {
   const notes: string[] = [];
-  return said.run(notes, async () => { try {
-    const bytes = await readBytes(request, MAX_CALL_BYTES);
-    if (!bytes) throw new Error('This is too large to send to Goaal.');
+  try {
+    const bytes = await readBytes(request, maxBytes);
+    if (!bytes) throw new Error(maxBytes < MAX_CALL_BYTES ? `This is larger than ${maxBytes / 1024 / 1024} MB, the most that this server takes.` : 'This is too large to send to Goaal.');
     const { name, input = {}, ids = [] } = JSON.parse(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)) as { name: string; input?: Input; ids?: unknown[] };
     notes.push(...await movedNotes(env, ids));
-    const result = Object.hasOwn(COMMANDS, name) ? await COMMANDS[name]!(env, input) : await runTool(env, name, input);
-    return Response.json({ result, notes });
-  } catch (error) { return Response.json({ error: error instanceof Error ? error.message : String(error), notes }); } });
+    return { result: Object.hasOwn(COMMANDS, name) ? await COMMANDS[name]!(env, input) : await runTool(env, name, input), notes };
+  } catch (error) { return { error: error instanceof Error ? error.message : String(error), notes }; }
 }

@@ -15,6 +15,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ControlDatabase", "ShardDatabase"] }],
   // The contents of files. Make the bucket first: npx wrangler r2 bucket create goaal-files
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "goaal-files" }],
+  // The relay for shared goals: packages/relay, in the same account. `props` tells the relay who asks.
+  "services": [{ "binding": "RELAY", "service": "goaal-relay", "props": { "server": true } }],
   "ratelimits": [
     // namespace_id is any number unique in your account.
     // For each address, before the sign-in is checked:
@@ -32,6 +34,10 @@
     "GOAAL_AUTH_AUDIENCE": "goaal",
     "GOAAL_AUTH_KEYS": "{\"keys\":[]}",
     "GOAAL_ALLOWED_ORIGINS": "https://goaal.app",
+    // All shared goals go through this relay. Empty: goals can't be shared.
+    "GOAAL_RELAY_URL": "https://relay.goaal.app",
+    "GOAAL_SHARE_SYNC_SECONDS": "8",
+    "GOAAL_MAX_SHARE_MB": "8",
     "GOAAL_SHARDS": "1",
     "GOAAL_FILES": "r2",
     "GOAAL_MAX_GOALS": "100",

@@ -16,8 +16,10 @@ base64.workspace = true
 goaal-base.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+rustls-native-certs.workspace = true
 terminal_size.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }

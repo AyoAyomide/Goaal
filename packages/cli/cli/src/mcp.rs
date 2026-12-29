@@ -3,14 +3,14 @@
 //! other, in the order in which the agent sent them.
 use std::collections::HashSet;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _, stdin, stdout};
-use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use goaal_base::{Json, object};
 
-use crate::{Error, runtime, server};
+use crate::server::{self, Place};
+use crate::{Error, runtime};
 
 /// The longest message.
 const LONGEST: u64 = 10 * 1024 * 1024;
@@ -51,7 +51,7 @@ fn send(answer: &str) {
     let _ = writeln!(out, "{}", answer.trim_end()).and_then(|()| out.flush());
 }
 
-fn answer(directory: &Path, requests: &Receiver<Request>, cancelled: &Cancelled) -> io::Result<()> {
+fn answer(place: &Place, requests: &Receiver<Request>, cancelled: &Cancelled) -> io::Result<()> {
     let runtime = runtime()?;
     let is_cancelled = |id: &str| cancelled.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     for Request { id, message } in requests {
@@ -60,7 +60,7 @@ fn answer(directory: &Path, requests: &Receiver<Request>, cancelled: &Cancelled)
         if is_cancelled(&key) {
             continue;
         }
-        let answer = runtime.block_on(server::mcp(directory, message)).unwrap_or_else(|error| {
+        let answer = runtime.block_on(server::mcp(place, message)).unwrap_or_else(|error| {
             eprintln!("Goaal: {error}");
             object! { "jsonrpc": "2.0", "id": &id, "error": object! { "code": -32603, "message": error.to_string() } }.to_string()
         });
@@ -72,11 +72,11 @@ fn answer(directory: &Path, requests: &Receiver<Request>, cancelled: &Cancelled)
 }
 
 /// Runs until stdin ends, and answers what was asked before that.
-pub fn serve(directory: &Path) -> Result<(), Error> {
+pub fn serve(place: &Place) -> Result<(), Error> {
     let cancelled = Cancelled::default();
     thread::scope(|scope| {
         let (requests, queue) = channel::<Request>();
-        let answers = scope.spawn(|| answer(directory, &{ queue }, &cancelled));
+        let answers = scope.spawn(|| answer(place, &{ queue }, &cancelled));
         let mut input = BufReader::new(stdin().lock());
         loop {
             let mut line = Vec::new();

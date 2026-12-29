@@ -7,18 +7,20 @@ mod goal_commands;
 mod http;
 mod install_commands;
 mod mcp;
+mod online;
 mod output;
 mod self_check;
 mod server;
 mod share_commands;
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 use goaal_base::{Json, Text};
 
 use command_line::{Call, Outcome};
+use server::Place;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -26,7 +28,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What the commands work with.
 struct App {
-    directory: PathBuf,
+    place: Place,
     /// What was typed that can be a short ID, until the server has seen it.
     ids: RefCell<Json>,
 }
@@ -34,16 +36,22 @@ struct App {
 impl App {
     fn new(call: &Call) -> Result<Self, Error> {
         let directory = call.global.get("dataDir").and_then(Json::as_str).filter(|directory| !directory.is_empty()).map(Path::new);
-        Ok(Self { directory: server::resolve_directory(directory)?, ids: RefCell::new(goal_commands::short_ids(call).into_iter().collect()) })
+        // Whoever names a folder means the goals in it. Without a key that can be read, these can still fix that.
+        let is_setup = ["auth ", "use", "uninstall"].iter().any(|name| call.path.starts_with(name));
+        let online = if directory.is_some() || is_setup { None } else { online::used()? };
+        Ok(Self {
+            place: Place { directory: server::resolve_directory(directory)?, online },
+            ids: RefCell::new(goal_commands::short_ids(call).into_iter().collect()),
+        })
     }
 
     fn directory(&self) -> &Path {
-        &self.directory
+        &self.place.directory
     }
 
     /// Runs a tool or a command of the server, and starts the server when it does not run yet.
     fn call(&self, name: &str, input: &Json) -> Result<Json, Error> {
-        let (result, notes) = runtime()?.block_on(server::call(&self.directory, name, input, self.ids.replace(Json::List(Vec::new()))))?;
+        let (result, notes) = runtime()?.block_on(server::call(&self.place, name, input, self.ids.replace(Json::List(Vec::new()))))?;
         // An ID from an old note or message can have changed. Say so on stderr, so that stdout stays JSON.
         for note in notes.items() {
             eprintln!("{}", note.as_text().map(Text::to_lossy).unwrap_or_default());
@@ -86,9 +94,9 @@ fn start(args: &[String]) -> Result<u8, Error> {
 
 fn run_command(app: &App, call: &Call) -> Result<u8, Error> {
     if call.path == "mcp" {
-        return mcp::serve(app.directory()).map(|()| 0);
+        return mcp::serve(&app.place).map(|()| 0);
     }
-    if goal_commands::run(app, call)? || app_commands::run(app, call)? || share_commands::run(app, call)? {
+    if online::run(app, call)? || goal_commands::run(app, call)? || app_commands::run(app, call)? || share_commands::run(app, call)? {
         return Ok(0);
     }
     install_commands::run(app, call)?.ok_or_else(|| format!("Goaal has no command {}.", call.path).into())

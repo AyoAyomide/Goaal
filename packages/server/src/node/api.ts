@@ -6,7 +6,7 @@ import type { Routes } from '../routes/router.ts';
 import type { Caller, Env } from '../types/_interface.ts';
 import type { OwnGoals } from './own-goals.ts';
 import { API_VERSION, createSettings } from './settings.ts';
-import { createShares } from './share-sync.ts';
+import { openShares } from './share-file.ts';
 import { VERSION } from './version.ts';
 
 export function createEnv(goals: OwnGoals): Env {
@@ -15,7 +15,7 @@ export function createEnv(goals: OwnGoals): Env {
   let queue: Promise<unknown> = Promise.resolve();
   return {
     repository, chats,
-    get shares() { return shares ??= createShares(goals); },
+    get shares() { return shares ??= openShares(goals); },
     settings: createSettings(repository.directory),
     version: VERSION,
     apiVersion: API_VERSION,

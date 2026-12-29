@@ -31,7 +31,14 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
             change.set(setting(call.args[0].as_str().unwrap_or_default())?, &call.args[1]);
             print_json(&app.call("settings_write", &object! { "change": change })?)?;
         }
-        "status" => print_json(&runtime()?.block_on(status(directory))?)?,
+        "status" => {
+            let mut state = runtime()?.block_on(status(directory))?;
+            if let Some(online) = &app.place.online {
+                state.set("using", "cloud");
+                state.set("server", online.server());
+            }
+            print_json(&state)?;
+        }
         "stop" => print_json(&runtime()?.block_on(stop(directory))?)?,
         "events" => runtime()?.block_on(listen_events(directory, is_on(&call.options, "once")))?,
         _ => return Ok(false),
@@ -69,6 +76,9 @@ fn launch(app: &App, call: &Call) -> Result<(), Error> {
         print("An older Goaal was still running. This version replaced it.")?;
     }
     print("Use goaal status to check it, or goaal stop to shut it down.")?;
+    if app.place.online.is_some() {
+        print("It shows the goals on this computer. The other commands work with your goals online. To change that: goaal use local")?;
+    }
     let is_off = |options: &Object| options.get("open").is_some_and(|open| !open.is_truthy());
     if is_off(&call.options) || is_off(&call.global) {
         return Ok(());

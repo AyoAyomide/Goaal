@@ -9,6 +9,8 @@ import type { GoalIndex, GoalTables, VersionTables } from './goal-tables.ts';
 import { createHistoryTables, HISTORY_SCHEMA } from './history-tables.ts';
 import type { HistoryTables } from './history-tables.ts';
 import { prepareSchema } from './schema.ts';
+import { createShareTables, SHARE_SCHEMA } from './share-tables.ts';
+import type { ShareTables } from './share-tables.ts';
 import { createRoom, SIZE_TRIGGERS } from './size-tables.ts';
 import { createShardChatTables } from './shard-chat-tables.ts';
 import type { WorkspaceDelta } from '../goal-rules.ts';
@@ -28,7 +30,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // `data_bytes` is how much it stores: see size-tables.ts.
 // `move_run` is the last try to move the workspace: see move-tables.ts.
 // tasks, task_search and attachments are made from the goal, for lists and lookups.
-// files: see file-tables.ts. versions and history_files: see history-tables.ts.
+// files: see file-tables.ts. shares: see share-tables.ts. versions and history_files: see history-tables.ts.
 const SHARD_SCHEMA = `
   CREATE TABLE shard_workspaces (
     workspace_id TEXT PRIMARY KEY,
@@ -179,6 +181,7 @@ export interface WorkspaceTables {
     keepDeleted(goalId: string, tree: GoalNode): void;
   };
   chats: ChatTables;
+  shares: ShareTables;
 }
 
 export interface ShardTables {
@@ -225,6 +228,7 @@ const time = (milliseconds: number): string => new Date(milliseconds).toISOStrin
 // newest `deletedGoals` stay: without that, someone could fill the shard by adding and deleting goals.
 export function createShardTables(database: SqlDatabase, { deletedGoals, deletedDays }: Omit<Kept, 'versions'>): ShardTables {
   prepareSchema(database, SCHEMA_VERSION, SHARD_SCHEMA);
+  database.exec(SHARE_SCHEMA);
 
   // Only inside a transaction. The rows of tasks, chats and versions go with the goal.
   function forget(goals: { workspaceId: string; id: string; seq: number }[]): void {
@@ -335,6 +339,7 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
       goals,
       files: { ...files, keepDeleted: (goalId, tree) => saveFiles(goalId, null, tree) },
       chats: createShardChatTables(database, workspaceId, current, room),
+      shares: createShareTables(database, workspaceId, current),
       versions: {
         list: goalId => database.all<Omit<GoalVersion, 'savedAt'> & { savedAt: number }>('SELECT id, title, saved_at AS savedAt, tasks FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC', workspaceId, goalId)
           .map(row => ({ ...row, savedAt: time(row.savedAt) })),

@@ -34,7 +34,7 @@ All answers use the envelope `{ code, data, success }`. Errors: `success: false`
 | `POST /v2/share/leave` | `shareId`, `memberId` | proof | `left` | |
 | `GET /v2/share/socket/:shareId` | WebSocket upgrade | `Sec-WebSocket-Protocol` | messages below | Host or joined members only. |
 
-**Proof** (see `deriveRoomAuth` in `packages/server/src/node/share-crypto.ts`):
+**Proof** (see `deriveRoomAuth` in `packages/server/src/models/share-crypto.ts`):
 
 ```
 proof    = HKDF-SHA256(key, salt = UTF-8 share ID, info = "goaal-room-auth-v1"), 32 bytes, base64url
@@ -143,25 +143,26 @@ version swap, the limits and the logs. It uses smaller limits (see `vitest.confi
 ## Deploy
 
 Live at `https://relay.goaal.app`, deployed by Cloudflare Workers Builds from `main` (root
-directory `packages/relay`). `npm run setup` puts a relay on your own Cloudflare account. The same by hand (check the
+directory `packages/relay`). It has `SERVER_ONLY=1`: only the Goaal server in the same Cloudflare account can use it, through
+the binding `RELAY` in `packages/server/wrangler.jsonc`. `npm run setup` puts a relay on your own Cloudflare account. The same by hand (check the
 current plan limits for Workers, SQLite-backed Durable Objects and R2):
 
 1. `cd packages/relay && npm install`
 2. `npx wrangler login`
 3. `npx wrangler r2 bucket create goaal-shared-goals`
 4. Check `namespace_id` under `ratelimits` in `wrangler.jsonc` is unique in your account.
-5. `npx wrangler deploy` and note the `https://goaal-relay.<account>.workers.dev` address
+5. `npx wrangler deploy --var SERVER_ONLY:0` and note the `https://goaal-relay.<account>.workers.dev` address
    (or add a custom domain in the dashboard).
 6. Check it: `curl https://<address>/v2/status` shows `"sockets": true`. Then run
    Goaal's tests against it: `GOAAL_TEST_RELAY_URL=https://<address> npm run test:server`.
 7. Set it on each computer that shares goals: `goaal share relay https://<address>`.
 
-`HOSTED_RELAY_URL` in `packages/server/src/node/share-sync.ts` must stay `https://relay.goaal.app`: share codes from
+`HOSTED_RELAY_URL` in `packages/server/src/shared/share-code.ts` must stay `https://relay.goaal.app`: share codes from
 Goaal 2.0 and older leave that address out.
 
 ## Change rules
 
-- Keep the protocol the same as Goaal's client (`packages/server/src/node/share-sync.ts`).
+- Keep the protocol the same as Goaal's client (`packages/server/src/models/shares.ts`).
 - Checks go in middleware and put clean values in `c.locals`. A service only performs the
   action with `c.locals`.
 - A new route needs a path in `path.ts`, a chain in `middleware/index.ts`, a service file

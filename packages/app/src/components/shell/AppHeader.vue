@@ -371,7 +371,6 @@ function onImportChange(event: Event): void {
                 <CalendarClock class="w-3.5 h-3.5" aria-hidden="true" /><span>Goal deadline</span>
               </Button>
               <Button
-                v-if="!inCloud"
                 id="btn-share"
                 text
                 severity="secondary"
@@ -383,7 +382,6 @@ function onImportChange(event: Event): void {
                 <Users class="w-3.5 h-3.5" aria-hidden="true" /><span>Members</span>
               </Button>
               <Button
-                v-if="!inCloud"
                 id="btn-join-share"
                 text
                 severity="secondary"
@@ -419,7 +417,7 @@ function onImportChange(event: Event): void {
                 severity="secondary"
                 class="workspace-menu-action"
                 aria-haspopup="dialog"
-                :title="inCloud ? 'Dark mode, wheel zoom, and Allow Review' : 'Dark mode, wheel zoom, Allow Review, and MCP / CLI'"
+                title="Dark mode, wheel zoom, Allow Review, and MCP / CLI"
                 @click="openDialog('settings')"
               >
                 <Settings class="w-3.5 h-3.5" aria-hidden="true" /><span>Settings</span>

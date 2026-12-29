@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { counting, goaal, onRelay, relay } from './program.ts';
 import { findBacklinks, resolveTaskLink } from '../src/shared/task-links.ts';
-import { decryptGoal, parseCode } from '../src/node/share-crypto.ts';
+import { decryptGoal } from '../src/models/share-crypto.ts';
+import { parseCode } from '../src/shared/share-code.ts';
 
 
 test('a shared goal sends task links with internal IDs, and both members use the same short IDs', async t => {
