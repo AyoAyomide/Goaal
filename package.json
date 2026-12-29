@@ -52,7 +52,7 @@
     "build:rust": "cargo build --release --locked",
     "build:mcpb": "node scripts/build-mcpb.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p packages/app/tsconfig.json",
-    "test": "playwright test -c packages/app/playwright.config.ts",
+    "test": "node scripts/with-relay.ts node node_modules/@playwright/test/cli.js test -c packages/app/playwright.config.ts",
     "test:server": "node scripts/with-relay.ts node --test 'packages/server/tests/{,source/}*.test.ts'",
     "test:rust": "cargo test --workspace --locked",
     "check": "npm run typecheck && npm run build && npm run build:rust && npm run test:server && npm test"

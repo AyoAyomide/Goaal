@@ -6,6 +6,16 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Share goals online, also as a guest.** At [goaal.app](https://goaal.app), choose **More > Members**, then **Create invite link**. The person who opens the link joins in their browser, with nothing to install. When a guest's goals are deleted, the others keep their copy.
+- **AI agents online, also for guests.** **More > Settings > MCP / CLI** makes a key for your agents, and ends it.
+- The person who shares a goal can also choose **Edit profile** in **Members**.
+
+### Changed
+
+- Goaal's own relay, `relay.goaal.app`, now refuses everyone but Goaal's own server. You can still stop or leave goals that you shared through it.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added
