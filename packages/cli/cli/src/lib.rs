@@ -36,9 +36,11 @@ struct App {
 impl App {
     fn new(call: &Call) -> Result<Self, Error> {
         let directory = call.global.get("dataDir").and_then(Json::as_str).filter(|directory| !directory.is_empty()).map(Path::new);
-        // Whoever names a folder means the goals in it. Without a key that can be read, these can still fix that.
+        let cloud = call.global.get("cloud").is_some_and(Json::is_truthy);
+        let local = call.global.get("local").is_some_and(Json::is_truthy);
+        // Without a key that can be read, setup commands can still fix that.
         let is_setup = ["auth ", "use", "uninstall"].iter().any(|name| call.path.starts_with(name));
-        let online = if directory.is_some() || is_setup { None } else { online::used()? };
+        let online = if is_setup { None } else { online::for_call(cloud, local, directory.is_some())? };
         Ok(Self {
             place: Place { directory: server::resolve_directory(directory)?, online },
             ids: RefCell::new(goal_commands::short_ids(call).into_iter().collect()),

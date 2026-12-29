@@ -32,6 +32,18 @@
       "long": "--no-open",
       "description": "Start the web preview without opening a browser",
       "negate": true
+    },
+    {
+      "name": "cloud",
+      "flags": "--cloud",
+      "long": "--cloud",
+      "description": "Use your goals online for this command (or set GOAAL_MODE=cloud)"
+    },
+    {
+      "name": "local",
+      "flags": "--local",
+      "long": "--local",
+      "description": "Use the goals on this computer for this command (or set GOAAL_MODE=local)"
     }
   ],
   "commands": [

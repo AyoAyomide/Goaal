@@ -127,6 +127,8 @@ Run `goaal help <command>` for details and examples. Options for every command:
 - `--data-dir <directory>`: Use another workspace folder (or set GOAAL_DATA_DIR)
 - `--port <number>`: Web preview port (default: GOAAL_APP_PORT or 4317)
 - `--no-open`: Start the web preview without opening a browser
+- `--cloud`: Use your goals online for this command (or set GOAAL_MODE=cloud)
+- `--local`: Use the goals on this computer for this command (or set GOAAL_MODE=local)
 
 - `goaal start|preview`: Start the background app and open the web app
   - `--port <number>`: Web preview port

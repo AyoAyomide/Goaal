@@ -90,9 +90,55 @@ pub fn forget() -> io::Result<bool> {
     }
 }
 
+/// Whether this command targets local goals, cloud goals, or the saved default in online.json.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Auto,
+    Cloud,
+    Local,
+}
+
+fn resolve_target(cloud: bool, local: bool, has_data_dir: bool, env_mode: Option<&str>) -> Result<Target, Error> {
+    if cloud && local {
+        return Err("Use either --cloud or --local, not both.".into());
+    }
+    if cloud && has_data_dir {
+        return Err("--cloud cannot be used with --data-dir.".into());
+    }
+    if local || has_data_dir {
+        return Ok(Target::Local);
+    }
+    if cloud {
+        return Ok(Target::Cloud);
+    }
+    if let Some(mode) = env_mode.map(str::trim).filter(|mode| !mode.is_empty()) {
+        if mode.eq_ignore_ascii_case("cloud") {
+            return Ok(Target::Cloud);
+        }
+        if mode.eq_ignore_ascii_case("local") {
+            return Ok(Target::Local);
+        }
+        return Err("GOAAL_MODE must be cloud or local.".into());
+    }
+    Ok(Target::Auto)
+}
+
 /// The server online, when `goaal use cloud` is on.
 pub fn used() -> Result<Option<Online>, Error> {
     Ok(read()?.filter(|saved| saved.is_used).map(|saved| saved.online))
+}
+
+/// Resolves whether a command runs against the online server or this computer, without changing online.json.
+pub fn for_call(cloud: bool, local: bool, has_data_dir: bool) -> Result<Option<Online>, Error> {
+    let env_mode = std::env::var("GOAAL_MODE").ok();
+    match resolve_target(cloud, local, has_data_dir, env_mode.as_deref())? {
+        Target::Local => Ok(None),
+        Target::Cloud => match read()? {
+            Some(saved) => Ok(Some(saved.online)),
+            None => Err("Connect first: goaal auth login".into()),
+        },
+        Target::Auto => used(),
+    }
 }
 
 impl Online {
@@ -240,5 +286,47 @@ mod tests {
         ] {
             assert!(address(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn resolves_target_from_flags_env_and_default() {
+        assert_eq!(resolve_target(false, false, false, None).unwrap(), Target::Auto);
+        assert_eq!(resolve_target(false, false, false, Some("  ")).unwrap(), Target::Auto);
+        assert_eq!(resolve_target(true, false, false, None).unwrap(), Target::Cloud);
+        assert_eq!(resolve_target(false, true, false, None).unwrap(), Target::Local);
+        assert_eq!(resolve_target(true, false, false, Some("local")).unwrap(), Target::Cloud);
+        assert_eq!(resolve_target(false, true, false, Some("cloud")).unwrap(), Target::Local);
+        assert_eq!(resolve_target(false, false, true, Some("cloud")).unwrap(), Target::Local);
+        assert_eq!(resolve_target(false, false, false, Some("CLOUD")).unwrap(), Target::Cloud);
+        assert_eq!(resolve_target(false, false, false, Some("local")).unwrap(), Target::Local);
+        assert!(resolve_target(true, true, false, None).is_err());
+        assert!(resolve_target(true, false, true, None).is_err());
+        assert!(resolve_target(false, false, false, Some("remote")).is_err());
+    }
+
+    #[test]
+    fn parses_cloud_and_local_global_flags() {
+        let args = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>();
+        let cloud = match crate::command_line::read(&args(&["--cloud", "list"]), "2.2.0", None) {
+            crate::command_line::Outcome::Run(call) => call,
+            _ => panic!("expected Run"),
+        };
+        assert_eq!(cloud.path, "list");
+        assert!(cloud.global.get("cloud").is_some_and(Json::is_truthy));
+        assert!(!cloud.global.get("local").is_some_and(Json::is_truthy));
+
+        let local_mcp = match crate::command_line::read(&args(&["--local", "mcp"]), "2.2.0", None) {
+            crate::command_line::Outcome::Run(call) => call,
+            _ => panic!("expected Run"),
+        };
+        assert_eq!(local_mcp.path, "mcp");
+        assert!(local_mcp.global.get("local").is_some_and(Json::is_truthy));
+
+        let trailing = match crate::command_line::read(&args(&["list", "--cloud"]), "2.2.0", None) {
+            crate::command_line::Outcome::Run(call) => call,
+            _ => panic!("expected Run"),
+        };
+        assert_eq!(trailing.path, "list");
+        assert!(trailing.global.get("cloud").is_some_and(Json::is_truthy));
     }
 }
