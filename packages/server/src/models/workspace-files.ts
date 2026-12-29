@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import type { GoalLimits } from '../config.ts';
 import RefusedError from '../errors/refusedError.ts';
-import { imageMime, isStoredImage, MAX_IMAGE_BYTES, SHA256_PATTERN } from '../shared/attachments.ts';
+import { formatBytes, isStoredFile, SHA256_PATTERN } from '../shared/attachments.ts';
 import type { Workspace } from '../shared/types.ts';
 import type { Before } from './goal-rules.ts';
 import type { FileTables } from './sqlite/file-tables.ts';
@@ -22,22 +22,21 @@ export interface FileContents {
   delete(key: string): Promise<void>;
   // Everything of one workspace.
   deleteAll(workspaceId: string): Promise<void>;
-  // The most image bytes that fit in one export, if there is a limit.
+  // The most stored file bytes that fit in one export, if there is a limit.
   maxExportBytes?: number;
 }
 
-// Apart from the images, so that nobody can ask for one as an image.
+// Apart from the attachments, so that nobody can ask for one as an attachment.
 export const historyKey = (workspaceId: string, file: string): string => `${workspaceId}/history/${file}`;
 
 export type WorkspaceFiles = ReturnType<typeof createWorkspaceFiles>;
 
 // Two changes must not run at once: shard-repository.ts puts them in the workspace's queue.
-export function createWorkspaceFiles(workspaceId: string, table: Omit<FileTables, 'saveGoal'>, contents: FileContents, limits: Pick<GoalLimits, 'fileBytes'>) {
+export function createWorkspaceFiles(workspaceId: string, table: Omit<FileTables, 'saveGoal'>, contents: FileContents, limits: Pick<GoalLimits, 'fileBytes' | 'maxFileBytes'>) {
   const key = (sha256: string): string => `${workspaceId}/${sha256}`;
 
   async function save(bytes: Uint8Array): Promise<string> {
-    if (bytes.length > MAX_IMAGE_BYTES) throw new RefusedError(413, 'Image is too large (1 MB maximum).');
-    if (!imageMime(bytes)) throw new RefusedError(400, 'Unsupported image. Use PNG, JPEG, GIF, or WebP.');
+    if (bytes.length > limits.maxFileBytes) throw new RefusedError(413, `File is too large (${formatBytes(limits.maxFileBytes)} maximum).`);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const isStored = table.begin(sha256, bytes.length, limits.fileBytes, Date.now());
     if (isStored === null) throw new RefusedError(413, `You can store ${limits.fileBytes / MB} MB of files here, and this one does not fit. Files you delete make room later, once no earlier version of a goal uses them.`);
@@ -50,7 +49,7 @@ export function createWorkspaceFiles(workspaceId: string, table: Omit<FileTables
 
   async function read(sha256: string): Promise<Uint8Array> {
     const bytes = SHA256_PATTERN.test(sha256) && table.isReady(sha256) ? await contents.get(key(sha256)) : null;
-    if (!bytes) throw Object.assign(new Error('Image file is missing.'), { code: 'ENOENT' });
+    if (!bytes) throw Object.assign(new Error('File is missing.'), { code: 'ENOENT' });
     return bytes;
   }
 
@@ -61,16 +60,16 @@ export function createWorkspaceFiles(workspaceId: string, table: Omit<FileTables
     readHistory: (file: string): Promise<Uint8Array | null> => contents.get(historyKey(workspaceId, file)),
     async inlineWorkspace(workspace: Workspace): Promise<Workspace> {
       const { maxExportBytes } = contents;
-      const size = attachmentLists(...workspace.tabs.map(tab => tab.tree)).flatMap(node => node.attachments.filter(isStoredImage)).reduce((sum, image) => sum + image.size, 0);
-      if (maxExportBytes !== undefined && size > maxExportBytes) throw new RefusedError(413, `Your goals have more than ${maxExportBytes / MB} MB of images, which is too much for one export.`);
+      const size = attachmentLists(...workspace.tabs.map(tab => tab.tree)).flatMap(node => node.attachments.filter(isStoredFile)).reduce((sum, file) => sum + file.size, 0);
+      if (maxExportBytes !== undefined && size > maxExportBytes) throw new RefusedError(413, `Your goals have more than ${maxExportBytes / MB} MB of files, which is too much for one export.`);
       return records.inlineWorkspace(workspace);
     },
-    // A goal may only get images that are stored here. One that lost its image can still be edited.
+    // A goal may only get files that are stored here. One that lost its file can still be edited.
     checkNew(workspace: Workspace, before: Before): void {
       const missing = [...storedImages(...workspace.tabs.map(tab => tab.tree))].filter(sha256 => !table.isReady(sha256));
       if (!missing.length) return;
       const old = storedImages(...[...before.goals.values()].map(json => JSON.parse(json).tree));
-      if (missing.some(sha256 => !old.has(sha256))) throw new RefusedError(422, 'An image in your goals is not stored here. Add it again.');
+      if (missing.some(sha256 => !old.has(sha256))) throw new RefusedError(422, 'A file in your goals is not stored here. Add it again.');
     },
     unused: (now: number): string[] => table.unused(now, now - DAY),
     // Does nothing when the file is in use again.

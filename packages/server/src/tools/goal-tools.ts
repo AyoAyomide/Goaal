@@ -13,6 +13,8 @@ import { addRules, agreeToRule, changeRule, hasRules, importedRules, MAX_RULE_LE
 import { markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
 import type { TaskStanding, TaskState } from '../shared/task-state.ts';
 import { SEARCH_LIMIT, searchTasks } from '../shared/search.ts';
+import { goalFile, openGoalFile } from '../shared/goal-file.ts';
+import type { GoalFile } from '../shared/goal-file.ts';
 
 const id = z.string().min(1);
 const title = z.string().trim().min(1).max(10000);
@@ -24,7 +26,7 @@ const person = z.string().min(1).max(300).transform((value, context) => {
   catch (error) { context.addIssue({ code: 'custom', message: (error as Error).message }); return z.NEVER; }
 });
 const rules = z.array(z.string().trim().min(1).max(MAX_RULE_LENGTH)).min(1).max(MAX_RULES).describe(RULES_FORMAT);
-const rulesBy = person.optional().describe('Needed with rules: who you are, such as agent:claude:max. Shown beside each rule.');
+const rulesBy = person.optional().describe('Needed with rules: who you are, such as agent:claude-code:max. Shown beside each rule.');
 const ruleIdInput = z.string().min(1).max(100);
 const deadline = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Use a valid ISO date/time').nullable();
 // Errors say what to call next, for agents (MCP tool) and people (CLI command).
@@ -81,16 +83,17 @@ export const GOAL_TOOLS = {
   }),
   rename_node: definition('Rename a task by ID.', { tabId, nodeId: nodeRef, title }),
   set_collapsed: definition('Collapse or expand a branch. Omitting collapsed toggles it.', { tabId, nodeId: nodeRef, collapsed: z.boolean().optional() }),
-  toggle_task: definition('Complete or reopen a task and all its children. Omitting completed toggles it. If the goal has a review step (reviewStep in get_goal_map), send finished work to Review with set_task_state instead, and complete a task only when your user asks.', { tabId, nodeId: nodeRef, completed: z.boolean().optional(), by: person.optional().describe('Who finished it: you, as agent:<provider>:<name>, such as agent:claude:max. Shown on the task. Not needed after goaal_chat_complete_task. On a task with rules, pass person:<name> when your user finished it or wants it complete anyway.') }),
+  toggle_task: definition('Complete or reopen a task and all its children. Omitting completed toggles it. If the goal has a review step (reviewStep in get_goal_map), send finished work to Review with set_task_state instead, and complete a task only when your user asks.', { tabId, nodeId: nodeRef, completed: z.boolean().optional(), by: person.optional().describe('Who finished it: you, as agent:<provider>:<name>, such as agent:claude-code:max. Shown on the task. Not needed after goaal_chat_complete_task. On a task with rules, pass person:<name> when your user finished it or wants it complete anyway.') }),
   set_task_state: definition('Move a task to open, review or complete. In a goal with a review step (reviewStep in get_goal_map), set review when you finish, and complete only when your user asks. open sends a task in Review back: its assignee, notes and checkboxes stay, and its finished chat can be claimed again. review and open are refused in goals without the step.', {
     tabId, nodeId: nodeRef, state: z.enum(TASK_STATES),
-    by: person.optional().describe('For review and complete: who did the work, such as agent:claude:max. Shown on the task.'),
+    by: person.optional().describe('For review and complete: who did the work, such as agent:claude-code:max. Shown on the task.'),
     reason: z.string().trim().min(1).max(2000).optional().describe('For open: what the user wants changed. Posted in the task\'s chat.'),
   }),
   set_review_step: definition('Turn the review step of a goal on or off. Only when your user asks. On: finished work waits in Review until the user approves it. Off: tasks are only open or complete, and tasks in Review become complete if all their checkboxes and subtasks are done, else open.', { tabId, on: z.boolean() }),
   delete_node: definition('Delete a task and its descendants. Cannot delete a goal root.', { tabId, nodeId: nodeRef }, false, true),
-  export_workspace: definition('Read the saved workspace as an importable JSON backup.', {}, true),
-  import_workspace: definition('Import an exported workspace, a single goal.json file from a deleted goal folder or an older Goaal, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).', {
+  export_goal: definition('Read one goal as an importable JSON file, with its tasks, notes, images and files. Nothing of other goals is in it. missingImages names images that could not be read and are not in it. Add it to another Goaal with import_workspace.', { tabId }, true),
+  export_workspace: definition('Read the saved workspace, with all goals, as an importable JSON backup. For one goal, use export_goal.', {}, true),
+  import_workspace: definition('Import an exported workspace, a goal from export_goal, a single goal.json file from a deleted goal folder or an older Goaal, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).', {
     data: z.record(z.string(), z.unknown()), mode: z.enum(['append_tab', 'replace']).default('append_tab'),
   }, false, true),
 };
@@ -176,7 +179,7 @@ function summary(node: GoalNode, standings: Map<string, TaskStanding>): GoalSumm
 
 // Rules say who added them, and nobody can write one in another member's name.
 function ruleWriter(by: string | undefined): string {
-  if (!by) throw new Error('Pass by with rules: who you are, such as agent:claude:max.');
+  if (!by) throw new Error('Pass by with rules: who you are, such as agent:claude-code:max.');
   if (parsePerson(by)?.memberId) throw new Error('Pass yourself in by, without a member ID.');
   return by;
 }
@@ -214,13 +217,9 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
   }
   if (name === 'import_workspace') {
     // The schema requires data.
-    const data = args.data!;
-    const found: unknown = data.workspace || data;
-    const source: Record<string, unknown> = isRecord(found) ? found : {};
-    // Accepts a workspace backup, a single goal.json file from a deleted goal folder or an older Goaal, or a bare task tree.
-    const tabs: unknown[] | null = Array.isArray(source.tabs) ? source.tabs : source.tree ? [{ tree: source.tree }] : source.title ? [{ tree: source }] : null;
-    if (!tabs?.length || tabs.length > 500) throw new Error('Expected a nonempty workspace or goal tree.');
-    const originals = tabs.map(tab => isRecord(tab) ? tab.tree : undefined);
+    const file = openGoalFile(args.data!);
+    if (!file || (file.kind === 'workspace' && file.workspace.tabs.length > 500)) throw new Error('Expected a nonempty workspace or goal tree.');
+    const originals = file.kind === 'goal' ? [file.tree] : file.workspace.tabs.map(tab => isRecord(tab) ? tab.tree : undefined);
     const imported: Tab[] = originals.map(tree => ({ id: `tab_${randomUUID()}`, tree: freshTree(tree) }));
     workspace.tabs = args.mode === 'replace' ? imported : [...workspace.tabs, ...imported];
     relinkCopies(workspace, originals, imported.map(tab => tab.tree));
@@ -325,7 +324,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
   return { tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, collapsed: found.node.collapsed };
 }
 
-export type GoalToolResult = ReturnType<typeof execute> | { version: number; exportedAt: string; workspace: Workspace };
+export type GoalToolResult = ReturnType<typeof execute> | GoalFile | { version: number; exportedAt: string; workspace: Workspace };
 
 export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments'>, name: 'get_goal_map', input?: unknown): Promise<{ tabId: string; tree: GoalSummary }>;
 export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments'>, name: string, input?: unknown): Promise<GoalToolResult>;
@@ -335,6 +334,12 @@ export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'up
   const args: GoalArgs = tool.schema.parse(input);
   // Backups carry image bytes inline so they can be imported on another machine.
   if (name === 'export_workspace') return { version: 2, exportedAt: new Date().toISOString(), workspace: await repository.attachments.inlineWorkspace((await repository.read()).workspace || { tabs: [] }) };
+  if (name === 'export_goal') {
+    const workspace = (await repository.read()).workspace || { tabs: [] };
+    const goal = selectGoal(workspace, withTaskHint(() => resolveIdArgs(workspace, args)));
+    const { tabs } = await repository.attachments.inlineWorkspace({ tabs: [goal] });
+    return goalFile(tabs[0]!.tree);
+  }
   if (tool.readOnly) return execute((await repository.read()).workspace || { tabs: [] }, name, args);
   return repository.update(workspace => {
     const result = execute(workspace, name, args);

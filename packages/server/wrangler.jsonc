@@ -41,6 +41,9 @@
     "GOAAL_APP_ACCESS_MINUTES": "60",
     "GOAAL_APP_DAYS": "90",
     "GOAAL_MAX_APPS": "20",
+    // How long an agent that uses a key stays in Members when it does nothing, and how many agents to remember.
+    "GOAAL_AGENT_DAYS": "30",
+    "GOAAL_MAX_AGENTS": "100",
     // All shared goals go through this relay. Empty: goals can't be shared.
     "GOAAL_RELAY_URL": "https://relay.goaal.app",
     "GOAAL_SHARE_SYNC_SECONDS": "8",
@@ -52,6 +55,7 @@
     "GOAAL_MAX_DATA_MB": "100",
     "GOAAL_MAX_HISTORY_MB": "100",
     "GOAAL_MAX_FILES_MB": "100",
+    "GOAAL_MAX_FILE_MB": "10",
     "GOAAL_MAX_WORKSPACES": "5",
     "GOAAL_MAX_BODY_MB": "8",
     "GOAAL_MAX_VERSIONS": "20",

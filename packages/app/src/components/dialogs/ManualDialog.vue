@@ -5,9 +5,10 @@ import Dialog from 'primevue/dialog';
 import { CircleHelp } from '@lucide/vue';
 import { closeDialog, state } from '../../app/store.ts';
 import { manualSections } from '../../app/manual.ts';
+import { t } from '../../i18n/index.ts';
 
 const visible = computed(() => state.ui.dialog === 'manual');
-const sections = manualSections();
+const sections = computed(() => manualSections());
 
 // Split a line into plain text and `code` parts.
 function parts(line: string): { text: string; code: boolean }[] {
@@ -29,7 +30,7 @@ function onVisible(value: boolean): void {
     :draggable="false"
     class="w-[calc(100vw-1.5rem)] max-w-lg max-h-[88vh]"
     :pt="{ content: { class: 'flex-1 min-h-0 overflow-y-auto' } }"
-    :close-button-props="{ id: 'manual-modal-close', 'aria-label': 'Close manual', severity: 'secondary', text: true, rounded: true }"
+    :close-button-props="{ id: 'manual-modal-close', 'aria-label': t('manual.close'), severity: 'secondary', text: true, rounded: true }"
     @update:visible="onVisible"
   >
     <template #header>
@@ -37,7 +38,7 @@ function onVisible(value: boolean): void {
         <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
           <CircleHelp class="w-4 h-4" aria-hidden="true" />
         </div>
-        <h2 id="manual-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">Manual</h2>
+        <h2 id="manual-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">{{ t('manual.title') }}</h2>
       </div>
     </template>
 

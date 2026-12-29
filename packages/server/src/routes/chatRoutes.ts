@@ -6,6 +6,7 @@ import { routePath } from './path.ts';
 import { failWith, wrongMethod } from './router.ts';
 import type { Routes } from './router.ts';
 import ChatHistory from './service/chatHistory.ts';
+import SeenAgents from './service/seenAgents.ts';
 import TaskSendBack from './service/taskSendBack.ts';
 import TaskWork from './service/taskWork.ts';
 
@@ -21,4 +22,8 @@ export function addChatRoutes(route: Routes<ChatEnv>, { logger }: { logger: Logg
   route.get(routePath.work, failed('Could not read the work.'), ...routeMD.taskWorkMD, c => new TaskWork(c).execute());
 
   route.all(routePath.work, wrongMethod('Use GET.'));
+
+  route.get(routePath.seenAgents, failed('Could not read the agents.'), ...routeMD.seenAgentsMD, c => new SeenAgents(c).execute());
+
+  route.all(routePath.seenAgents, wrongMethod('Use GET.'));
 }

@@ -1,17 +1,32 @@
-<!-- "Settings" dialog: dark mode, wheel zoom, the goal's review step, and the way to MCP / CLI. -->
+<!-- "Settings" dialog: dark mode, wheel zoom, the goal's review step, the way to MCP / CLI, and the whole workspace in a file. -->
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import Dialog from 'primevue/dialog';
-import { ChevronRight, Settings } from '@lucide/vue';
-import { activeTab, closeDialog, isDark, openDialog, state, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
+import { ChevronRight, Download, Settings, Upload } from '@lucide/vue';
+import { activeTab, closeDialog, exportWorkspaceFile, importWorkspaceFile, isDark, openDialog, state, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
 import { usesReview } from '../../../../server/src/shared/task-state.ts';
+import { LOCALE_OPTIONS, locale, setLocale, t, type Locale } from '../../i18n/index.ts';
 
 const visible = computed(() => state.ui.dialog === 'settings');
+
+function onLanguageChange(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value as Locale;
+    void setLocale(value);
+}
 
 // Turning it off may ask first, so the box shows what is set, not what was clicked.
 function onReviewStep(event: Event): void {
     toggleReviewStep();
     (event.target as HTMLInputElement).checked = usesReview(activeTab.value.tree);
+}
+
+const importInput = ref<HTMLInputElement | null>(null);
+
+function onImportChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) void importWorkspaceFile(file);
 }
 
 function onVisible(value: boolean): void {
@@ -32,7 +47,7 @@ const box = 'w-4 h-4 shrink-0 accent-indigo-600';
     dismissable-mask
     :draggable="false"
     class="w-[calc(100vw-2rem)] max-w-xs"
-    :close-button-props="{ id: 'settings-modal-close', 'aria-label': 'Close settings', severity: 'secondary', text: true, rounded: true }"
+    :close-button-props="{ id: 'settings-modal-close', 'aria-label': t('settings.close'), severity: 'secondary', text: true, rounded: true }"
     @update:visible="onVisible"
   >
     <template #header>
@@ -40,27 +55,47 @@ const box = 'w-4 h-4 shrink-0 accent-indigo-600';
         <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
           <Settings class="w-4 h-4" aria-hidden="true" />
         </div>
-        <h2 id="settings-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">Settings</h2>
+        <h2 id="settings-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">{{ t('settings.title') }}</h2>
       </div>
     </template>
 
     <div class="-mx-2">
       <label :class="row">
-        Dark mode
+        {{ t('settings.darkMode') }}
         <input id="dark-mode" type="checkbox" :class="box" :checked="isDark" @change="toggleTheme">
       </label>
+      <label :class="row" for="language-select">
+        {{ t('settings.language') }}
+        <select
+          id="language-select"
+          :value="locale"
+          class="rounded-md border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 px-2 py-1 text-xs font-normal text-slate-700 dark:text-neutral-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          @change="onLanguageChange"
+        >
+          <option v-for="option in LOCALE_OPTIONS" :key="option.code" :value="option.code">{{ option.label }}</option>
+        </select>
+      </label>
       <label :class="row">
-        Zoom with wheel
+        {{ t('settings.zoomWithWheel') }}
         <input type="checkbox" :class="box" :checked="state.ui.wheelZoom" @change="toggleWheelZoom">
       </label>
       <label :class="row" title="For this goal: finished work waits in Review until you complete it">
-        Allow Review
+        {{ t('settings.allowReview') }}
         <input id="review-step" type="checkbox" :class="box" :checked="usesReview(activeTab.tree)" @change="onReviewStep">
       </label>
       <button id="btn-agent-bridge" type="button" :class="row" title="Open the console for agents and commands" @click="openDialog('agent')">
-        MCP / CLI
+        {{ t('settings.mcpCli') }}
         <ChevronRight class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
       </button>
+      <button id="btn-export-workspace" type="button" :class="row" title="Save all your goals to a JSON file" @click="exportWorkspaceFile()">
+        {{ t('settings.exportWorkspace') }}
+        <Download class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+      </button>
+      <button id="btn-import-workspace" type="button" :class="row" title="Replace all your goals with those in a JSON file" @click="importInput?.click()">
+        {{ t('settings.importWorkspace') }}
+        <Upload class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+      </button>
+      <input id="input-import-workspace" ref="importInput" type="file" accept=".json" class="hidden" @change="onImportChange">
     </div>
   </Dialog>
 </template>

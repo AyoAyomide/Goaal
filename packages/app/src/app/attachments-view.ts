@@ -1,29 +1,61 @@
-// Non-visual attachment logic for the web app, moved from the legacy src/attachment-ui.ts:
-// reading picked files into attachments (uploading images to /api/attachments), inlining
-// image bytes for backups, downloads, size labels, and SAFE HTML for previews:
-// Safe preview HTML comes from rich-text.ts, which loads only when a preview opens.
+// Non-visual attachment logic for the web app: reading picked files into attachments
+// (uploading binary and large text files to /api/attachments), inlining stored file bytes
+// for backups, downloads, size/attribution labels, and safe preview HTML/URLs.
 import { apiFetch, apiUrl, inCloud } from '../local-api.ts';
-import { attachmentFormat, attachmentBytes, createAttachment, imagePath, inlineImage, isStoredImage, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, storedImage, validAttachments, attachmentLoaded, ATTACHMENT_ACCEPT } from '../../../server/src/shared/attachments.ts';
+import {
+  ATTACHMENT_ACCEPT,
+  attachmentBytes,
+  attachmentFormat,
+  attachmentLoaded,
+  createAttachment,
+  createStoredAttachment,
+  DEFAULT_MAX_FILE_BYTES,
+  formatBytes,
+  imagePath,
+  inlineFile,
+  isStoredFile,
+  MAX_ATTACHMENTS,
+  MAX_TEXT_BYTES,
+  storedFile,
+  validAttachments,
+} from '../../../server/src/shared/attachments.ts';
+import { parsePerson, personLabel } from '../../../server/src/shared/task-people.ts';
 import type { Attachment, GoalNode, Workspace } from '../../../server/src/shared/types.ts';
 
-export { ATTACHMENT_ACCEPT, MAX_ATTACHMENTS, attachmentLoaded, validAttachments, isStoredImage, imagePath };
+export { ATTACHMENT_ACCEPT, MAX_ATTACHMENTS, attachmentLoaded, validAttachments, isStoredFile, isStoredFile as isStoredImage, imagePath };
 
 export const escapeHtml = (text: unknown): string => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char]);
 
-// "script-language · 1.2 KB", "image · 300 B", "markdown · 4.0 KB"
-export const attachmentLabel = (file: Attachment): string => `${file.kind === 'script' ? file.language : file.kind} · ${file.size < 1024 ? `${file.size} B` : `${(file.size / 1024).toFixed(1)} KB`}`;
+function kindLabel(file: Attachment): string {
+  if (file.kind === 'script') return file.language || 'text';
+  if (file.kind === 'pdf') return 'PDF';
+  if (file.kind === 'file') {
+    const dot = file.name.lastIndexOf('.');
+    const ext = dot > 0 ? file.name.slice(dot + 1).toUpperCase() : '';
+    return ext && ext.length <= 8 ? ext : 'file';
+  }
+  return file.kind;
+}
 
-// Online, an image needs the guest's token, which <img> and links can't send.
-async function cloudImage(sha256: string, mime: string): Promise<Blob> {
-  const response = await apiFetch(imagePath(sha256), { signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new Error(`Image request failed (${response.status}).`);
+// "python · 1.2 KB", "video · 4.5 MB", "PDF · 320.0 KB", "ZIP · 2.1 MB"
+export const attachmentLabel = (file: Attachment): string => `${kindLabel(file)} · ${formatBytes(file.size)}`;
+
+export function attachmentAddedBy(file: Attachment): string | null {
+  if (!file.addedBy) return null;
+  return parsePerson(file.addedBy) ? personLabel(file.addedBy) : file.addedBy;
+}
+
+// Online, a stored file needs the guest's token, which <img>/<video>/<audio>/<iframe> and links can't send.
+async function cloudFile(sha256: string, mime: string): Promise<Blob> {
+  const response = await apiFetch(imagePath(sha256), { signal: AbortSignal.timeout(60000) });
+  if (!response.ok) throw new Error(`File request failed (${response.status}).`);
   return new Blob([await response.arrayBuffer()], { type: mime });
 }
 
 export async function downloadAttachment(file: Attachment): Promise<void> {
-  const isLink = isStoredImage(file) && !inCloud;
-  const url = isLink ? apiUrl(imagePath(file.sha256!)) : URL.createObjectURL(isStoredImage(file)
-    ? await cloudImage(file.sha256, 'application/octet-stream') : new Blob([attachmentBytes(file)], { type: 'application/octet-stream' }));
+  const isLink = isStoredFile(file) && !inCloud;
+  const url = isLink ? apiUrl(imagePath(file.sha256!)) : URL.createObjectURL(isStoredFile(file)
+    ? await cloudFile(file.sha256, 'application/octet-stream') : new Blob([attachmentBytes(file)], { type: 'application/octet-stream' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = file.name;
@@ -31,43 +63,64 @@ export async function downloadAttachment(file: Attachment): Promise<void> {
   if (!isLink) setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// An object URL for showing an image attachment, and how to release it. Stored images use
-// their /api/attachments/<sha256> path (nothing to release), except online.
-export async function attachmentImageUrl(file: Attachment): Promise<{ url: string; revoke: () => void }> {
-  if (isStoredImage(file) && !inCloud) return { url: apiUrl(imagePath(file.sha256)), revoke: () => {} };
-  const url = URL.createObjectURL(isStoredImage(file) ? await cloudImage(file.sha256, file.mime) : new Blob([attachmentBytes(file)], { type: file.mime }));
+// An object URL (or local API path) for showing media attachments (image, video, audio, pdf).
+export async function attachmentMediaUrl(file: Attachment): Promise<{ url: string; revoke: () => void }> {
+  if (isStoredFile(file) && !inCloud) return { url: apiUrl(imagePath(file.sha256)), revoke: () => {} };
+  const url = URL.createObjectURL(isStoredFile(file) ? await cloudFile(file.sha256, file.mime) : new Blob([attachmentBytes(file)], { type: file.mime }));
   return { url, revoke: () => URL.revokeObjectURL(url) };
 }
+export const attachmentImageUrl = attachmentMediaUrl;
 
 // What a preview dialog shows for an attachment. Throws 'Invalid attachment.' for a record
-// that fails validation (as the legacy previewAttachment did).
+// that fails validation.
 export type AttachmentPreview =
   | { kind: 'image'; file: Attachment; label: string }
-  | { kind: 'markdown'; file: Attachment; label: string; html: string }
-  | { kind: 'script'; file: Attachment; label: string; html: string };
+  | { kind: 'video'; file: Attachment; label: string }
+  | { kind: 'audio'; file: Attachment; label: string }
+  | { kind: 'pdf'; file: Attachment; label: string }
+  | { kind: 'file'; file: Attachment; label: string }
+  | { kind: 'markdown'; file: Attachment; label: string; text: string; html: string }
+  | { kind: 'script'; file: Attachment; label: string; text: string; html: string };
+
+async function readTextContent(file: Attachment): Promise<string> {
+  if (typeof file.content === 'string') return file.content;
+  if (!isStoredFile(file)) throw new Error('File content is unavailable.');
+  const response = await apiFetch(imagePath(file.sha256), { signal: AbortSignal.timeout(60000) });
+  if (!response.ok) throw new Error(`Could not load ${file.name} (${response.status}).`);
+  return response.text();
+}
 
 export async function attachmentPreview(value: Attachment): Promise<AttachmentPreview> {
   if (!validAttachments([value])) throw new Error('Invalid attachment.');
   const file = value;
   const label = attachmentLabel(file);
-  if (file.kind === 'image') return { kind: 'image', file, label };
+  if (file.kind === 'image' || file.kind === 'video' || file.kind === 'audio' || file.kind === 'pdf' || file.kind === 'file') {
+    return { kind: file.kind, file, label };
+  }
+  const text = await readTextContent(file);
   const { highlightCode, renderMarkdown } = await import('./rich-text.ts');
-  // Markdown and script attachments always carry content.
-  if (file.kind === 'markdown') return { kind: 'markdown', file, label, html: renderMarkdown(file.content!) };
-  return { kind: 'script', file, label, html: highlightCode(file.content!, file.language) };
+  if (file.kind === 'markdown') return { kind: 'markdown', file, label, text, html: renderMarkdown(text) };
+  return { kind: 'script', file, label, text, html: highlightCode(text, file.language) };
 }
 
-export const IMAGE_DECODE_ERROR = 'This image could not be decoded. Download it to inspect the original file.';
+export const IMAGE_DECODE_ERROR = 'This file could not be previewed. Download it to inspect the original file.';
 export const UNLOADED_ATTACHMENT_NOTE = 'Opens after reconnecting to the file';
-export const EMPTY_ATTACHMENTS_NOTE = 'Scripts, images, and Markdown';
+export const EMPTY_ATTACHMENTS_NOTE = 'Any file: images, Markdown, code, PDF, video, audio, ZIP';
 
 export async function readAttachment(file: File): Promise<Attachment> {
+  const maxFileBytes = DEFAULT_MAX_FILE_BYTES;
   const format = attachmentFormat(file.name);
-  if (file.size > (format.kind === 'image' ? MAX_IMAGE_BYTES : MAX_TEXT_BYTES)) throw new Error('File is too large. Images: 1 MB; scripts and Markdown: 256 KB.');
+  if (file.size > maxFileBytes) throw new Error(`File is too large (${formatBytes(maxFileBytes)} maximum).`);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const content = format.encoding === 'base64' ? toBase64(bytes) : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  const attachment = createAttachment({ name: file.name, content, encoding: format.encoding });
-  return format.kind === 'image' ? storedImage(attachment, await uploadImage(bytes)) : attachment;
+  if (format.encoding === 'utf8') {
+    let content: string;
+    try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
+    catch { throw new Error('Scripts and Markdown must be valid UTF-8 text, without binary data.'); }
+    if (content.includes('\0')) throw new Error('Scripts and Markdown must be valid UTF-8 text, without binary data.');
+    if (bytes.length <= MAX_TEXT_BYTES) return createAttachment({ name: file.name, content, encoding: 'utf8' }, maxFileBytes);
+  }
+  const sha256 = await uploadFile(bytes);
+  return createStoredAttachment({ name: file.name, bytes, sha256 }, maxFileBytes);
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -76,36 +129,62 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-// Images are saved as their own files before the task records them.
-async function uploadImage(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+// Binary and large files are saved as their own files before the task records them.
+async function uploadFile(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   let response;
   try {
-    response = await apiFetch('/api/attachments', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes, signal: AbortSignal.timeout(30000) });
+    response = await apiFetch('/api/attachments', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes, signal: AbortSignal.timeout(60000) });
   } catch {
-    throw new Error('Images are saved to the Goaal file. Reconnect, then attach the image again.');
+    throw new Error('Files are saved to Goaal storage. Reconnect, then try again.');
   }
   const result: { error?: string; sha256: string } = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || `Image upload failed (${response.status}).`);
+  if (!response.ok) throw new Error(result.error || `File upload failed (${response.status}).`);
   return result.sha256;
 }
 
-// Backups carry image bytes inline so they can be imported on another machine.
-// A missing image file keeps its record, so one lost file never blocks a backup.
+function nodesWithAttachments(trees: GoalNode[]): GoalNode[] {
+  const found: GoalNode[] = [];
+  const walk = (node: GoalNode): void => { if (node.attachments) found.push(node); (node.children || []).forEach(walk); };
+  trees.forEach(walk);
+  return found;
+}
+
+// Stores binary and large text files of imported goals, and leaves only their records in the goals.
+export async function storeImages(trees: GoalNode[]): Promise<string[]> {
+  const missing: string[] = [];
+  for (const node of nodesWithAttachments(trees)) {
+    const kept = await Promise.all(node.attachments!.map(async attachment => {
+      if (!isStoredFile(attachment)) {
+        if (attachment.encoding !== 'base64' && attachment.size <= MAX_TEXT_BYTES) return attachment;
+        return storedFile(attachment, await uploadFile(attachmentBytes(attachment, Math.max(attachment.size, 100 * 1024 * 1024))));
+      }
+      const response = await apiFetch(imagePath(attachment.sha256), { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(30000) });
+      if (response.status === 404) { missing.push(attachment.name); return null; }
+      if (!response.ok) throw new Error(`Could not check ${attachment.name} (${response.status}).`);
+      return attachment;
+    }));
+    node.attachments = kept.filter(attachment => attachment !== null);
+  }
+  return missing;
+}
+
+// Backups carry file bytes inline so they can be imported on another machine.
+// A missing file keeps its record, so one lost file never blocks a backup. The file with one goal leaves it out.
 export async function inlineImages(workspace: Workspace): Promise<Workspace> {
   // A JSON copy: the workspace may be a Vue reactive proxy, which structuredClone refuses.
   const copy: Workspace = JSON.parse(JSON.stringify(workspace));
-  const lists: GoalNode[] = [];
-  const walk = (node: GoalNode): void => { if (node.attachments) lists.push(node); (node.children || []).forEach(walk); };
-  copy.tabs.forEach(tab => walk(tab.tree));
-  for (const node of lists) {
-    // Only nodes with attachments were collected.
+  for (const node of nodesWithAttachments(copy.tabs.map(tab => tab.tree))) {
     node.attachments = await Promise.all(node.attachments!.map(async attachment => {
-      if (!isStoredImage(attachment)) return attachment;
+      if (!isStoredFile(attachment)) return attachment;
       const response = await apiFetch(imagePath(attachment.sha256));
       // 401: the goals of a guest were deleted, and this is the copy in the browser.
       if (response.status === 404 || (inCloud && response.status === 401)) return attachment;
       if (!response.ok) throw new Error(`Could not read ${attachment.name} for the backup.`);
-      return inlineImage(attachment, toBase64(new Uint8Array(await response.arrayBuffer())));
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const content = attachment.encoding === 'utf8'
+        ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+        : toBase64(bytes);
+      return inlineFile(attachment, content);
     }));
   }
   return copy;

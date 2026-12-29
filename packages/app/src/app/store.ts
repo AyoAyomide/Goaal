@@ -38,7 +38,7 @@
  *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' |
  *                                           'history' | 'settings' | 'guest'.
  *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
- *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel } — show a confirm dialog;
+ *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel, danger } — show a confirm dialog;
  *                                           call confirmAccept() / confirmCancel().
  *   state.ui.toast: Toast | null            { id, message } — the single toast (#toast); auto-clears after
  *                                           2200 ms, a new message replaces the old one. Also onNotify().
@@ -78,7 +78,7 @@
  *   showToast(message)                        show the toast (also used by every module for notices).
  *   onNotify(listener) -> unsubscribe         listen to every toast message (e.g. to mirror into PrimeVue Toast).
  *   copyText(text, label = 'Copied')          clipboard with execCommand fallback; toasts label or failure text.
- *   requestConfirm(title, message, onConfirm, confirmLabel?)   ask before a destructive action.
+ *   requestConfirm(title, message, onConfirm, confirmLabel?, danger?)   ask before a destructive action.
  *   confirmAccept() / confirmCancel()         answer the pending confirm.
  *   openDialog(name) / closeDialog()          show/hide a dialog (only one at a time).
  *   toggleTheme()                             flip light/dark, persisted in localStorage 'goal_organogram_theme'.
@@ -133,7 +133,9 @@
  *   ensureViewInitialized()                   center the active tab if it was never fitted (after mount / ready).
  * Workspace
  *   exportWorkspaceFile() -> Promise<void>    download goaal-workspace.json (images inlined).
- *   importWorkspaceFile(file: File)           import a backup (32 MB max, ID + attachment validation); toasts.
+ *   importWorkspaceFile(file: File)           replace all goals with a backup, after asking (32 MB max, ID + attachment validation).
+ *   exportGoalFile() -> Promise<void>         download the active goal, named after it (images inlined).
+ *   importGoalFile(file: File)                add the goal in a file as a new tab.
  *   applySharedWorkspace(workspace)           goals from file sync / other tabs (keeps local cameras).
  *   replaceWorkspace(workspace)               replace everything (import), then save.
  *   startSync() -> Promise<void>              begin file sync (called by boot.ts).
@@ -147,19 +149,21 @@ import { recordWorker } from '../../../server/src/shared/task-people.ts';
 import { apiFetch } from '../local-api.ts';
 import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../server/src/shared/attachments.ts';
+import { goalFile, openGoalFile } from '../../../server/src/shared/goal-file.ts';
+import type { OpenedFile } from '../../../server/src/shared/goal-file.ts';
 import { sharedWorkspace } from '../workspace-sync.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
-import type { Attachment, GoalPreview, Workspace } from '../../../server/src/shared/types.ts';
+import type { Attachment, GoalNode, GoalPreview, Workspace } from '../../../server/src/shared/types.ts';
 import {
     TEMPLATE_TREES, NODE_HEIGHT, NODE_WIDTH, TOP_OFFSET, MIN_SCALE, MAX_SCALE, ZOOM_STEP,
     cloneWithFreshIds, computeProgress, countDescendants, createTabObject, describeNode, findNodeAndParent,
-    formatCountdown, generateId, isGoalTree, layoutTree, normalizeDeadline, singleLine,
-    validateTreeIds,
+    formatCountdown, generateId, layoutTree, normalizeDeadline, singleLine,
+    markImportedRules, validateTreeIds, validateTreeTitles,
 } from './model.ts';
-import type { AppNode, AppTab, AppWorkspace, Countdown, FoundNode, ImportPayload, ProgressStats, TreeLayout } from './model.ts';
+import type { AppNode, AppTab, AppWorkspace, CloneSource, Countdown, FoundNode, ProgressStats, TreeLayout } from './model.ts';
 import { cachedWorkspace, loadInitialWorkspace, mergeSharedWorkspace, saveViewState, startWorkspaceSync } from './sync.ts';
 import { createHistory } from './history.ts';
-import { inlineImages, readAttachment } from './attachments-view.ts';
+import { inlineImages, readAttachment, storeImages } from './attachments-view.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -172,6 +176,8 @@ export interface ConfirmRequest {
     title: string;
     message: string;
     confirmLabel: string;
+    // A red button, for an action that removes something.
+    danger: boolean;
 }
 
 export interface Toast {
@@ -481,9 +487,9 @@ export async function copyText(text: string, label = 'Copied'): Promise<boolean>
 let confirmId = 0;
 let pendingConfirm: (() => void) | null = null;
 
-export function requestConfirm(title: string, message: string, onConfirm: () => void, confirmLabel = 'Confirm'): void {
+export function requestConfirm(title: string, message: string, onConfirm: () => void, confirmLabel = 'Confirm', danger = true): void {
     pendingConfirm = onConfirm;
-    state.ui.confirm = { id: ++confirmId, title, message, confirmLabel };
+    state.ui.confirm = { id: ++confirmId, title, message, confirmLabel, danger };
 }
 
 export function confirmAccept(): void {
@@ -1054,7 +1060,7 @@ export async function attachFiles(nodeId: string, files: File[]): Promise<void> 
     state.ui.attachingNodeIds.push(nodeId);
     try {
         if (files.length + (findNode(nodeId)?.node.attachments?.length || 0) > MAX_ATTACHMENTS) throw new Error(`Up to ${MAX_ATTACHMENTS} attachments per task or goal.`);
-        const attachments = await Promise.all(files.map(readAttachment));
+        const attachments = await Promise.all(files.map(file => readAttachment(file)));
         const current = findNode(nodeId)?.node;
         if (!current) throw new Error('This task or goal no longer exists.');
         if ((current.attachments?.length || 0) + attachments.length > MAX_ATTACHMENTS) throw new Error(`Up to ${MAX_ATTACHMENTS} attachments per task or goal.`);
@@ -1080,6 +1086,16 @@ export function removeAttachment(nodeId: string, attachmentId: string): void {
 // Import / export
 // ---------------------------------------------------------------------------
 
+function saveJson(name: string, data: unknown): void {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
 export async function exportWorkspaceFile(): Promise<void> {
     let payload;
     try {
@@ -1088,49 +1104,112 @@ export async function exportWorkspaceFile(): Promise<void> {
         showToast((error as Error).message);
         return;
     }
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'goaal-workspace.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    saveJson('goaal-workspace.json', payload);
     showToast('Workspace exported as JSON');
 }
 
-// Import a backup picked in the hidden file input (the UI clears the input's value afterwards).
-export function importWorkspaceFile(file: File): void {
-    if (file.size > MAX_WORKSPACE_BYTES) {
-        showToast('Backup is too large to import (32 MB maximum)');
-        return;
+// Characters that a file name can't have on some computers become spaces.
+const fileName = (title: string): string =>
+    Array.from(title.replace(/[\\/:*?"<>|\p{Cc}]/gu, ' ').replace(/\s+/g, ' ')).slice(0, 80).join('').replace(/^[. ]+|[. ]+$/g, '') || 'goal';
+
+// After a reload without the server, this page has the names of files but not their text.
+function requireLoadedFiles(node: GoalNode): void {
+    const file = node.attachments?.find(attachment => !attachmentLoaded(attachment));
+    if (file) throw new Error(`${file.name} is not loaded. Reconnect, then export again.`);
+    node.children?.forEach(requireLoadedFiles);
+}
+
+export async function exportGoalFile(): Promise<void> {
+    const { tabs: [goal] } = sharedWorkspace({ tabs: [getActiveTab()] });
+    try {
+        requireLoadedFiles(goal.tree);
+        const { tabs: [{ tree }] } = await inlineImages({ tabs: [goal] });
+        const file = goalFile(tree);
+        saveJson(`${fileName(tree.title)}.json`, file);
+        showToast(file.missingImages ? `Goal exported, but without missing files: ${file.missingImages.join(', ')}` : 'Goal exported as JSON');
+    } catch (error) {
+        showToast((error as Error).message);
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-        try {
-            const parsed: ImportPayload = JSON.parse(String(reader.result || ''));
-            if (parsed.workspace && Array.isArray(parsed.workspace.tabs) && parsed.workspace.tabs.length > 0) {
-                parsed.workspace.tabs.forEach(tab => {
-                    validateTreeIds(tab);
-                    validateTreeAttachments(tab.tree);
-                });
-                state.workspace = parsed.workspace;
-            } else if (isGoalTree(parsed)) {
-                const importedTab = createTabObject(cloneWithFreshIds(parsed), false);
-                state.workspace.tabs.push(importedTab);
-                relinkCopies(state.workspace, [parsed], [importedTab.tree]);
-                state.workspace.activeTabId = importedTab.id;
-            } else {
-                showToast('Unrecognized JSON format');
-                return;
-            }
-            saveWorkspace();
-            centerTree(true);
-            showToast('Imported goal data');
-        } catch {
-            showToast('Invalid JSON file');
+}
+
+// What is in a file picked in a hidden file input (the UI clears the input's value afterwards).
+async function openImport(file: File): Promise<OpenedFile> {
+    if (file.size > MAX_WORKSPACE_BYTES) throw new Error('File is too large to import (32 MB maximum)');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // Windows PowerShell writes UTF-16 with `goaal export > file`.
+    const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
+    let data: unknown;
+    try {
+        data = JSON.parse(new TextDecoder(encoding).decode(bytes));
+    } catch {
+        throw new Error('Invalid JSON file');
+    }
+    const opened = openGoalFile(data);
+    if (!opened) throw new Error('Unrecognized JSON format');
+    return opened;
+}
+
+const withoutImages = (missing: string[]): string => missing.length ? `, but without images that are not in the file: ${missing.join(', ')}` : '';
+
+async function addImportedGoal(tree: unknown): Promise<void> {
+    validateTreeAttachments(tree);
+    validateTreeTitles(tree);
+    const missing = await storeImages([tree as GoalNode]);
+    const imported = createTabObject(cloneWithFreshIds(tree as CloneSource), false);
+    state.workspace.tabs.push(imported);
+    relinkCopies(state.workspace, [tree], [imported.tree]);
+    state.workspace.activeTabId = imported.id;
+    saveWorkspace();
+    centerTree(true);
+    showToast(`Goal imported${withoutImages(missing)}`);
+}
+
+async function openWorkspaceBackup(workspace: AppWorkspace): Promise<void> {
+    const missing = await storeImages(workspace.tabs.map(tab => tab.tree));
+    replaceWorkspace(workspace);
+    closeDialog();
+    centerTree(true);
+    showToast(`Workspace imported${withoutImages(missing)}`);
+}
+
+const orToast = (action: () => Promise<void>): void => {
+    action().catch((error: Error) => showToast(error.message));
+};
+
+// Adds the goal in a file next to the others. A backup of the whole workspace belongs in Settings.
+export async function importGoalFile(file: File): Promise<void> {
+    try {
+        const opened = await openImport(file);
+        if (opened.kind === 'goal') return await addImportedGoal(opened.tree);
+        requestConfirm('This is a whole workspace', 'This file is a backup of a whole workspace, not one goal. To import it, choose Import workspace in Settings.', () => openDialog('settings'), 'Open Settings', false);
+    } catch (error) {
+        showToast((error as Error).message);
+    }
+}
+
+const goalCount = (count: number): string => count === 1 ? '1 goal' : `${count} goals`;
+
+// Replaces all goals with those in a backup, after asking.
+export async function importWorkspaceFile(file: File): Promise<void> {
+    try {
+        const opened = await openImport(file);
+        if (opened.kind === 'goal') {
+            requestConfirm('This is one goal', 'This file has one goal, not a whole workspace. Add it next to your other goals?', () => orToast(async () => { await addImportedGoal(opened.tree); closeDialog(); }), 'Add goal', false);
+            return;
         }
-    };
-    reader.readAsText(file);
+        const workspace = opened.workspace as unknown as AppWorkspace;
+        for (const tab of workspace.tabs) {
+            validateTreeIds(tab);
+            validateTreeAttachments(tab.tree);
+            validateTreeTitles(tab.tree);
+            markImportedRules(tab.tree);
+            // A backup from the goaal command or an agent has none.
+            tab.viewport ??= { x: 0, y: 0, scale: 1, initialized: false };
+        }
+        requestConfirm('Replace all your goals?', `This removes what you have now (${goalCount(state.workspace.tabs.length)}) and opens what is in the file (${goalCount(workspace.tabs.length)}).`, () => orToast(() => openWorkspaceBackup(workspace)), 'Replace all goals');
+    } catch (error) {
+        showToast((error as Error).message);
+    }
 }
 
 // Exposed for the layout constants some components need.

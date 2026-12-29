@@ -1,5 +1,6 @@
 // Types shared by the routes, their middleware and services.
 import type { Next } from 'hono';
+import type { Agents } from '../models/agents.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
 import type { HistoryPage } from '../models/chat-history.ts';
@@ -10,12 +11,13 @@ import type { SettingsStore } from '../node/settings.ts';
 // What the goal routes work on, with and without sign-in (models/shard.ts).
 export interface GoalEnv {
   repository: GoalRepository;
+  maxFileBytes?: number;
   // Runs one save or read of the workspace at a time.
   inOrder<T>(action: () => Promise<T>): Promise<T>;
 }
 
 // The same, for the chat routes.
-export interface ChatEnv extends GoalEnv { chats: ChatRepository }
+export interface ChatEnv extends GoalEnv { chats: ChatRepository; agents: Agents }
 
 // The same, for the routes of shared goals.
 export interface ShareEnv extends ChatEnv { readonly shares: Shares }

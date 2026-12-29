@@ -46,7 +46,7 @@ async function copy(text: string): Promise<void> {
 
       <template v-if="card === 'ended'">
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">These goals are not on our server anymore</h2>
-        <p :class="paragraph">Goals of a guest are deleted {{ unused }}. This browser may still have a copy. Download it first if you want to keep it: starting again removes it. You can import it after that.</p>
+        <p :class="paragraph">Guest goals are deleted {{ unused }}. Download your browser copy first to keep it, because starting again clears it.</p>
         <div class="mt-4 flex flex-wrap gap-2">
           <Button id="guest-copy" type="button" size="small" severity="secondary" label="Download my copy" @click="exportWorkspaceFile()" />
           <Button id="guest-again" type="button" size="small" label="Start again" :loading="guest.starting" @click="startAgain()" />
@@ -66,17 +66,17 @@ async function copy(text: string): Promise<void> {
         </template>
         <template v-else-if="askingApp.app">
           <h2 id="start-page-title" class="mt-4 text-base font-semibold break-words">Connect “{{ askingApp.app.name }}” to your goals?</h2>
-          <p :class="paragraph">It can read, change and delete all your goals, until you remove it in Goaal under More &gt; Settings &gt; MCP / CLI.</p>
-          <p v-if="askingApp.app.host" id="connect-host" :class="paragraph">The access goes to <strong class="break-all">{{ askingApp.app.host }}</strong>. The app chose its name itself, so check that you know this address.</p>
-          <p v-else id="connect-host" :class="paragraph">The access goes to <strong>a program on this computer</strong>. Allow it only if you just started this there yourself.</p>
-          <p v-if="!inCloud" :class="paragraph">You have no goals in this browser yet. Start with an empty list, and the app can fill it.</p>
+          <p :class="paragraph">It can read and change your goals. You can remove it anytime in Settings &gt; MCP / CLI.</p>
+          <p v-if="askingApp.app.host" id="connect-host" :class="paragraph">Asked by <strong class="break-all">{{ askingApp.app.host }}</strong>. Make sure you trust this site.</p>
+          <p v-else id="connect-host" :class="paragraph">Asked by <strong>a program on this computer</strong>.</p>
+          <p v-if="!inCloud" :class="paragraph">Starts with a fresh online goal board in this browser.</p>
           <div class="mt-4 flex flex-wrap gap-2">
             <Button v-if="inCloud" id="connect-allow" type="button" size="small" label="Allow" :loading="connecting.busy" @click="allowApp()" />
             <Button v-else-if="guest.allowed" id="connect-start" type="button" size="small" label="Continue without an account" :loading="guest.starting" @click="startOnline()" />
             <Button id="connect-refuse" type="button" size="small" severity="secondary" label="Don’t allow" :disabled="connecting.busy || guest.starting" @click="refuseApp(askingApp.app)" />
           </div>
           <p v-if="connecting.error || guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ connecting.error || guest.error }}</p>
-          <p v-if="!inCloud" :class="small">Your goals are saved on Goaal’s server, and only this browser and the apps you allow can open them. They are deleted {{ unused }}. The people who run the server can read them. <a :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a></p>
+          <p v-if="!inCloud" :class="small">Saved on Goaal’s server for this browser, and deleted {{ unused }}. The server team can read them. <a :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a></p>
         </template>
         <template v-else>
           <h2 id="start-page-title" class="mt-4 text-base font-semibold">This app can’t connect</h2>
@@ -87,49 +87,49 @@ async function copy(text: string): Promise<void> {
 
       <template v-else-if="card === 'online' || card === 'join'">
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">{{ card === 'join' ? 'You were invited to a goal' : 'Plan your goals with Goaal' }}</h2>
-        <p v-if="card === 'join'" :class="paragraph">You get your own copy, and it stays in sync with everyone on it. No account, nothing to install.</p>
-        <p v-else :class="paragraph">Break a big goal into small steps, and tick them off. No account, nothing to install.</p>
+        <p v-if="card === 'join'" :class="paragraph">Synced with everyone on this goal. No account or install needed.</p>
+        <p v-else :class="paragraph">Map big goals into small steps with your AI agents. No account or install needed.</p>
         <Button id="start-online" type="button" class="mt-4 w-full" :label="card === 'join' ? 'Join the goal' : 'Start now'" :loading="guest.starting" @click="startOnline()" />
         <p v-if="guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ guest.error }}</p>
-        <p :class="small">Your goals are saved on Goaal’s server, and only this browser can open them. They are deleted {{ unused }}. The people who run the server can read them, so don’t put passwords in them. <a id="start-privacy" :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a></p>
+        <p :class="small">Saved on Goaal’s server for this browser, and deleted {{ unused }}. The server team can read them. <a id="start-privacy" :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a></p>
         <div v-if="card === 'online' && platform !== 'mobile'" class="mt-5 border-t border-slate-200 dark:border-neutral-700 pt-4">
-          <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Do you want to keep your goals on your own computer?</p>
+          <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Prefer to keep goals on your computer?</p>
           <Button id="show-computer" type="button" size="small" severity="secondary" class="mt-2" label="Get Goaal for this computer" @click="showComputer()" />
         </div>
       </template>
 
       <template v-else-if="card === 'moved'">
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">Your goals open on your computer now</h2>
-        <p :class="paragraph">This site is only for goals online. The goals on your computer are still there, and Goaal opens them at its own address.</p>
+        <p :class="paragraph">Local goals open directly on your computer, not on this site.</p>
         <a id="open-local" :href="startPage.local" :class="main">Open my goals</a>
-        <p :class="small">Does nothing open? Run <code class="font-mono whitespace-nowrap">goaal start --local</code> in {{ shell }}, or <code class="font-mono whitespace-nowrap">goaal start</code> with Goaal 2.1 or newer.</p>
+        <p :class="small">Didn’t open? Run <code class="font-mono whitespace-nowrap">goaal start</code> in {{ shell }}.</p>
       </template>
 
       <template v-else-if="card === 'invite'">
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">You were invited to a goal</h2>
         <template v-if="platform === 'mobile'">
-          <p :class="paragraph">This goal was shared from a computer, and opens in Goaal on a computer. Copy the invite link and open it there.</p>
+          <p :class="paragraph">Shared from local Goaal. Copy the invite link and open it on a computer.</p>
         </template>
         <template v-else>
-          <p :class="paragraph">This goal was shared from a computer, and opens in Goaal on your computer. Start Goaal there first.</p>
+          <p :class="paragraph">Shared from local Goaal. Start Goaal on your computer first, then open the invite.</p>
           <a id="open-invite" :href="localInviteLink(shownInvite)" target="_blank" rel="noopener" :class="main">Open the invite in Goaal</a>
-          <p :class="small">Does nothing open? Copy the link, and paste it in Goaal under More &gt; Join shared goal.</p>
+          <p :class="small">Or paste the link under More &gt; Join shared goal.</p>
         </template>
         <Button id="copy-invite" type="button" size="small" severity="secondary" class="mt-2" :label="copied === invite ? 'Copied' : 'Copy invite link'" @click="copy(invite)" />
       </template>
 
       <template v-else-if="platform === 'mobile'">
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">Open this page on your computer</h2>
-        <p :class="paragraph">Goaal runs on a Mac, Windows, or Linux computer, and your goals are stored there. Visit this page on your computer to install it.</p>
+        <p :class="paragraph">Local Goaal runs on macOS, Windows, and Linux. Visit this page on a computer to install it.</p>
       </template>
 
       <template v-else>
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">Goaal on your computer</h2>
-        <p :class="paragraph">Your goals stay on your computer, and your AI agents can work on them. Goaal opens at its own address there, not on this site.</p>
+        <p :class="paragraph">Your goals stay on your computer, and your AI agents can work on them.</p>
       </template>
 
       <div v-if="showsInstall" id="start-install" :class="card === 'invite' && 'mt-5 border-t border-slate-200 dark:border-neutral-700 pt-1'">
-        <p class="mt-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed"><template v-if="card === 'invite'">Don’t have Goaal yet? </template>Paste this into {{ shell }} and press Enter. Goaal installs and opens by itself. It needs <a :class="link" href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> 22.13 or newer.</p>
+        <p class="mt-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed"><template v-if="card === 'invite'">Don’t have Goaal yet? </template>Run this in {{ shell }} (needs <a :class="link" href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> 22.13+):</p>
         <div class="mt-2 flex items-stretch gap-2">
           <code id="install-command" class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap rounded-lg bg-slate-100 dark:bg-neutral-900 px-3 py-2 text-[11px] font-mono">{{ command }}</code>
           <Button type="button" size="small" severity="secondary" :aria-label="copied === command ? 'Copied' : 'Copy install command'" @click="copy(command)">

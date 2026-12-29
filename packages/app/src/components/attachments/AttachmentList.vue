@@ -7,7 +7,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { Download, Plus, Trash2, Upload } from '@lucide/vue';
-import { ATTACHMENT_ACCEPT, attachmentLabel, attachmentLoaded, downloadAttachment, EMPTY_ATTACHMENTS_NOTE, UNLOADED_ATTACHMENT_NOTE, validAttachments } from '../../app/attachments-view.ts';
+import { ATTACHMENT_ACCEPT, attachmentAddedBy, attachmentLabel, attachmentLoaded, downloadAttachment, EMPTY_ATTACHMENTS_NOTE, UNLOADED_ATTACHMENT_NOTE, validAttachments } from '../../app/attachments-view.ts';
 import { attachFiles, clearAttachRequest, findNode, removeAttachment, state } from '../../app/store.ts';
 import type { Attachment } from '../../../../server/src/shared/types.ts';
 import AttachmentPreview from './AttachmentPreview.vue';
@@ -91,13 +91,14 @@ function onDrop(event: DragEvent): void {
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <input ref="input" type="file" multiple :accept="ATTACHMENT_ACCEPT" hidden aria-label="Attach files" @change="onChange">
+    <input ref="input" type="file" multiple :accept="ATTACHMENT_ACCEPT || undefined" hidden aria-label="Attach files" @change="onChange">
     <div v-if="rows.length" class="attachment-grid">
       <div v-for="row in rows" :key="row.file.id" class="attachment-tile" :data-attachment-id="row.file.id">
         <button v-if="row.loaded" type="button" class="attachment-open" :title="row.file.name" :aria-label="`Preview ${row.file.name}`" @click="previewFile = row.file">
           <span class="attachment-thumb"><AttachmentThumb :file="row.file" /></span>
           <span class="attachment-name">{{ row.file.name }}</span>
           <span class="attachment-meta">{{ attachmentLabel(row.file) }}</span>
+          <span v-if="attachmentAddedBy(row.file)" class="attachment-by">{{ attachmentAddedBy(row.file) }}</span>
         </button>
         <div v-else class="attachment-open">
           <span class="attachment-thumb"><AttachmentThumb :file="row.file" /></span>

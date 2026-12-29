@@ -1,7 +1,7 @@
 <!--
   Members dialog (state.ui.dialog === 'share'): who has the active goal, and below them the invite link.
-  Two tabs, by what each one identifies as: People, and Agents (also those on the goal's tasks and chats).
-  You come first in yours. Hosts can remove a member,
+  Four tabs: People, and the agents in Chat, Code and Bots (see known-agents.ts). Agents are those who joined, those
+  on the goal's tasks and chats, and the ones that are connected. You come first in yours. Hosts can remove a member,
   copy or create the invite link, and stop sharing (two clicks). Everyone can edit their own profile
   for this goal, and members can leave.
 -->
@@ -19,7 +19,9 @@ import { activeShare, copyInvite, createShare, leaveShare, listShareMembers, mem
 import type { ShareMember } from '../../app/sharing.ts';
 import { isConnectionProblem, TOO_SLOW } from '../../app/connection-problem.ts';
 import { inviteLink } from '../../app/invite.ts';
-import { agentsFor, loadAgents } from '../../app/people.ts';
+import { agentsFor, groupOf, loadAgents, loadConnected } from '../../app/people.ts';
+import { AGENT_GROUPS } from '../../../../server/src/shared/known-agents.ts';
+import type { AgentGroup } from '../../../../server/src/shared/known-agents.ts';
 import { activeTab, closeDialog, state } from '../../app/store.ts';
 
 const visible = computed(() => state.ui.dialog === 'share');
@@ -193,28 +195,33 @@ const agentPlace = (memberId?: string): string => {
   const owner = people.value.list?.find(member => member.memberId === memberId);
   return owner ? SHARE_TEXT.agentWith(memberLabel(owner)) : SHARE_TEXT.agentElsewhere;
 };
-type Kind = 'people' | 'agents';
-const kindOf = (member: { kind?: string }): Kind => member.kind === 'agent' ? 'agents' : 'people';
+type Kind = 'people' | AgentGroup;
+const KINDS: readonly Kind[] = ['people', ...AGENT_GROUPS];
+const kindOf = ({ kind, providerHandle, name }: { kind?: string; providerHandle?: string; name?: string | null }): Kind =>
+  kind === 'agent' ? groupOf({ provider: providerHandle, name: name ?? '' }) : 'people';
 const ownKind = computed(() => kindOf(ownIdentity.value));
 const shownKind = ref<Kind>('people');
 // Start where you are listed, also after you change your profile.
 watch([visible, ownKind, () => activeTab.value.id], () => { shownKind.value = ownKind.value; }, { immediate: true });
 const joined = computed(() => (people.value.list ?? []).filter(member => kindOf(member) === shownKind.value));
-const kinds = computed(() => (['people', 'agents'] as const).map(kind => ({
+const shownAgents = computed(() => agents.value.filter(agent => groupOf(agent) === shownKind.value));
+const kinds = computed(() => KINDS.map(kind => ({
   kind,
-  label: kind === 'people' ? SHARE_TEXT.peopleTab : SHARE_TEXT.agentsTab,
+  label: SHARE_TEXT[`${kind}Tab`],
   count: (people.value.list ?? []).filter(member => kindOf(member) === kind).length
-    + (ownKind.value === kind ? 1 : 0) + (kind === 'agents' ? agents.value.length : 0),
+    + (ownKind.value === kind ? 1 : 0) + (kind === 'people' ? 0 : agents.value.filter(agent => groupOf(agent) === kind).length),
 })));
-const isEmpty = computed(() => shownKind.value === 'agents' && !kinds.value[1].count);
+const isEmpty = computed(() => shownKind.value !== 'people' && !kinds.value.find(({ kind }) => kind === shownKind.value)!.count);
 
-// Arrow keys move between the two tabs.
-function otherKind(): void {
-  shownKind.value = shownKind.value === 'people' ? 'agents' : 'people';
+// Arrow keys move between the tabs, and around at the ends.
+function moveKind(by: 1 | -1): void {
+  shownKind.value = KINDS[(KINDS.indexOf(shownKind.value) + by + KINDS.length) % KINDS.length]!;
   void nextTick(() => document.getElementById(`share-tab-${shownKind.value}`)?.focus());
 }
 
 watch([visible, () => activeTab.value.id], ([open, goalId]) => { if (open) void loadAgents(goalId); }, { immediate: true });
+// An app that connects while the dialog is open shows up by itself.
+watch(() => sharing.status, () => { if (visible.value) void loadConnected(); });
 
 const memberName = (member: ShareMember): string => memberLabel(member);
 // Named members also show their short ID, so two people with the same name can be told apart.
@@ -283,7 +290,7 @@ function onVisible(value: boolean): void {
       </div>
     </form>
     <div v-else class="share-body">
-      <div class="share-tabs" role="tablist" aria-labelledby="share-dialog-title" @keydown.left.prevent="otherKind" @keydown.right.prevent="otherKind">
+      <div class="share-tabs" role="tablist" aria-labelledby="share-dialog-title" @keydown.left.prevent="moveKind(-1)" @keydown.right.prevent="moveKind(1)">
         <button
           v-for="tab in kinds"
           :id="`share-tab-${tab.kind}`"
@@ -332,15 +339,15 @@ function onVisible(value: boolean): void {
               </div>
             </li>
           </template>
-          <template v-if="shownKind === 'agents'">
-            <li v-for="agent in agents" :key="`${agent.memberId}/${agent.provider}:${agent.name}`" class="share-person" data-goal-agent>
+          <template v-if="shownKind !== 'people'">
+            <li v-for="agent in shownAgents" :key="`${agent.memberId}/${agent.provider}:${agent.name}`" class="share-person" data-goal-agent>
               <div class="share-person-row">
                 <MemberIdentity :member="{ kind: 'agent', name: agent.name, providerHandle: agent.provider }">{{ agentPlace(agent.memberId) }}</MemberIdentity>
               </div>
             </li>
           </template>
         </ul>
-        <p v-else-if="role !== 'host' || people.loaded || people.error" data-agents-empty>{{ SHARE_TEXT.agentsEmpty }}</p>
+        <p v-else-if="role !== 'host' || people.loaded || people.error" data-agents-empty>{{ shownKind === 'people' ? '' : SHARE_TEXT.empty[shownKind] }}</p>
         <template v-if="role === 'host'">
           <p v-if="people.loading && !people.loaded" role="status" data-people-loading>{{ SHARE_TEXT.peopleLoading }}</p>
           <!-- With a list on screen, the note at the top of the dialog is enough. -->
@@ -434,7 +441,7 @@ function onVisible(value: boolean): void {
 .dark .share-link-copy:hover { color: #a5b4fc; }
 .share-people { display: grid; gap: 6px; }
 .share-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: #f1f5f9; }
-.share-tab { flex: 1; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #64748b; cursor: pointer; }
+.share-tab { flex: 1 1 auto; padding: 6px 4px; white-space: nowrap; border-radius: 8px; font-size: 12px; font-weight: 600; color: #64748b; cursor: pointer; }
 .share-tab[aria-selected="true"] { color: #0f172a; background: #fff; box-shadow: 0 1px 2px #0002; }
 .share-tab:focus-visible { outline: 2px solid #6366f1; outline-offset: 1px; }
 .share-tab-count { margin-left: 2px; font-weight: 500; color: #64748b; }

@@ -1,6 +1,8 @@
 // A shard: the goals of many workspaces in one database. Every shard has the same tables. Only
 // models/shard.ts uses them, after the gateway has checked who asks, and every question here names the
 // workspace. All times are milliseconds since 1970.
+import { AGENT_SCHEMA, createAgentTables } from './agent-tables.ts';
+import type { AgentTables } from './agent-tables.ts';
 import type { ChatTables } from './chat-tables.ts';
 import type { SqlDatabase } from './database.ts';
 import { createFileTables } from './file-tables.ts';
@@ -30,7 +32,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // `data_bytes` is how much it stores: see size-tables.ts.
 // `move_run` is the last try to move the workspace: see move-tables.ts.
 // tasks, task_search and attachments are made from the goal, for lists and lookups.
-// files: see file-tables.ts. shares: see share-tables.ts. versions and history_files: see history-tables.ts.
+// files: see file-tables.ts. shares: see share-tables.ts. agents: see agent-tables.ts. versions and history_files: see history-tables.ts.
 const SHARD_SCHEMA = `
   CREATE TABLE shard_workspaces (
     workspace_id TEXT PRIMARY KEY,
@@ -182,6 +184,7 @@ export interface WorkspaceTables {
   };
   chats: ChatTables;
   shares: ShareTables;
+  agents: AgentTables;
 }
 
 export interface ShardTables {
@@ -229,6 +232,7 @@ const time = (milliseconds: number): string => new Date(milliseconds).toISOStrin
 export function createShardTables(database: SqlDatabase, { deletedGoals, deletedDays }: Omit<Kept, 'versions'>): ShardTables {
   prepareSchema(database, SCHEMA_VERSION, SHARD_SCHEMA);
   database.exec(SHARE_SCHEMA);
+  database.exec(AGENT_SCHEMA);
 
   // Only inside a transaction. The rows of tasks, chats and versions go with the goal.
   function forget(goals: { workspaceId: string; id: string; seq: number }[]): void {
@@ -340,6 +344,7 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
       files: { ...files, keepDeleted: (goalId, tree) => saveFiles(goalId, null, tree) },
       chats: createShardChatTables(database, workspaceId, current, room),
       shares: createShareTables(database, workspaceId, current),
+      agents: createAgentTables(database, workspaceId, current),
       versions: {
         list: goalId => database.all<Omit<GoalVersion, 'savedAt'> & { savedAt: number }>('SELECT id, title, saved_at AS savedAt, tasks FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC', workspaceId, goalId)
           .map(row => ({ ...row, savedAt: time(row.savedAt) })),

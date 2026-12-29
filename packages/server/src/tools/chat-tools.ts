@@ -3,6 +3,7 @@ import { z } from 'zod';
 import protocol from '../../protocol/chat-protocol.json' with { type: 'json' };
 import { STORED_CONTENT_NOTICE } from '../shared/content-notice.ts';
 import { resolveNodeId } from '../shared/short-ids.ts';
+import { calledNames } from '../shared/known-agents.ts';
 import { hasRules, rulesView } from '../shared/task-rules.ts';
 import { measure, usesReview } from '../shared/task-state.ts';
 import { callGoalTool, FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
@@ -25,8 +26,9 @@ const revision = { expectedRevision: z.number().int().nonnegative().max(Number.M
 const optionalRevision = { expectedRevision: z.number().int().optional().describe('Not needed; ignored.') };
 const agentId = identifier.describe('Your agent ID, returned as agentId by join or claim_task.');
 const identity = {
-  providerHandle: z.string().regex(PROVIDER_PATTERN, 'Use lowercase letters, digits and dashes, such as claude.').describe('The AI provider you run on, in lowercase: claude, codex, gemini.'),
-  agentName: z.string().regex(AGENT_NAME_PATTERN, 'Use up to 40 letters, digits, spaces, dots, dashes or underscores, such as max.').describe('Your own name, such as max. Use the name the user gave you, and keep it for the whole task.'),
+  providerHandle: z.string().regex(PROVIDER_PATTERN, 'Use lowercase letters, digits and dashes, such as claude-code.').describe('The app you run in, in lowercase: claude-code, codex, chatgpt. If Goaal knows your app from the connection, it uses that handle.'),
+  agentName: z.string().regex(AGENT_NAME_PATTERN, 'Use up to 40 letters, digits, spaces, dots, dashes or underscores, such as max.').describe('Your own name, if your user gave you one, such as max. Otherwise the name of your app, such as Claude Code. Keep it for the whole task.'),
+  bot: z.boolean().optional().describe('Set to true if you are an always-on agent that works by itself, such as Dots or Duet. Members then lists you under Bots. false takes that back.'),
 };
 const nextAgent = z.string().trim().regex(/^@?[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/, 'Use an agent name, such as max or @max.');
 const goalId = identifier.describe('Goal ID (tabId) from list_goals, or the short ID of any task in it.');
@@ -87,8 +89,9 @@ export const CHAT_TOOLS = {
     action: z.enum(['start', 'check', 'leave', 'list']),
     goalId: goalId.optional().describe('Needed for start and list. For check and leave, leave out to cover every goal you are on call for.'),
     agentId: agentId.optional().describe('Your agent ID. Needed for check and leave. For start, pass it to keep the ID you got from join or claim.'),
-    providerHandle: identity.providerHandle.optional().describe('Needed for start. The AI provider you run on, such as claude.'),
-    agentName: identity.agentName.optional().describe('Needed for start. Your own name, such as max.'),
+    providerHandle: identity.providerHandle.optional().describe('Needed for start. The app you run in, such as claude-code.'),
+    agentName: identity.agentName.optional().describe('Needed for start. Your own name, such as max, or the name of your app.'),
+    bot: identity.bot,
     skills: skillsInput.optional(),
     intervalMinutes: z.number().int().min(ON_CALL_LIMITS.minCheckMinutes).max(ON_CALL_LIMITS.maxIntervalMinutes).optional().describe(`How often you will check, in minutes. Default ${ON_CALL_LIMITS.defaultIntervalMinutes}.`),
     hours: z.number().positive().max(ON_CALL_LIMITS.maxHours).optional().describe(`How long to stay on call. Default ${ON_CALL_LIMITS.defaultHours}, at most ${ON_CALL_LIMITS.maxHours}.`),
@@ -177,6 +180,7 @@ function pendingReplies(thread: ChatThread, viewer: string | undefined) {
   // Sessions change on rejoin. Only match local agent posts from the same provider and name.
   const identity = viewer ? parseAgentId(viewer) : null;
   const name = identity?.name.toLowerCase();
+  const names = identity ? calledNames(identity, thread.agents.flatMap(agent => parseAgentId(agent.id) ?? [])) : [];
   const mine = (author: ChatMessage['author']): boolean => {
     if (author.kind !== 'agent') return false;
     if (author.id === viewer) return true;
@@ -193,7 +197,7 @@ function pendingReplies(thread: ChatThread, viewer: string | undefined) {
   }
   return thread.messages.flatMap(({ id, type, author, body }) => {
     if (replied.has(id) || mine(author)) return [];
-    const mentioned = Boolean(name && mentions(body, name));
+    const mentioned = names.some(own => mentions(body, own));
     if (!mentioned && (type !== 'question' || answered.has(id))) return [];
     if (!mentioned && name && /(^|[^A-Za-z0-9._-])@[A-Za-z0-9]/.test(body)) return [];
     return [{ id, type, mentioned }];

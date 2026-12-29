@@ -6,9 +6,11 @@ import { randomUUID } from 'node:crypto';
 import { measure, setTaskState, settleReview, usesReview } from '../shared/task-state.ts';
 import type { TaskState } from '../shared/task-state.ts';
 import { agentSessionId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
+import type { AgentIdentity } from '../shared/agent-identity.ts';
+import { calledNames } from '../shared/known-agents.ts';
 import { answerRules } from '../shared/task-rules.ts';
 import type { AnswerInput } from '../shared/task-rules.ts';
-import { parsePerson, personLabel, personRef, recordWorker, samePerson } from '../shared/task-people.ts';
+import { isAssignedTo, parsePerson, personLabel, personRef, recordWorker } from '../shared/task-people.ts';
 import { hasChat, isTerminal } from './chat-schema.ts';
 import type { ChatContext, ChatMessage, ChatThread, CheckpointInput } from './chat-schema.ts';
 import type { ChatRepository } from './chat-repository.ts';
@@ -47,8 +49,8 @@ export function findTask(workspace: Workspace | null, id: string): TaskLookup {
 export const needsOk = (tools: ToolNames): string => `Another member wants this work done. Ask your own user first. Only if they agree, call ${tools.resume}, then claim the task.`;
 
 // A task that is assigned can only be worked on by its assignee.
-export function requireAssignee(node: GoalNode, ref: string): void {
-  if (!node.assignee || samePerson(node.assignee, ref)) return;
+export function requireAssignee(node: GoalNode, agent: AgentIdentity): void {
+  if (!node.assignee || isAssignedTo(node.assignee, agent)) return;
   const member = parsePerson(node.assignee)?.memberId ? ', of another member of this shared goal' : '';
   throw new Error(`This task is assigned to ${personLabel(node.assignee)}${member}. Leave it to them. If your user wants you to do it, ask them to reassign it (assign_task, or goaal task assign in the CLI).`);
 }
@@ -198,7 +200,7 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
     if (other.needsUserOk) throw new Error(`This task cannot be claimed yet. ${needsOk(tools)}`);
     if (!other.open) throw new Error(`Another member set this task to ${other.status}. Read the chat. If your user still wants it done here, call ${tools.resume} first.`);
     if (!current.claimable) throw new Error(`Task cannot be claimed: ${thread.status}${thread.lease ? `, owned by ${thread.lease.agentId}` : ''}. Call ${tools.read} to see its status.`);
-    requireAssignee(task.node, personRef({ kind: 'agent', provider: args.providerHandle!, name: args.agentName! }));
+    requireAssignee(task.node, { provider: args.providerHandle!, name: args.agentName! });
     const said = args.skills ? splitSkills(args.skills) : null;
     const known = args.agentId ? agentSkills(team, args.agentId) : null;
     if (args.agentId) {
@@ -263,7 +265,9 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
       const next = args.nextAgent?.replace(/^@/, '') ?? null;
       const task = findTask((await repository.workspace.read()).workspace, thread.taskId);
       const assignee = task.exists ? task.node.assignee : undefined;
-      if (next && assignee && parsePerson(assignee)?.name.toLowerCase() !== next.toLowerCase()) {
+      const person = parsePerson(assignee);
+      const names = person?.kind === 'agent' ? calledNames({ provider: person.provider!, name: person.name }) : [person?.name.toLowerCase()];
+      if (next && assignee && !names.includes(next.toLowerCase())) {
         throw new Error(`This task is assigned to ${personLabel(assignee)}, so it cannot go to ${next}. Ask your user to reassign it (assign_task) first, or hand off without nextAgent.`);
       }
       setTaskNeeds(team, thread.taskId, needs, next, time);

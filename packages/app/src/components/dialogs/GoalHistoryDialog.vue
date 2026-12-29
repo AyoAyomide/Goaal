@@ -9,6 +9,7 @@ import { APP_OFFLINE, isConnectionProblem } from '../../app/connection-problem.t
 import { goalChanges, loadHistory, treeRows } from '../../app/goal-history.ts';
 import { taskStates } from '../../../../server/src/shared/task-state.ts';
 import type { GoalPreview, GoalVersion } from '../../../../server/src/shared/types.ts';
+import { locale, t } from '../../i18n/index.ts';
 
 const versions = shallowRef<GoalVersion[]>([]);
 const selected = shallowRef<GoalVersion>();
@@ -20,9 +21,9 @@ const showTree = ref(false);
 const rows = computed(() => preview.value ? treeRows(preview.value.tree) : []);
 const states = computed(() => preview.value ? taskStates(preview.value.tree) : new Map());
 const changes = computed(() => preview.value ? goalChanges(activeTab.value.tree, preview.value.tree) : []);
-const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-const stamp = (v: GoalVersion) => date.format(new Date(v.savedAt)) + ' · ' + time.format(new Date(v.savedAt));
+const date = computed(() => new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', year: 'numeric' }));
+const time = computed(() => new Intl.DateTimeFormat(locale.value, { hour: 'numeric', minute: '2-digit', second: '2-digit' }));
+const stamp = (v: GoalVersion) => date.value.format(new Date(v.savedAt)) + ' · ' + time.value.format(new Date(v.savedAt));
 let request = 0;
 
 async function load(id: string, version?: GoalVersion): Promise<void> {
@@ -57,9 +58,8 @@ function confirmRestore(): void {
     const id = activeTab.value.id;
     const target = preview.value;
     if (!target || !selected.value || !changes.value.length || saving.value) return;
-    const shared = activeShare.value ? ' The restored goal will sync with everyone in this share.' : '';
-    requestConfirm('Restore this goal?', 'Replace the whole goal and its tasks with the version from ' + stamp(selected.value) +
-        '? Your current version will stay in history. Other goals and chats will stay as they are.' + shared, async () => {
+    const shared = activeShare.value ? t('history.restoreConfirmShared') : '';
+    requestConfirm(t('history.restoreConfirmTitle'), t('history.restoreConfirmBody', { date: stamp(selected.value) }) + shared, async () => {
         if (target !== preview.value || saving.value) return;
         saving.value = true;
         try {
@@ -69,7 +69,7 @@ function confirmRestore(): void {
         } finally {
             saving.value = false;
         }
-    }, 'Restore goal');
+    }, t('history.restoreGoal'));
 }
 </script>
 
@@ -86,7 +86,7 @@ function confirmRestore(): void {
           <History class="w-5 h-5" aria-hidden="true" />
         </div>
         <div class="min-w-0">
-          <h2 id="goal-history-title" class="text-sm font-semibold">Goal history</h2>
+          <h2 id="goal-history-title" class="text-sm font-semibold">{{ t('history.title') }}</h2>
           <p class="truncate text-xs text-slate-500 dark:text-neutral-400">{{ activeTab.tree.title }}</p>
         </div>
       </div>
@@ -94,13 +94,13 @@ function confirmRestore(): void {
 
     <div v-if="error" role="alert" class="flex items-center justify-between gap-2 text-sm py-4">
       {{ error }}
-      <Button label="Refresh" size="small" severity="secondary" @click="load(activeTab.id)" />
+      <Button :label="t('history.refresh')" size="small" severity="secondary" @click="load(activeTab.id)" />
     </div>
     <div v-else-if="!versions.length" class="text-center px-3 py-10 text-sm" role="status">
-      <template v-if="loading">Loading history…</template>
+      <template v-if="loading">{{ t('history.loading') }}</template>
       <template v-else>
-        <p class="font-semibold">No earlier versions yet</p>
-        <p class="text-xs mt-2 text-slate-500 dark:text-neutral-400">When you save a change, the previous version of this goal will appear here.</p>
+        <p class="font-semibold">{{ t('history.emptyTitle') }}</p>
+        <p class="text-xs mt-2 text-slate-500 dark:text-neutral-400">{{ t('history.emptyBody') }}</p>
       </template>
     </div>
     <div v-else class="grid grid-cols-1 sm:grid-cols-[13rem_minmax(0,1fr)] border border-slate-200 dark:border-neutral-700 rounded-xl overflow-hidden text-xs">
@@ -126,7 +126,7 @@ function confirmRestore(): void {
               class="py-3 font-semibold border-b-2"
               :class="showTree === view ? 'text-indigo-600 dark:text-indigo-300 border-indigo-500' : 'border-transparent text-slate-500 dark:text-neutral-400'"
               @click="showTree = view"
-            >{{ view ? 'Goal tree' : 'Changes (' + changes.length + ')' }}</button>
+            >{{ view ? t('history.goalTree') : t('history.changes', { count: changes.length }) }}</button>
           </div>
           <div v-if="showTree" class="overflow-auto p-4 space-y-2">
             <div v-for="row in rows" :key="row.node.id" class="flex items-start gap-2" :style="{ marginLeft: Math.min(row.depth, 10) * 14 + 'px' }">

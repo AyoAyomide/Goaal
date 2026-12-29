@@ -6,12 +6,38 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-29
+
 ### Added
 
 - **Connect Claude, ChatGPT and other apps to your goals online, without a key.** Add `https://mcp.goaal.app/mcp` as a connector in the app. The app sends you to goaal.app, where you allow it, also without an account.
 - **See and remove connected apps.** **More > Settings > MCP / CLI** lists each app, with when it was connected and last used. A removed app loses access at once, and the others go on.
 - For your own server, set `GOAAL_MCP_URL`.
+- **Attach any file to a task**, up to 10 MB (`GOAAL_MAX_FILE_MB`): images, PDFs, audio, video, ZIP, code and more. Agents with a terminal can upload in one step, and ChatGPT can pass files via download URL.
+- **Export and import one goal.** **More > Export goal** saves only the open goal, with its notes, images and files, in a file named after it. **More > Import goal** adds it next to your other goals, here or in another Goaal. The command is `goaal goal export`, and agents have `export_goal`.
+- `goaal export` and `goaal goal export` have `--output <file>`, which saves a new file.
+- **Members has four tabs: People, Chat, Code and Bots.** Chat has apps such as ChatGPT and Claude, Code has coding agents such as Claude Code and Codex, and Bots has always-on agents.
+- **Agents show up in Members as soon as they are connected**, before they do anything. You can also assign a task to them right away.
+- An always-on agent can say that it is a bot: `bot` in the tools, and `--bot` in the `goaal` command.
+- For your own server: `GOAAL_AGENT_DAYS` says how long an agent with a key stays in Members when it does nothing, and `GOAAL_MAX_AGENTS` how many agents to remember.
 - `packages/connector` has a folder for ChatGPT, Claude, Gemini and Grok, with the address and a skill for each app.
+- **`packages/auth`**: TypeScript Cloudflare Worker for optional sign-in (Firebase Auth and generic OpenID Connect, Goaal user IDs and ES256 JWKS tokens, CLI browser login grants, provider linking, and account deletion).
+- **Target local or cloud per command without switching.** Pass `--cloud` or `--local` (or set `GOAAL_MODE=cloud|local`) to any `goaal` command or `goaal mcp` session without changing `~/.goaal/online.json`.
+- **14-language localization in the web app.** Auto-detects browser language and adds a **Language** selector in **Settings** (`en`, `es`, `zh-CN`, `de`, `fr`, `pt-BR`, `ja`, `ko`, `hi`, `ar` with RTL, `id`, `ru`, `it`, `tr`).
+
+### Changed
+
+- **Each known AI app has one fixed name and handle**, such as ChatGPT `@chatgpt` and Claude Code `@claude-code`. Goaal takes them from the connection, so an app can't pass as another one. A name that you give an agent stays, and so do the names on older tasks and chats.
+- **Export and Import of all your goals are now in Settings**, as **Export workspace** and **Import workspace**.
+- Importing a workspace asks before it replaces all your goals.
+- **Rules in a workspace that you import in the app apply only after you agree to them**, as with one goal. A file can come from anyone.
+- **Shorter, simpler UI copy** across start cards, dialogs, manual, and static pages.
+
+### Fixed
+
+- The app can import a backup made with `goaal export`. Before, it said "Invalid JSON file", but had already replaced your goals.
+- An import with many images no longer stops goals online from saving. The app now stores each image first.
+- `goaal import` and the app can read a file that Windows PowerShell made with `goaal export > backup.json`.
 
 ## [2.2.0] - 2026-12-29
 

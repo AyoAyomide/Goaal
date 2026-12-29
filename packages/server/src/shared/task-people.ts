@@ -3,13 +3,15 @@
 //
 // A person or agent is one text value, so that a merge of two edits keeps one whole value:
 //   person:Sam Rivera            a person
-//   agent:claude:max             an AI agent: its provider and its name, without the session
+//   agent:claude-code:max        an AI agent: its provider and its name, without the session
 //   member/<member ID>/person:…  the same, from another member of a shared goal
 // Without a member, it belongs to this computer. Goals are sent with everyone's member ID
 // (peopleToWire), and your own ID is taken off again on arrival (peopleFromWire).
 //
 // Names are labels that people and agents choose. They are not proof of who did something.
 import { AGENT_NAME_PATTERN, MEMBER_PREFIX, PROVIDER_PATTERN } from './agent-identity.ts';
+import type { AgentIdentity } from './agent-identity.ts';
+import { isFor } from './known-agents.ts';
 import { cleanName } from './member-profile.ts';
 import type { GoalNode, TaskWorker } from './types.ts';
 
@@ -26,7 +28,7 @@ const MEMBER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_REFERENCE = 300;
 // Kept per task; the ones who worked on it longest ago are dropped first.
 export const MAX_WORKERS = 50;
-export const PERSON_FORMAT = 'Write agent:<provider>:<name> for an AI agent, such as agent:claude:max, or person:<name>, such as person:Sam.';
+export const PERSON_FORMAT = 'Write agent:<provider>:<name> for an AI agent, such as agent:claude-code:max, or person:<name>, such as person:Sam.';
 
 export function personRef({ kind, name, provider, memberId }: TaskPerson): string {
   return `${memberId ? `${MEMBER_PREFIX}${memberId}/` : ''}${kind}:${kind === 'agent' ? `${provider}:` : ''}${name}`;
@@ -74,6 +76,13 @@ export function samePerson(a: string | undefined, b: string | undefined): boolea
   const [one, two] = [parsePerson(a), parsePerson(b)];
   return Boolean(one && two && one.kind === two.kind && one.provider === two.provider && one.memberId === two.memberId
     && one.name.toLowerCase() === two.name.toLowerCase());
+}
+
+// Whether a task for `assignee` is for this agent, also when one of them has a handle from before. An agent of another
+// member is never this one.
+export function isAssignedTo(assignee: string | undefined, agent: AgentIdentity): boolean {
+  const person = parsePerson(assignee);
+  return person?.kind === 'agent' && !person.memberId && isFor({ provider: person.provider!, name: person.name }, agent);
 }
 
 // Notes that someone worked on a task, and with `done`, that they finished it.

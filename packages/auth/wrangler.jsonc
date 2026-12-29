@@ -1,0 +1,34 @@
+// Goaal sign-in service on Cloudflare Workers. See README.md for local runs and deploys.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "goaal-auth",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Only the Worker's own log lines are kept (route, status, duration). Invocation logs are
+  // off because they record request details such as headers and tokens.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "durable_objects": {
+    "bindings": [
+      { "name": "AUTH_STORE", "class_name": "AuthStore" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AuthStore"] }
+  ],
+  "ratelimits": [
+    // 120 requests per minute per address. namespace_id is any number unique in your account.
+    { "name": "REQUEST_LIMITER", "namespace_id": "7732", "simple": { "limit": 120, "period": 60 } }
+  ],
+  "vars": {
+    "AUTH_PROVIDER": "firebase",
+    "AUTH_ISSUER": "https://auth.goaal.app",
+    "AUTH_AUDIENCE": "goaal",
+    "APP_URL": "https://goaal.app",
+    "ALLOWED_ORIGINS": "https://goaal.app",
+    "ACCESS_TOKEN_SECONDS": "900",
+    "REFRESH_TOKEN_DAYS": "30",
+    "CLI_SESSION_SECONDS": "300",
+    "OIDC_STATE_SECONDS": "600",
+    "MAX_BODY_KB": "64"
+  }
+}

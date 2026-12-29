@@ -21,6 +21,7 @@ const routeMD = {
   goalHistoryMD: [sameOriginMD, readHistoryQueryMD],
   chatHistoryMD: [readChatsQueryMD],
   taskWorkMD: [readChatsQueryMD],
+  seenAgentsMD: none,
   taskSendBackMD: [sameOriginMD, requireJsonMD, parseJsonBodyMD(MAX_SMALL_BODY), validateSendBackBodyMD],
   attachmentReadMD: none,
   attachmentSaveMD: [sameOriginMD, requireBytesMD, readImageMD] as Middleware<GoalEnv>[],

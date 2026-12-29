@@ -12,8 +12,10 @@ import './styles/app.css';
 import App from './App.vue';
 import { GoaalPreset } from './app/preset.ts';
 import { installAgentStub, removeDevelopmentWorkers, startApp } from './app/boot.ts';
+import { initLocale } from './i18n/index.ts';
 
 async function main(): Promise<void> {
+    initLocale();
     if (await removeDevelopmentWorkers()) return;
     // As before, the agent API is available before the first file sync finishes. It starts as a
     // small stand-in that loads agent.ts on first use (see app/agent-api.ts).

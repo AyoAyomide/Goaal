@@ -184,6 +184,59 @@ test('a guest at the limit reads why nothing more is saved', async ({ page, base
   await expect(page.locator('#save-status')).toContainText('Your changes are kept in this browser.');
 });
 
+test('a guest exports one goal, and another guest imports it with its image', async ({ page, baseURL, browser }) => {
+  await site(page, baseURL!);
+  await start(page);
+  await command(page, 'goaal goal create "Private diary"');
+  await command(page, 'goaal goal create "Trip"');
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-node-card]', { has: goal(page, 'Trip') }).locator('[data-node-attach]').click();
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9XcAAAAASUVORK5CYII=';
+  await (await chooser).setFiles({ name: 'pixel.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect.poll(() => online(page)).toContain('pixel.png');
+  await page.keyboard.press('Escape');
+  await page.getByLabel('More options', { exact: true }).click();
+  const saving = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export goal' }).click();
+  const chunks: Buffer[] = [];
+  for await (const chunk of await (await saving).createReadStream()) chunks.push(chunk as Buffer);
+  const file = Buffer.concat(chunks);
+  expect(file.toString()).toContain(png);
+  expect(file.toString()).not.toContain('Private diary');
+
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const other = await context.newPage();
+  await site(other, baseURL!);
+  await start(other);
+  await command(other, 'goaal goal create "Garden"');
+  await other.locator('#input-import').setInputFiles({ name: 'Trip.json', mimeType: 'application/json', buffer: file });
+  await expect(goal(other, 'Trip')).toBeVisible();
+  await expect.poll(() => online(other)).toContain('pixel.png');
+  const { workspace } = JSON.parse(await online(other));
+  expect(workspace.tabs.map((tab: { tree: { title: string } }) => tab.tree.title)).toEqual(expect.arrayContaining(['Garden', 'Trip']));
+  const { sha256 } = workspace.tabs.find((tab: { tree: { title: string } }) => tab.tree.title === 'Trip').tree.attachments[0];
+  const image = await other.evaluate(async address => {
+    const answer = await fetch(address, { headers: { Authorization: `Bearer ${localStorage.getItem('goaal.guest.token')}` } });
+    return [...new Uint8Array(await answer.arrayBuffer())];
+  }, `${cloud}/api/attachments/${sha256}`);
+  expect(Buffer.from(image).toString('base64')).toBe(png);
+  await context.close();
+});
+
+test('a guest imports a goal with more images than fit in one save', async ({ page, baseURL }) => {
+  await site(page, baseURL!);
+  await start(page);
+  const attachments = Array.from({ length: 7 }, (_, index) => {
+    const bytes = Buffer.alloc(1_000_000, index);
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC', 'base64').copy(bytes);
+    return { id: `attachment_${index}`, name: `${index}.png`, kind: 'image', mime: 'image/png', language: null, encoding: 'base64', content: bytes.toString('base64'), size: bytes.length, createdAt: '2026-01-01T00:00:00.000Z' };
+  });
+  await page.locator('#input-import').setInputFiles({ name: 'Album.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ title: 'Album', attachments })) });
+  await expect(goal(page, 'Album')).toBeVisible();
+  await expect.poll(() => online(page)).toContain('6.png');
+  await expect(page.locator('#save-status')).toHaveText('Saved');
+});
+
 test('after the goals were deleted, a guest can keep the copy and start again', async ({ page, baseURL }) => {
   await site(page, baseURL!);
   await start(page);

@@ -27,6 +27,7 @@ export interface Gateway {
   find(who: Who, workspaceId?: string): Promise<{ access: Access; shardId: string }>;
   // Without a workspace ID: the person's own workspace. `who` must come from access/token.ts.
   answer(who: Who, request: Request, workspaceId?: string): Promise<Response>;
+  upload(token: string, request: Request): Promise<Response>;
   callTool(who: Who, name: string, args?: Record<string, unknown>, workspaceId?: string): Promise<ToolAnswer>;
 
   account(who: Who): Promise<Account>;
@@ -95,6 +96,20 @@ export function createGateway(databases: Databases): Gateway {
     return place;
   }
 
+  // A new key, or none anymore. Whoever had the old one is not connected now.
+  async function setAgents(who: Who, tokenHash: string | null): Promise<void> {
+    const { access, shardId } = await findPerson(who);
+    await control().setAgents(who, tokenHash);
+    await disconnectAgents(access.workspaceId, shardId);
+  }
+
+  // Only for Members, and the old key does not work anymore. So a shard that does not answer is no reason to fail: whoever
+  // made a new key would never see it.
+  async function disconnectAgents(workspaceId: string, shardId: string): Promise<void> {
+    try { await shard(shardId).disconnectAgents(workspaceId); }
+    catch (error) { console.error(`Could not disconnect the agents of workspace ${workspaceId}: ${(error as Error).name}`); }
+  }
+
   // The person themself, and not an agent with a token of their own.
   async function findPerson(who: Who, workspaceId?: string) {
     const place = await find(who, workspaceId);
@@ -119,7 +134,15 @@ export function createGateway(databases: Databases): Gateway {
     find,
     async answer(who, request, workspaceId) {
       const { access, shardId } = await (isForAgents(new URL(request.url).pathname) ? find : findPerson)(who, workspaceId);
-      return shard(shardId).answer(access, request);
+      const passed = new Request(request);
+      passed.headers.set('goaal-shard', shardId);
+      return shard(shardId).answer(access, passed);
+    },
+    async upload(token, request) {
+      const dot = token.indexOf('.');
+      const shardId = dot > 0 ? token.slice(0, dot) : '';
+      if (!/^shard_\d+$/.test(shardId)) throw new RefusedError(404, 'This upload link has expired or was already used.');
+      return shard(shardId).upload(token, request);
     },
     async callTool(who, name, args, workspaceId) {
       const { access, shardId } = await find(who, workspaceId);
@@ -134,15 +157,11 @@ export function createGateway(databases: Databases): Gateway {
       return control().agentsSince(who);
     },
     async addAgents(who) {
-      await findPerson(who);
       const token = newAccessToken();
-      await control().setAgents(who, hashToken(token));
+      await setAgents(who, hashToken(token));
       return { token };
     },
-    async endAgents(who) {
-      await findPerson(who);
-      await control().setAgents(who, null);
-    },
+    endAgents: who => setAgents(who, null),
     async apps(who) {
       await findPerson(who);
       return control().apps(who);
@@ -187,6 +206,8 @@ export function createGateway(databases: Databases): Gateway {
       const no = await control().keepGuest(identity, tokenHash, isEmpty, own !== null);
       if (no === 'full') throw new RefusedError(413, 'This account has too many workspaces to add these goals. They are still here as long as you do not sign in.');
       if (no) throw new RefusedError(...REFUSED[no]);
+      // The key that the guest made for agents ended too.
+      if (guest.no === undefined && !isEmpty) await disconnectAgents(guest.access.workspaceId, guest.shardId);
       // Only now, so that the person always has a workspace, also when this stops halfway.
       if (own && await shard(own.shardId).dropUnused(own.access.workspaceId)) await control().removeUnused(own.access.workspaceId);
     },

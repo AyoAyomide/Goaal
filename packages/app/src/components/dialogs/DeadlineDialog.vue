@@ -6,6 +6,7 @@ import Button from 'primevue/button';
 import { CalendarClock } from '@lucide/vue';
 import { clearDeadline, closeDialog, saveDeadline, state } from '../../app/store.ts';
 import { deadlinePreview, toDatetimeLocalValue } from '../../app/model.ts';
+import { t } from '../../i18n/index.ts';
 
 const visible = computed(() => state.ui.dialog === 'deadline');
 const tab = computed(() => state.workspace.tabs.find(t => t.id === state.ui.deadlineTabId));
@@ -42,7 +43,7 @@ function onVisible(value: boolean): void {
           <CalendarClock class="w-4 h-4" aria-hidden="true" />
         </div>
         <div class="min-w-0">
-          <h3 id="deadline-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">Goal Deadline</h3>
+          <h3 id="deadline-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">{{ t('deadline.title') }}</h3>
           <p id="deadline-modal-goal-name" class="text-[11px] text-slate-500 dark:text-neutral-400 truncate max-w-[220px]">{{ goalName }}</p>
         </div>
       </div>
@@ -50,7 +51,7 @@ function onVisible(value: boolean): void {
 
     <form class="space-y-3" @submit.prevent="saveDeadline(inputValue)">
       <div>
-        <label for="deadline-input" class="block text-xs font-medium text-slate-700 dark:text-neutral-200 mb-1">Target Date &amp; Time</label>
+        <label for="deadline-input" class="block text-xs font-medium text-slate-700 dark:text-neutral-200 mb-1">{{ t('deadline.target') }}</label>
         <input
           id="deadline-input"
           v-model="inputValue"
@@ -63,10 +64,10 @@ function onVisible(value: boolean): void {
 
     <template #footer>
       <div class="w-full flex items-center justify-between gap-2">
-        <Button id="deadline-clear" type="button" label="Clear Deadline" severity="danger" text size="small" @click="clearDeadline()" />
+        <Button id="deadline-clear" type="button" :label="t('deadline.clear')" severity="danger" text size="small" @click="clearDeadline()" />
         <div class="flex items-center gap-2">
-          <Button id="deadline-cancel" type="button" label="Cancel" severity="secondary" text size="small" @click="closeDialog()" />
-          <Button id="deadline-save" type="button" label="Save Deadline" size="small" @click="saveDeadline(inputValue)" />
+          <Button id="deadline-cancel" type="button" :label="t('deadline.cancel')" severity="secondary" text size="small" @click="closeDialog()" />
+          <Button id="deadline-save" type="button" :label="t('deadline.save')" size="small" @click="saveDeadline(inputValue)" />
         </div>
       </div>
     </template>

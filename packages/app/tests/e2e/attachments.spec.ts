@@ -113,8 +113,9 @@ test('images are saved as their own files, served back, and included in exports'
 
   await page.keyboard.press('Escape');
   await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-settings').click();
   const exportEvent = page.waitForEvent('download');
-  await page.locator('#btn-export').click();
+  await page.locator('#btn-export-workspace').click();
   const exported: Buffer[] = [];
   for await (const chunk of await (await exportEvent).createReadStream()) exported.push(chunk);
   const backup: { workspace: Workspace } = JSON.parse(Buffer.concat(exported).toString());
@@ -123,8 +124,56 @@ test('images are saved as their own files, served back, and included in exports'
   expect(inline.content).toBe(png.toString('base64'));
 
   const upload = (data: Buffer) => ({ headers: { 'Content-Type': 'application/octet-stream' }, data });
-  expect((await request.post('/api/attachments', upload(Buffer.from('<svg/>')))).status()).toBe(400);
+  const svgUpload = await request.post('/api/attachments', upload(Buffer.from('<svg/>')));
+  expect(svgUpload.status()).toBe(200);
+  const { sha256: svgHash } = await svgUpload.json() as { sha256: string };
+  const svgServed = await request.get(`/api/attachments/${svgHash}`);
+  expect(svgServed.headers()['content-type']).toBe('application/octet-stream');
+  expect(svgServed.headers()['content-disposition']).toBe('attachment');
+  expect(svgServed.headers()['content-security-policy']).toBe("default-src 'none'; sandbox");
   expect((await request.post('/api/attachments', { ...upload(png), headers: { 'Content-Type': 'application/octet-stream', Origin: 'https://example.com' } })).status()).toBe(403);
   expect((await request.get(`/api/attachments/${'0'.repeat(64)}`)).status()).toBe(404);
   expect((await request.get('/api/attachments/..%2Fworkspace.json')).status()).toBe(404);
+});
+
+test('previews video, audio, PDF, and shows download-only card for ZIP files', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  const title = `Media goal ${Date.now()}`;
+  await page.evaluate(title => window.GoalOrganogramAgent.execCLI(`goaal goal create "${title}"`), title);
+  const details = await editor(page, title);
+  await details.getByRole('tab', { name: 'Attachments' }).click();
+  await details.locator('input[type=file]').setInputFiles([
+    { name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') },
+    { name: 'demo.mp4', mimeType: 'video/mp4', buffer: Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]) },
+    { name: 'voice.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('ID3\x03\x00\x00\x00\x00\x00\x00') },
+    { name: 'archive.zip', mimeType: 'application/zip', buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]) },
+  ]);
+  await expect(details.locator('[data-attachment-id]')).toHaveCount(4);
+
+  // PDF renders in an iframe.
+  await details.getByRole('button', { name: 'Preview report.pdf', exact: true }).click();
+  let dialog = page.getByRole('dialog', { name: 'Preview report.pdf', exact: true });
+  await expect(dialog.locator('iframe.attachment-pdf')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close preview' }).click();
+
+  // Video renders a <video> player.
+  await details.getByRole('button', { name: 'Preview demo.mp4', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Preview demo.mp4', exact: true });
+  await expect(dialog.locator('video.attachment-video')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close preview' }).click();
+
+  // Audio renders an <audio> player.
+  await details.getByRole('button', { name: 'Preview voice.mp3', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Preview voice.mp3', exact: true });
+  await expect(dialog.locator('audio.attachment-audio')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close preview' }).click();
+
+  // ZIP shows a download-only card with name, kind, size, and Download button.
+  await details.getByRole('button', { name: 'Preview archive.zip', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Preview archive.zip', exact: true });
+  await expect(dialog.locator('.attachment-file-card')).toContainText('archive.zip');
+  await expect(dialog.locator('.attachment-file-card')).toContainText('ZIP · 6 B');
+  await expect(dialog.locator('.attachment-file-card').getByRole('button', { name: 'Download' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close preview' }).click();
 });

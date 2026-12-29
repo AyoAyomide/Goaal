@@ -1,7 +1,7 @@
 // Task search, shared by the app's search box, the CLI (goaal search) and the MCP server
 // (search_tasks). Pure: it only reads the workspace it is given.
 import { isShortId, shortIdMatch } from './short-ids.ts';
-import { parsePerson, samePerson } from './task-people.ts';
+import { isAssignedTo, parsePerson, samePerson } from './task-people.ts';
 import type { TaskState } from './task-state.ts';
 import type { GoalNode, Workspace } from './types.ts';
 
@@ -83,6 +83,10 @@ export function searchTasks(workspace: Workspace | null | undefined, query: stri
   const words = all.filter(word => !namedState(word));
   const wantedStates = [...all.flatMap(word => namedState(word) ?? []), ...(options.state ? [options.state] : [])];
   if (!words.length && !options.assignee && !wantedStates.length) return [];
+  const wanted = parsePerson(options.assignee);
+  // An agent also finds the tasks that it may claim under its handle from before.
+  const isWanted = (assignee: string | undefined): boolean => samePerson(assignee, options.assignee)
+    || (wanted?.kind === 'agent' && !wanted.memberId && isAssignedTo(assignee, { provider: wanted.provider!, name: wanted.name }));
   const wantedId = isShortId(query) ? query.trim().toLowerCase() : null;
   const stateOf = options.stateOf ?? ((node: GoalNode): TaskState => node.completed ? 'complete' : 'open');
   const found: SearchResult[] = [];
@@ -94,7 +98,7 @@ export function searchTasks(workspace: Workspace | null | undefined, query: stri
       const titleText = title.toLowerCase();
       let match: SearchMatch | null = null;
       const text = words.filter(word => !namesAssignee(node, word));
-      if (options.assignee && !samePerson(node.assignee, options.assignee)) match = null;
+      if (options.assignee && !isWanted(node.assignee)) match = null;
       else if (!text.length) match = words.length || options.assignee ? 'assignee' : 'state';
       else if (wantedId && shortIdMatch(node, wantedId)) match = 'id';
       else if (hasAll(titleText, text)) match = 'title';

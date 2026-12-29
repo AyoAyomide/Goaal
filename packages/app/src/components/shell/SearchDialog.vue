@@ -14,6 +14,7 @@ import { personLabel } from '../../../../server/src/shared/task-people.ts';
 import { searchTasks } from '../../../../server/src/shared/search.ts';
 import type { SearchResult } from '../../../../server/src/shared/search.ts';
 import { usesReview } from '../../../../server/src/shared/task-state.ts';
+import { t } from '../../i18n/index.ts';
 
 const query = ref('');
 const active = ref(0);
@@ -26,9 +27,10 @@ const results = computed<SearchResult[]>(() =>
     searchTasks(state.workspace, query.value, { stateOf: node => (node as AppNode)._state ?? 'open' }));
 const activeId = computed(() => (results.value.length ? `search-option-${active.value}` : undefined));
 const status = computed(() => {
-    if (!query.value.trim()) return 'Type words from a task, its ID, like gl_kfm12, or @ and a name to see who it is assigned to.' + (state.workspace.tabs.some(tab => usesReview(tab.tree)) ? ' Type is:review for tasks waiting for you.' : '');
+    if (!query.value.trim()) return t('search.hint') + (state.workspace.tabs.some(tab => usesReview(tab.tree)) ? t('search.hintReview') : '');
     const count = results.value.length;
-    return count ? `${count} task${count === 1 ? '' : 's'} found.` : 'No tasks match.';
+    if (!count) return t('search.noMatch');
+    return count === 1 ? t('search.foundOne') : t('search.foundMany', { count });
 });
 
 watch(results, () => { active.value = 0; });
@@ -103,7 +105,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     :draggable="false"
     :show-header="false"
     position="top"
-    aria-label="Search tasks"
+    :aria-label="t('search.label')"
     class="search-dialog w-[calc(100vw-2rem)] max-w-xl"
     @update:visible="onVisible"
     @show="onShow"
@@ -117,7 +119,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
         v-model="query"
         type="text"
         role="combobox"
-        aria-label="Search tasks"
+        :aria-label="t('search.label')"
         aria-autocomplete="list"
         aria-controls="search-results"
         :aria-expanded="results.length > 0"

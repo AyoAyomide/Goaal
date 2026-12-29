@@ -148,6 +148,21 @@ export function validateTreeIds(tab: AppTab): void {
     walk(tab.tree, 0);
 }
 
+// The server saves nothing while one title is not text or is too long.
+export function validateTreeTitles(tree: unknown): void {
+    const { title, children } = tree as { title?: unknown; children?: unknown[] };
+    if (typeof title !== 'string' || title.length > 10000) throw new Error('This file has a goal or task without a title, or with one that is too long.');
+    children?.forEach(validateTreeTitles);
+}
+
+// A file can come from anyone, so the user must agree to its rules first, as cloneWithFreshIds does for one goal.
+export function markImportedRules(node: AppNode): void {
+    const { rules } = importedRules(node.rules);
+    if (rules) node.rules = rules;
+    else delete node.rules;
+    node.children?.forEach(markImportedRules);
+}
+
 // ---------------------------------------------------------------------------
 // Deadlines
 // ---------------------------------------------------------------------------

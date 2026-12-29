@@ -8,11 +8,11 @@ export const SETTING_NAMES = [
   'GOAAL_HOST', 'GOAAL_APP_PORT',
   'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS',
   'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
-  'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_FILE_MB', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
   'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
   'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS', 'GOAAL_HISTORY_DELAY_MINUTES',
   'GOAAL_BACKUPS', 'GOAAL_RELAY_URL', 'GOAAL_SHARE_SYNC_SECONDS', 'GOAAL_MAX_SHARE_MB', 'GOAAL_BACKGROUND_SYNC',
-  'GOAAL_MCP_URL', 'GOAAL_APP_ACCESS_MINUTES', 'GOAAL_APP_DAYS', 'GOAAL_MAX_APPS',
+  'GOAAL_MCP_URL', 'GOAAL_APP_ACCESS_MINUTES', 'GOAAL_APP_DAYS', 'GOAAL_MAX_APPS', 'GOAAL_AGENT_DAYS', 'GOAAL_MAX_AGENTS',
 ] as const;
 export type SettingName = typeof SETTING_NAMES[number];
 const SIGN_IN_NAMES = SETTING_NAMES.filter(name => name.startsWith('GOAAL_AUTH_'));
@@ -27,8 +27,9 @@ const MAX_SHARDS = 1000;
 // address, or the keys themselves as JSON.
 export interface SignIn { issuer: string; audience: string; keysUrl?: string; keys?: string }
 // For each workspace. `goalBytes`: all goals as they are now. `dataBytes`: what is in the database: goals, chats,
-// and history that is not in files yet. `historyBytes`: all history, in files or not. `fileBytes`: images.
-export interface GoalLimits { goals: number; tasks: number; goalBytes: number; dataBytes: number; historyBytes: number; fileBytes: number }
+// and history that is not in files yet. `historyBytes`: all history, in files or not. `fileBytes`: all stored files.
+// `maxFileBytes`: largest single attached file.
+export interface GoalLimits { goals: number; tasks: number; goalBytes: number; dataBytes: number; historyBytes: number; fileBytes: number; maxFileBytes: number }
 // Someone at a limit can still edit, tick off and finish work. That may take this much more, as a part of the limit.
 export const RESERVE = 0.05;
 // How much of the past stays: earlier versions of each goal, and deleted goals in each workspace, for how many days.
@@ -41,6 +42,10 @@ export interface Guests { days: number; perAddress: number; limits: GoalLimits }
 // Apps that people connect, such as ChatGPT and Claude. `accessTime`: how long access works before the app must renew
 // it, in milliseconds. `days`: after how many days without that an app must connect again. `max`: for each person.
 export interface AppLimits { accessTime: number; days: number; max: number }
+
+// The AI agents that Goaal remembers in each workspace. `days`: how long one that connected stays in Members when it does
+// nothing. `max`: how many it remembers.
+export interface AgentLimits { days: number; max: number }
 
 export interface Settings {
   host: '127.0.0.1' | '0.0.0.0';
@@ -57,6 +62,7 @@ export interface Settings {
   // With sign-in: the address where apps connect. Without it, agents need a key that the person makes.
   mcpUrl?: string;
   apps: AppLimits;
+  agents: AgentLimits;
   // How long a new version of a goal waits before it goes from the database to a file, in milliseconds.
   historyDelay: number;
   // With sign-in only.
@@ -70,6 +76,8 @@ export interface Settings {
   files?: string;
   // The largest body of a save.
   maxBodyBytes: number;
+  // The largest single attached file.
+  maxFileBytes: number;
   logRequests: boolean;
   // On Node.js: for how many days with changes to keep a copy of each database. 0: none.
   backupDays: number;
@@ -141,10 +149,11 @@ export function readSettings(values: object): Settings {
   }
   const limit = (name: SettingName, withSignIn: number): number => number(name, auth === 'openid' ? withSignIn : Infinity);
   const maxBodyBytes = number('GOAAL_MAX_BODY_MB', auth === 'openid' ? 8 : MAX_WORKSPACE_BYTES / MB) * MB;
+  const maxFileBytes = number('GOAAL_MAX_FILE_MB', 10) * MB;
   // The web app sends all goals when it saves. If agents could add more than fits in that, the person could not
   // even delete anymore. A part is left for the reserve, and for what is sent around the goals.
   const goalBytes = auth === 'openid' ? maxBodyBytes * 0.9 : Infinity;
-  const limits = { goalBytes, goals: limit('GOAAL_MAX_GOALS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), dataBytes: limit('GOAAL_MAX_DATA_MB', 100) * MB, historyBytes: limit('GOAAL_MAX_HISTORY_MB', 100) * MB, fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB };
+  const limits = { goalBytes, goals: limit('GOAAL_MAX_GOALS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), dataBytes: limit('GOAAL_MAX_DATA_MB', 100) * MB, historyBytes: limit('GOAAL_MAX_HISTORY_MB', 100) * MB, fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB, maxFileBytes };
   const guestDays = Number(text('GOAAL_GUEST_DAYS') ?? 7);
   if (!Number.isSafeInteger(guestDays) || guestDays < 0) throw new Error('GOAAL_GUEST_DAYS must be a whole number of days, or 0 for no guests.');
   const guests: Guests = {
@@ -158,6 +167,7 @@ export function readSettings(values: object): Settings {
       dataBytes: Math.min(limits.dataBytes, number('GOAAL_GUEST_MAX_DATA_MB', 2) * MB),
       historyBytes: Math.min(limits.historyBytes, number('GOAAL_GUEST_MAX_HISTORY_MB', 5) * MB),
       fileBytes: Math.min(limits.fileBytes, number('GOAAL_GUEST_MAX_FILES_MB', 10) * MB),
+      maxFileBytes,
     },
   };
   const historyMinutes = whole('GOAAL_HISTORY_DELAY_MINUTES', 10);
@@ -191,10 +201,12 @@ export function readSettings(values: object): Settings {
     kept: { versions: whole('GOAAL_MAX_VERSIONS', 20), deletedGoals: whole('GOAAL_MAX_DELETED_GOALS', 100), deletedDays: whole('GOAAL_DELETED_DAYS', 30) },
     ...(mcpUrl ? { mcpUrl } : {}),
     apps: { accessTime: whole('GOAAL_APP_ACCESS_MINUTES', 60) * 60_000, days: whole('GOAAL_APP_DAYS', 90), max: whole('GOAAL_MAX_APPS', 20) },
+    agents: { days: whole('GOAAL_AGENT_DAYS', 30), max: whole('GOAAL_MAX_AGENTS', 100) },
     historyDelay: historyMinutes * 60_000,
     shards,
     files: text('GOAAL_FILES'),
     maxBodyBytes,
+    maxFileBytes,
     logRequests: text('GOAAL_LOG_REQUESTS') === '1',
     backupDays,
     backgroundSync: text('GOAAL_BACKGROUND_SYNC') !== '0',

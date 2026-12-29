@@ -34,7 +34,7 @@ The same commands work with your goals online, also when you are a guest at [goa
 - Make the key in the web app, under **More > Settings > MCP / CLI**. Agents use the same key.
 - For a server that you host, use `goaal auth login --server https://goals.example.com`.
 - A script can give the key on stdin. It is saved in `~/.goaal/online.json`, which only you can read.
-- Signing in and switching copy nothing. To copy goals, use `goaal export` and `goaal import`.
+- Signing in and switching copy nothing. To copy goals, use `goaal export` or `goaal goal export`, and `goaal import`.
 - `goaal mcp` follows the same choice, after you restart the agent.
 - `--data-dir` always means the goals in that folder.
 - `start`, `stop`, `config` and `events` are only for Goaal on your computer.
@@ -50,8 +50,8 @@ goaal search passport                             # find tasks in any goal by wo
 goaal search passport --limit 5                   # show at most 5 results (default 50)
 goaal task rule add gl_kfm "Ask before paying"    # a rule agents must follow in the whole goal
 goaal task add "Find a place" --parent gl_kfm     # add a task (--notes "..." to add notes)
-goaal task assign gl_kfm2 --agent claude:max      # say who should do a task (or --person "Sam", --clear)
-goaal search --agent claude:max                   # list the tasks assigned to an agent
+goaal task assign gl_kfm2 --agent claude-code:max # say who should do a task (or --person "Sam", --clear)
+goaal search --agent claude-code:max              # list the tasks assigned to an agent
 goaal task toggle gl_kfm2 --done                  # finish a task
 goaal goal review gl_kfm --on                     # let finished work wait for your OK (--off to stop)
 goaal task review gl_kfm2                         # move a finished task to Review
@@ -66,6 +66,8 @@ goaal task rename gl_kfm2 "Find a flat"
 goaal task delete gl_kfm2                         # deletes the task and everything under it
 goaal deadline set 2027-03-01T17:00:00Z --tab gl_kfm
 goaal deadline clear --tab gl_kfm                 # remove the deadline
+goaal goal export gl_kfm --output goal.json       # save one goal to a new file
+goaal import goal.json                            # add it to your goals, here or on another computer
 goaal goal close gl_kfm                           # delete a goal
 ```
 
@@ -134,8 +136,15 @@ See [sharing.md](sharing.md).
   in `backups/before-shards-<date>/`. Goals that were deleted before are kept for 30 more days. If the move fails, nothing changes
   and Goaal says why. To go back to such a version, stop Goaal and your AI apps, move `workspace.json`, `control.db`,
   `shard_0.db` and `files` away, and copy that folder's contents back. Later changes are not in it.
-- `goaal export > backup.json` prints a backup of all goals. `goaal import backup.json` adds them back
+- `goaal export --output backup.json` saves a backup of all goals in a new file. Without `--output`, it is printed. `goaal import backup.json` adds them back
   (`--replace` replaces all goals).
+- `goaal goal export gl_kfm --output goal.json` saves only that goal, with its notes, images and files. `goaal import goal.json` adds it
+  next to the others.
+- In the app, **More > Export goal** and **More > Import goal** are for one goal. **More > Settings** has **Export workspace** and
+  **Import workspace**, for all goals. There, an import replaces all goals, and the app asks first.
+- Chats and earlier versions of goals are not in these files.
+- If an image of the goal can't be found, the file with one goal leaves it out, and Goaal names it.
+- Rules in an imported file apply only after you agree to them, because a file can come from anyone.
 - Only this computer's copy of the app and paired browsers can use your goals. Other websites are refused.
   Don't expose Goaal to a network.
 

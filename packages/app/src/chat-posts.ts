@@ -11,6 +11,7 @@
 //   orList(words)              -> "a", "a or b", "a, b or c"
 //   onCallDetail(entry, now)   -> "every 15 min, checked 3 min ago", or "stale"
 import { parseAgentId, parseMemberAuthor } from '../../server/src/shared/agent-identity.ts';
+import { hasFixedName } from '../../server/src/shared/known-agents.ts';
 import type { ChatHistoryMessage, ChatMember, ChatHistoryThread, ChatOnCall } from '../../server/src/shared/types.ts';
 
 export interface PostAuthor {
@@ -125,7 +126,8 @@ export function replyCounts(thread: ChatHistoryThread): Map<string, number> {
 // The agent names in a chat, for mentions.
 export function agentNames(thread: ChatHistoryThread): string[] {
   // Only part of a long chat is loaded, but everyone in it is known.
-  const names = new Set((thread.agents ?? []).map(agent => agent.name));
+  // Claude Code is @claude-code too.
+  const names = new Set((thread.agents ?? []).flatMap(agent => hasFixedName(agent) ? [agent.name, agent.provider] : [agent.name]));
   for (const message of thread.messages) {
     const { kind, name } = author(message);
     if (kind === 'agent' && name !== 'Agent') names.add(name);

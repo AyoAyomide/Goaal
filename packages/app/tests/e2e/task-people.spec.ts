@@ -25,7 +25,7 @@ test('assign an agent and a person from the small menu, find the task, and unass
   await expect(field).toBeFocused();
   await field.fill('claude:');
   await field.press('Enter');
-  await expect(menu.getByRole('alert')).toContainText('claude:max');
+  await expect(menu.getByRole('alert')).toContainText('claude-code:max');
   await field.fill('claude:max');
   await field.press('Enter');
   await expect(menu).toBeHidden();
