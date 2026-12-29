@@ -50,8 +50,6 @@
     "build:server": "node scripts/build-server.ts",
     "build:notices": "node scripts/build-notices.ts",
     "build:rust": "cargo build --release --locked",
-    "record": "node scripts/with-relay.ts node scripts/record/record.ts",
-    "measure": "node scripts/record/measure.ts",
     "build:mcpb": "node scripts/build-mcpb.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p packages/app/tsconfig.json",
     "test": "playwright test -c packages/app/playwright.config.ts",

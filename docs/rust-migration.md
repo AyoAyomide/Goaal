@@ -8,7 +8,7 @@
 | Target version | 2.0.0 (Rust) |
 | Board task | `gl_bqv203` |
 
-> **Changed on 28 December 2026:** the TypeScript server stays, in `packages/server`, for local and hosted Goaal. Only the old TypeScript CLI is removed. The Rust program becomes the CLI for that server. Phase 9 below no longer applies as written. The Rust code for storage, tools, sharing and the local server is gone, with the scripts that compared it with TypeScript.
+> **Changed on 28 December 2026:** the TypeScript server stays, in `packages/server`, for local and hosted Goaal. Only the old TypeScript CLI is removed. The Rust program becomes the CLI for that server. Phase 9 below no longer applies as written. The Rust code for storage, tools, sharing and the local server is gone, with the scripts that compared it with TypeScript (`npm run record` and `npm run measure`). They are in git before 29 December 2026.
 
 ## 1. Summary
 
