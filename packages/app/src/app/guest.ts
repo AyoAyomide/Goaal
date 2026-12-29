@@ -19,6 +19,8 @@ export const guest = reactive({
   days: 0,
   // The relay that its shared goals go through.
   relay: '',
+  // Where apps and agents connect to it, when it lets apps ask for access.
+  mcp: '',
   // When the goals are deleted, as the server said last.
   expiresAt: '',
   // The server does not know this guest anymore.
@@ -32,10 +34,11 @@ export async function askCloud(): Promise<void> {
   if (!cloudUrl) return;
   try {
     const response = await fetch(`${cloudUrl}/api/info`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(4000) });
-    const info = await response.json() as { app?: string; guests?: boolean; guestDays?: number; relay?: string | null };
+    const info = await response.json() as { app?: string; guests?: boolean; guestDays?: number; relay?: string | null; mcp?: string | null };
     guest.allowed = response.ok && info.app === 'goaal' && info.guests === true;
     guest.days = info.guestDays ?? 0;
     guest.relay = info.relay ?? '';
+    guest.mcp = info.mcp ?? '';
   } catch { /* It can't be reached: the page only says how to install Goaal. */ }
 }
 

@@ -11,6 +11,7 @@ import { createShard } from '../models/shard.ts';
 import type { Shard, ToolAnswer } from '../models/shard.ts';
 import { createControlTables, keyOf } from '../models/sqlite/control-tables.ts';
 import type { Access, Account, ControlTables, Identity, Move, Place, Who } from '../models/sqlite/control-tables.ts';
+import type { AskingApp, ConnectedApp, TokenPair } from '../models/sqlite/app-tables.ts';
 import type { PageCheck, PagePlace, RowPage } from '../models/sqlite/move-tables.ts';
 import type { FileContents } from '../models/workspace-files.ts';
 import { createBucket } from './bucket.ts';
@@ -28,6 +29,7 @@ export interface WorkerEnv extends Partial<Record<SettingName, string>> {
   // The relay for shared goals, when it runs in the same account. Without it, the server asks GOAAL_RELAY_URL itself.
   RELAY?: Fetcher;
   REQUEST_LIMITER?: RateLimit;
+  APP_LIMITER?: RateLimit;
   USER_LIMITER?: RateLimit;
 }
 
@@ -54,6 +56,11 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
   account(who: Who): Account { return this.tables.account(who); }
   agentsSince(who: Who): number | null { return this.tables.agentsSince(who); }
   setAgents(who: Who, tokenHash: string | null): void { this.tables.setAgents(who, tokenHash); }
+  apps(who: Who): ConnectedApp[] { return this.tables.apps(who); }
+  addCode(who: Who, workspaceId: string, codeHash: string, app: AskingApp): 'ended' | 'full' | null { return this.tables.addCode(who, workspaceId, codeHash, app); }
+  endApps(who: Who, id?: string): void { this.tables.endApps(who, id); }
+  useCode(codeHash: string, pair: TokenPair): boolean { return this.tables.useCode(codeHash, pair); }
+  renewApp(renewHash: string, clientHash: string, pair: TokenPair): boolean { return this.tables.renewApp(renewHash, clientHash, pair); }
   shardForNew(): string { return this.tables.shardForNew(); }
   add(identity: Identity, workspaceId: string, shardId: string): boolean { return this.tables.add(identity, workspaceId, shardId); }
 
@@ -170,7 +177,7 @@ function start(env: WorkerEnv) {
   return createApp(settings, { users: {
     ...gatewayOf(env),
     mayAsk: who => passes(env.USER_LIMITER, keyOf(who)),
-    mayTry: address => passes(env.REQUEST_LIMITER, address),
+    mayTry: (address, forApps) => passes(forApps ? env.APP_LIMITER : env.REQUEST_LIMITER, address),
   } });
 }
 

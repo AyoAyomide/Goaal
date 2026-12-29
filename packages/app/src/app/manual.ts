@@ -84,7 +84,8 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
             id: 'agents',
             title: 'AI agents and the command line',
             lines: [
-                'In More options, open Settings, then MCP / CLI. Make a key, and give it to your agent with the address.',
+                'In More options, open Settings, then MCP / CLI. Apps such as Claude and ChatGPT need the address there, and then ask you for access. You can remove each one.',
+                'Other agents need a key. Make one there, and give it to your agent with the address.',
                 'The `goaal` command works with these goals too. Install Goaal on your computer, run `goaal auth login` and paste the key.',
                 'Whoever has the key can read and change all your goals. End access there when you don’t want that anymore.',
             ],
