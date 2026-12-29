@@ -9,10 +9,15 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 export const hosted: boolean = typeof location !== 'undefined' && !LOOPBACK.has(location.hostname);
 
-// The server for goals online, from <meta name="goaal-cloud">. GOAAL_CLOUD_URL fills it in when the site is built.
+// The addresses in the page's <meta> tags come from packages/app/.env when the web app is built.
+const setting = (name: string): string =>
+  typeof document === 'undefined' ? '' : (document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? '').replace(/\/$/, '');
+
+// The server for goals online: GOAAL_CLOUD_URL.
 // Empty: this site only says how to install Goaal.
-export const cloudUrl: string = hosted && typeof document !== 'undefined'
-  ? (document.querySelector<HTMLMetaElement>('meta[name="goaal-cloud"]')?.content ?? '').replace(/\/$/, '') : '';
+export const cloudUrl: string = hosted ? setting('goaal-cloud') : '';
+// The relay that the share window uses: GOAAL_RELAY_URL. Empty: the one this computer used last, or the window asks.
+export const siteRelay: string = setting('goaal-relay');
 export const GUEST_KEY = 'goaal.guest.token';
 
 function stored(key: string): string | null {
