@@ -46,7 +46,7 @@ async function copy(text: string): Promise<void> {
 
       <template v-if="card === 'ended'">
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">These goals are not on our server anymore</h2>
-        <p :class="paragraph">Goals of a guest are deleted {{ unused }}. This browser may still have a copy. Download it first if you want to keep it: starting again removes it. You can import it after that.</p>
+        <p :class="paragraph">Goals of a guest are deleted {{ unused }}. This browser may still have a copy. Download it first if you want to keep it: starting again removes it. You can import it in Settings after that.</p>
         <div class="mt-4 flex flex-wrap gap-2">
           <Button id="guest-copy" type="button" size="small" severity="secondary" label="Download my copy" @click="exportWorkspaceFile()" />
           <Button id="guest-again" type="button" size="small" label="Start again" :loading="guest.starting" @click="startAgain()" />

@@ -112,9 +112,60 @@ fn read_text(file: &str) -> Result<String, Error> {
         std::io::stdin().read_to_end(&mut bytes)?;
         bytes
     } else {
-        fs::read(file).map_err(|error| format!("Could not read {file}: {error}"))?
+        read_bytes(file)?
     };
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn read_bytes(file: &str) -> Result<Vec<u8>, Error> {
+    Ok(fs::read(file).map_err(|error| format!("Could not read {file}: {error}"))?)
+}
+
+/// The text of an exported file. Windows PowerShell saves `goaal export > file` as UTF-16, and other programs
+/// there put a byte order mark before UTF-8.
+fn exported_text(bytes: &[u8]) -> String {
+    let utf16 = |unit: fn([u8; 2]) -> u16| {
+        let units = bytes[2..].chunks_exact(2).map(|pair| unit([pair[0], pair[1]]));
+        char::decode_utf16(units).map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
+    };
+    match bytes {
+        [0xff, 0xfe, ..] => utf16(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => utf16(u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// JSON with only ASCII, which means the same. Windows PowerShell reads what a program prints in an old
+/// encoding, so other characters would be lost in `goaal export > file`.
+fn ascii_json(json: &str) -> String {
+    let mut ascii = String::with_capacity(json.len());
+    for character in json.chars() {
+        if character.is_ascii() {
+            ascii.push(character);
+        } else {
+            for unit in character.encode_utf16(&mut [0; 2]) {
+                ascii.push_str(&format!("\\u{unit:04x}"));
+            }
+        }
+    }
+    ascii
+}
+
+/// Prints goals to keep in a file, or saves them in the file of --output.
+fn export(data: &Json, output: Option<&str>) -> Result<(), Error> {
+    if let Some(file) = output {
+        save_new(file, format!("{}\n", data.to_pretty()).as_bytes())?;
+        print_json(&object! { "saved": file })?;
+    } else if cfg!(windows) && !std::io::stdout().is_terminal() {
+        write(&format!("{}\n", ascii_json(&data.to_pretty())))?;
+    } else {
+        print_json(data)?;
+    }
+    for name in data["missingImages"].items() {
+        eprintln!("This image is missing, so it is not in the file: {}", plain(&name.as_text().map(Text::to_lossy).unwrap_or_default()));
+    }
+    Ok(())
 }
 
 fn read_json(file: &str) -> Result<Json, Error> {
@@ -169,7 +220,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
             }
             object! { "tabId": arg(0), "on": given.is_on("on") }
         }
-        "goal close" => object! { "tabId": arg(0) },
+        "goal close" | "goal export" => object! { "tabId": arg(0) },
         "task add" => {
             let mut input = object! {
                 "title": arg(0), "tabId"?: tab, "parentId"?: given.get("parent"), "completed": given.is_on("done"), "notes"?: given.get("notes"), "assignee"?: given.person()?,
@@ -214,7 +265,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
             let file = arg(0);
             let file = file.as_str().unwrap_or_default();
             user_file(file)?;
-            let data: Json = read_text(file)?.parse().map_err(|_| format!("Could not read {file}: it is not a Goaal JSON backup."))?;
+            let data: Json = exported_text(&read_bytes(file)?).parse().map_err(|_| format!("Could not read {file}: it is not a Goaal JSON backup."))?;
             object! { "data": data, "mode": if given.is_on("replace") { "replace" } else { "append_tab" } }
         }
         _ => return Ok(false),
@@ -227,6 +278,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "goal rename" => "rename_goal",
         "goal review" => "set_review_step",
         "goal close" => "close_goal",
+        "goal export" => "export_goal",
         "task add" => "add_task",
         "task assign" => "assign_task",
         "task rename" => "rename_node",
@@ -243,7 +295,12 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "deadline set" | "deadline clear" => "set_deadline",
         _ => "import_workspace",
     };
-    print_json(&app.call(tool, &input)?)?;
+    let result = app.call(tool, &input)?;
+    if matches!(tool, "export_goal" | "export_workspace") {
+        export(&result, given.text("output"))?;
+    } else {
+        print_json(&result)?;
+    }
     Ok(true)
 }
 
@@ -542,4 +599,29 @@ pub fn confirm(question: &str) -> Result<bool, Error> {
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer)?;
     Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_an_export_in_the_encodings_of_windows() {
+        let json = "{\"title\":\"Zoë 👍\"}";
+        let units = || std::iter::once(0xfeff).chain(json.encode_utf16());
+        let little: Vec<u8> = units().flat_map(u16::to_le_bytes).collect();
+        let big: Vec<u8> = units().flat_map(u16::to_be_bytes).collect();
+        for bytes in [json.as_bytes(), format!("\u{feff}{json}").as_bytes(), &little, &big] {
+            assert_eq!(exported_text(bytes), json);
+        }
+        assert_eq!(exported_text(&[0xff, 0xfe]), "");
+    }
+
+    #[test]
+    fn writes_the_same_json_in_ascii() {
+        let json = "{\"title\":\"Zoë 👍\"}";
+        let ascii = ascii_json(json);
+        assert_eq!(ascii, "{\"title\":\"Zo\\u00eb \\ud83d\\udc4d\"}");
+        assert!(ascii.parse::<Json>().unwrap().same(&json.parse::<Json>().unwrap()));
+    }
 }

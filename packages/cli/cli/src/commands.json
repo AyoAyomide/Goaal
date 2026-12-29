@@ -234,11 +234,11 @@
     },
     {
       "name": "goal",
-      "description": "Create, rename, or close goals, and turn on their review step",
+      "description": "Create, rename, export or close goals, and turn on their review step",
       "group": "Goals and tasks:",
       "group_of_commands": true,
       "usage": "[options] [command]",
-      "after": "\nExamples:\n  goaal goal create \"Learn Spanish\"               Start a goal\n  goaal goal rename \"Speak Spanish\" --tab gl_kfm  Rename it\n  goaal goal review gl_kfm --on                   Let finished work wait for your OK\n",
+      "after": "\nExamples:\n  goaal goal create \"Learn Spanish\"               Start a goal\n  goaal goal rename \"Speak Spanish\" --tab gl_kfm  Rename it\n  goaal goal review gl_kfm --on                   Let finished work wait for your OK\n  goaal goal export gl_kfm --output goal.json     Save it to a file\n",
       "commands": [
         {
           "name": "create",
@@ -326,6 +326,26 @@
               "flags": "--off",
               "long": "--off",
               "description": "Turn it off"
+            }
+          ]
+        },
+        {
+          "name": "export",
+          "description": "Print one goal as JSON, with its images and files, to import elsewhere",
+          "usage": "[options] <tabId>",
+          "arguments": [
+            {
+              "name": "tabId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "output",
+              "flags": "--output <file>",
+              "long": "--output",
+              "description": "Save it in this new file instead of printing it",
+              "value": true
             }
           ]
         },
@@ -1715,7 +1735,16 @@
       "description": "Print an importable workspace JSON backup",
       "summary": "Print a backup of all your goals",
       "group": "Goals and tasks:",
-      "usage": "[options]"
+      "usage": "[options]",
+      "options": [
+        {
+          "name": "output",
+          "flags": "--output <file>",
+          "long": "--output",
+          "description": "Save it in this new file instead of printing it",
+          "value": true
+        }
+      ]
     },
     {
       "name": "import",

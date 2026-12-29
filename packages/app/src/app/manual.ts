@@ -76,8 +76,10 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
                 'In Join shared goal, paste your code or link, choose Person or AI agent and enter a display name. Agents also enter a provider handle, like codex.',
                 'Open Members to edit your profile for this goal. The host sees names, agent handles and short member IDs. Check the ID to tell members with the same name apart.',
                 'Turning arrows at the top mean Goaal is syncing. A crossed-out cloud means the connection is broken: your changes are kept, and Goaal keeps trying.',
-                'Export saves all your goals to a JSON file.',
-                'Import loads a JSON file. A full backup replaces your goals. A single goal is added as a new tab.',
+                'In More options, Export goal saves the open goal to a JSON file, with its notes, images and files. Your other goals are not in it.',
+                'Import goal adds a goal from such a file as a new tab.',
+                'To save all your goals in one file, open Settings and choose Export workspace. Import workspace replaces all your goals with those in the file, and asks first.',
+                'Chats and earlier versions of goals are not in these files.',
             ],
         },
         inCloud ? {

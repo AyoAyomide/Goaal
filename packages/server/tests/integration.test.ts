@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { goaal } from './program.ts';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GoalNode, Workspace } from '../src/shared/types.ts';
 
@@ -32,6 +32,13 @@ test('CLI works without the app, persists across processes, and validates before
   await writeFile(join(directory, 'backup.json'), JSON.stringify(backup));
   await cli('import', join(directory, 'backup.json'));
   assert.equal((await cli<ListOutput>('list')).goals.length, 2);
+  const file = await cli<GoalNode>('goal', 'export', goal.tabId);
+  assert.equal(file.title, 'Renamed goal');
+  await writeFile(join(directory, 'goal.json'), JSON.stringify(file));
+  const { importedTabIds } = await cli<{ importedTabIds: string[] }>('import', join(directory, 'goal.json'));
+  assert.equal((await cli<ListOutput>('list')).goals.length, 3);
+  assert.match(await cli('tree', importedTabIds[0]), /\[x\] Renamed task/);
+  await cli('goal', 'close', importedTabIds[0]);
   const before = await read();
   await assert.rejects(cli('task', 'add', 'Ambiguous goal'), /Specify tabId/);
   await assert.rejects(cli('deadline', 'set', 'not-a-date', '--tab', goal.tabId), /valid ISO/);
@@ -45,11 +52,42 @@ test('CLI works without the app, persists across processes, and validates before
   await assert.rejects(cli('goal', 'close', last.tabId), /last remaining goal/);
 });
 
+test('an exported goal goes to a new file, and back from the encodings of Windows', async t => {
+  const { cli, run, tool, directory } = fixture(t);
+  const { tabId } = await cli<GoalOutput>('goal', 'create', 'Zoë 👍');
+  const file = join(directory, 'goal.json');
+  assert.deepEqual(await cli('goal', 'export', tabId, '--output', file), { saved: file });
+  const text = await readFile(file, 'utf8');
+  assert.equal(JSON.parse(text).title, 'Zoë 👍');
+  await assert.rejects(cli('export', '--output', file), /already exists/);
+  assert.equal(await readFile(file, 'utf8'), text);
+  for (const bytes of [Buffer.from(`\uFEFF${text}`), Buffer.from(`\uFEFF${text}`, 'utf16le'), Buffer.from(`\uFEFF${text}`, 'utf16le').swap16()]) {
+    await writeFile(file, bytes);
+    await cli('import', file);
+  }
+  assert.deepEqual((await cli<{ goals: { title: string }[] }>('list')).goals.map(goal => goal.title), Array(4).fill('Zoë 👍'));
+
+  // An image whose file is lost is left out and named. The rest can be imported.
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9XcAAAAASUVORK5CYII=', 'base64');
+  await tool('add_attachment', { targetId: tabId, name: 'lost.png', encoding: 'base64', content: image.toString('base64') });
+  await tool('add_attachment', { targetId: tabId, name: 'plan.md', content: '# Plan' });
+  assert.equal((await tool('export_goal', { tabId })).missingImages, undefined);
+  const files = join(directory, 'files');
+  for (const workspaceId of await readdir(files)) for (const name of await readdir(join(files, workspaceId))) if (/^[a-f0-9]{64}$/.test(name)) await rm(join(files, workspaceId, name));
+  const { code, out, err } = await run(['goal', 'export', tabId]);
+  assert.equal(code, 0);
+  assert.match(err, /lost\.png/);
+  const exported = JSON.parse(out);
+  assert.deepEqual(exported.missingImages, ['lost.png']);
+  assert.deepEqual(exported.attachments.map((item: { name: string }) => item.name), ['plan.md']);
+  await tool('import_workspace', { data: exported });
+});
+
 test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file', async t => {
   const { cli, mcp, read } = fixture(t);
   const client = await mcp();
   const { result: { tools } } = await client.request<{ result: { tools: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[] } }>('tools/list');
-  assert.equal(tools.length, 52);
+  assert.equal(tools.length, 53);
   assert.equal(tools.find(tool => tool.name === 'list_goals')!.annotations!.readOnlyHint, true);
   assert.equal(tools.find(tool => tool.name === 'delete_node')!.annotations!.destructiveHint, true);
   const created = (await client.call('create_goal', { title: 'MCP goal', template: 'skill' })).result!;

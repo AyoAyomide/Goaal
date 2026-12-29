@@ -69,6 +69,8 @@ export async function runScenario(call: CallTool): Promise<Step[]> {
   await step('toggle_task', { nodeId: shoes.id });
   await step('get_goal_map', { tabId: trip.tabId });
   await step('set_review_step', { tabId: trip.tabId, on: false });
+  await step('export_goal');
+  await step('import_workspace', { data: await step('export_goal', { tabId: shoes.shortId }) });
   const copy = await step('export_workspace');
   await step('import_workspace', { data: copy.workspace, mode: 'append_tab' });
   await step('import_workspace', { data: { title: 'A bare tree', children: [{ title: 'Child' }] } });

@@ -3,12 +3,12 @@ import type { Page } from '@playwright/test';
 
 const openMenu = (page: Page) => page.getByLabel('More options', { exact: true }).click();
 
-test('Settings holds dark mode, wheel zoom, the review step and MCP / CLI', async ({ page }) => {
+test('Settings holds dark mode, wheel zoom, the review step, MCP / CLI and the whole workspace', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await openMenu(page);
   const menu = page.locator('#workspace-menu');
-  for (const text of ['mode', 'Zoom with wheel', 'Allow Review', 'MCP / CLI']) await expect(menu).not.toContainText(text);
+  for (const text of ['mode', 'Zoom with wheel', 'Allow Review', 'MCP / CLI', 'workspace']) await expect(menu).not.toContainText(text);
   await menu.getByRole('button', { name: 'Settings' }).click();
   await expect(menu).not.toHaveAttribute('open', '');
   const dialog = page.getByRole('dialog', { name: 'Settings' });

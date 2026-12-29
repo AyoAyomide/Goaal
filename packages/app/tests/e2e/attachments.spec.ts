@@ -113,8 +113,9 @@ test('images are saved as their own files, served back, and included in exports'
 
   await page.keyboard.press('Escape');
   await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-settings').click();
   const exportEvent = page.waitForEvent('download');
-  await page.locator('#btn-export').click();
+  await page.locator('#btn-export-workspace').click();
   const exported: Buffer[] = [];
   for await (const chunk of await (await exportEvent).createReadStream()) exported.push(chunk);
   const backup: { workspace: Workspace } = JSON.parse(Buffer.concat(exported).toString());

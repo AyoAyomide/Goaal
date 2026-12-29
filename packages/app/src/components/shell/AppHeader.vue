@@ -8,8 +8,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button';
 import { CalendarClock, CircleHelp, Download, Ellipsis, History, Link, Plus, Redo2, Search, Settings, Undo2, Upload, Users, X } from '@lucide/vue';
 import {
-    activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportWorkspaceFile,
-    importWorkspaceFile, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
+    activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportGoalFile,
+    importGoalFile, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
     startRenameTab, state, undo,
 } from '../../app/store.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
@@ -200,7 +200,7 @@ function onImportChange(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (file) importWorkspaceFile(file);
+    if (file) void importGoalFile(file);
 }
 </script>
 
@@ -396,20 +396,20 @@ function onImportChange(event: Event): void {
                 text
                 severity="secondary"
                 class="workspace-menu-action"
-                title="Export workspace or active goal as JSON"
-                @click="exportWorkspaceFile"
+                title="Save this goal to a JSON file, with its notes, images and files"
+                @click="exportGoalFile"
               >
-                <Download class="w-3.5 h-3.5" aria-hidden="true" /><span>Export</span>
+                <Download class="w-3.5 h-3.5" aria-hidden="true" /><span>Export goal</span>
               </Button>
               <Button
                 id="btn-import"
                 text
                 severity="secondary"
                 class="workspace-menu-action"
-                title="Import a workspace or goal JSON backup"
+                title="Add a goal from a JSON file, next to your other goals"
                 @click="chooseImport"
               >
-                <Upload class="w-3.5 h-3.5" aria-hidden="true" /><span>Import</span>
+                <Upload class="w-3.5 h-3.5" aria-hidden="true" /><span>Import goal</span>
               </Button>
               <Button
                 id="btn-settings"
@@ -417,7 +417,7 @@ function onImportChange(event: Event): void {
                 severity="secondary"
                 class="workspace-menu-action"
                 aria-haspopup="dialog"
-                title="Dark mode, wheel zoom, Allow Review, and MCP / CLI"
+                title="Dark mode, wheel zoom, Allow Review, MCP / CLI, and your whole workspace in a file"
                 @click="openDialog('settings')"
               >
                 <Settings class="w-3.5 h-3.5" aria-hidden="true" /><span>Settings</span>
