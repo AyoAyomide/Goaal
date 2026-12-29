@@ -8,6 +8,7 @@ import { reactive } from 'vue';
 import {
   apiFetch, cloudUrl, forgetGuest, GUEST_KEY, inCloud, saveGuest, whenGuestEnded,
 } from '../local-api.ts';
+import { formatDate } from '../i18n/index.ts';
 
 const HOUR = 60 * 60 * 1000;
 const hasGuest = (): boolean => { try { return Boolean(localStorage.getItem(GUEST_KEY)); } catch { return false; } };
@@ -95,7 +96,7 @@ async function readDate(): Promise<void> {
 }
 
 export function deleteDate(style: 'short' | 'long'): string {
-  return guest.expiresAt ? new Date(guest.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: style, ...(style === 'long' ? { year: 'numeric' } : {}) }) : '';
+  return guest.expiresAt ? formatDate(guest.expiresAt, { day: 'numeric', month: style, ...(style === 'long' ? { year: 'numeric' } : {}) }) : '';
 }
 
 // After the first sync, which counts as use and can move the date.

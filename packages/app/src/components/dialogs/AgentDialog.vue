@@ -92,10 +92,10 @@ function onVisible(value: boolean): void {
         </div>
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <h3 id="agent-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">Agent Bridge — MCP &amp; CLI Console</h3>
+            <h3 id="agent-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">Agent Bridge: MCP &amp; CLI Console</h3>
             <span id="pwa-status-badge" :class="pwaBadge.className" :title="pwaBadge.title">{{ pwaBadge.text }}</span>
           </div>
-          <p class="text-[11px] text-slate-500 dark:text-neutral-400">Execute MCP JSON-RPC 2.0 tool calls or CLI commands directly against live goal tabs</p>
+          <p class="text-[11px] text-slate-500 dark:text-neutral-400">Connect AI agents or run commands on your goals</p>
         </div>
       </div>
     </template>

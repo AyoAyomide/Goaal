@@ -163,7 +163,7 @@ test('the host picks whether chats are shared, and can change it later', async (
   await expect(box).not.toBeChecked();
   await box.click();
   await expect(box).toBeChecked();
-  await expect(dialog.locator('[data-host-no-name]')).toContainText('choose Edit profile');
+  await expect(dialog.locator('[data-host-no-name]')).toContainText('Edit profile');
   // The box goes back when the change did not work.
   fail = true;
   await box.click();
@@ -279,7 +279,7 @@ test('the relay from the .env of the web app is used without asking', async ({ p
   await page.locator('#workspace-menu summary').click();
   await page.locator('#btn-share').click();
   const dialog = page.getByRole('dialog', { name: 'Members' });
-  await expect(dialog.getByText('People with the link get their own copy of this goal, encrypted and kept in sync.')).toBeVisible();
+  await expect(dialog.getByText('Anyone with the link gets an encrypted, synced copy of this goal.')).toBeVisible();
   await expect(dialog.locator('[data-share-invite]')).not.toContainText(/relay/i);
   await dialog.getByRole('button', { name: 'Create invite link' }).click();
   await expect.poll(() => sent.find(call => call.action === 'create')?.relay).toBe('https://relay.team.example');

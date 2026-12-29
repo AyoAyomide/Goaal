@@ -17,6 +17,7 @@ import { deleteDate, guest } from '../../app/guest.ts';
 import { inCloud } from '../../local-api.ts';
 import SyncIcon from './SyncIcon.vue';
 import { openSearch, taskSearch } from '../../app/task-search.ts';
+import { t } from '../../i18n/index.ts';
 
 const tabs = computed(() => state.workspace.tabs);
 const activeId = computed(() => state.workspace.activeTabId ?? state.workspace.tabs[0]?.id);
@@ -212,7 +213,7 @@ function onImportChange(event: Event): void {
           id="tabs-container"
           ref="tabsContainer"
           role="tablist"
-          aria-label="Goals"
+          :aria-label="t('header.goals')"
           class="no-scrollbar"
           @wheel="onStripWheel"
         >
@@ -269,8 +270,8 @@ function onImportChange(event: Event): void {
         <button
           id="btn-templates"
           type="button"
-          aria-label="New goal"
-          title="New goal"
+          :aria-label="t('header.newGoal')"
+          :title="t('header.newGoal')"
           class="goal-tab-add"
           @click="openDialog('templates')"
         >
@@ -281,7 +282,7 @@ function onImportChange(event: Event): void {
       <div class="flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
         <div class="min-w-0 flex items-center gap-2 sm:gap-3">
           <h1 class="text-sm font-semibold text-slate-800 dark:text-neutral-100">Goaal</h1>
-          <span id="header-stats" class="text-xs text-slate-500 dark:text-neutral-400 whitespace-nowrap">{{ activeStats.progress }}% complete</span>
+          <span id="header-stats" class="text-xs text-slate-500 dark:text-neutral-400 whitespace-nowrap">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
           <span
             v-if="rootCountdown"
             class="header-countdown hidden sm:inline-block text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap"
@@ -302,7 +303,7 @@ function onImportChange(event: Event): void {
             aria-haspopup="dialog"
             title="When your goals are deleted, and how to keep them"
             @click="openDialog('guest')"
-          >Guest<span v-if="guest.expiresAt" class="hidden sm:inline"> · kept until {{ deleteDate('short') }}</span></button>
+          >{{ t('header.guest') }}<span v-if="guest.expiresAt" class="hidden sm:inline"> · {{ t('header.keptUntil', { date: deleteDate('short') }) }}</span></button>
           <SyncIcon />
         </div>
         <div class="flex items-center gap-1 shrink-0">
@@ -310,8 +311,8 @@ function onImportChange(event: Event): void {
             id="btn-search"
             type="button"
             class="header-history"
-            aria-label="Search tasks"
-            title="Search tasks (Ctrl/Cmd+K)"
+            :aria-label="t('header.search')"
+            :title="`${t('header.search')} (Ctrl/Cmd+K)`"
             aria-haspopup="dialog"
             :aria-expanded="taskSearch.open"
             @click="openSearch()"
@@ -322,8 +323,8 @@ function onImportChange(event: Event): void {
             id="btn-undo"
             type="button"
             class="header-history"
-            aria-label="Undo"
-            title="Undo (Ctrl/Cmd+Z)"
+            :aria-label="t('header.undo')"
+            :title="`${t('header.undo')} (Ctrl/Cmd+Z)`"
             :disabled="!state.ui.canUndo"
             @click="undo()"
           >
@@ -333,8 +334,8 @@ function onImportChange(event: Event): void {
             id="btn-redo"
             type="button"
             class="header-history"
-            aria-label="Redo"
-            title="Redo (Ctrl/Cmd+Shift+Z)"
+            :aria-label="t('header.redo')"
+            :title="`${t('header.redo')} (Ctrl/Cmd+Shift+Z)`"
             :disabled="!state.ui.canRedo"
             @click="redo()"
           >
@@ -342,8 +343,8 @@ function onImportChange(event: Event): void {
           </button>
           <details id="workspace-menu" ref="menu" class="relative" @click="onMenuClick">
             <summary
-              aria-label="More options"
-              title="More options"
+              :aria-label="t('header.moreOptions')"
+              :title="t('header.moreOptions')"
               class="workspace-menu-toggle flex items-center justify-center w-9 h-9 rounded-xl text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800 cursor-pointer"
             >
               <Ellipsis class="w-4 h-4" aria-hidden="true" />
@@ -358,7 +359,7 @@ function onImportChange(event: Event): void {
                 title="Preview and restore earlier versions of this goal"
                 @click="openDialog('history')"
               >
-                <History class="w-3.5 h-3.5" aria-hidden="true" /><span>Goal history</span>
+                <History class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.goalHistory') }}</span>
               </Button>
               <Button
                 id="btn-edit-deadline"
@@ -368,7 +369,7 @@ function onImportChange(event: Event): void {
                 title="Set or edit goal deadline"
                 @click="openDeadlineDialog"
               >
-                <CalendarClock class="w-3.5 h-3.5" aria-hidden="true" /><span>Goal deadline</span>
+                <CalendarClock class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.goalDeadline') }}</span>
               </Button>
               <Button
                 id="btn-share"
@@ -379,7 +380,7 @@ function onImportChange(event: Event): void {
                 title="See who is on this goal, and invite people"
                 @click="openShare"
               >
-                <Users class="w-3.5 h-3.5" aria-hidden="true" /><span>Members</span>
+                <Users class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.members') }}</span>
               </Button>
               <Button
                 id="btn-join-share"
@@ -389,7 +390,7 @@ function onImportChange(event: Event): void {
                 title="Add a goal someone shared with you"
                 @click="openJoin"
               >
-                <Link class="w-3.5 h-3.5" aria-hidden="true" /><span>Join shared goal</span>
+                <Link class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.joinSharedGoal') }}</span>
               </Button>
               <Button
                 id="btn-export"
@@ -399,7 +400,7 @@ function onImportChange(event: Event): void {
                 title="Save this goal to a JSON file, with its notes, images and files"
                 @click="exportGoalFile"
               >
-                <Download class="w-3.5 h-3.5" aria-hidden="true" /><span>Export goal</span>
+                <Download class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.exportGoal') }}</span>
               </Button>
               <Button
                 id="btn-import"
@@ -409,7 +410,7 @@ function onImportChange(event: Event): void {
                 title="Add a goal from a JSON file, next to your other goals"
                 @click="chooseImport"
               >
-                <Upload class="w-3.5 h-3.5" aria-hidden="true" /><span>Import goal</span>
+                <Upload class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.importGoal') }}</span>
               </Button>
               <Button
                 id="btn-settings"
@@ -420,7 +421,7 @@ function onImportChange(event: Event): void {
                 title="Dark mode, wheel zoom, Allow Review, MCP / CLI, and your whole workspace in a file"
                 @click="openDialog('settings')"
               >
-                <Settings class="w-3.5 h-3.5" aria-hidden="true" /><span>Settings</span>
+                <Settings class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.settings') }}</span>
               </Button>
               <Button
                 id="btn-manual"
@@ -430,7 +431,7 @@ function onImportChange(event: Event): void {
                 title="How to use Goaal"
                 @click="openDialog('manual')"
               >
-                <CircleHelp class="w-3.5 h-3.5" aria-hidden="true" /><span>Manual</span>
+                <CircleHelp class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.manual') }}</span>
               </Button>
               <input id="input-import" ref="importInput" type="file" accept=".json" class="hidden" @change="onImportChange">
             </div>
