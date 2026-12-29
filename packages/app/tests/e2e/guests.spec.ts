@@ -20,6 +20,8 @@ const server = async (...args: string[]): Promise<string> => (await promisify(ex
   cwd: home,
   env: {
     PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: home, USERPROFILE: home,
+    // Not the usual port: `site` blocks that one, as the port of Goaal on this computer.
+    GOAAL_APP_PORT: '4417',
     GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}',
     GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUESTS_PER_ADDRESS: '1000',
   },
