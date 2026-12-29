@@ -34,8 +34,8 @@ goaal.app is built from `main`. Its settings are in [`packages/app/.env.goaal`](
 the server where visitors can start online.
 
 To host the site yourself, copy [`packages/app/.env.example`](../packages/app/.env.example) to `packages/app/.env`, set
-`GOAAL_CLOUD_URL` to the address of your server, and build it. Without that, the site only works with Goaal on someone's
-own computer.
+`GOAAL_CLOUD_URL` to the address of your server, and build it. Without that, the site only says how to install
+Goaal on a computer.
 
 Put the server online first: see [its README](../packages/server/README.md). It must allow the site's address in
 `GOAAL_ALLOWED_ORIGINS`. While the site can't reach the server, it doesn't offer to start online.

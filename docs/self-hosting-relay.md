@@ -21,6 +21,10 @@ npm start -- --port 9000 --data ~/goaal-relay                    # another port 
 Then, on each computer that creates shares: `goaal share relay http://localhost:8787`.
 The relay address goes inside the share code, so people who join need nothing else.
 
+If you build Goaal's web app yourself, put the address in `packages/app/.env` as `GOAAL_RELAY_URL`, next to your other
+settings (see [.env.example](../packages/app/.env.example)). The share window then uses it without asking. The
+web app in the `goaal-server` package has no relay set, so there the window asks once.
+
 - **For other computers, put it behind HTTPS** with a reverse proxy, such as Caddy or nginx, also on a home
   network. If the proxy runs on another computer, add `--host 0.0.0.0`. The proxy must pass WebSockets on. Then use `goaal share relay https://relay.example.com`.
   Goaal accepts plain `http://` only for an address on the same computer.

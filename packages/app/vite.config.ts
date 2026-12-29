@@ -8,6 +8,7 @@ import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
 import ts from 'typescript';
 import tailwindConfig from './tailwind.config.ts';
+import { relayUrl } from '../server/src/node/share-crypto.ts';
 import { goalApi } from '../server/src/node/vite-api.ts';
 
 // The settings of the website: see .env.example. A value in the environment wins over one in .env.
@@ -19,9 +20,13 @@ const base = settings.GOAAL_BASE || '/';
 // Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
 // works as a header: see public/_headers.
 const cloud = settings.GOAAL_CLOUD_URL?.trim() ? new URL(settings.GOAAL_CLOUD_URL.trim()).origin : '';
-const cloudAddress = (): Plugin => ({
-  name: 'goaal-cloud',
-  transformIndexHtml: html => html.replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`),
+// The page never calls the relay itself: Goaal's server on the computer does. So it is not in the CSP.
+const relay = settings.GOAAL_RELAY_URL?.trim() ? relayUrl(settings.GOAAL_RELAY_URL) : '';
+const addresses = (): Plugin => ({
+  name: 'goaal-addresses',
+  transformIndexHtml: html => html
+    .replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`)
+    .replace('<meta name="goaal-relay" content="">', `<meta name="goaal-relay" content="${relay}">`),
 });
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
@@ -74,7 +79,7 @@ export default defineConfig({
     vue(),
     goalApi(),
     contentSecurityPolicy(),
-    cloudAddress(),
+    addresses(),
     VitePWA({
       registerType: 'prompt',
       // A deferred script, so registering the service worker never holds up the first paint.

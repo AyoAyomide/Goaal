@@ -14,6 +14,7 @@ import { Copy, Users } from '@lucide/vue';
 import ProblemLine from '../shell/ProblemLine.vue';
 import MemberIdentity from './MemberIdentity.vue';
 import MemberProfileFields from './MemberProfileFields.vue';
+import { siteRelay } from '../../local-api.ts';
 import { activeShare, copyInvite, createShare, leaveShare, listShareMembers, memberLabel, profileDraft, relayHost, removeShareMember, saveProfile, setShareChats, SHARE_TEXT, sharing, shortMemberId, stopShare } from '../../app/sharing.ts';
 import type { ShareMember } from '../../app/sharing.ts';
 import { isConnectionProblem, TOO_SLOW } from '../../app/connection-problem.ts';
@@ -62,8 +63,9 @@ const hasPermissions = computed(() => sharing.available && role.value !== 'membe
 const link = computed(() => share.value ? inviteLink(share.value.code) : '');
 
 // A relay is already set: keep the address out of the way unless someone wants another.
+const savedRelay = computed(() => siteRelay || sharing.status?.relay || '');
 const savedRelayHost = computed(() => {
-  const saved = sharing.status?.relay;
+  const saved = savedRelay.value;
   if (!saved) return null;
   try { return relayHost(saved); } catch { return saved; }
 });
@@ -78,7 +80,7 @@ const lastSynced = computed(() => {
 const syncError = computed(() => share.value?.error || (share.value && sharing.stale ? TOO_SLOW : ''));
 
 function reset(): void {
-  relay.value = sharing.status?.relay || '';
+  relay.value = savedRelay.value;
   relayEdited.value = false;
   error.value = '';
   busy.value = false;
@@ -99,7 +101,7 @@ watch(visible, open => { if (open) reset(); }, { immediate: true });
 // Switching between "not shared", host and member views starts that view fresh.
 watch([role, () => activeTab.value.id], () => { armed.value = false; editing.value = false; error.value = ''; });
 // Fill in the saved relay once the status arrives, unless the user already typed one.
-watch(() => sharing.status?.relay, saved => { if (!relayEdited.value) relay.value = saved || ''; });
+watch(savedRelay, saved => { if (!relayEdited.value) relay.value = saved; });
 
 async function act(action: () => Promise<void>): Promise<void> {
   busy.value = true;

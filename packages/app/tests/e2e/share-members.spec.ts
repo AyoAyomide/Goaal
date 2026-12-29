@@ -372,3 +372,26 @@ test('without a relay, the dialog asks for one and says how to start it', async 
   await expect(dialog.getByLabel('Relay address')).toHaveValue('');
   await expect(dialog.getByRole('link', { name: 'How to start a relay' })).toHaveAttribute('href', /self-hosting-relay\.md$/);
 });
+
+test('the relay from the .env of the web app is used without asking', async ({ page }) => {
+  // As if it was built with GOAAL_RELAY_URL.
+  await page.route('/', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('<meta name="goaal-relay" content="">', '<meta name="goaal-relay" content="https://relay.team.example">') });
+  });
+  const sent: { action?: string; relay?: string }[] = [];
+  await page.route('**/api/shares', route => {
+    if (route.request().method() === 'POST') sent.push(route.request().postDataJSON() as { action?: string; relay?: string });
+    return route.fulfill({ json: { relay: 'https://older.example', shares: [], notices: [], canShareChats: true } });
+  });
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Goal with a set relay"'));
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-share').click();
+  const dialog = page.getByRole('dialog', { name: 'Members' });
+  await expect(dialog.getByText('Relay: relay.team.example · change')).toBeVisible();
+  await expect(dialog.locator('[data-relay-needed]')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Create invite link' }).click();
+  await expect.poll(() => sent.find(call => call.action === 'create')?.relay).toBe('https://relay.team.example');
+});
