@@ -53,7 +53,7 @@ test('Manual opens from the menu, shows the notes and closes with Esc', async ({
   await expect(dialog).toContainText('swipe with two fingers');
   await expect(dialog).toContainText('Zoom with wheel');
   await expect(dialog).toContainText('Alt+Shift+Left or Right');
-  await expect(dialog).toContainText('goaal config set open local');
+  await expect(dialog).toContainText('goaal start opens the web app.');
   // Chromium on Linux and Windows says Ctrl; on a Mac it says Cmd.
   const mod = await page.evaluate(() => /mac|iphone|ipad/i.test(navigator.userAgent) ? 'Cmd' : 'Ctrl');
   await expect(dialog).toContainText(`Pinch or hold ${mod} and scroll to zoom at the pointer.`);

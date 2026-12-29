@@ -1,5 +1,5 @@
 // What the goaal command (packages/cli) asks this server to do: any tool that agents have, and what
-// only people do, such as sharing, settings and pairing. preview-worker.ts checks who asks.
+// only people do, such as sharing and settings. preview-worker.ts checks who asks.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Workspace } from '../shared/types.ts';
 import type { Env } from '../types/_interface.ts';
@@ -9,7 +9,6 @@ import { resolveTabId } from '../shared/short-ids.ts';
 import { personLabel } from '../shared/task-people.ts';
 import { movedNotes, runTool } from '../tools/run-tool.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
-import { createPairing } from './pairing.ts';
 import type { Settings } from './settings.ts';
 
 // An import holds a whole backup, with its images.
@@ -42,8 +41,6 @@ const COMMANDS: Record<string, Command> = {
   person_labels: (_env, { people }) => (people as string[]).map(personLabel),
   settings_read: ({ settings }) => settings.read(),
   settings_write: ({ settings }, { change }) => settings.write(change as Partial<Settings>),
-  pair: ({ repository }) => createPairing(repository.directory).createCode(),
-  unpair: async ({ repository }) => ({ count: await createPairing(repository.directory).revokeAll() }),
   async share_create(env, { goal, relay, chats }) {
     const result = await env.shares.share(await goalId(env, goal), text(relay), { chats: chats !== false });
     return { ...result, note: 'Send the code only to people you trust: anyone with it can read and edit this goal. They join with: goaal share join <code>' };

@@ -78,8 +78,7 @@ Run the installer again to update both, then restart your AI apps so they use th
 - **Link tasks** in notes like a README link: `[See design](#gl_kfm12)`. Click it to show that task, even in another goal. A task lists the tasks that link to it.
 - **Attach files** (scripts, Markdown, images) to any task.
 - **Share a goal**: `goaal share create <goal-id>` prints a share code that starts with `GOAAL-`. Members choose a name and join as a person or AI agent in More > Join shared goal, or run `goaal share join <code> --name Sam` (add `--provider codex` for an agent). Members also see the goal's task chats, unless you turn off **Share chats**. See [docs/sharing.md](docs/sharing.md).
-- **Use it anywhere you like**: on this computer, at [goaal.app](https://goaal.app), or from the terminal.
-  `goaal config set open hosted` or `goaal config set open local` picks which one `goaal start` opens.
+- **Use the app or the terminal**: `goaal start` opens the app at `http://127.0.0.1:4317`, and every action also works as a command.
 
 In the app, open the menu (⋯) and choose **Manual** for a short guide.
 
@@ -93,11 +92,11 @@ Your goals live in `~/.goaal/`, with a copy from each of the last seven days you
 
 ## Limits
 
-- On your computer, your goals stay there. goaal.app is the same app, using the goals on your computer.
+- On your computer, your goals stay there, and Goaal opens at its own address. [goaal.app](https://goaal.app) is only for goals online. It can't open the goals on your computer.
 - Online at goaal.app, as a guest, your goals are on Goaal's server. The people who run it can read them. They are deleted when nobody uses them for some days: the app shows the date. Agents and sharing don't work there yet.
 - Works with MCP apps: Claude Code, Claude Desktop, Cursor, Codex, and any other MCP client (`goaal connect --print`).
 - No ChatGPT app yet.
-- Shared goals go through a relay that stores only encrypted data. Goaal's hosted relay is the default; you can run your own: see [docs/self-hosting-relay.md](docs/self-hosting-relay.md).
+- Shared goals go through a relay that stores only encrypted data. You need your own relay to share goals from your computer: see [docs/self-hosting-relay.md](docs/self-hosting-relay.md).
 
 ## For AI agents
 

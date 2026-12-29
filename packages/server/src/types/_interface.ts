@@ -28,9 +28,7 @@ export interface Env extends ChatEnv {
 
 // How the request came in, as checked by the server: see node/app-server.ts.
 export interface Caller {
-  // This computer's own page, or the hosted site with a pairing token.
-  paired: boolean;
-  // The hosted site with a pairing token: it may write although it is another site.
+  // The server knows who asks, by their token: they may write although the page is another site.
   trusted: boolean;
 }
 

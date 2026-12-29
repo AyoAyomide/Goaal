@@ -22,7 +22,7 @@ async function setup(t: TestContext, trusted = false) {
   const env = createEnv(goals);
   await env.repository.update(workspace => workspace.tabs.push({ id: 'tab_a', tree: { id: 'node_a', title: 'A' } }));
   const api = createApi(createRoutes(), env);
-  const server = createServer((req, res) => { void api(req, res, { paired: true, trusted }); });
+  const server = createServer((req, res) => { void api(req, res, { trusted }); });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => { server.closeAllConnections(); server.close(); goals.close(); await rm(directory, { recursive: true, force: true }); });
@@ -77,7 +77,7 @@ test('an unexpected error is logged, and its details are not sent', async t => {
   const route = createRouter();
   route.get('/broken', () => { throw new Error('secret path'); });
   route.post('/ok', async () => Echo.Error(403, 'Stop.'), () => Echo.Passed({}));
-  const all = bindings(env, { paired: true, trusted: false });
+  const all = bindings(env, { trusted: false });
   const answer = await route.fetch(new Request('http://localhost/api/broken'), all);
   assert.deepEqual([answer.status, await answer.json()], [500, { error: 'Goaal could not answer.' }]);
   assert.equal(logged.mock.callCount(), 1);
@@ -101,14 +101,13 @@ test('the app server checks the host and the site before any route, however the 
     assert.equal(await status(path), 200, path);
     assert.equal(await status(path, { Host: `evil.example:${port}` }), 421, path);
     assert.equal(await status(path, { Origin: 'https://evil.example' }), 403, path);
-    assert.equal(await status(path, { Origin: 'https://goaal.app' }), 401, path);
+    assert.equal(await status(path, { Origin: 'https://goaal.app' }), 403, path);
   }
-  assert.equal(await status('/api/info', { Origin: 'https://goaal.app' }), 200);
   assert.equal(await status('//'), 400);
 });
 
 test('Vite serves only goals, chats and images', () => {
   const route = boardRoutes();
   for (const path of ['/api/workspace', '/api/chats', '/api/goal-history', '/api/attachments', '/api/attachments/x']) assert.ok(hasPath(route, path), path);
-  for (const path of ['/api/shares', '/api/settings', '/api/info', '/src/main.ts', '/']) assert.ok(!hasPath(route, path), path);
+  for (const path of ['/api/shares', '/api/info', '/src/main.ts', '/']) assert.ok(!hasPath(route, path), path);
 });

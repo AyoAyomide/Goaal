@@ -3,8 +3,8 @@
 A relay carries shared goals between computers. It stores only encrypted goals.
 The key is in the share code and never reaches the relay. See [sharing.md](sharing.md).
 
-New shares use Goaal's hosted relay (`https://relay.goaal.app`) by default. You can run the same
-relay yourself, from [packages/relay](../packages/relay). There are two ways.
+To share goals from your computer you need a relay, and you run it yourself, from
+[packages/relay](../packages/relay). Goaal's own relay is only for goals online. There are two ways.
 
 ## On your own computer or server
 
@@ -34,7 +34,20 @@ The relay address goes inside the share code, so people who join need nothing el
 
 ## On your own Cloudflare account
 
-Follow "Deploy" in [packages/relay/README.md](../packages/relay/README.md).
+It needs Node.js 22 or newer, Git and a Cloudflare account with R2 turned on. Check Cloudflare's prices and limits for
+Workers, Durable Objects and R2 first.
+
+```sh
+git clone https://github.com/AyoAyomide/Goaal.git
+cd Goaal/packages/relay
+npm ci
+npm run setup
+```
+
+It opens your browser to sign in to Cloudflare, makes a bucket for the encrypted goals, and puts the relay online.
+At the end it prints the command to run on each computer that shares goals: `goaal share relay https://…`.
+
+To update: `git pull && npm ci && npm run setup`.
 
 ## From `goaal relay` (Goaal 1.5 and older)
 

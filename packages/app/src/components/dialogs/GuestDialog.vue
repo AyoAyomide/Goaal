@@ -5,7 +5,8 @@ import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import { UserRound } from '@lucide/vue';
 import { closeDialog, exportWorkspaceFile, requestConfirm, state } from '../../app/store.ts';
-import { deleteDate, deleteOnline, guest, useThisComputer } from '../../app/guest.ts';
+import { deleteDate, deleteOnline, guest } from '../../app/guest.ts';
+import { showComputer } from '../../app/start-page.ts';
 
 const visible = computed(() => state.ui.dialog === 'guest');
 const date = computed(() => deleteDate('long'));
@@ -54,7 +55,7 @@ function onVisible(value: boolean): void {
 
     <template #footer>
       <div class="w-full flex flex-wrap items-center justify-between gap-2">
-        <Button id="guest-computer" type="button" label="Use this computer" severity="secondary" text size="small" title="Open the goals of the Goaal app on this computer. Your online goals stay." @click="useThisComputer()" />
+        <Button id="guest-computer" type="button" label="Get Goaal for a computer" severity="secondary" text size="small" title="How to install Goaal on your computer. Your online goals stay." @click="closeDialog(); showComputer()" />
         <Button id="guest-download" type="button" label="Download a copy" size="small" @click="exportWorkspaceFile()" />
       </div>
     </template>

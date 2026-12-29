@@ -18,16 +18,14 @@ const base = settings.GOAAL_BASE || '/';
 
 // Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
 // works as a header: see public/_headers.
-// connect-src and img-src allow this computer's goaal app, which the hosted site talks to.
 const cloud = settings.GOAAL_CLOUD_URL?.trim() ? new URL(settings.GOAAL_CLOUD_URL.trim()).origin : '';
 const cloudAddress = (): Plugin => ({
   name: 'goaal-cloud',
   transformIndexHtml: html => html.replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`),
 });
-const LOCAL_APP = 'http://127.0.0.1:* http://localhost:*';
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' blob: data: ${LOCAL_APP}`, "font-src 'self'", `connect-src 'self' ${LOCAL_APP}${cloud && ` ${cloud}`}`,
+  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud}`}`,
   "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 const contentSecurityPolicy = (): Plugin => ({

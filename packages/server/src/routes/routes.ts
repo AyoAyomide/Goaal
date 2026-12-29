@@ -11,8 +11,6 @@ import { addChatRoutes } from './chatRoutes.ts';
 import { addFileRoutes } from './fileRoutes.ts';
 import { addGoalRoutes } from './goalRoutes.ts';
 import Info from './service/info.ts';
-import SettingsRead from './service/settingsRead.ts';
-import SettingsSave from './service/settingsSave.ts';
 import ShareStatus from './service/shareStatus.ts';
 import ShareCreate from './service/shareCreate.ts';
 import ShareChats from './service/shareChats.ts';
@@ -59,12 +57,6 @@ export default (): Routes => {
   const unexpected = failed('Goaal could not answer.');
 
   route.all(routePath.info, unexpected, ...routeMD.infoMD, c => new Info(c).execute());
-
-  route.get(routePath.settings, unexpected, ...routeMD.settingsReadMD, c => new SettingsRead(c).execute());
-
-  route.put(routePath.settings, unexpected, ...routeMD.settingsSaveMD, c => new SettingsSave(c).execute());
-
-  route.all(routePath.settings, wrongMethod('Use GET or PUT.'));
 
   route.get(routePath.shares, explain, ...routeMD.shareStatusMD, c => new ShareStatus(c).execute());
 

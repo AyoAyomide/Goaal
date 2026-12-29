@@ -9,7 +9,6 @@ import readHistoryQueryMD from './header/readHistoryQueryMD.ts';
 import readChatsQueryMD from './header/readChatsQueryMD.ts';
 import parseJsonBodyMD from './body/parseJsonBodyMD.ts';
 import readImageMD from './body/readImageMD.ts';
-import validateSettingsBodyMD from './body/validateSettingsBodyMD.ts';
 import validateWorkspaceBodyMD from './body/validateWorkspaceBodyMD.ts';
 import validateSendBackBodyMD from './body/validateSendBackBodyMD.ts';
 
@@ -17,8 +16,6 @@ const none: Middleware<GoalEnv>[] = [];
 
 const routeMD = {
   infoMD: none,
-  settingsReadMD: none,
-  settingsSaveMD: [parseJsonBodyMD(MAX_SMALL_BODY, undefined, { emptyIsFine: true }), validateSettingsBodyMD],
   workspaceReadMD: none,
   workspaceSaveMD: (maxBytes: number): Middleware<GoalEnv>[] => [sameOriginMD, requireJsonMD, parseJsonBodyMD(maxBytes, `Your goals exceed ${maxBytes / 1024 / 1024} MB.`), validateWorkspaceBodyMD],
   goalHistoryMD: [sameOriginMD, readHistoryQueryMD],

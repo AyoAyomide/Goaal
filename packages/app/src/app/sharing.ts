@@ -95,6 +95,9 @@ export const SHARE_TEXT = {
   unavailable: 'Sharing needs the Goaal app. Run goaal in a terminal, then open this page from it.',
   title: 'Members',
   intro: 'People you send the link to get their own copy of this goal, and changes sync both ways. It is encrypted before it leaves this computer; the relay cannot read it. Your other goals stay private. Names on tasks are shared too.',
+  relayNeeded: 'Goaal sends shared goals through a relay, and you need your own.',
+  relayHelp: 'How to start a relay',
+  relayHelpUrl: 'https://github.com/AyoAyomide/Goaal/blob/main/docs/self-hosting-relay.md',
   relayLabel: 'Relay address',
   relayPlaceholder: 'https://relay.example.com',
   relayChange: (host: string) => `Relay: ${host} · change`,
@@ -314,12 +317,6 @@ function openInvite(): void {
   openJoin();
 }
 
-// A tab in the background leaves a waiting invite to the tab on screen.
-function openWhenSeen(): void {
-  if (!document.hidden) { openInvite(); return; }
-  document.addEventListener('visibilitychange', openWhenSeen, { once: true });
-}
-
 // Returns false when the clipboard refused: select the input so the user can copy it.
 export async function copyInvite(text: string, message: string): Promise<boolean> {
   try {
@@ -337,13 +334,9 @@ let started = false;
 export function startSharing(): void {
   if (started) return;
   started = true;
-  if (inCloud) {
-    const refuse = (): void => { if (takeInvite()) showToast('Shared goals don’t work online yet. Open the invite in Goaal on a computer.'); };
-    refuse();
-    addEventListener('hashchange', refuse);
-    return;
-  }
-  openWhenSeen();
+  // Goals online can't be shared yet. StartPage.vue shows an invite.
+  if (inCloud) return;
+  openInvite();
   addEventListener('hashchange', openInvite);
   void refreshSharing();
   setInterval(refreshSharing, POLL_MS);

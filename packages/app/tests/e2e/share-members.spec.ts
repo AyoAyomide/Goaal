@@ -359,3 +359,16 @@ test('a failed action says what went wrong', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Create invite link' }).click();
   await expect(dialog.locator('[data-connection-problem]')).toHaveText('The relay cannot be reached. Check your connection and try again.');
 });
+
+test('without a relay, the dialog asks for one and says how to start it', async ({ page }) => {
+  await page.route('**/api/shares', route => route.fulfill({ json: { relay: null, shares: [], notices: [], canShareChats: true } }));
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Goal without a relay"'));
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-share').click();
+  const dialog = page.getByRole('dialog', { name: 'Members' });
+  await expect(dialog.getByLabel('Relay address')).toBeVisible();
+  await expect(dialog.getByLabel('Relay address')).toHaveValue('');
+  await expect(dialog.getByRole('link', { name: 'How to start a relay' })).toHaveAttribute('href', /self-hosting-relay\.md$/);
+});

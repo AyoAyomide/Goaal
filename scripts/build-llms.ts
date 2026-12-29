@@ -59,11 +59,11 @@ A goal is a map of tasks. Tasks can have subtasks, notes in Markdown (ticked che
 
 ## Limits
 
-- Agents need Goaal on your computer, which keeps goals in a folder there. The web app at https://goaal.app talks to Goaal on your computer.
+- Agents need Goaal on your computer, which keeps goals in a folder there. \`goaal start\` opens the web app at http://127.0.0.1:4317. https://goaal.app can't open those goals.
 - You can also start online at goaal.app without installing anything. Those goals are on Goaal's server: the people who run it can read them, and they are deleted when nobody uses them for a while. Agents, the \`goaal\` command and sharing do not work with them yet.
 - Works with apps that support MCP (Model Context Protocol) over stdio.
 - No ChatGPT app yet.
-- Shared goals go through a relay that only stores encrypted data. New shares use Goaal's hosted relay (https://relay.goaal.app) unless you set another with \`goaal share relay <url>\`. Run your own with \`goaal relay\`.
+- Shared goals go through a relay that only stores encrypted data. To share goals from your computer, run your own relay (https://github.com/AyoAyomide/Goaal/blob/main/docs/self-hosting-relay.md) and set it with \`goaal share relay <url>\`.
 
 ## Install
 

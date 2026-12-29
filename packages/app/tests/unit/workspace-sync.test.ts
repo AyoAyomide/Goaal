@@ -35,7 +35,7 @@ async function setUp(t: TestContext, { oldServer = false } = {}) {
     if (oldServer) url.search = '';
     const isRead = init?.method === undefined;
     if (!isRead) await hooks.beforeSave?.();
-    const response = await routes.fetch(new Request(url, init), bindings(env, { paired: true, trusted: true }));
+    const response = await routes.fetch(new Request(url, init), bindings(env, { trusted: true }));
     if (isRead) {
       const body = await response.clone().json();
       reads.push({ since, sent: (body.changed ?? body.workspace?.tabs ?? []).map((sent: { id: string }) => sent.id) });

@@ -40,7 +40,7 @@
       "aliases": [
         "preview"
       ],
-      "description": "Start the background app and open the web app (goaal config set open hosted|local picks which)",
+      "description": "Start the background app and open the web app",
       "summary": "Open Goaal in your browser",
       "group": "Open Goaal:",
       "usage": "[options]",
@@ -59,18 +59,6 @@
           "long": "--no-open",
           "description": "Do not open a browser",
           "negate": true
-        },
-        {
-          "name": "hosted",
-          "flags": "--hosted",
-          "long": "--hosted",
-          "description": "Open the hosted web app (it uses the goals on this computer)"
-        },
-        {
-          "name": "local",
-          "flags": "--local",
-          "long": "--local",
-          "description": "Open this computer’s copy of the web app"
         }
       ]
     },
@@ -88,35 +76,13 @@
       "usage": "[options]"
     },
     {
-      "name": "pair",
-      "description": "Pair a browser with this computer’s Goaal so the hosted web app can use your goals",
-      "summary": "Let a browser use your goals at goaal.app",
-      "group": "Open Goaal:",
-      "usage": "[options]",
-      "options": [
-        {
-          "name": "open",
-          "flags": "--open",
-          "long": "--open",
-          "description": "Open the hosted web app with the code filled in"
-        }
-      ]
-    },
-    {
-      "name": "unpair",
-      "description": "Unpair every browser; the hosted web app must pair again",
-      "summary": "Undo pair for every browser",
-      "group": "Open Goaal:",
-      "usage": "[options]"
-    },
-    {
       "name": "config",
-      "description": "Show or change settings: open (hosted or local), hosted-url, name",
+      "description": "Show or change settings: name",
       "summary": "Show or change settings",
       "group": "Open Goaal:",
       "group_of_commands": true,
       "usage": "[options] [command]",
-      "after": "\nExamples:\n  goaal config get              Show all settings\n  goaal config set open hosted  Open goaal.app when you run goaal\n  goaal config set name \"Sam\"   Your name in goals shared with you (the host sees it)\n  goaal config set name \"\"      Remove your name; the host sees only a member ID\n",
+      "after": "\nExamples:\n  goaal config get              Show all settings\n  goaal config set name \"Sam\"   Your name in goals shared with you (the host sees it)\n  goaal config set name \"\"      Remove your name; the host sees only a member ID\n",
       "commands": [
         {
           "name": "get",
@@ -131,7 +97,7 @@
         },
         {
           "name": "set",
-          "description": "Change a setting, such as: open local, or name \"Sam\"",
+          "description": "Change a setting, such as: name \"Sam\"",
           "usage": "[options] <key> <value>",
           "arguments": [
             {
@@ -1569,7 +1535,7 @@
               "name": "relay",
               "flags": "--relay <url>",
               "long": "--relay",
-              "description": "Relay address for this share (default: goaal share relay, or GOAAL_RELAY_URL); remembered for next time",
+              "description": "Address of your own relay (default: goaal share relay, or GOAAL_RELAY_URL); remembered for next time",
               "value": true
             },
             {
@@ -1653,7 +1619,7 @@
         },
         {
           "name": "relay",
-          "description": "Show or set the relay new shares use (existing shares keep theirs)",
+          "description": "Show or set your own relay for new shares (existing shares keep theirs)",
           "usage": "[options] [url]",
           "arguments": [
             {
@@ -1666,7 +1632,7 @@
               "name": "reset",
               "flags": "--reset",
               "long": "--reset",
-              "description": "Go back to the default relay"
+              "description": "Forget the relay you set"
             }
           ]
         },

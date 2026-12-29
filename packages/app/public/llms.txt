@@ -36,4 +36,4 @@ Install on macOS or Linux with `curl -fsSL https://goaal.app/install.sh | sh`, o
 
 - [Install script for macOS and Linux](https://goaal.app/install.sh)
 - [Install script for Windows](https://goaal.app/install.ps1)
-- [Web app](https://goaal.app/): opens your goals when Goaal runs on your computer, or lets you start online as a guest
+- [Web app](https://goaal.app/): start online as a guest. Goaal on your computer opens at http://127.0.0.1:4317

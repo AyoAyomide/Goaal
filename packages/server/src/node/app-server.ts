@@ -11,7 +11,6 @@ import createRoutes from '../routes/routes.ts';
 import { answerNode, createEnv } from './api.ts';
 import type { JsonEvents } from './json-events.ts';
 import type { OwnGoals } from './own-goals.ts';
-import { createPairing } from './pairing.ts';
 import { fromRoot } from './paths.ts';
 import { createWebApp } from './web-app.ts';
 
@@ -35,9 +34,7 @@ function computer(goals: OwnGoals, port: number, events?: JsonEvents): Computer 
   const routes = createRoutes();
   return {
     port, events,
-    hostedOrigin: () => env.settings.hostedOrigin(),
-    pairing: createPairing(goals.directory),
-    answer: (request, caller) => routes.fetch(request, bindings(env, caller)),
+    answer: request => routes.fetch(request, bindings(env, { trusted: false })),
   };
 }
 

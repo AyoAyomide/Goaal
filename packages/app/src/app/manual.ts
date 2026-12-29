@@ -2,7 +2,7 @@
 // only describe what the app really does. Edit the sections here to update the Manual.
 // Text in `backticks` shows as code.
 import { inCloud } from '../local-api.ts';
-import { detectPlatform } from './local-connect.ts';
+import { detectPlatform } from './start-page.ts';
 
 export interface ManualSection {
     id: string;
@@ -89,7 +89,6 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
             lines: [
                 'Run `goaal help` to see every command.',
                 '`goaal start` opens the web app.',
-                'Run `goaal config set open hosted` or `goaal config set open local` to pick which copy it opens.',
             ],
         }]),
     ];

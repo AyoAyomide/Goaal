@@ -221,8 +221,7 @@ function fromBase32(text: string): Uint8Array | null {
 
 const base32Length = (bytes: number): number => Math.ceil(bytes * 8 / 5);
 
-// Makes a share code. The relay is left out when it is the default relay, which keeps the
-// code shorter; with no default relay (defaultRelay ''), the relay is always included.
+// Makes a share code. It leaves out `defaultRelay`: Goaal 2.0 and older did so for the hosted relay.
 export function makeCode(share: ShareLink, defaultRelay = ''): string {
   if (!SHARE_ID.test(share.shareId) || !KEY.test(share.key)) throw new Error('Cannot make a share code from this share.');
   const relay = defaultRelay && share.relay === defaultRelay ? new Uint8Array(0) : new TextEncoder().encode(share.relay);

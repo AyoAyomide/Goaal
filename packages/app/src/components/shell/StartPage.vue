@@ -1,0 +1,135 @@
+<!-- Hosted site only (goaal.app): covers the app until someone starts online as a guest (src/app/guest.ts), and says how
+     to use Goaal on a computer (src/app/start-page.ts). Never shown on localhost. -->
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import Button from 'primevue/button';
+import { Check, Copy } from '@lucide/vue';
+import { agentPrompt, card, detectPlatform, goBack, installCommand, showComputer, showOnline, startPage } from '../../app/start-page.ts';
+import { guest, startAgain, startOnline } from '../../app/guest.ts';
+import { exportWorkspaceFile } from '../../app/store.ts';
+import { inviteLink, localInviteLink, shownInvite } from '../../app/invite.ts';
+import { inCloud } from '../../local-api.ts';
+
+const platform = detectPlatform();
+const command = installCommand(platform);
+const prompt = agentPrompt();
+const copied = ref('');
+const baseUrl = import.meta.env.BASE_URL;
+const shell = platform === 'windows' ? 'PowerShell' : 'Terminal';
+const invite = computed(() => inviteLink(shownInvite.value));
+const unused = computed(() => guest.days ? `when nobody uses them for ${guest.days} ${guest.days === 1 ? 'day' : 'days'}` : 'when nobody uses them');
+const showsInstall = computed(() => platform !== 'mobile' && (card.value === 'computer' || card.value === 'invite'));
+
+const link = 'font-medium text-indigo-600 dark:text-indigo-300 underline';
+const main = 'mt-4 flex w-full items-center justify-center rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-neutral-800';
+const paragraph = 'mt-1.5 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed';
+const small = 'mt-3 text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed';
+
+async function copy(text: string): Promise<void> {
+    try { await navigator.clipboard.writeText(text); copied.value = text; setTimeout(() => { if (copied.value === text) copied.value = ''; }, 2000); }
+    catch { /* the text stays visible to select by hand */ }
+}
+</script>
+
+<template>
+  <div
+    v-if="card"
+    id="start-page"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="start-page-title"
+    class="fixed inset-0 z-[1200] flex overflow-y-auto bg-slate-50/95 dark:bg-neutral-900/95 p-4 select-text"
+  >
+    <div class="m-auto w-full max-w-md rounded-2xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-5 sm:p-6 shadow-xl">
+      <img :src="`${baseUrl}icons/icon.svg`" width="48" height="48" alt="" class="rounded-xl shadow-sm">
+
+      <template v-if="card === 'ended'">
+        <h2 id="start-page-title" class="mt-4 text-base font-semibold">These goals are not on our server anymore</h2>
+        <p :class="paragraph">Goals of a guest are deleted {{ unused }}. This browser may still have a copy. Download it first if you want to keep it: starting again removes it. You can import it after that.</p>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <Button id="guest-copy" type="button" size="small" severity="secondary" label="Download my copy" @click="exportWorkspaceFile()" />
+          <Button id="guest-again" type="button" size="small" label="Start again" :loading="guest.starting" @click="startAgain()" />
+        </div>
+        <p v-if="guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ guest.error }}</p>
+      </template>
+
+      <template v-else-if="card === 'opening'">
+        <h2 id="start-page-title" class="mt-4 text-base font-semibold">Opening Goaal…</h2>
+      </template>
+
+      <template v-else-if="card === 'online'">
+        <h2 id="start-page-title" class="mt-4 text-base font-semibold">Plan your goals with Goaal</h2>
+        <p :class="paragraph">Break a big goal into small steps, and tick them off. No account, nothing to install.</p>
+        <Button id="start-online" type="button" class="mt-4 w-full" label="Start now" :loading="guest.starting" @click="startOnline()" />
+        <p v-if="guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ guest.error }}</p>
+        <p :class="small">Your goals are saved on Goaal’s server, and only this browser can open them. They are deleted {{ unused }}. The people who run the server can read them, so don’t put passwords in them. <a id="start-privacy" :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a></p>
+        <div v-if="platform !== 'mobile'" class="mt-5 border-t border-slate-200 dark:border-neutral-700 pt-4">
+          <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Do you want to plan with AI agents, or keep your goals on your own computer?</p>
+          <Button id="show-computer" type="button" size="small" severity="secondary" class="mt-2" label="Get Goaal for this computer" @click="showComputer()" />
+        </div>
+      </template>
+
+      <template v-else-if="card === 'moved'">
+        <h2 id="start-page-title" class="mt-4 text-base font-semibold">Your goals open on your computer now</h2>
+        <p :class="paragraph">This site is only for goals online. The goals on your computer are still there, and Goaal opens them at its own address.</p>
+        <a id="open-local" :href="startPage.local" :class="main">Open my goals</a>
+        <p :class="small">Does nothing open? Run <code class="font-mono whitespace-nowrap">goaal start --local</code> in {{ shell }}, or <code class="font-mono whitespace-nowrap">goaal start</code> with Goaal 2.1 or newer.</p>
+      </template>
+
+      <template v-else-if="card === 'invite'">
+        <h2 id="start-page-title" class="mt-4 text-base font-semibold">You were invited to a goal</h2>
+        <template v-if="platform === 'mobile'">
+          <p :class="paragraph">Shared goals open in Goaal on a computer. Copy the invite link and open it there.</p>
+        </template>
+        <template v-else>
+          <p :class="paragraph">Shared goals open in Goaal on your computer. Start Goaal there first.</p>
+          <a id="open-invite" :href="localInviteLink(shownInvite)" target="_blank" rel="noopener" :class="main">Open the invite in Goaal</a>
+          <p :class="small">Does nothing open? Copy the link, and paste it in Goaal under More &gt; Join shared goal.</p>
+        </template>
+        <Button id="copy-invite" type="button" size="small" severity="secondary" class="mt-2" :label="copied === invite ? 'Copied' : 'Copy invite link'" @click="copy(invite)" />
+      </template>
+
+      <template v-else-if="platform === 'mobile'">
+        <h2 id="start-page-title" class="mt-4 text-base font-semibold">Open this page on your computer</h2>
+        <p :class="paragraph">Goaal runs on a Mac, Windows, or Linux computer, and your goals are stored there. Visit this page on your computer to install it.</p>
+      </template>
+
+      <template v-else>
+        <h2 id="start-page-title" class="mt-4 text-base font-semibold">Goaal on your computer</h2>
+        <p :class="paragraph">Your goals stay on your computer, and your AI agents can work on them. Goaal opens at its own address there, not on this site.</p>
+      </template>
+
+      <div v-if="showsInstall" id="start-install" :class="card === 'invite' && 'mt-5 border-t border-slate-200 dark:border-neutral-700 pt-1'">
+        <p class="mt-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed"><template v-if="card === 'invite'">Don’t have Goaal yet? </template>Paste this into {{ shell }} and press Enter. Goaal installs and opens by itself. It needs <a :class="link" href="https://nodejs.org" target="_blank" rel="noopener">Node.js</a> 22.13 or newer.</p>
+        <div class="mt-2 flex items-stretch gap-2">
+          <code id="install-command" class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap rounded-lg bg-slate-100 dark:bg-neutral-900 px-3 py-2 text-[11px] font-mono">{{ command }}</code>
+          <Button type="button" size="small" severity="secondary" :aria-label="copied === command ? 'Copied' : 'Copy install command'" @click="copy(command)">
+            <Check v-if="copied === command" class="w-3.5 h-3.5" aria-hidden="true" />
+            <Copy v-else class="w-3.5 h-3.5" aria-hidden="true" />
+            <span aria-hidden="true">{{ copied === command ? 'Copied' : 'Copy' }}</span>
+          </Button>
+        </div>
+        <template v-if="card === 'computer'">
+          <p class="mt-4 text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">Or paste this to your AI assistant, such as Claude Code, Cursor, or Codex:</p>
+          <div class="mt-1.5 flex items-start gap-2">
+            <p id="install-prompt" class="flex-1 min-w-0 break-words text-[11px] leading-relaxed text-slate-600 dark:text-neutral-300">{{ prompt }}</p>
+            <button
+              type="button"
+              class="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              :aria-label="copied === prompt ? 'Copied' : 'Copy prompt'"
+              @click="copy(prompt)"
+            ><span aria-hidden="true">{{ copied === prompt ? 'Copied' : 'Copy' }}</span></button>
+          </div>
+          <p :class="small">Already installed? Run <code class="font-mono whitespace-nowrap">goaal start</code>, or open <a id="open-local" :href="startPage.local" :class="link">{{ startPage.local }}</a>.</p>
+        </template>
+      </div>
+
+      <p v-if="inCloud && (card === 'invite' || card === 'computer')" class="mt-5 text-xs">
+        <button id="go-back" type="button" class="rounded font-medium text-indigo-600 dark:text-indigo-300 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="goBack()">Back to my online goals</button>
+      </p>
+      <p v-else-if="guest.allowed && (card === 'invite' || card === 'computer' || card === 'moved')" class="mt-5 text-xs text-slate-600 dark:text-neutral-300">
+        <button id="go-online" type="button" class="rounded font-medium text-indigo-600 dark:text-indigo-300 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="goBack(); showOnline()">Use Goaal online instead</button>, with nothing to install.
+      </p>
+    </div>
+  </div>
+</template>
