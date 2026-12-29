@@ -1,5 +1,6 @@
 // Tests of people who use Goaal without a sign-in. tests/source/one-server.test.ts runs them.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { hashToken } from '../src/helpers/@accessToken.ts';
 import { makeCode } from '../src/shared/share-code.ts';
 import type { ToolAnswer } from '../src/models/shard.ts';
@@ -128,6 +129,80 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.deepEqual((await sam.api('GET', 'account')).body, { guest: true, expiresAt: sam.expiresAt, workspaces: [{ id: sam.workspaceId, name: '', role: 'owner' }] });
     // Only the hash of the token is stored.
     assert.ok(!JSON.stringify(await server.database('control', 'SELECT * FROM access_tokens')).includes(sam.token));
+  },
+
+  async 'an app asks for access, renews it, and loses it when the guest removes it'(server) {
+    const [sam, eve] = [await guestOf(server), await guestOf(server)];
+    await sam.save(0, goal('a', 'Trip'));
+    const ask = (token: string | null) => server.call(token, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_goals', arguments: {} } }, { Accept: 'application/json, text/event-stream' });
+    const BACK = 'https://chat.test/back';
+
+    // The app finds out by itself where to ask.
+    const metadata = /resource_metadata="https:\/\/mcp\.goaal\.test\/(.+)"/.exec((await ask(null)).headers.get('www-authenticate') ?? '')![1];
+    assert.deepEqual([(await server.call(null, 'GET', `../${metadata}`)).body.resource, (await server.call(null, 'GET', 'info')).body.mcp], ['https://mcp.goaal.test/mcp', 'https://mcp.goaal.test/mcp']);
+    assert.equal((await server.call(null, 'GET', '../.well-known/oauth-authorization-server')).body.token_endpoint, 'https://mcp.goaal.test/oauth/token');
+
+    const register = (name: string, ...redirects: string[]) => server.call(null, 'POST', '../oauth/register', { client_name: name, redirect_uris: redirects });
+    for (const bad of ['http://chat.test/back', 'javascript:alert(1)', 'https://chat.test@evil.test/', 'https://chat.test/#x']) assert.equal((await register('Chat', bad)).status, 400, bad);
+    const token = (body: Record<string, string>) => server.call(null, 'POST', '../oauth/token', String(new URLSearchParams(body)), { 'Content-Type': 'application/x-www-form-urlencoded' });
+    async function connect(who: typeof sam, name = 'Chat', back = BACK, asked = back) {
+      const { client_id } = (await register(name, back)).body;
+      const verifier = crypto.randomUUID() + crypto.randomUUID();
+      const challenge = createHash('sha256').update(verifier).digest('base64url');
+      const query = new URLSearchParams({ client_id, redirect_uri: asked, response_type: 'code', state: 's 1', code_challenge: challenge, code_challenge_method: 'S256', resource: 'https://mcp.goaal.test/mcp' });
+      const { status, body } = await who.api('POST', 'apps', { request: String(query) });
+      return { status, body, query, grant: { grant_type: 'authorization_code', client_id, redirect_uri: asked, code_verifier: verifier, code: status === 200 ? new URL(body.url).searchParams.get('code')! : '' } };
+    }
+
+    const chat = await connect(sam);
+    assert.match(chat.body.url, /^https:\/\/chat\.test\/back\?code=goaal_[\w-]+&state=s\+1&iss=https%3A%2F%2Fmcp\.goaal\.test$/);
+    for (const [name, value] of [['redirect_uri', 'https://evil.test/'], ['response_type', 'token'], ['code_challenge', ''], ['resource', 'https://evil.test/mcp']]) {
+      const query = new URLSearchParams(chat.query);
+      query.set(name!, value!);
+      assert.equal((await sam.api('POST', 'apps', { request: String(query) })).status, 400, name);
+    }
+    // A stolen code is of no use without the secret of the app, and it works once.
+    for (const stolen of [{ code_verifier: 'guess' }, { redirect_uri: 'https://evil.test/' }, { client_id: 'app_x' }]) assert.equal((await token({ ...chat.grant, ...stolen })).body.error, 'invalid_grant');
+    const first = (await token(chat.grant)).body;
+    assert.equal((await token(chat.grant)).body.error, 'invalid_grant');
+    assert.match(JSON.stringify((await ask(first.access_token)).body), /Trip/);
+    // It is only for the goals, not for the account.
+    for (const [method, path] of [['GET', 'workspace'], ['GET', 'apps'], ['POST', 'agents'], ['DELETE', 'account']]) assert.ok([401, 403].includes((await server.call(first.access_token, method!, path!)).status), path);
+
+    const renew = (refresh_token: string) => token({ grant_type: 'refresh_token', refresh_token, client_id: chat.grant.client_id });
+    await server.database('control', "UPDATE app_tokens SET expires_at = 1 WHERE kind = 'access'");
+    assert.equal((await ask(first.access_token)).status, 401);
+    const second = (await renew(first.refresh_token)).body;
+    assert.equal((await ask(second.access_token)).status, 200);
+
+    // A second app on a computer, which takes another port each time. Two is the limit here.
+    const code = await connect(sam, 'Code\u202e', 'http://localhost:1/callback', 'http://localhost:52117/callback');
+    const other = (await token(code.grant)).body;
+    assert.equal((await connect(sam)).status, 413);
+    const { apps } = (await sam.api('GET', 'apps')).body;
+    assert.deepEqual(apps.map((one: any) => [one.name, one.host]).sort(), [['Chat', 'chat.test'], ['Code', '']]);
+    const { id } = apps.find((one: any) => one.name === 'Chat');
+    await eve.api('DELETE', `apps/${id}`);
+    assert.equal((await ask(second.access_token)).status, 200);
+    await sam.api('DELETE', `apps/${id}`);
+    assert.deepEqual([(await ask(second.access_token)).status, (await renew(second.refresh_token)).body.error, (await ask(other.access_token)).status], [401, 'invalid_grant', 200]);
+
+    // Someone who uses an old token again must have stolen it, or the app was robbed: the access ends.
+    const again = await connect(sam);
+    const third = (await token(again.grant)).body;
+    const renewAgain = (refresh_token: string) => token({ grant_type: 'refresh_token', refresh_token, client_id: again.grant.client_id });
+    const fourth = (await renewAgain(third.refresh_token)).body;
+    await server.database('control', 'UPDATE app_tokens SET used_at = used_at - 600000 WHERE used_at IS NOT NULL');
+    assert.equal((await renewAgain(third.refresh_token)).body.error, 'invalid_grant');
+    assert.equal((await ask(fourth.access_token)).status, 401);
+
+    // Only hashes are stored, a code ends by itself, and all access goes with the guest.
+    const late = await connect(sam);
+    assert.ok(!JSON.stringify(await server.database('control', 'SELECT * FROM app_tokens UNION ALL SELECT code_hash, user_id, name, 0, 0 FROM app_codes')).includes('goaal_'));
+    await server.database('control', 'UPDATE app_codes SET expires_at = 1');
+    assert.equal((await token(late.grant)).body.error, 'invalid_grant');
+    await sam.api('DELETE', 'account');
+    assert.equal((await ask(other.access_token)).status, 401);
   },
 
   async 'guests can not reach the goals of each other, or of someone who signed in'(server) {

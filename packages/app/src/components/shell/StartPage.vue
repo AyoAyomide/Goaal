@@ -8,6 +8,7 @@ import { agentPrompt, card, detectPlatform, goBack, installCommand, showComputer
 import { guest, startAgain, startOnline } from '../../app/guest.ts';
 import { exportWorkspaceFile } from '../../app/store.ts';
 import { inviteLink, localInviteLink, shownInvite } from '../../app/invite.ts';
+import { allowApp, askingApp, closeConnect, connecting, refuseApp } from '../../app/connect-app.ts';
 import { inCloud } from '../../local-api.ts';
 
 const platform = detectPlatform();
@@ -55,6 +56,33 @@ async function copy(text: string): Promise<void> {
 
       <template v-else-if="card === 'opening'">
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">Opening Goaal…</h2>
+      </template>
+
+      <template v-else-if="card === 'connect'">
+        <template v-if="connecting.answered">
+          <h2 id="start-page-title" class="mt-4 text-base font-semibold">{{ connecting.answered === 'allowed' ? 'The app has access' : 'The app has no access' }}</h2>
+          <p :class="paragraph">Go back to the app. You can close this page.</p>
+          <Button id="connect-close" type="button" size="small" severity="secondary" class="mt-4" label="Open Goaal" @click="closeConnect()" />
+        </template>
+        <template v-else-if="askingApp.app">
+          <h2 id="start-page-title" class="mt-4 text-base font-semibold break-words">Connect “{{ askingApp.app.name }}” to your goals?</h2>
+          <p :class="paragraph">It can read, change and delete all your goals, until you remove it in Goaal under More &gt; Settings &gt; MCP / CLI.</p>
+          <p v-if="askingApp.app.host" id="connect-host" :class="paragraph">The access goes to <strong class="break-all">{{ askingApp.app.host }}</strong>. The app chose its name itself, so check that you know this address.</p>
+          <p v-else id="connect-host" :class="paragraph">The access goes to <strong>a program on this computer</strong>. Allow it only if you just started this there yourself.</p>
+          <p v-if="!inCloud" :class="paragraph">You have no goals in this browser yet. Start with an empty list, and the app can fill it.</p>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <Button v-if="inCloud" id="connect-allow" type="button" size="small" label="Allow" :loading="connecting.busy" @click="allowApp()" />
+            <Button v-else-if="guest.allowed" id="connect-start" type="button" size="small" label="Continue without an account" :loading="guest.starting" @click="startOnline()" />
+            <Button id="connect-refuse" type="button" size="small" severity="secondary" label="Don’t allow" :disabled="connecting.busy || guest.starting" @click="refuseApp(askingApp.app)" />
+          </div>
+          <p v-if="connecting.error || guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ connecting.error || guest.error }}</p>
+          <p v-if="!inCloud" :class="small">Your goals are saved on Goaal’s server, and only this browser and the apps you allow can open them. They are deleted {{ unused }}. The people who run the server can read them. <a :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a></p>
+        </template>
+        <template v-else>
+          <h2 id="start-page-title" class="mt-4 text-base font-semibold">This app can’t connect</h2>
+          <p role="alert" :class="paragraph">{{ askingApp.problem }}</p>
+          <Button type="button" size="small" severity="secondary" class="mt-4" label="Open Goaal" @click="closeConnect()" />
+        </template>
       </template>
 
       <template v-else-if="card === 'online' || card === 'join'">

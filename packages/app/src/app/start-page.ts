@@ -4,6 +4,7 @@
 // The site doesn't look for Goaal on this computer. It only says how to install it, and links to its address.
 import { computed, reactive } from 'vue';
 import { askCloud, guest } from './guest.ts';
+import { connecting, showConnect } from './connect-app.ts';
 import { isOnlineInvite, showInvite, shownInvite, takeInvite } from './invite.ts';
 import { DEFAULT_LOCAL_PORT, hosted, inCloud } from '../local-api.ts';
 
@@ -20,8 +21,10 @@ export const startPage = reactive({
 
 // What the card shows now, or '' for no card.
 // join: an invite to a goal online, before someone started. After that, the join dialog opens (sharing.ts).
-export const card = computed<StartView | 'ended' | 'invite' | 'join'>(() => {
+// connect: an app asks for access to the goals (connect-app.ts).
+export const card = computed<StartView | 'ended' | 'invite' | 'join' | 'connect'>(() => {
   if (guest.ended) return 'ended';
+  if (connecting.request && startPage.view !== 'opening') return 'connect';
   if (!shownInvite.value || startPage.view === 'opening') return startPage.view;
   if (!isOnlineInvite.value) return 'invite';
   return inCloud ? '' : guest.allowed ? 'join' : startPage.view;
@@ -76,6 +79,7 @@ function cameFromComputer(): boolean {
 
 function readAddress(): void {
   showInvite();
+  showConnect();
   if (location.hash.startsWith('#pair=') && cameFromComputer()) startPage.view = 'moved';
 }
 
@@ -94,7 +98,7 @@ export async function openSite(): Promise<boolean> {
   addEventListener('hashchange', readAddress);
   if (inCloud) {
     const asked = askCloud();
-    if (shownInvite.value) await asked;
+    if (shownInvite.value || connecting.request) await asked;
     return true;
   }
   const moved = startPage.view === 'moved' || cameFromComputer();

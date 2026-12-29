@@ -2,6 +2,8 @@
 // There is one for the whole server. It holds no goals. All times are milliseconds since 1970.
 import { createHash } from 'node:crypto';
 import type { Settings } from '../../config.ts';
+import { createAppTables } from './app-tables.ts';
+import type { AskingApp, ConnectedApp, TokenPair } from './app-tables.ts';
 import type { SqlDatabase } from './database.ts';
 import { prepareSchema } from './schema.ts';
 
@@ -156,6 +158,14 @@ export interface ControlTables {
   // Gives agents a new token instead of the one they have. Null: only ends that one.
   setAgents(who: Who, tokenHash: string | null): void;
 
+  // The apps that this person connected: see app-tables.ts. Only after `find` found the person.
+  apps(who: Who): ConnectedApp[];
+  addCode(who: Who, workspaceId: string, codeHash: string, app: AskingApp): 'ended' | 'full' | null;
+  endApps(who: Who, id?: string): void;
+  // An app itself asks for these two.
+  useCode(codeHash: string, pair: TokenPair): boolean;
+  renewApp(renewHash: string, clientHash: string, pair: TokenPair): boolean;
+
   // Counts a new guest from this address, or says why there can't be one.
   countGuest(address: string): 'off' | 'too-many' | null;
   // The workspace must be in the shard already. Answers when the guest's goals will be deleted.
@@ -194,22 +204,32 @@ export const usesShard = (database: SqlDatabase, shardId: string): boolean => da
 // Also one that is closed or being moved.
 export const hasWorkspace = (database: SqlDatabase, workspaceId: string): boolean => database.all('SELECT 1 FROM workspaces WHERE id = ?', workspaceId).length > 0;
 
-export function createControlTables(database: SqlDatabase, { shards, guests, maxWorkspaces }: Pick<Settings, 'shards' | 'guests' | 'maxWorkspaces'>): ControlTables {
+export function createControlTables(database: SqlDatabase, { shards, guests, maxWorkspaces, apps: appLimits }: Pick<Settings, 'shards' | 'guests' | 'maxWorkspaces' | 'apps'>): ControlTables {
   prepareSchema(database, SCHEMA_VERSION, CONTROL_SCHEMA);
+  const apps = createAppTables(database, { apps: appLimits });
   database.transaction('write', () => {
     for (let number = 0; number < shards; number++) {
       database.run('INSERT OR IGNORE INTO shards (id, created_at) VALUES (?, ?)', `shard_${number}`, Date.now());
     }
   });
 
-  interface User { id: string; status: string; expiresAt: number | null; scopes?: string }
+  // `workspaceId`: the only one that an app may use.
+  interface User { id: string; status: string; expiresAt: number | null; scopes?: string; workspaceId?: string }
   const userOf = ({ provider, subject }: Identity) => database.all<User>(
     'SELECT users.id, users.status, expires_at AS expiresAt FROM sign_ins JOIN users ON users.id = sign_ins.user_id WHERE provider = ? AND provider_subject = ?', provider, subject)[0];
   // Only while the token works. A guest is gone as soon as their time is over, also when nothing is removed yet.
-  const holderOf = (tokenHash: string, now: number) => database.all<User>(`
+  const ownerOf = (tokenHash: string, now: number) => database.all<User>(`
     SELECT users.id, users.status, users.expires_at AS expiresAt, scopes FROM access_tokens JOIN users ON users.id = user_id
     WHERE token_hash = ? AND revoked_at IS NULL AND status = 'active'
       AND (access_tokens.expires_at IS NULL OR access_tokens.expires_at > ?) AND (users.expires_at IS NULL OR users.expires_at > ?)`, tokenHash, now, now)[0];
+  function holderOf(tokenHash: string, now: number): User | undefined {
+    const owner = ownerOf(tokenHash, now);
+    if (owner) return owner;
+    const app = apps.holderOfApp(tokenHash, now);
+    const [user] = app ? database.all<User>("SELECT id, status, expires_at AS expiresAt FROM users WHERE id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)", app.userId, now) : [];
+    return user && { ...user, scopes: AGENT_SCOPES, workspaceId: app!.workspaceId };
+  }
+  const personOf = (who: Who): User | undefined => 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
 
   // A day more than the setting, because the date moves only once a day: so the goals always stay at least that long.
   const endOf = (now: number): number => now + (guests.days + 1) * DAY;
@@ -228,12 +248,14 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
   }
 
   return {
-    find(who, workspaceId) {
+    find(who, asked) {
       const now = Date.now();
       const user = 'tokenHash' in who ? holderOf(who.tokenHash, now) : userOf(who);
       if (!user) return { no: 'tokenHash' in who ? 'ended' : 'new' };
       if (user.status !== 'active') return { no: 'gone' };
       if (user.expiresAt !== null && guests.days && user.expiresAt < endOf(now) - DAY) database.run('UPDATE users SET expires_at = ? WHERE id = ? AND is_guest = 1', endOf(now), user.id);
+      if (user.workspaceId !== undefined && asked !== undefined && asked !== user.workspaceId) return { no: 'not-found' };
+      const workspaceId = user.workspaceId ?? asked;
       const [workspace] = database.all<{ id: string; status: string; shardId: string; role: Role }>(`
         SELECT workspaces.id, workspaces.status, workspaces.shard_id AS shardId, members.role
         FROM members JOIN workspaces ON workspaces.id = members.workspace_id
@@ -244,7 +266,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       return { access: { workspaceId: workspace.id, role: workspace.role, ...(user.expiresAt === null ? {} : { guest: true }), ...(user.scopes === AGENT_SCOPES ? { agent: true } : {}) }, shardId: workspace.shardId };
     },
     account(who) {
-      const user = 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
+      const user = personOf(who);
       return {
         expiresAt: user?.expiresAt ?? null,
         // A person's own ones first, and in the order of `find`.
@@ -253,7 +275,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       };
     },
     agentsSince(who) {
-      const user = 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
+      const user = personOf(who);
       return database.all<{ at: number }>('SELECT created_at AS at FROM access_tokens WHERE user_id = ? AND scopes = ? AND revoked_at IS NULL', user?.id ?? '', AGENT_SCOPES)[0]?.at ?? null;
     },
     setAgents: (who, tokenHash) => database.transaction('write', () => {
@@ -263,6 +285,17 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       database.run('DELETE FROM access_tokens WHERE user_id = ? AND scopes = ?', user.id, AGENT_SCOPES);
       if (tokenHash) database.run("INSERT INTO access_tokens (id, user_id, name, token_hash, scopes, created_at) VALUES (?, ?, 'AI agents', ?, ?, ?)", newId('t'), user.id, tokenHash, AGENT_SCOPES, now);
     }),
+    apps: who => apps.apps(personOf(who)?.id ?? ''),
+    addCode(who, workspaceId, codeHash, app) {
+      const user = personOf(who);
+      return user ? apps.addCode(user.id, workspaceId, codeHash, app) : 'ended';
+    },
+    endApps(who, id) {
+      const user = personOf(who);
+      if (user) apps.endApps(user.id, id);
+    },
+    useCode: apps.useCode,
+    renewApp: apps.renewApp,
     shardForNew() {
       const [shard] = database.all<{ id: string }>(`SELECT id FROM shards WHERE accepts_new = 1
         ORDER BY (SELECT COUNT(*) FROM workspaces WHERE shard_id = shards.id), created_at, id LIMIT 1`);
@@ -321,6 +354,8 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
         const [{ joined }] = database.all<{ joined: number }>('SELECT coalesce(min(joined_at), 0) AS joined FROM members WHERE user_id = ?', account.id);
         database.run("UPDATE workspaces SET name = ? WHERE name = '' AND id IN (SELECT workspace_id FROM members WHERE user_id = ?)", first ? 'Earlier goals' : 'Guest goals', first ? account.id : guest.id);
         database.run('UPDATE members SET user_id = ?, joined_at = ? WHERE user_id = ?', account.id, first ? joined - 1 : now, guest.id);
+        // They only have access to these goals, so they may go on.
+        apps.giveApps(guest.id, account.id);
         database.run('DELETE FROM users WHERE id = ?', guest.id);
       }
       return null;

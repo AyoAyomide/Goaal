@@ -23,7 +23,7 @@ It refuses to start when other computers could reach it without sign-in, or when
 | --- | --- |
 | `src/config.ts` | Reads and checks every setting |
 | `src/app.ts` | The server: puts the checks, the routes and the web app together |
-| `src/access/` | Who may ask: `this-computer.ts` without sign-in, `signed-in.ts` and `token.ts` with it |
+| `src/access/` | Who may ask: `this-computer.ts` without sign-in, `signed-in.ts` and `token.ts` with it. `apps.ts` lets apps such as ChatGPT ask for access |
 | `src/routes/` | The `/api` routes. `/api/call` is for the `goaal` command online. `goalRoutes.ts`, `fileRoutes.ts` and `chatRoutes.ts` are the same with and without sign-in |
 | `src/models/`, `src/shared/`, `src/tools/` | The goal rules, tables and AI tools |
 | `src/models/gateway.ts` | The only way to the goals with sign-in |
@@ -41,7 +41,7 @@ with one workspace, and everything else is the same.
 
 | Database | Holds |
 | --- | --- |
-| Control: `control.db` | People, sign-ins, workspaces, members, and which shard has each workspace |
+| Control: `control.db` | People, sign-ins, connected apps, workspaces, members, and which shard has each workspace |
 | Shard: `shard_0.db`, `shard_1.db`, ... | The goals of many workspaces. Every shard has the same tables |
 
 On Cloudflare each of them is a Durable Object.
@@ -65,6 +65,27 @@ On Cloudflare each of them is a Durable Object.
      delete and finish work. Edits can go 5% over the limit.
 - The chats and the work on tasks go with their goal: a deleted goal keeps them, read-only, and gets them back when
   it returns.
+
+## Apps such as ChatGPT and Claude
+
+With `GOAAL_MCP_URL`, people give an app one address, and need no key. At goaal.app that is `https://mcp.goaal.app/mcp`.
+It is OAuth, as MCP describes it (`src/access/apps.ts`):
+
+1. The app gets a 401 from `/mcp`. It names a file under `/.well-known/`, which has the other addresses.
+2. The app says its name and where people go back to, at `/oauth/register`. Nothing is stored: the ID it gets holds both.
+3. It sends the person to `/oauth/authorize`, and that leads to the web app. The card there shows the name and the site that
+   gets the access. Someone without goals can start as a guest first.
+4. After **Allow**, the app gets a code that works once, for 5 minutes, and only with the secret of that app.
+5. It changes the code for access at `/oauth/token`. That works for an hour (`GOAAL_APP_ACCESS_MINUTES`), and the app
+   renews it there. An app that did not do so for 90 days must ask again (`GOAAL_APP_DAYS`).
+
+- Each app has access of its own, to one workspace, at `/mcp` and `/api/call` only. The control database has hashes only.
+- Each renewal gives a new token. When an old one is used again after 2 minutes, someone else may have it, so the access
+  of that app ends.
+- Someone can remove one app, or all, under **More > Settings > MCP / CLI**. It stops at its next request.
+- The apps of a guest end with the guest. When the guest signs in, they stay.
+- An app can go back to an `https://` address, to a program on the same computer, or to Cursor, VS Code or Windsurf.
+- The web app must be at the top of its address, not in a folder.
 
 ## Guests
 
@@ -100,7 +121,7 @@ everyone else.
   Someone can have 5 workspaces of their own (`GOAAL_MAX_WORKSPACES`), and each has its own limits. An account that has
   them all gets a 413, and the guest keeps the goals and the token.
 
-  No goals are copied. The guest's token ends, so agents need new access. It is fine to ask twice.
+  No goals are copied. The guest's token ends, so agents with a key need a new one. It is fine to ask twice.
 
 ## Files
 
@@ -192,7 +213,7 @@ another.
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays, relay }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses. `relay`: the relay of shared goals, or null |
+| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays, relay, mcp }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses. `relay`: the relay of shared goals, or null. `mcp`: where apps connect, or null |
 | `POST /api/guest` | A new guest: `{ token, expiresAt }`. 429: too many from this address today |
 | `POST /api/guest/keep` | `{ token }`, the one of the guest, sent with a sign-in -> `{ kept: true }` |
 | `GET /api/account` | `{ guest, expiresAt, workspaces: [{ id, name, role }] }`. `expiresAt`: when a guest's goals are deleted. The first workspace is the one that is used without the header |
@@ -200,7 +221,10 @@ another.
 | `GET /api/agents` | `{ since }`: since when AI agents have access, or null |
 | `POST /api/agents` | `{ token }`: new access for agents, instead of the one before. It is shown only now |
 | `DELETE /api/agents` | Ends it: `{ ended: true }` |
-| `POST /mcp` | MCP for AI agents, over Streamable HTTP, with the token from `POST /api/agents` |
+| `GET /api/apps` | `{ apps: [{ id, name, host, since, usedAt }] }`: the connected apps |
+| `POST /api/apps` | `{ request }`, what the app asked for -> `{ url }`: allows the app. The page then goes to that address |
+| `DELETE /api/apps/<id>` | Removes an app: `{ ended: true }`. Without an ID: all of them |
+| `POST /mcp` | MCP for AI agents, over Streamable HTTP, with the token from `POST /api/agents`, or that of a connected app |
 | `GET /api/workspace` | `{ revision, workspace }` |
 | `GET /api/workspace?since=<revision>` | Only what changed after it: `{ revision, since, order, changed }`. `order` has the ID of every goal, so one that is missing was deleted. The full answer when the server can't tell |
 | `PUT /api/workspace` | The saved goals. 409: someone saved first, with what is saved |

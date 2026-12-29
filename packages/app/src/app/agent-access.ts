@@ -1,31 +1,36 @@
 // Goals online: the access that AI agents and the goaal command have to them. They ask the server itself, with a key
 // of their own: agents at /mcp, the command at /api/call.
 // There is one key at a time, and the server only shows it when it is made.
-import { reactive } from 'vue';
+// Apps such as ChatGPT and Claude need no key: they ask for access themselves (connect-app.ts), and each has its own.
+import { computed, reactive } from 'vue';
 import { apiFetch, cloudUrl } from '../local-api.ts';
+import { guest } from './guest.ts';
+
+export interface ConnectedApp { id: string; name: string; host: string; since: string; usedAt: string }
 
 export const agentAccess = reactive({
   // Since when agents have access, or ''.
   since: '',
   // The key that was just made. Gone when the page reloads.
   key: '',
+  apps: [] as ConnectedApp[],
   loaded: false,
   busy: false,
   error: '',
 });
 
-export const agentAddress = `${cloudUrl}/mcp`;
-export const claudeCommand = (key: string): string => `claude mcp add --scope user --transport http goaal ${agentAddress} --header "Authorization: Bearer ${key}"`;
+export const agentAddress = computed(() => guest.mcp || `${cloudUrl}/mcp`);
+export const claudeCommand = (key: string): string => `claude mcp add --scope user --transport http goaal ${agentAddress.value} --header "Authorization: Bearer ${key}"`;
 // The command asks for the key itself, so that it is not in the history of the terminal.
 export const loginCommand = `goaal auth login${cloudUrl === 'https://api.goaal.app' ? '' : ` --server ${cloudUrl}`}`;
-export const agentSettings = (key: string): string => JSON.stringify({ mcpServers: { goaal: { type: 'http', url: agentAddress, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
+export const agentSettings = (key: string): string => JSON.stringify({ mcpServers: { goaal: { type: 'http', url: agentAddress.value, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
 
-async function ask<T>(method: string, done: (answer: T) => void): Promise<void> {
+async function ask<T>(method: string, done: (answer: T) => void, path = '/api/agents'): Promise<void> {
   if (agentAccess.busy) return;
   agentAccess.busy = true;
   agentAccess.error = '';
   try {
-    const response = await apiFetch('/api/agents', { method, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    const response = await apiFetch(path, { method, cache: 'no-store', signal: AbortSignal.timeout(15000) });
     const answer = await response.json().catch(() => ({})) as T & { error?: string };
     if (response.ok) done(answer);
     else agentAccess.error = answer.error || 'That did not work. Try again.';
@@ -34,6 +39,12 @@ async function ask<T>(method: string, done: (answer: T) => void): Promise<void> 
   } finally { agentAccess.busy = false; }
 }
 
-export const readAccess = (): Promise<void> => ask<{ since: string | null }>('GET', ({ since }) => { agentAccess.since = since ?? ''; agentAccess.loaded = true; });
+export async function readAccess(): Promise<void> {
+  await ask<{ since: string | null }>('GET', ({ since }) => { agentAccess.since = since ?? ''; agentAccess.loaded = true; });
+  if (guest.mcp && !agentAccess.error) await ask<{ apps: ConnectedApp[] }>('GET', ({ apps }) => { agentAccess.apps = apps; }, '/api/apps');
+}
 export const makeAccess = (): Promise<void> => ask<{ token: string }>('POST', ({ token }) => { agentAccess.key = token; agentAccess.since = new Date().toISOString(); });
 export const endAccess = (): Promise<void> => ask('DELETE', () => { agentAccess.key = ''; agentAccess.since = ''; });
+// Without an app: all of them.
+export const removeApps = (app?: ConnectedApp): Promise<void> =>
+  ask('DELETE', () => { agentAccess.apps = app ? agentAccess.apps.filter(({ id }) => id !== app.id) : []; }, app ? `/api/apps/${app.id}` : '/api/apps');
