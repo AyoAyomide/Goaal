@@ -11,7 +11,7 @@ use it.
 | Runs on | Node.js | Node.js or Cloudflare |
 | Goals are in | The control and shard databases | The same |
 | Files are in | A folder | A folder, or R2 on Cloudflare |
-| Has | Everything | Goals, tasks, notes, files, agent chats and work. No sharing yet |
+| Has | Everything | The same, without settings of its own |
 
 It refuses to start when other computers could reach it without sign-in, or when a setting is missing or wrong.
 
@@ -24,7 +24,7 @@ It refuses to start when other computers could reach it without sign-in, or when
 | `src/config.ts` | Reads and checks every setting |
 | `src/app.ts` | The server: puts the checks, the routes and the web app together |
 | `src/access/` | Who may ask: `this-computer.ts` without sign-in, `signed-in.ts` and `token.ts` with it |
-| `src/routes/` | The `/api` routes. `goalRoutes.ts`, `fileRoutes.ts` and `chatRoutes.ts` are the same with and without sign-in |
+| `src/routes/` | The `/api` routes. `/api/call` is for the `goaal` command online. `goalRoutes.ts`, `fileRoutes.ts` and `chatRoutes.ts` are the same with and without sign-in |
 | `src/models/`, `src/shared/`, `src/tools/` | The goal rules, tables and AI tools |
 | `src/models/gateway.ts` | The only way to the goals with sign-in |
 | `src/node/own-goals.ts` | The goals of the one person without sign-in, in the same databases |

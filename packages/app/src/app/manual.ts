@@ -82,10 +82,11 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
         },
         inCloud ? {
             id: 'agents',
-            title: 'AI agents',
+            title: 'AI agents and the command line',
             lines: [
                 'In More options, open Settings, then MCP / CLI. Make a key, and give it to your agent with the address.',
-                'Agents can read and change all your goals with the key. End access there when you don’t want that anymore.',
+                'The `goaal` command works with these goals too. Install Goaal on your computer, run `goaal auth login` and paste the key.',
+                'Whoever has the key can read and change all your goals. End access there when you don’t want that anymore.',
             ],
         } : {
             id: 'cli',

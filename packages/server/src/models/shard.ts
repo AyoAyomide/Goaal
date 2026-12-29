@@ -10,9 +10,10 @@ import { addGoalRoutes } from '../routes/goalRoutes.ts';
 import { bindings, createRouter } from '../routes/router.ts';
 import type { Routes } from '../routes/router.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
-import { MCP_PATH } from '../routes/path.ts';
+import { CALL_PATH, isForAgents, MCP_PATH } from '../routes/path.ts';
 import { addShareRoutes } from '../routes/shareRoutes.ts';
 import { answerMcp } from '../tools/mcp.ts';
+import { answerCommand } from '../tools/commands.ts';
 import { runTool } from '../tools/run-tool.ts';
 import type { ChatEnv, GoalEnv, ShareEnv } from '../types/_interface.ts';
 import type { ChatRepository } from './chat-repository.ts';
@@ -42,7 +43,7 @@ export interface Shard extends MoveTables {
   hasGoals(workspaceId: string): boolean;
   // Removes everything of a workspace, files too. It can stop anywhere, and be run again.
   deleteWorkspace(workspaceId: string): Promise<void>;
-  // Answers a goal, file, chat or share route, or an AI agent.
+  // Answers a goal, file, chat or share route, an AI agent, or the goaal command.
   answer(access: Access, request: Request): Promise<Response>;
   // The tools that agents use. An error is an answer too: Cloudflare logs one that
   // is thrown, and its text can hold a goal's title.
@@ -147,6 +148,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
   async function answerAgent(access: Access, request: Request): Promise<Response> {
     // Goaal never sends anything by itself, so there is no stream to listen to. One would keep this shard awake.
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+    if (new URL(request.url).pathname === CALL_PATH) return withShares(access, true, async place => Response.json(await answerCommand(place, request, maxBodyBytes)));
     const body = await readBytes(request, maxBodyBytes);
     if (!body) throw new RefusedError(413, `This is larger than ${maxBodyBytes / 1024 / 1024} MB.`);
     return withShares(access, true, place => answerMcp(place, new Request(request.url, { method: 'POST', headers: request.headers, body }), String(API_VERSION)));
@@ -168,7 +170,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, maxBo
       await contents.deleteAll(workspaceId);
       moves.dropWorkspace(workspaceId, Number.MAX_SAFE_INTEGER);
     },
-    answer: (access, request) => new URL(request.url).pathname === MCP_PATH
+    answer: (access, request) => isForAgents(new URL(request.url).pathname)
       ? answerAgent(access, request)
       : withShares(access, request.method === 'GET', async ({ repository, chats, shares }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, inOrder: action => action() }, { trusted: true }))),
     callTool: (access, name, args = {}) => withShares(access, true, async place => {

@@ -1,15 +1,23 @@
-//! Small requests to the server on this computer: plain HTTP, and never anywhere else.
+//! Small requests to Goaal's server: plain HTTP on this computer, and HTTPS online.
 use std::convert::Infallible;
 use std::future::poll_fn;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::client::conn::http1;
 use hyper::header::{HOST, HeaderName};
-use hyper::{Method, Request, Response};
+use hyper::rt::{Read, Write};
+use hyper::{Method, Request, Response, Uri};
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
+use tokio::time::timeout;
+use tokio_rustls::TlsConnector;
+use tokio_rustls::rustls::crypto::ring;
+use tokio_rustls::rustls::pki_types::ServerName;
+use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 
 use crate::Error;
 
@@ -33,17 +41,56 @@ impl Body for Whole {
     }
 }
 
-/// A redirect is an answer like any other: it is not followed.
-pub async fn ask(port: u16, method: Method, path: &str, headers: &[(HeaderName, &str)], body: impl Into<Bytes>) -> Result<Response<Incoming>, Error> {
+const LONGEST_CONNECT: Duration = Duration::from_secs(15);
+
+type Headers<'a> = &'a [(HeaderName, &'a str)];
+
+/// Asks the server on this computer.
+pub async fn ask(port: u16, method: Method, path: &str, headers: Headers<'_>, body: impl Into<Bytes>) -> Result<Response<Incoming>, Error> {
     let stream = TcpStream::connect(("127.0.0.1", port)).await?;
-    let (mut sender, connection) = http1::handshake(TokioIo::new(stream)).await?;
+    exchange(TokioIo::new(stream), &format!("127.0.0.1:{port}"), method, path, headers, body.into()).await
+}
+
+/// Asks a server by its address: https://, or http:// for one on this computer.
+pub async fn ask_online(server: &Uri, method: Method, path: &str, headers: Headers<'_>, body: impl Into<Bytes>) -> Result<Response<Incoming>, Error> {
+    let authority = server.authority().ok_or("The address has no name.")?;
+    let is_secure = server.scheme_str() != Some("http");
+    // An IPv6 address has brackets in a URL only.
+    let host = authority.host().trim_matches(['[', ']']).to_owned();
+    let port = authority.port_u16().unwrap_or(if is_secure { 443 } else { 80 });
+    let too_slow = |_| "It did not answer in time.";
+    let stream = timeout(LONGEST_CONNECT, TcpStream::connect((host.as_str(), port))).await.map_err(too_slow)??;
+    if !is_secure {
+        return exchange(TokioIo::new(stream), authority.as_str(), method, path, headers, body.into()).await;
+    }
+    let secure = TlsConnector::from(Arc::new(tls()?)).connect(ServerName::try_from(host)?, stream);
+    let stream = timeout(LONGEST_CONNECT, secure).await.map_err(too_slow)??;
+    exchange(TokioIo::new(stream), authority.as_str(), method, path, headers, body.into()).await
+}
+
+/// Trusts what this computer trusts, so that a company's own server works too.
+#[expect(deprecated, reason = "the other library is much bigger, and ring is still safe")]
+pub fn tls() -> Result<ClientConfig, Error> {
+    let mut roots = RootCertStore::empty();
+    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+    Ok(ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth())
+}
+
+/// A redirect is an answer like any other: it is not followed.
+async fn exchange<S>(stream: S, host: &str, method: Method, path: &str, headers: Headers<'_>, body: Bytes) -> Result<Response<Incoming>, Error>
+where
+    S: Read + Write + Unpin + Send + 'static,
+{
+    let (mut sender, connection) = http1::handshake(stream).await?;
     // It ends when the answer was read, or is dropped.
     tokio::spawn(connection);
-    let mut request = Request::builder().method(method).uri(path).header(HOST, format!("127.0.0.1:{port}"));
+    let mut request = Request::builder().method(method).uri(path).header(HOST, host);
     for (name, value) in headers {
         request = request.header(name, *value);
     }
-    let body: Bytes = body.into();
     Ok(sender.send_request(request.body(Whole((!body.is_empty()).then_some(body)))?).await?)
 }
 

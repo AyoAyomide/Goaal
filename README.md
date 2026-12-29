@@ -93,7 +93,7 @@ Your goals live in `~/.goaal/`, with a copy from each of the last seven days you
 ## Limits
 
 - On your computer, your goals stay there, and Goaal opens at its own address. [goaal.app](https://goaal.app) is only for goals online. It can't open the goals on your computer.
-- Online at goaal.app, as a guest, your goals are on Goaal's server. The people who run it can read them. They are deleted when nobody uses them for some days: the app shows the date. You can share goals there, and connect AI agents under **More > Settings > MCP / CLI**. The `goaal` command only works with the goals on your computer.
+- Online at goaal.app, as a guest, your goals are on Goaal's server. The people who run it can read them. They are deleted when nobody uses them for some days: the app shows the date. You can share goals there, and connect AI agents under **More > Settings > MCP / CLI**. The `goaal` command works with them too, after `goaal auth login`.
 - Works with MCP apps: Claude Code, Claude Desktop, Cursor, Codex, and any other MCP client (`goaal connect --print`).
 - No ChatGPT app yet.
 - Shared goals go through a relay that stores only encrypted data. You need your own relay to share goals from your computer: see [docs/self-hosting-relay.md](docs/self-hosting-relay.md).

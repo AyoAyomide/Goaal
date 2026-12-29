@@ -114,7 +114,12 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.ok((await ask(token, 'tools/list', {})).body.result.tools.length > 20);
     assert.match(JSON.stringify((await ask(token, 'tools/call', { name: 'get_goal_map', arguments: { tabId: 'tab_a' } })).body.result), /Pack light/);
     for (const [method, path] of [['GET', 'workspace'], ['POST', 'agents'], ['GET', 'account'], ['DELETE', 'account']]) assert.ok([401, 403].includes((await server.call(token, method!, path!)).status), `${method} ${path}`);
+    // The goaal command has the same access, at an address of its own.
+    const run = (name: string, input: object) => server.call(token, 'POST', 'call', { name, input });
+    assert.match(JSON.stringify((await run('get_goal_map', { tabId: 'tab_a' })).body.result), /Pack light/);
+    assert.match((await run('settings_read', {})).body.error, /only for Goaal on this computer/);
     await sam.api('DELETE', 'agents');
+    assert.equal((await run('list_goals', {})).status, 401);
     assert.equal((await ask(token, 'tools/list', {})).status, 401);
     const { claim } = await sam.tool('claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'max' });
     assert.ok(claim.id);

@@ -23,6 +23,9 @@
 export const ROUTE_PREFIX = '/api';
 // With sign-in: MCP for AI agents, with the access that a person made for them.
 export const MCP_PATH = '/mcp';
+// With sign-in: the goaal command, with the same access.
+export const CALL_PATH = `${ROUTE_PREFIX}/call`;
+export const isForAgents = (path: string): boolean => path === MCP_PATH || path === CALL_PATH;
 
 export const routePath = {
   info: '/info',

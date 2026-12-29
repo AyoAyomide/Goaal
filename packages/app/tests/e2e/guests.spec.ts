@@ -160,6 +160,9 @@ test('a guest shares a goal, another joins with the link, and an agent works on 
   await page.getByRole('button', { name: 'MCP / CLI' }).click();
   await expect(page.locator('#agent-address')).toHaveText(`${cloud}/mcp`);
   await page.getByRole('button', { name: 'Make a key' }).click();
+  await expect(page.locator('#agent-login')).toHaveText(`goaal auth login --server ${cloud}`);
+  await expect(page.locator('#agent-key')).toHaveText(/^goaal_/);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
   const { url, headers } = JSON.parse((await page.locator('#agent-settings').textContent())!).mcpServers.goaal;
   const ask = () => fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_goals', arguments: {} } }) });
   expect(await (await ask()).text()).toContain('Trip to Rome');

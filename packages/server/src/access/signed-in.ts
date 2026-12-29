@@ -2,11 +2,11 @@
 // gateway (models/gateway.ts). Logs hold only the route, status and duration: no user IDs, tokens, addresses or goal text.
 import type { Hono, MiddlewareHandler } from 'hono';
 import type { Settings, SignIn } from '../config.ts';
-import { API_VERSION } from '../constants/index.ts';
+import { COMMANDS_VERSION, API_VERSION } from '../constants/index.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { privateLogger } from '../helpers/@logger.ts';
 import Echo from '../helpers/@response.ts';
-import { MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
+import { CALL_PATH, MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
 import type { Gateway } from '../models/gateway.ts';
 import type { Who } from '../models/sqlite/control-tables.ts';
@@ -29,7 +29,7 @@ const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH] = ['account', 'guest', 
 const WORKSPACE_HEADER = 'Goaal-Workspace';
 
 // The route as the log shows it: `:sha256`, and not which file.
-const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, MCP_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, MCP_PATH, CALL_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logRequests, guests, addressHeader, relay }: Settings, signIn: SignIn, users: Users): void {
@@ -80,7 +80,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
   app.use(`${ROUTE_PREFIX}/*`, answerMD, originMD, tryMD);
   app.use(MCP_PATH, answerMD, originMD, tryMD);
 
-  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null }));
+  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null }));
 
   const isoTime = (time: number | null): string | null => time === null ? null : new Date(time).toISOString();
   app.post(GUEST_PATH, async c => {
@@ -113,7 +113,7 @@ export function signedIn(app: Hono<AppEnv>, { allowedOrigins, maxBodyBytes, logR
     return Echo.Passed({ ended: true });
   });
 
-  for (const path of [...GOAL_PATHS, MCP_PATH]) {
+  for (const path of [...GOAL_PATHS, MCP_PATH, CALL_PATH]) {
     app.all(path, signedInMD, sizeMD, c => {
       const passed = new Request(c.req.raw);
       // The token stays here: the goals do not need it.

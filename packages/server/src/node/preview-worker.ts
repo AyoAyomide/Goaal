@@ -1,4 +1,5 @@
 // Private detached worker. preview.ts starts this process and saves its control token.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -10,7 +11,7 @@ import type { JsonEvents } from './json-events.ts';
 import { statePath } from './preview.ts';
 import type { PreviewState, WorkerConfig, WorkerMessage } from './preview.ts';
 import { answerNode, createEnv } from './api.ts';
-import { answerCommand } from './commands.ts';
+import { answerCommand } from '../tools/commands.ts';
 import { answerMcp } from '../tools/mcp.ts';
 import { COMMANDS_VERSION } from '../constants/index.ts';
 import { readSettings } from '../config.ts';
@@ -30,7 +31,7 @@ const settings = readSettings(process.env);
 const users = settings.signIn && createUsers(directory, settings);
 let goals: OwnGoals | undefined;
 let env: Env | undefined;
-const NEEDS_SIGN_IN = 'This Goaal server needs sign-in. The goaal command can\'t sign in yet.';
+const NEEDS_SIGN_IN = 'This Goaal server needs sign-in. Connect to it with: goaal auth login --server <its address>';
 let committed = false;
 let handler: AppHandler | undefined;
 let state: Omit<PreviewState, 'token'> | undefined;
@@ -38,6 +39,23 @@ let stopping = false;
 let answering = 0;
 let events: JsonEvents | undefined;
 let shareWatcher: ReturnType<typeof startShareWatcher> | undefined;
+
+// What the server logs while it runs a command, such as a damaged file that it left out, is also for the
+// person who typed the command. The rest only goes to preview.log.
+const said = new AsyncLocalStorage<string[]>();
+const log = console.error;
+console.error = (...parts: unknown[]) => {
+  log(...parts);
+  said.getStore()?.push(parts.map(String).join(' '));
+};
+const answerAloud = (request: Request): Promise<Response> => {
+  const warnings: string[] = [];
+  return said.run(warnings, async () => {
+    const answer = await answerCommand(env!, request);
+    return Response.json({ ...answer, notes: [...answer.notes, ...warnings] });
+  });
+};
+
 const server = createServer((req, res) => {
   const path = req.url?.split('?')[0];
   const isControl = path === '/api/goaal/status' || path === '/api/goaal/stop';
@@ -68,7 +86,7 @@ const server = createServer((req, res) => {
     } else if (users && path === '/api/goaal/mcp') {
       res.writeHead(403).end(JSON.stringify({ error: { message: NEEDS_SIGN_IN } }));
     } else if (path === '/api/goaal/call' && req.method === 'POST') {
-      void answerNode(req, res, request => answerCommand(env!, request));
+      void answerNode(req, res, answerAloud);
     } else if (path === '/api/goaal/mcp' && req.method === 'POST') {
       void answerNode(req, res, request => answerMcp(env!, request, VERSION));
     } else res.writeHead(404).end();
@@ -119,7 +137,7 @@ process.on('disconnect', () => { if (!committed) shutdown(); });
 try {
   const notes: string[] = [];
   if (!users) {
-    // Later ones go to whoever asked: see commands.ts.
+    // Later ones go to whoever asked: see answerAloud.
     const say = (message: string): void => { notes.push(message); console.error(message); };
     goals = createOwnGoals(directory, {
       settings, say,

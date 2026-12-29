@@ -3,7 +3,7 @@
 // ask that shard. Nothing else may use a shard.
 import RefusedError from '../errors/refusedError.ts';
 import { hashToken, newAccessToken } from '../helpers/@accessToken.ts';
-import { MCP_PATH } from '../routes/path.ts';
+import { isForAgents } from '../routes/path.ts';
 import { createMover } from './move.ts';
 import { newId } from './sqlite/control-tables.ts';
 import type { Access, Account, ControlTables, Identity, Place, Who } from './sqlite/control-tables.ts';
@@ -85,7 +85,7 @@ export function createGateway(databases: Databases): Gateway {
   // The person themself, and not an agent with a token of their own.
   async function findPerson(who: Who, workspaceId?: string) {
     const place = await find(who, workspaceId);
-    if (place.access.agent) throw new RefusedError(403, 'This access is for AI agents only. Use it at /mcp.');
+    if (place.access.agent) throw new RefusedError(403, 'This key is only for AI agents and the goaal command.');
     return place;
   }
 
@@ -105,7 +105,7 @@ export function createGateway(databases: Databases): Gateway {
   return {
     find,
     async answer(who, request, workspaceId) {
-      const { access, shardId } = await (new URL(request.url).pathname === MCP_PATH ? find : findPerson)(who, workspaceId);
+      const { access, shardId } = await (isForAgents(new URL(request.url).pathname) ? find : findPerson)(who, workspaceId);
       return shard(shardId).answer(access, request);
     },
     async callTool(who, name, args, workspaceId) {
