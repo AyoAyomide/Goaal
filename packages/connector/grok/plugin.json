@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "goaal",
+  "version": "1.0.0",
+  "description": "Plan goals as small steps, and let your AI agents work on them with you.",
+  "author": {
+    "name": "Goaal contributors",
+    "url": "https://github.com/AyoAyomide/Goaal"
+  },
+  "homepage": "https://goaal.app",
+  "repository": "https://github.com/AyoAyomide/Goaal",
+  "license": "MIT",
+  "keywords": [
+    "goals",
+    "tasks",
+    "planner",
+    "ai-agents"
+  ]
+}

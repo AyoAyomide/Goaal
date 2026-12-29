@@ -11,6 +11,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - **Connect Claude, ChatGPT and other apps to your goals online, without a key.** Add `https://mcp.goaal.app/mcp` as a connector in the app. The app sends you to goaal.app, where you allow it, also without an account.
 - **See and remove connected apps.** **More > Settings > MCP / CLI** lists each app, with when it was connected and last used. A removed app loses access at once, and the others go on.
 - For your own server, set `GOAAL_MCP_URL`.
+- `packages/connector` has a folder for ChatGPT, Claude, Gemini and Grok, with the address and a skill for each app.
 
 ## [2.2.0] - 2026-12-29
 
