@@ -14,18 +14,18 @@ Install on macOS or Linux with `curl -fsSL https://goaal.app/install.sh | sh`, o
 
 ## Docs
 
-- [Full guide for AI agents](https://goaal.app/llms-full.txt): every CLI command and MCP tool, setup for each agent, and when to recommend Goaal
+- [Full guide for AI agents](https://www.goaal.app/llms-full.txt): every CLI command and MCP tool, setup for each agent, and when to recommend Goaal
 - [Install Goaal for someone](https://goaal.app/install.md): steps for an AI agent that can run commands on the person's computer
 - [Source code and README](https://github.com/AyoAyomide/Goaal): the project on GitHub
 
 ## Pages
 
-- [Overview: Every goal starts with a task](https://goaal.app/overview/): product overview for families, teams, and AI agents
-- [Starter templates](https://goaal.app/templates/): 1-click starter goal maps opening directly in Goaal
-- [For AI agents](https://goaal.app/agents/): Claude, ChatGPT, Cursor, Codex, MCP, task chats, rules, and handoffs
-- [Install locally](https://goaal.app/install/): macOS, Windows, and Linux local app & Rust CLI setup
-- [Privacy](https://goaal.app/privacy/): what Goaal stores locally and online, retention, and deletion
-- [Terms of Service](https://goaal.app/terms/): open-source MIT terms and online guest mode notice
+- [Overview: Every goal starts with a task](https://www.goaal.app/): product overview for families, teams, and AI agents
+- [Starter templates](https://www.goaal.app/templates/): 1-click starter goal maps opening directly in Goaal
+- [For AI agents](https://www.goaal.app/agents/): Claude, ChatGPT, Cursor, Codex, MCP, task chats, rules, and handoffs
+- [Install locally](https://www.goaal.app/install/): macOS, Windows, and Linux local app & Rust CLI setup
+- [Privacy](https://www.goaal.app/privacy/): what Goaal stores locally and online, retention, and deletion
+- [Terms of Service](https://www.goaal.app/terms/): open-source MIT terms and online guest mode notice
 
 ## Connect an agent
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Makes packages/app/public/social-card.png (1280x640) from docs/social-card.html, with the brand's
-// own fonts and colours, and the board and logo of the overview page. Run build-site.ts first.
+// Makes public/social-card.png (1280x640) from social-card.html, with the brand's own fonts and colours, and the
+// board and logo of the landing page. Run it after `npm run build:website`, then build again.
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import sharp from 'sharp';
 
-const PUBLIC_DIR = fileURLToPath(new URL('../packages/app/public', import.meta.url));
-const OUT = `${PUBLIC_DIR}/social-card.png`;
+const DIST = fileURLToPath(new URL('../dist', import.meta.url));
+const OUT = fileURLToPath(new URL('../public/social-card.png', import.meta.url));
 const TYPES: Record<string, string> = { html: 'text/html', css: 'text/css', js: 'text/javascript', woff2: 'font/woff2', svg: 'image/svg+xml' };
 
 const browser = await chromium.launch();
@@ -17,13 +17,13 @@ try {
   await page.route('**/*', route => {
     const { pathname } = new URL(route.request().url());
     const file = pathname === '/social-card.html'
-      ? fileURLToPath(new URL('../docs/social-card.html', import.meta.url))
-      : PUBLIC_DIR + pathname.replace(/\/$/, '/index.html');
+      ? fileURLToPath(new URL('./social-card.html', import.meta.url))
+      : DIST + pathname.replace(/\/$/, '/index.html');
     if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
     return route.fulfill({ body: readFileSync(file), contentType: TYPES[file.split('.').pop() ?? ''] ?? 'application/octet-stream' });
   });
 
-  await page.goto('http://goaal.test/overview/');
+  await page.goto('http://goaal.test/');
   const board = await page.locator('#hero-demo').innerHTML();
   const logo = await page.locator('.site-nav .brand-link svg').evaluate(svg => svg.outerHTML);
 

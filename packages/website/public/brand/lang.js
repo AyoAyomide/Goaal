@@ -118,7 +118,7 @@
   async function use(next, save) {
     wanted = match(next) || 'en';
     const target = wanted;
-    if (save) try { localStorage.setItem(KEY, target); } catch { /* storage is off */ }
+    if (save) try { localStorage.setItem(KEY, target); localStorage.setItem(`${KEY}_at`, String(Date.now())); } catch { /* storage is off */ }
     let loaded = {};
     if (target !== 'en') {
       try {
@@ -150,7 +150,7 @@
     },
     // The English text of an element, also while another language shows.
     source: element => texts.get(element)?.key ?? element.textContent.trim(),
-    // Every English text on this page (see tests/e2e/site-language.spec.ts).
+    // Every English text on this page (see tests/language.spec.ts).
     keys: () => [...new Set([title, ...labels.map(item => item.key), ...[...texts.values()].map(item => item.key)])],
   };
   if (preferred() !== 'en') void use(preferred(), false);

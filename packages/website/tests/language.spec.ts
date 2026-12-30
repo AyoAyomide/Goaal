@@ -2,18 +2,17 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { SITE_URL } from './test-data.ts';
 
-const PAGES = ['/overview/', '/templates/', '/agents/', '/install/', '/terms/', '/privacy/'];
+const PAGES = ['/', '/templates/', '/agents/', '/install/', '/terms/', '/privacy/'];
 const LANGUAGES = ['es', 'zh-CN', 'de', 'fr', 'pt-BR', 'ja', 'ko', 'hi', 'ar', 'id', 'ru', 'it', 'tr'];
-const BRAND = new URL('../../public/brand/', import.meta.url);
+const BRAND = new URL('../public/brand/', import.meta.url);
 const catalog = (code: string) => JSON.parse(readFileSync(new URL(`lang/${code}.json`, BRAND), 'utf8')) as Record<string, string>;
 
 declare global {
   interface Window { goaalLanguage: { keys(): string[] } }
 }
 
-test.use({ serviceWorkers: 'block', baseURL: SITE_URL, locale: 'en-US', contextOptions: { reducedMotion: 'reduce' } });
+test.use({ locale: 'en-US', contextOptions: { reducedMotion: 'reduce' } });
 
 const choose = async (page: Page, name: string, code: string) => {
   await page.locator('[data-locale-toggle]').click();
@@ -47,9 +46,9 @@ test('every text of the pages has a translation in every language', async ({ pag
 });
 
 test('the language menu translates the page, keeps its links, and is remembered', async ({ page }) => {
-  await page.goto('/overview/');
+  await page.goto('/');
   const english = await page.locator('main').innerText();
-  const links = await page.locator('main a').evaluateAll(all => all.map(link => link.getAttribute('href')).sort());
+  const links = await page.locator('main a').evaluateAll(all => all.map(link => link.getAttribute('href')?.replace(/#lang=.*/, '')).sort());
   const fr = catalog('fr');
 
   await choose(page, 'Français', 'fr');
@@ -57,7 +56,7 @@ test('the language menu translates the page, keeps its links, and is remembered'
   await expect(page).toHaveTitle(fr['Goaal | Every goal starts with a task.']);
   await expect(page.locator('[data-locale-toggle]')).toHaveAttribute('aria-label', fr['Language']);
   await expect(page.locator('[data-locale-code="fr"]')).toHaveAttribute('aria-checked', 'true');
-  expect(await page.locator('main a').evaluateAll(all => all.map(link => link.getAttribute('href')).sort())).toEqual(links);
+  expect(await page.locator('main a').evaluateAll(all => all.map(link => link.getAttribute('href')?.replace(/#lang=.*/, '')).sort())).toEqual(links);
   // Commands stay as they are, and so do buttons that the script changes.
   await expect(page.locator('#cli-tab-macos .setup-cmd code')).toHaveText('curl -fsSL https://goaal.app/install.sh | sh');
   await page.locator('.faq-trigger').first().click();
@@ -69,7 +68,7 @@ test('the language menu translates the page, keeps its links, and is remembered'
 
   await page.goto('/agents/');
   await expect(page.locator('h1')).toHaveText(fr['One shared map for Claude, ChatGPT, Grok Build, and Codex']);
-  await page.goto('/overview/');
+  await page.goto('/');
   await expect(page.locator('h1')).toHaveText(fr['Every goal starts with a task.']);
   await choose(page, 'English', 'en');
   expect(await page.locator('main').innerText()).toBe(english);
@@ -79,7 +78,7 @@ test('Arabic is read from right to left, and "Open App" fits a small phone in ev
   test.slow(); // 14 languages, 6 pages each
   await page.setViewportSize({ width: 320, height: 640 });
   for (const code of ['en', ...LANGUAGES]) {
-    await page.goto('/overview/');
+    await page.goto('/');
     await page.evaluate(value => localStorage.setItem('goaal_locale', value), code);
     for (const path of PAGES) {
       await page.goto(path);

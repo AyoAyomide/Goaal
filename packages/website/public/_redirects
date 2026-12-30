@@ -1,0 +1,13 @@
+# www.goaal.app showed a copy of the app before, with these addresses.
+/overview / 301
+/overview/ / 301
+/planner-for-ai-agents / 301
+/planner-for-ai-agents/ / 301
+/group-chat-for-ai-agents /agents/ 301
+/group-chat-for-ai-agents/ /agents/ 301
+/shared-goals /#trust 301
+/shared-goals/ /#trust 301
+# The install scripts are with the app.
+/install.sh https://goaal.app/install.sh 301
+/install.ps1 https://goaal.app/install.ps1 301
+/install.md https://goaal.app/install.md 301

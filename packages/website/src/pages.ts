@@ -1,13 +1,9 @@
-#!/usr/bin/env node
-// Generates Goaal's static public pages: clean, direct copy with zero tiny vibe-coded
-// kickers/numbering, smooth scroll-triggered card reveals, clickable template cards,
-// and solid SVG Bezier connectors.
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+// The website's pages, as HTML. The text is English; public/brand/lang/ has the translations. build.ts writes them to dist/.
 import { AGENT_LOGOS } from './agent-icons.ts';
 
-const PUBLIC_DIR = fileURLToPath(new URL('../packages/app/public', import.meta.url));
+// The website, and the app that it opens.
+export const SITE = 'https://www.goaal.app';
+export const APP = 'https://goaal.app';
 const VERSION = '2.3.0';
 const REPO = 'https://github.com/AyoAyomide/Goaal';
 
@@ -204,7 +200,7 @@ interface PageOptions {
 }
 
 function layout(opts: PageOptions): string {
-  const canonical = `https://goaal.app${opts.path}`;
+  const canonical = `${SITE}${opts.path}`;
   const navItem = (href: string, label: string, key: PageOptions['activeNav']) =>
     `<a href="${href}"${opts.activeNav === key ? ' aria-current="page"' : ''}>${label}</a>`;
 
@@ -222,13 +218,13 @@ function layout(opts: PageOptions): string {
     <meta property="og:url" content="${canonical}">
     <meta property="og:title" content="${opts.title}">
     <meta property="og:description" content="${opts.description}">
-    <meta property="og:image" content="https://goaal.app/social-card.png">
+    <meta property="og:image" content="${SITE}/social-card.png">
     <meta property="og:image:width" content="1280">
     <meta property="og:image:height" content="640">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="${opts.title}">
     <meta name="twitter:description" content="${opts.description}">
-    <meta name="twitter:image" content="https://goaal.app/social-card.png">
+    <meta name="twitter:image" content="${SITE}/social-card.png">
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <link rel="alternate" type="text/plain" title="Goaal for AI agents" href="/llms.txt">
@@ -242,7 +238,7 @@ function layout(opts: PageOptions): string {
 
     <header class="site-nav">
       <div class="container site-nav-inner">
-        <a class="brand-link" href="/overview/">
+        <a class="brand-link" href="/">
           ${LOGO_SVG}
           <span translate="no">Goaal</span>
         </a>
@@ -263,7 +259,7 @@ function layout(opts: PageOptions): string {
             </div>
           </div>
           <span data-account-slot hidden></span>
-          <a class="btn btn-ink btn-sm" href="/">Open App</a>
+          <a class="btn btn-ink btn-sm" href="${APP}/">Open App</a>
         </div>
       </div>
     </header>
@@ -275,7 +271,7 @@ ${opts.body}
     <footer class="site-footer">
       <div class="container">
         <div class="footer-top">
-          <a class="brand-link" href="/overview/">
+          <a class="brand-link" href="/">
             ${LOGO_SVG}
             <span translate="no">Goaal</span>
           </a>
@@ -338,7 +334,7 @@ ${opts.body}
 }
 
 /* --------------------------------------------------------------------------
-   1. /overview/
+   1. The landing page
    -------------------------------------------------------------------------- */
 const overviewJsonLd = JSON.stringify([
   {
@@ -346,8 +342,8 @@ const overviewJsonLd = JSON.stringify([
     '@type': 'SoftwareApplication',
     name: 'Goaal',
     description: 'Every goal starts with a task. One calm map for you, your family, your team, and your AI.',
-    url: 'https://goaal.app/overview/',
-    image: 'https://goaal.app/social-card.png',
+    url: `${SITE}/`,
+    image: `${SITE}/social-card.png`,
     applicationCategory: 'ProductivityApplication',
     operatingSystem: 'Web, macOS, Windows, Linux',
     softwareVersion: VERSION,
@@ -414,7 +410,7 @@ const overviewBody = `
             </p>
 
             <div class="hero-cta-row">
-              <a class="btn btn-primary btn-lg" href="/">Start without an account</a>
+              <a class="btn btn-primary btn-lg" href="${APP}/">Start without an account</a>
               <a class="btn btn-secondary btn-lg" href="#how-it-works">See how it works</a>
             </div>
           </div>
@@ -893,7 +889,7 @@ const overviewBody = `
                   Turn busy weeks, school projects, and weekend routines into a visual map everyone can follow, with notes, checklists, and photos right inside each step.
                 </p>
                 <div class="stack-card-cta">
-                  <a class="btn btn-on-dark btn-lg" href="/?template=family">Try family template</a>
+                  <a class="btn btn-on-dark btn-lg" href="${APP}/?template=family">Try family template</a>
                 </div>
               </div>
               <div class="stack-board" data-interactive-map data-board-pop aria-label="Family Week Goaal board preview">
@@ -918,7 +914,7 @@ const overviewBody = `
                   Break a 90-day fitness reset, study plan, or side project into bite-sized steps. Watch your progress bar climb automatically as you check things off.
                 </p>
                 <div class="stack-card-cta">
-                  <a class="btn btn-on-dark btn-lg" href="/?template=fitness">Try personal template</a>
+                  <a class="btn btn-on-dark btn-lg" href="${APP}/?template=fitness">Try personal template</a>
                 </div>
               </div>
               <div class="stack-board" data-interactive-map data-board-pop aria-label="90-Day Fitness Reset Goaal board preview">
@@ -943,7 +939,7 @@ const overviewBody = `
                   Share one living goal map with a private link, with no account required. See who owns every step, what is waiting for feedback, and approve finished milestones.
                 </p>
                 <div class="stack-card-cta">
-                  <a class="btn btn-on-dark btn-lg" href="/?template=sprint">Try team template</a>
+                  <a class="btn btn-on-dark btn-lg" href="${APP}/?template=sprint">Try team template</a>
                 </div>
               </div>
               <div class="stack-board" data-interactive-map data-board-pop aria-label="Launch New Website Goaal board preview">
@@ -968,7 +964,7 @@ const overviewBody = `
                   Connect Claude, ChatGPT, Gemini, Grok Build, or Codex to the exact same map. Attach rules they must check before finishing, and approve every result yourself.
                 </p>
                 <div class="stack-card-cta">
-                  <a class="btn btn-ink btn-lg" href="/?template=agents">Try AI agents template</a>
+                  <a class="btn btn-ink btn-lg" href="${APP}/?template=agents">Try AI agents template</a>
                 </div>
               </div>
               <div class="stack-board" data-interactive-map data-board-pop aria-label="Ship Feature with AI Goaal board preview">
@@ -1011,7 +1007,7 @@ const overviewBody = `
               <div>
                 <h3 style="font-size: 24px;" translate="no">Goaal.App</h3>
                 <p style="margin-top: 10px; font-size: 15.5px;">Lay out every step for <strong>Maya’s Bakery Shop</strong> (menu prices, store copy, and the online order page) right on one open visual board in your browser.</p>
-                <div style="margin-top: 20px;"><a class="btn btn-primary btn-sm" href="/">Open Goaal App</a></div>
+                <div style="margin-top: 20px;"><a class="btn btn-primary btn-sm" href="${APP}/">Open Goaal App</a></div>
               </div>
               <div class="stack-board">
                 ${renderGoaalBoard({
@@ -1322,7 +1318,7 @@ const overviewBody = `
           <h2 style="font-size: clamp(28px, 3.8vw, 42px); line-height: 1.08;">Every goal starts with a task.</h2>
           <p class="hero-lead">Map your first goal in seconds. No account needed.</p>
           <div class="hero-cta-row">
-            <a class="btn btn-primary btn-lg" href="/">Open Goaal</a>
+            <a class="btn btn-primary btn-lg" href="${APP}/">Open Goaal</a>
             <a class="btn btn-secondary btn-lg" href="/install/">Install CLI</a>
           </div>
         </div>
@@ -1341,7 +1337,7 @@ const templatesBody = `
           </div>
 
           <div class="grid-2" data-stagger>
-            <a class="tpl-card" href="/?template=school">
+            <a class="tpl-card" href="${APP}/?template=school">
               <div>
                 <h2 style="font-size: 19px;">School Project Breakdown</h2>
                 <p style="margin-top: 6px; font-size: 14px;">Break a science fair, essay, or class presentation into bite-sized steps.</p>
@@ -1349,7 +1345,7 @@ const templatesBody = `
               ${miniTreeSvg('#059669')}
             </a>
 
-            <a class="tpl-card" href="/?template=family">
+            <a class="tpl-card" href="${APP}/?template=family">
               <div>
                 <h2 style="font-size: 19px;">Family Week &amp; Routines</h2>
                 <p style="margin-top: 6px; font-size: 14px;">Coordinate meals, school schedules, chores, and weekend outings on one board.</p>
@@ -1357,7 +1353,7 @@ const templatesBody = `
               ${miniTreeSvg('#10B981')}
             </a>
 
-            <a class="tpl-card" href="/?template=webapp">
+            <a class="tpl-card" href="${APP}/?template=webapp">
               <div>
                 <h2 style="font-size: 19px;">Launch a Side Project</h2>
                 <p style="margin-top: 6px; font-size: 14px;">Move cleanly from UX flows and core engineering to production launch.</p>
@@ -1365,7 +1361,7 @@ const templatesBody = `
               ${miniTreeSvg('#059669')}
             </a>
 
-            <a class="tpl-card" href="/?template=agents">
+            <a class="tpl-card" href="${APP}/?template=agents">
               <div>
                 <h2 style="font-size: 19px;">Ship with AI Agents</h2>
                 <p style="margin-top: 6px; font-size: 14px;">Structure specs, agent tasks, rules, and human Review gates for Claude Code, Grok Build, and Codex.</p>
@@ -1373,7 +1369,7 @@ const templatesBody = `
               ${miniTreeSvg('#10B981')}
             </a>
 
-            <a class="tpl-card" href="/?template=fitness">
+            <a class="tpl-card" href="${APP}/?template=fitness">
               <div>
                 <h2 style="font-size: 19px;">90-Day Fitness Reset</h2>
                 <p style="margin-top: 6px; font-size: 14px;">Build steady weekly habits with base conditioning, mobility, and milestone checklists.</p>
@@ -1381,7 +1377,7 @@ const templatesBody = `
               ${miniTreeSvg('#F59E0B')}
             </a>
 
-            <a class="tpl-card" href="/?template=sprint">
+            <a class="tpl-card" href="${APP}/?template=sprint">
               <div>
                 <h2 style="font-size: 19px;">Team Sprint (Human + AI)</h2>
                 <p style="margin-top: 6px; font-size: 14px;">Align a small team on sprint goals, clear owners, and a lightweight review column.</p>
@@ -1516,7 +1512,7 @@ const installBody = `
 const termsBody = `
       <section class="band band-paper legal-hero">
         <div class="container" data-reveal>
-          <a class="legal-back" href="/overview/">&larr; Back to overview</a>
+          <a class="legal-back" href="/">&larr; Back to overview</a>
           <h1>Terms of Service</h1>
           <p class="legal-lead">Simple, plain-English terms for using Goaal online at <code>goaal.app</code> and our open-source software.</p>
           <div class="legal-meta-row">
@@ -1620,7 +1616,7 @@ const termsBody = `
 const privacyBody = `
       <section class="band band-paper legal-hero">
         <div class="container" data-reveal>
-          <a class="legal-back" href="/overview/">&larr; Back to overview</a>
+          <a class="legal-back" href="/">&larr; Back to overview</a>
           <h1>Privacy</h1>
           <p class="legal-lead">Goaal is built to respect your work. Here is a clear look at what is saved on your device or online, how it is protected, and how to delete it anytime.</p>
           <div class="legal-meta-row">
@@ -1718,7 +1714,7 @@ const privacyBody = `
 
 const pages: PageOptions[] = [
   {
-    path: '/overview/',
+    path: '/',
     title: 'Goaal | Every goal starts with a task.',
     description: 'Turn a big plan into small steps you can see, share, and finish. One map for you, your team, and your agents.',
     activeNav: 'overview',
@@ -1760,9 +1756,5 @@ const pages: PageOptions[] = [
   },
 ];
 
-for (const page of pages) {
-  const outPath = join(PUBLIC_DIR, page.path.replace(/^\/|\/$/g, ''), 'index.html');
-  mkdirSync(dirname(outPath), { recursive: true });
-  writeFileSync(outPath, layout(page), 'utf8');
-  console.log('Wrote', outPath);
-}
+// Address -> HTML.
+export const renderPages = (): Map<string, string> => new Map(pages.map(page => [page.path, layout(page)]));
