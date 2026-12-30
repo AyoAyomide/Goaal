@@ -3,7 +3,7 @@
 //
 // Signs in with your browser when needed, makes the bucket for the encrypted goals, and deploys. Run it again to update.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -40,7 +40,16 @@ if (!bucket.ok && !(await wrangler(['r2', 'bucket', 'create', BUCKET])).ok) {
   stop(`Could not make the bucket ${BUCKET}. Turn on R2 in the Cloudflare dashboard first, then run this again.`);
 }
 
-if (!(await wrangler(['deploy', '--var', 'SERVER_ONLY:0'])).ok) stop('Could not deploy the relay.');
+// Goaal's own relay is never on workers.dev. Yours may have no domain yet, so it gets that address, from a copy of the settings.
+const settings = readFileSync(join(ROOT, 'wrangler.jsonc'), 'utf8');
+const own = settings.replace('"workers_dev": false', '"workers_dev": true').replace('"main": "src/', '"main": "../src/');
+if (!own.includes('"workers_dev": true') || !own.includes('"main": "../src/')) stop('wrangler.jsonc has changed. Update scripts/setup.mjs.');
+const config = join(ROOT, '.wrangler', 'setup.jsonc');
+mkdirSync(join(ROOT, '.wrangler'), { recursive: true });
+writeFileSync(config, own);
+process.on('exit', () => rmSync(config, { force: true }));
+
+if (!(await wrangler(['deploy', '--config', config, '--var', 'SERVER_ONLY:0'])).ok) stop('Could not deploy the relay.');
 const targets = readFileSync(report, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).findLast(entry => entry.type === 'deploy')?.targets ?? [];
 const address = targets.map(target => target.trim().split(/\s/)[0]).find(target => /^(https:\/\/)?[\w.-]+\.\w+$/.test(target));
 console.log('\nYour relay is online. On each computer that shares goals, run:\n');

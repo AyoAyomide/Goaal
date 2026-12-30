@@ -6,47 +6,47 @@
 .attachment-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px 12px; }
 .attachment-tile { position: relative; min-width: 0; }
 .attachment-open { display: block; width: 100%; text-align: left; border-radius: 12px; }
-.attachment-thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; margin-bottom: 7px; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; transition: border-color .15s, box-shadow .15s; }
-button.attachment-open:hover .attachment-thumb { border-color: #a5b4fc; box-shadow: 0 6px 16px -8px #0f172a40; }
+.attachment-thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; margin-bottom: 7px; overflow: hidden; border: 1px solid #E2E3DC; border-radius: 12px; background: #F7F7F3; transition: border-color .15s, box-shadow .15s; }
+button.attachment-open:hover .attachment-thumb { border-color: #34D399; box-shadow: 0 6px 16px -8px #0f172a40; }
 .attachment-thumb-image { width: 100%; height: 100%; object-fit: cover; }
 .attachment-thumb-text { align-self: stretch; width: 100%; padding: 10px 11px; overflow: hidden; white-space: pre; font: 8px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; color: #64748b; -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
-.attachment-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: #0f172a; }
-.attachment-by { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: #6366f1; }
+.attachment-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: #11131A; }
+.attachment-by { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: #059669; }
 .attachment-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
-.attachment-action { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 8px; color: #475569; background: #fffffff0; box-shadow: 0 1px 4px #0f172a30; }
-.attachment-action:hover { color: #4f46e5; }
+.attachment-action { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 8px; color: #4E5666; background: #fffffff0; box-shadow: 0 1px 4px #0f172a30; }
+.attachment-action:hover { color: #059669; }
 .attachment-remove:hover { color: #e11d48; }
 /* With a mouse, they show on the tile you point at. */
 @media (hover: hover) {
   .attachment-actions { opacity: 0; transition: opacity .15s; }
   .attachment-tile:hover .attachment-actions, .attachment-tile:focus-within .attachment-actions { opacity: 1; }
 }
-.attachment-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 100%; aspect-ratio: 4 / 3; font-size: 12px; font-weight: 500; color: #64748b; border: 1.5px dashed #cbd5e1; border-radius: 12px; transition: color .15s, border-color .15s, background-color .15s; }
+.attachment-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 100%; aspect-ratio: 4 / 3; font-size: 12px; font-weight: 500; color: #4E5666; border: 1.5px dashed #CDD0C8; border-radius: 12px; transition: color .15s, border-color .15s, background-color .15s; }
 .attachment-empty { aspect-ratio: auto; padding: 30px 16px; }
 .attachment-empty .attachment-meta { font-weight: 400; }
-.attachment-add:hover, .attachment-dropping .attachment-add { color: #4f46e5; border-color: #818cf8; background: #eef2ff80; }
+.attachment-add:hover, .attachment-dropping .attachment-add { color: #059669; border-color: #34D399; background: rgba(5, 150, 105, 0.08); }
 .attachment-add:disabled { cursor: wait; }
-:is(.attachment-open, .attachment-action, .attachment-add, .attachment-arrow):focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+:is(.attachment-open, .attachment-action, .attachment-add, .attachment-arrow):focus-visible { outline: 2px solid #059669; outline-offset: 2px; }
 
 /* The viewer keeps one size, so the arrows stay put from file to file. */
-.attachment-dialog { width: min(1000px, 94vw); height: min(760px, 88dvh); max-height: 88dvh; border: 1px solid #e2e8f0; border-radius: 18px; color: #0f172a; background: #fff; box-shadow: 0 24px 80px #0004; overflow: hidden; }
-.attachment-dialog .attachment-dialog-header { display: flex; gap: 12px; align-items: center; justify-content: flex-start; padding: 12px 14px 12px 20px; border-bottom: 1px solid #e2e8f0; }
+.attachment-dialog { width: min(1000px, 94vw); height: min(760px, 88dvh); max-height: 88dvh; border: 1px solid #E2E3DC; border-radius: 18px; color: #11131A; background: #FFFFFF; box-shadow: 0 24px 80px #0004; overflow: hidden; }
+.attachment-dialog .attachment-dialog-header { display: flex; gap: 12px; align-items: center; justify-content: flex-start; padding: 12px 14px 12px 20px; border-bottom: 1px solid #E2E3DC; }
 .attachment-dialog-header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .attachment-dialog .attachment-dialog-content { position: relative; flex: 1; min-height: 0; padding: 0; overflow: hidden; }
 .attachment-stage { height: 100%; overflow: auto; }
-.attachment-stage-image { display: flex; align-items: center; justify-content: center; padding: 20px; background: #f1f5f9; }
-.attachment-stage-pdf { height: 100%; overflow: hidden; background: #f1f5f9; }
+.attachment-stage-image { display: flex; align-items: center; justify-content: center; padding: 20px; background: #F1F2EC; }
+.attachment-stage-pdf { height: 100%; overflow: hidden; background: #F1F2EC; }
 .attachment-image, .attachment-video { display: block; max-width: 100%; max-height: 100%; border-radius: 6px; object-fit: contain; }
 .attachment-pdf { display: block; width: 100%; height: 100%; border: 0; }
-.attachment-file-card { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 420px; padding: 28px 32px; text-align: center; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; box-shadow: 0 6px 24px #0f172a12; }
-.attachment-file-title { max-width: 100%; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; color: #0f172a; }
+.attachment-file-card { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 420px; padding: 28px 32px; text-align: center; border: 1px solid #E2E3DC; border-radius: 14px; background: #FFFFFF; box-shadow: 0 6px 24px #0f172a12; }
+.attachment-file-title { max-width: 100%; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; color: #11131A; }
 .attachment-audio { width: min(360px, 75vw); }
 .attachment-preview { padding: 24px; }
 /* Room for the arrows beside text. */
 .attachment-stage-several .attachment-preview { padding-inline: 68px; }
-.attachment-arrow { position: absolute; top: 50%; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-top: -20px; border-radius: 999px; color: #334155; background: #fffffff0; border: 1px solid #e2e8f0; box-shadow: 0 4px 14px #0f172a26; transition: color .15s, border-color .15s; }
-.attachment-arrow:hover { color: #4f46e5; border-color: #a5b4fc; }
-.attachment-code, .attachment-markdown pre { overflow-x: auto; padding: 16px; background: #f1f5f9; border-radius: 8px; }
+.attachment-arrow { position: absolute; top: 50%; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-top: -20px; border-radius: 999px; color: #334155; background: #fffffff0; border: 1px solid #E2E3DC; box-shadow: 0 4px 14px #0f172a26; transition: color .15s, border-color .15s; }
+.attachment-arrow:hover { color: #059669; border-color: #34D399; }
+.attachment-code, .attachment-markdown pre { overflow-x: auto; padding: 16px; background: #F1F2EC; border-radius: 8px; }
 .attachment-preview pre, .attachment-preview code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.65; tab-size: 4; }
 .attachment-preview pre { white-space: pre; }
 .attachment-markdown { line-height: 1.7; font-size: 14px; overflow-wrap: anywhere; }
@@ -55,38 +55,38 @@ button.attachment-open:hover .attachment-thumb { border-color: #a5b4fc; box-shad
 .attachment-markdown h1 { font-size: 28px; } .attachment-markdown h2 { font-size: 22px; } .attachment-markdown h3 { font-size: 18px; }
 .attachment-markdown p, .attachment-markdown ul, .attachment-markdown ol, .attachment-markdown pre, .attachment-markdown blockquote { margin: 12px 0; }
 .attachment-markdown ul { list-style: disc; padding-left: 24px; } .attachment-markdown ol { list-style: decimal; padding-left: 24px; }
-.attachment-markdown blockquote { border-left: 3px solid #a5b4fc; padding-left: 16px; color: #64748b; }
-.attachment-markdown a { color: #4f46e5; text-decoration: underline; }
-.attachment-markdown :not(pre) > code { background: #f1f5f9; padding: 2px 5px; border-radius: 4px; }
+.attachment-markdown blockquote { border-left: 3px solid #10B981; padding-left: 16px; color: #4E5666; }
+.attachment-markdown a { color: #059669; text-decoration: underline; }
+.attachment-markdown :not(pre) > code { background: #F1F2EC; padding: 2px 5px; border-radius: 4px; }
 .attachment-markdown table { border-collapse: collapse; margin: 16px 0; display: block; overflow-x: auto; }
-.attachment-markdown th, .attachment-markdown td { border: 1px solid #cbd5e1; padding: 7px 12px; }
-.attachment-markdown th { background: #f1f5f9; font-weight: 600; }
+.attachment-markdown th, .attachment-markdown td { border: 1px solid #CDD0C8; padding: 7px 12px; }
+.attachment-markdown th { background: #F1F2EC; font-weight: 600; }
 .attachment-markdown input { margin-right: 6px; }
 .attachment-preview .hljs-keyword, .attachment-preview .hljs-selector-tag { color: #7c3aed; }
 .attachment-preview .hljs-string, .attachment-preview .hljs-attr { color: #047857; }
 .attachment-preview .hljs-number, .attachment-preview .hljs-literal { color: #b45309; }
 .attachment-preview .hljs-comment { color: #64748b; font-style: italic; }
 .attachment-preview .hljs-title, .attachment-preview .hljs-built_in { color: #2563eb; }
-.dark .attachment-section { color: #e5e5e5; }
-.dark .attachment-dialog { color: #e5e5e5; border-color: #404040; background: #171717; }
-.dark .attachment-dialog .attachment-dialog-header { border-color: #333; }
-.dark .attachment-stage-image, .dark .attachment-stage-pdf { background: #0d0d0d; }
-.dark .attachment-file-card { border-color: #333; background: #1f1f1f; }
-.dark .attachment-file-title { color: #f5f5f5; }
-.dark .attachment-by { color: #a5b4fc; }
-.dark .attachment-name { color: #f5f5f5; }
-.dark .attachment-thumb { border-color: #333; background: #1f1f1f; }
-.dark .attachment-thumb-text { color: #a3a3a3; }
-.dark button.attachment-open:hover .attachment-thumb { border-color: #6366f1; }
-.dark .attachment-action, .dark .attachment-arrow { color: #d4d4d4; border-color: #404040; background: #262626f0; }
-.dark .attachment-action:hover, .dark .attachment-arrow:hover { color: #a5b4fc; }
+.dark .attachment-section { color: #F5F6FA; }
+.dark .attachment-dialog { color: #F5F6FA; border-color: rgba(255, 255, 255, 0.12); background: #14161D; }
+.dark .attachment-dialog .attachment-dialog-header { border-color: rgba(255, 255, 255, 0.10); }
+.dark .attachment-stage-image, .dark .attachment-stage-pdf { background: #090A0D; }
+.dark .attachment-file-card { border-color: rgba(255, 255, 255, 0.10); background: #1B1E28; }
+.dark .attachment-file-title { color: #F5F6FA; }
+.dark .attachment-by { color: #34D399; }
+.dark .attachment-name { color: #F5F6FA; }
+.dark .attachment-thumb { border-color: rgba(255, 255, 255, 0.10); background: #1B1E28; }
+.dark .attachment-thumb-text { color: #9AA1B2; }
+.dark button.attachment-open:hover .attachment-thumb { border-color: #34D399; }
+.dark .attachment-action, .dark .attachment-arrow { color: #E2E5EE; border-color: rgba(255, 255, 255, 0.14); background: #1B1E28f0; }
+.dark .attachment-action:hover, .dark .attachment-arrow:hover { color: #34D399; }
 .dark .attachment-remove:hover { color: #fb7185; }
-.dark .attachment-add { color: #a3a3a3; border-color: #404040; }
-.dark .attachment-add:hover, .dark .attachment-dropping .attachment-add { color: #a5b4fc; border-color: #6366f1; background: #1e1b4b40; }
-.dark .attachment-meta, .dark .attachment-markdown blockquote, .dark .attachment-preview .hljs-comment { color: #a3a3a3; }
-.dark .attachment-code, .dark .attachment-markdown pre, .dark .attachment-markdown :not(pre) > code, .dark .attachment-markdown th { background: #262626; }
-.dark .attachment-markdown a { color: #a5b4fc; }
-.dark .attachment-markdown th, .dark .attachment-markdown td { border-color: #525252; }
+.dark .attachment-add { color: #9AA1B2; border-color: rgba(255, 255, 255, 0.14); }
+.dark .attachment-add:hover, .dark .attachment-dropping .attachment-add { color: #34D399; border-color: #34D399; background: rgba(52, 211, 153, 0.12); }
+.dark .attachment-meta, .dark .attachment-markdown blockquote, .dark .attachment-preview .hljs-comment { color: #9AA1B2; }
+.dark .attachment-code, .dark .attachment-markdown pre, .dark .attachment-markdown :not(pre) > code, .dark .attachment-markdown th { background: #1B1E28; }
+.dark .attachment-markdown a { color: #34D399; }
+.dark .attachment-markdown th, .dark .attachment-markdown td { border-color: rgba(255, 255, 255, 0.14); }
 .dark .attachment-preview .hljs-keyword, .dark .attachment-preview .hljs-selector-tag { color: #c4b5fd; }
 .dark .attachment-preview .hljs-string, .dark .attachment-preview .hljs-attr { color: #6ee7b7; }
 .dark .attachment-preview .hljs-number, .dark .attachment-preview .hljs-literal { color: #fcd34d; }
@@ -100,50 +100,50 @@ button.attachment-open:hover .attachment-thumb { border-color: #a5b4fc; box-shad
 }
 /* A task's notes: clean, calm Markdown sized for the task card popover. */
 .task-notes { padding: 0; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; cursor: text; color: #334155; }
-.dark .task-notes { color: #e5e5e5; }
+.dark .task-notes { color: #E2E5EE; }
 .task-notes > :first-child { margin-top: 0; }
 .task-notes > :last-child { margin-bottom: 0; }
-.task-notes.attachment-markdown h1, .task-notes.attachment-markdown h2, .task-notes.attachment-markdown h3, .task-notes.attachment-markdown h4, .task-notes.attachment-markdown h5, .task-notes.attachment-markdown h6 { color: #0f172a; letter-spacing: -0.01em; margin: 1.15em 0 0.4em; }
-.dark .task-notes.attachment-markdown :is(h1, h2, h3, h4, h5, h6) { color: #fafafa; }
+.task-notes.attachment-markdown h1, .task-notes.attachment-markdown h2, .task-notes.attachment-markdown h3, .task-notes.attachment-markdown h4, .task-notes.attachment-markdown h5, .task-notes.attachment-markdown h6 { color: #11131A; letter-spacing: -0.01em; margin: 1.15em 0 0.4em; }
+.dark .task-notes.attachment-markdown :is(h1, h2, h3, h4, h5, h6) { color: #F5F6FA; }
 .task-notes.attachment-markdown h1 { font-size: 15.5px; font-weight: 700; }
 .task-notes.attachment-markdown h2 { font-size: 14px; font-weight: 650; }
 .task-notes.attachment-markdown h3 { font-size: 13px; font-weight: 650; }
-.task-notes.attachment-markdown :is(h4, h5, h6) { font-size: 12.5px; font-weight: 600; color: #475569; }
-.dark .task-notes.attachment-markdown :is(h4, h5, h6) { color: #d4d4d4; }
+.task-notes.attachment-markdown :is(h4, h5, h6) { font-size: 12.5px; font-weight: 600; color: #4E5666; }
+.dark .task-notes.attachment-markdown :is(h4, h5, h6) { color: #C8CDD9; }
 .task-notes.attachment-markdown :is(p, ul, ol, pre, blockquote, table) { margin: 8px 0; }
 .task-notes.attachment-markdown :is(ul, ol) { padding-left: 18px; }
 .task-notes.attachment-markdown :is(ul, ol) li { margin: 3px 0; }
 .task-notes.attachment-markdown :is(ul, ol) :is(ul, ol) { margin: 2px 0 0; }
-.task-notes.attachment-markdown pre { padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
-.dark .task-notes.attachment-markdown pre { border-color: #333333; background: #1f1f1f; }
+.task-notes.attachment-markdown pre { padding: 10px 12px; border: 1px solid #E2E3DC; border-radius: 8px; background: #F7F7F3; }
+.dark .task-notes.attachment-markdown pre { border-color: rgba(255, 255, 255, 0.10); background: #1B1E28; }
 .task-notes.attachment-preview :is(pre, code) { font-size: 12px; }
-.task-notes.attachment-markdown table { width: fit-content; max-width: 100%; border-radius: 8px; overflow: auto hidden; border: 1px solid #e2e8f0; }
-.dark .task-notes.attachment-markdown table { border-color: #404040; }
-.task-notes.attachment-markdown :is(th, td) { padding: 5px 10px; border-color: #e2e8f0; }
-.dark .task-notes.attachment-markdown :is(th, td) { border-color: #404040; }
-.task-notes.attachment-markdown th { background: #f8fafc; color: #0f172a; font-weight: 600; }
-.dark .task-notes.attachment-markdown th { background: #262626; color: #f5f5f5; }
-.task-notes hr { margin: 14px 0; border-color: #e2e8f0; }
-.dark .task-notes hr { border-color: #333333; }
+.task-notes.attachment-markdown table { width: fit-content; max-width: 100%; border-radius: 8px; overflow: auto hidden; border: 1px solid #E2E3DC; }
+.dark .task-notes.attachment-markdown table { border-color: rgba(255, 255, 255, 0.12); }
+.task-notes.attachment-markdown :is(th, td) { padding: 5px 10px; border-color: #E2E3DC; }
+.dark .task-notes.attachment-markdown :is(th, td) { border-color: rgba(255, 255, 255, 0.12); }
+.task-notes.attachment-markdown th { background: #F7F7F3; color: #11131A; font-weight: 600; }
+.dark .task-notes.attachment-markdown th { background: #1B1E28; color: #F5F6FA; }
+.task-notes hr { margin: 14px 0; border-color: #E2E3DC; }
+.dark .task-notes hr { border-color: rgba(255, 255, 255, 0.10); }
 /* Checklist rows: hanging indent so wrapped text stays aligned beside the checkbox. */
 .task-notes li:has(> input:first-child, > p:first-child > input:first-child) { list-style: none; position: relative; padding-left: 22px; margin-left: -18px; margin-top: 5px; margin-bottom: 5px; }
-.task-notes li > input:first-child, .task-notes li > p:first-child > input:first-child { position: absolute; left: 0; top: 3.5px; width: 14px; height: 14px; margin: 0; accent-color: #6366f1; cursor: pointer; border-radius: 4px; }
+.task-notes li > input:first-child, .task-notes li > p:first-child > input:first-child { position: absolute; left: 0; top: 3.5px; width: 14px; height: 14px; margin: 0; accent-color: #059669; cursor: pointer; border-radius: 4px; }
 .task-notes li::marker { color: #94a3b8; }
-.dark .task-notes li::marker { color: #737373; }
-.task-notes.attachment-markdown blockquote { padding: 6px 12px; color: #475569; background: #f8fafc; border-left: 3px solid #cbd5e1; border-radius: 0 6px 6px 0; }
+.dark .task-notes li::marker { color: #64748b; }
+.task-notes.attachment-markdown blockquote { padding: 6px 12px; color: #4E5666; background: #F7F7F3; border-left: 3px solid #10B981; border-radius: 0 6px 6px 0; }
 .task-notes blockquote > :first-child { margin-top: 0; }
 .task-notes blockquote > :last-child { margin-bottom: 0; }
-.task-notes.attachment-markdown :not(pre) > code { color: #0f172a; background: #f1f5f9; border: 1px solid #e2e8f0; padding: 1px 5px; border-radius: 5px; font-size: 0.9em; }
-.dark .task-notes.attachment-markdown blockquote { color: #d4d4d4; background: #262626; border-left-color: #525252; }
-.dark .task-notes.attachment-markdown :not(pre) > code { color: #f5f5f5; background: #262626; border-color: #404040; }
+.task-notes.attachment-markdown :not(pre) > code { color: #11131A; background: #F1F2EC; border: 1px solid #E2E3DC; padding: 1px 5px; border-radius: 5px; font-size: 0.9em; }
+.dark .task-notes.attachment-markdown blockquote { color: #C8CDD9; background: #1B1E28; border-left-color: #34D399; }
+.dark .task-notes.attachment-markdown :not(pre) > code { color: #F5F6FA; background: #1B1E28; border-color: rgba(255, 255, 255, 0.12); }
 /* A finished step is gently muted and crossed out, unless it holds steps of its own. */
 .task-notes li:has(> input:checked, > p > input:checked):not(:has(ul, ol)) { color: #94a3b8; text-decoration: line-through; text-decoration-color: #cbd5e1; }
-.dark .task-notes li:has(> input:checked, > p > input:checked):not(:has(ul, ol)) { color: #737373; text-decoration-color: #525252; }
+.dark .task-notes li:has(> input:checked, > p > input:checked):not(:has(ul, ol)) { color: #64748b; text-decoration-color: #475569; }
 /* A link to another task ([text](#gl_kfm12)): looks like any other link. A missing task keeps its text, struck through. */
-.task-link { display: inline; padding: 0; border: 0; font: inherit; color: #4f46e5; background: none; text-align: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.task-link:hover { color: #4338ca; }
-.task-link:focus-visible { outline: 2px solid #6366f1; outline-offset: 1px; border-radius: 3px; }
+.task-link { display: inline; padding: 0; border: 0; font: inherit; color: #059669; background: none; text-align: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.task-link:hover { color: #047857; }
+.task-link:focus-visible { outline: 2px solid #059669; outline-offset: 1px; border-radius: 3px; }
 .task-link-missing, .task-link-missing:hover { color: #94a3b8; text-decoration: line-through; cursor: help; }
-.dark .task-link { color: #a5b4fc; }
-.dark .task-link:hover { color: #c7d2fe; }
-.dark .task-link-missing, .dark .task-link-missing:hover { color: #737373; }
+.dark .task-link { color: #34D399; }
+.dark .task-link:hover { color: #6EE7B7; }
+.dark .task-link-missing, .dark .task-link-missing:hover { color: #64748b; }

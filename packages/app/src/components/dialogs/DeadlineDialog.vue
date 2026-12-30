@@ -39,24 +39,24 @@ function onVisible(value: boolean): void {
   >
     <template #header>
       <div class="flex items-center gap-2 min-w-0">
-        <div class="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+        <div class="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
           <CalendarClock class="w-4 h-4" aria-hidden="true" />
         </div>
         <div class="min-w-0">
-          <h3 id="deadline-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">{{ t('deadline.title') }}</h3>
-          <p id="deadline-modal-goal-name" class="text-[11px] text-slate-500 dark:text-neutral-400 truncate max-w-[220px]">{{ goalName }}</p>
+          <h3 id="deadline-modal-title" class="text-sm font-semibold text-ink">{{ t('deadline.title') }}</h3>
+          <p id="deadline-modal-goal-name" class="text-[11px] text-muted truncate max-w-[220px]">{{ goalName }}</p>
         </div>
       </div>
     </template>
 
     <form class="space-y-3" @submit.prevent="saveDeadline(inputValue)">
       <div>
-        <label for="deadline-input" class="block text-xs font-medium text-slate-700 dark:text-neutral-200 mb-1">{{ t('deadline.target') }}</label>
+        <label for="deadline-input" class="block text-xs font-medium text-ink mb-1">{{ t('deadline.target') }}</label>
         <input
           id="deadline-input"
           v-model="inputValue"
           type="datetime-local"
-          class="w-full text-xs bg-slate-50 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-xl px-3 py-2 text-slate-800 dark:text-neutral-100 focus:outline-none focus:border-indigo-400 dark:focus:border-indigo-500 dark:[color-scheme:dark]"
+          class="w-full text-xs bg-subtle border border-line rounded-xl px-3 py-2 text-ink focus:outline-none focus:border-emerald-500 dark:[color-scheme:dark]"
         >
       </div>
       <div id="deadline-live-preview" :class="preview.className" aria-live="polite">{{ preview.text }}</div>

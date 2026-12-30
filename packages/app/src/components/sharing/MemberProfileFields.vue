@@ -33,11 +33,11 @@ defineProps<{ disabled: boolean; host?: boolean }>();
 .profile-fields { display: grid; gap: 10px; min-width: 0; padding: 0; border: none; margin: 0; }
 .profile-fields legend { font-weight: 600; font-size: 12px; padding-bottom: 5px; }
 .profile-fields p { font-size: 12px; }
-.profile-types { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: #f1f5f9; }
-.profile-types label { flex: 1; display: flex; justify-content: center; align-items: center; gap: 6px; padding: 7px 4px; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 500; color: #475569; }
-.profile-types label.selected { background: white; color: #4338ca; box-shadow: 0 1px 3px #0f172a22; }
-.profile-types label:has(:focus-visible) { outline: 2px solid #818cf8; outline-offset: 1px; }
-.dark .profile-types { background: #262626; }
-.dark .profile-types label { color: #d4d4d4; }
-.dark .profile-types label.selected { background: #404040; color: #c7d2fe; }
+.profile-types { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface-subtle, #F1F2EC); }
+.profile-types label { flex: 1; display: flex; justify-content: center; align-items: center; gap: 6px; padding: 7px 4px; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--ink-muted, #575B53); }
+.profile-types label.selected { background: var(--surface-card, #FFFFFF); color: var(--accent-primary-hover, #047857); box-shadow: 0 1px 3px rgba(17, 19, 26, 0.12); }
+.profile-types label:has(:focus-visible) { outline: 2px solid var(--accent-primary, #059669); outline-offset: 1px; }
+.dark .profile-types { background: var(--surface-subtle, #1B1E28); }
+.dark .profile-types label { color: var(--ink-muted, #9499AB); }
+.dark .profile-types label.selected { background: var(--surface-elevated, #222634); color: #34D399; }
 </style>

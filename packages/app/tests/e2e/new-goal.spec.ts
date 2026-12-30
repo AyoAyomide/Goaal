@@ -39,3 +39,30 @@ test('a task low on the screen opens in view, and typing past the edge does not 
   await card.locator('[data-node-delete]').click();
   await expect(card).toHaveCount(0);
 });
+
+test('the new goal window offers every template', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.locator('#btn-templates').click();
+  const cards = page.locator('[data-template]');
+  await expect(cards).toHaveCount(8);
+  expect(await cards.evaluateAll(all => all.map(card => (card as HTMLElement).dataset.template)))
+    .toEqual(['blank', 'webapp', 'skill', 'fitness', 'school', 'family', 'agents', 'sprint']);
+  // The last one can be reached on a small phone too.
+  await page.locator('[data-template="sprint"]').click();
+  await expect(cards).toHaveCount(0);
+  await expect(page.locator('#tabs-container [role="tab"][aria-selected="true"]')).toContainText('Sprint');
+});
+
+test('cards, the header and the zoom controls hide what is behind them', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  for (const dark of [false, true]) {
+    await page.evaluate(on => document.documentElement.classList.toggle('dark', on), dark);
+    for (const name of ['.node-card', '.workspace-header', '[data-map-controls]']) {
+      await expect.poll(() => page.locator(name).first().evaluate(el => getComputedStyle(el).backgroundColor), { message: name })
+        .toMatch(/ \/ 0\.95\)$|, 0\.95\)$/);
+    }
+  }
+});

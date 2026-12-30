@@ -22,6 +22,7 @@ const ptBR: Messages = {
   'settings.title': 'Configurações',
   'settings.close': 'Fechar configurações',
   'settings.darkMode': 'Modo escuro',
+  'settings.hideGridDots': 'Ocultar grade de pontos',
   'settings.language': 'Idioma',
   'settings.zoomWithWheel': 'Zoom com a roda do mouse',
   'settings.allowReview': 'Ativar revisão',

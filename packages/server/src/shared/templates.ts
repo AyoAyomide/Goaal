@@ -97,6 +97,117 @@ export const TEMPLATES = {
                 ]
             }
         ]
+    },
+    school: {
+        id: 'goal_school',
+        title: 'School Project Breakdown',
+        completed: false,
+        collapsed: false,
+        children: [
+            {
+                id: 'ms_sc_1',
+                title: 'Plan & Gather Supplies',
+                completed: false,
+                collapsed: false,
+                children: [
+                    { id: 't_sc_1', title: 'Pick topic & write 3 key questions', completed: true, collapsed: false, children: [] },
+                    { id: 't_sc_2', title: 'Collect materials & sources', completed: false, collapsed: false, children: [] }
+                ]
+            },
+            {
+                id: 'ms_sc_2',
+                title: 'Build & Present',
+                completed: false,
+                collapsed: false,
+                children: [
+                    { id: 't_sc_3', title: 'Draft poster & visual examples', completed: false, collapsed: false, children: [] },
+                    { id: 't_sc_4', title: 'Practice 2-minute presentation', completed: false, collapsed: false, children: [] }
+                ]
+            }
+        ]
+    },
+    family: {
+        id: 'goal_family',
+        title: 'Family Week & Routines',
+        completed: false,
+        collapsed: false,
+        children: [
+            {
+                id: 'ms_fm_1',
+                title: 'Meals & Groceries',
+                completed: false,
+                collapsed: false,
+                children: [
+                    { id: 't_fm_1', title: 'Plan 5 weekday dinners', completed: true, collapsed: false, children: [] },
+                    { id: 't_fm_2', title: 'Grocery run & lunchbox prep', completed: false, collapsed: false, children: [] }
+                ]
+            },
+            {
+                id: 'ms_fm_2',
+                title: 'Routines & Weekend',
+                completed: false,
+                collapsed: false,
+                children: [
+                    { id: 't_fm_3', title: 'School & homework checklist', completed: false, collapsed: false, children: [] },
+                    { id: 't_fm_4', title: 'Plan Saturday family outing', completed: false, collapsed: false, children: [] }
+                ]
+            }
+        ]
+    },
+    agents: {
+        id: 'goal_agents',
+        title: 'Ship with AI Agents',
+        completed: false,
+        collapsed: false,
+        children: [
+            {
+                id: 'ms_ag_1',
+                title: 'Spec & Guardrails',
+                completed: false,
+                collapsed: false,
+                children: [
+                    { id: 't_ag_1', title: 'Define scope & add task rules', completed: true, collapsed: false, children: [] },
+                    { id: 't_ag_2', title: 'Connect Claude, Cursor, or Codex', completed: false, collapsed: false, children: [] }
+                ]
+            },
+            {
+                id: 'ms_ag_2',
+                title: 'Build, Verify & Review',
+                completed: false,
+                collapsed: false,
+                children: [
+                    { id: 't_ag_3', title: 'Implement changes & run test suite', completed: false, collapsed: false, children: [] },
+                    { id: 't_ag_4', title: 'Human Review & release', completed: false, collapsed: false, children: [] }
+                ]
+            }
+        ]
+    },
+    sprint: {
+        id: 'goal_sprint',
+        title: 'Team Sprint',
+        completed: false,
+        collapsed: false,
+        children: [
+            {
+                id: 'ms_sp_1',
+                title: 'Sprint Priorities',
+                completed: false,
+                collapsed: false,
+                children: [
+                    { id: 't_sp_1', title: 'Assign owners & clear blockers', completed: true, collapsed: false, children: [] },
+                    { id: 't_sp_2', title: 'Ship core milestone tasks', completed: false, collapsed: false, children: [] }
+                ]
+            },
+            {
+                id: 'ms_sp_2',
+                title: 'Review & Demo',
+                completed: false,
+                collapsed: false,
+                children: [
+                    { id: 't_sp_3', title: 'QA check & stakeholder demo', completed: false, collapsed: false, children: [] }
+                ]
+            }
+        ]
     }
 };
 

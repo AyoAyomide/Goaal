@@ -84,6 +84,70 @@ test('shares saved goals with another tab in the same browser', async ({ page, c
   await second.close();
 });
 
+test('a second tab does not cut off what is typed in the first', async ({ page, context }) => {
+  await page.goto('/');
+  await saved(page);
+  const second = await context.newPage();
+  await second.goto('/');
+  await saved(second);
+  // The second tab hears each letter from the first, but gets to the server only after the first has saved.
+  let away = true;
+  await second.route('**/api/workspace*', route => away ? route.abort() : route.continue());
+  await page.bringToFront();
+  await page.locator('[data-node-add]').first().click();
+  const field = page.locator('textarea[data-node-title-input]:focus');
+  await expect(field).toHaveValue('New Action Item');
+  const id = await field.getAttribute('data-node-title-input');
+  const title = `Order new parts ${Date.now()}`;
+  const notes = 'Call the supplier first.';
+  await page.keyboard.type(title, { delay: 30 });
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(notes, { delay: 30 });
+  await saved(page);
+  await expect(second.locator(`[data-node-title="${id}"]`)).toHaveText(title);
+
+  away = false;
+  await saved(second);
+  // Long enough for both tabs to ask the server again.
+  await page.waitForTimeout(2500);
+  await expect(page.locator(`[data-node-title-input="${id}"]`)).toHaveValue(title);
+  await expect(page.locator(`[data-node-details="${id}"] [data-notes-input]`)).toHaveValue(notes);
+  const text = JSON.stringify((await readDisk()).workspace);
+  expect(text).toContain(`"title":"${title}"`);
+  expect(text).toContain(`"notes":"${notes}"`);
+  await second.close();
+});
+
+test('letters deleted in one tab do not come back from another', async ({ page, context }) => {
+  await page.goto('/');
+  await saved(page);
+  const second = await context.newPage();
+  await second.goto('/');
+  await saved(second);
+  await page.bringToFront();
+  await page.locator('[data-node-add]').first().click();
+  const field = page.locator('textarea[data-node-title-input]:focus');
+  await expect(field).toHaveValue('New Action Item');
+  const id = await field.getAttribute('data-node-title-input');
+  const title = `Call Ada ${Date.now()}`;
+  await page.keyboard.type(title, { delay: 20 });
+  await expect.poll(async () => JSON.stringify((await readDisk()).workspace)).toContain(`"title":"${title}"`);
+  const shown = second.locator(`[data-node-title="${id}"]`);
+  await expect(shown).toHaveText(title);
+  // The second tab must have asked the server too.
+  await page.waitForTimeout(2500);
+
+  // Back to exactly what is saved, before the longer title is saved.
+  await page.keyboard.type('xyz', { delay: 20 });
+  for (let letter = 0; letter < 3; letter++) await page.keyboard.press('Backspace', { delay: 20 });
+  await expect(shown).toHaveText(title);
+  // Longer than the second tab waits before it saves what it heard.
+  await page.waitForTimeout(8000);
+  await expect(page.locator(`[data-node-title-input="${id}"]`)).toHaveValue(title);
+  expect(JSON.stringify((await readDisk()).workspace)).toContain(`"title":"${title}"`);
+  await second.close();
+});
+
 test('rejects stale, invalid, and cross-site writes without changing the file', async ({ request }) => {
   const before = await (await request.get('/api/workspace')).json();
   const stale = await request.put('/api/workspace', { data: { revision: before.revision - 1, workspace: before.workspace } });

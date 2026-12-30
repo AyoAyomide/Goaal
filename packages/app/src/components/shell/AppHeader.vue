@@ -207,7 +207,7 @@ function onImportChange(event: Event): void {
 
 <template>
   <header class="app-header fixed top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-30 pointer-events-none">
-    <div class="workspace-header pointer-events-auto bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border border-slate-200/80 dark:border-neutral-700/80 shadow-sm rounded-2xl">
+    <div class="workspace-header pointer-events-auto bg-card/95 backdrop-blur-md border border-line shadow-sm rounded-2xl">
       <div class="goal-tabs-row">
         <div
           id="tabs-container"
@@ -281,8 +281,8 @@ function onImportChange(event: Event): void {
 
       <div class="flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
         <div class="min-w-0 flex items-center gap-2 sm:gap-3">
-          <h1 class="text-sm font-semibold text-slate-800 dark:text-neutral-100">Goaal</h1>
-          <span id="header-stats" class="text-xs text-slate-500 dark:text-neutral-400 whitespace-nowrap">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
+          <h1 class="text-sm font-semibold text-ink">Goaal</h1>
+          <span id="header-stats" class="text-xs text-muted whitespace-nowrap">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
           <span
             v-if="rootCountdown"
             class="header-countdown hidden sm:inline-block text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap"
@@ -291,7 +291,7 @@ function onImportChange(event: Event): void {
           >{{ rootCountdown.compactLabel }}</span>
           <span
             id="share-indicator"
-            class="share-indicator truncate text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 whitespace-nowrap"
+            class="share-indicator truncate text-[11px] font-semibold text-emerald-600 dark:text-emerald-300 whitespace-nowrap"
             :hidden="!shareIndicator"
             :title="shareIndicator?.title"
           >{{ shareIndicator?.text }}</span>
@@ -299,7 +299,7 @@ function onImportChange(event: Event): void {
             v-if="inCloud"
             id="btn-guest"
             type="button"
-            class="shrink-0 rounded-md border border-slate-200 dark:border-neutral-700 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-neutral-300 whitespace-nowrap hover:bg-slate-100 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+            class="shrink-0 rounded-md border border-line px-2 py-0.5 text-[11px] font-medium text-muted whitespace-nowrap hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
             aria-haspopup="dialog"
             title="When your goals are deleted, and how to keep them"
             @click="openDialog('guest')"
@@ -345,11 +345,11 @@ function onImportChange(event: Event): void {
             <summary
               :aria-label="t('header.moreOptions')"
               :title="t('header.moreOptions')"
-              class="workspace-menu-toggle flex items-center justify-center w-9 h-9 rounded-xl text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800 cursor-pointer"
+              class="workspace-menu-toggle flex items-center justify-center w-9 h-9 rounded-xl text-muted hover:bg-subtle cursor-pointer"
             >
               <Ellipsis class="w-4 h-4" aria-hidden="true" />
             </summary>
-            <div class="workspace-menu-panel absolute right-0 top-full mt-2 w-52 p-1.5 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-lg z-10">
+            <div class="workspace-menu-panel absolute right-0 top-full mt-2 w-52 p-1.5 bg-card border border-line rounded-2xl shadow-lg z-10">
               <Button
                 id="btn-history"
                 text
@@ -472,11 +472,11 @@ header.app-header {
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
 /* Undo and redo. */
-.header-history { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 0.75rem; color: #475569; }
-.dark .header-history { color: #d4d4d4; }
-.header-history:hover:not(:disabled) { background: #94a3b833; }
+.header-history { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 0.75rem; color: var(--ink-muted, #4E5666); }
+.dark .header-history { color: var(--goaal-dark-muted, #9AA1B2); }
+.header-history:hover:not(:disabled) { background: rgba(148, 163, 184, 0.16); color: var(--ink-primary, #11131A); }
 .header-history:disabled { opacity: .35; cursor: default; }
-.header-history:focus-visible { outline: 2px solid #6366f1; outline-offset: -2px; }
+.header-history:focus-visible { outline: 2px solid var(--accent-primary, #059669); outline-offset: -2px; }
 
 /* "More options" menu (a <details>). */
 .workspace-menu-toggle { list-style: none; }
@@ -494,14 +494,14 @@ header.app-header {
     text-align: left;
 }
 .workspace-menu-action:focus-visible,
-.workspace-menu-toggle:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+.workspace-menu-toggle:focus-visible { outline: 2px solid var(--accent-primary, #059669); outline-offset: 2px; }
 #save-status[data-state="saved"] { display: none; }
 
 /* Browser / VS Code style goal tabs: a flush strip of square tabs with dividers. The
-   active tab takes the toolbar's colour and joins it, marked by an indigo top line;
+   active tab takes the toolbar's colour and joins it, marked by an emerald top line;
    inactive tabs show their close button on hover. */
-.workspace-header { --tab-surface: #fff; --tab-strip: #f1f5f9; --tab-line: #e2e8f0; --tab-hover: #e8edf3; }
-.dark .workspace-header { --tab-surface: #171717; --tab-strip: #0d0d0d; --tab-line: #262626; --tab-hover: #1c1c1c; }
+.workspace-header { --tab-surface: #FFFFFF; --tab-strip: #F7F7F3; --tab-line: #E2E3DC; --tab-hover: #F1F2EC; }
+.dark .workspace-header { --tab-surface: #14161D; --tab-strip: #090A0D; --tab-line: rgba(255, 255, 255, 0.10); --tab-hover: #1B1E28; }
 .goal-tabs-row {
     display: flex;
     align-items: stretch;
@@ -523,20 +523,20 @@ header.app-header {
     min-width: 110px;
     height: 38px;
     padding: 0 6px 0 12px;
-    color: #64748b;
+    color: var(--ink-muted, #4E5666);
     border-right: 1px solid var(--tab-line);
     border-bottom: 1px solid var(--tab-line);
     position: relative;
 }
-.goal-tab:not(.is-active):hover { background: var(--tab-hover); color: #334155; }
-.dark .goal-tab { color: #a3a3a3; }
-.dark .goal-tab:not(.is-active):hover { color: #e5e5e5; }
+.goal-tab:not(.is-active):hover { background: var(--tab-hover); color: var(--ink-primary, #11131A); }
+.dark .goal-tab { color: var(--goaal-dark-muted, #9AA1B2); }
+.dark .goal-tab:not(.is-active):hover { color: #F5F6FA; }
 .goal-tab.is-active {
     background: var(--tab-surface);
-    color: #0f172a;
+    color: var(--ink-primary, #11131A);
     border-bottom-color: transparent;
 }
-.dark .goal-tab.is-active { color: #f5f5f5; }
+.dark .goal-tab.is-active { color: #F5F6FA; }
 .goal-tab.is-active::before {
     content: '';
     position: absolute;
@@ -544,12 +544,13 @@ header.app-header {
     left: 0;
     right: 0;
     height: 2px;
-    background: #6366f1;
+    background: #059669;
 }
+.dark .goal-tab.is-active::before { background: #34D399; }
 .goal-tab[draggable="true"] { cursor: grab; }
 .goal-tab.is-dragging { opacity: .45; }
-.goal-tab.drop-before { box-shadow: inset 2px 0 0 #6366f1; }
-.goal-tab.drop-after { box-shadow: inset -2px 0 0 #6366f1; }
+.goal-tab.drop-before { box-shadow: inset 2px 0 0 #059669; }
+.goal-tab.drop-after { box-shadow: inset -2px 0 0 #059669; }
 .goal-tab-title, .goal-tab-rename {
     flex: 1;
     min-width: 0;
@@ -564,7 +565,7 @@ header.app-header {
     text-overflow: ellipsis;
 }
 .goal-tab.is-active .goal-tab-title { font-weight: 500; }
-.goal-tab-rename { background: var(--tab-surface); border-radius: 4px; padding: 3px; outline: 1px solid #6366f1; }
+.goal-tab-rename { background: var(--tab-surface); border-radius: 4px; padding: 3px; outline: 1px solid #059669; }
 .goal-tab-close, .goal-tab-add {
     display: flex;
     align-items: center;
@@ -576,11 +577,11 @@ header.app-header {
 .goal-tab:not(.is-active) .goal-tab-close { opacity: 0; }
 .goal-tab:not(.is-active):hover .goal-tab-close,
 .goal-tab:not(.is-active):focus-within .goal-tab-close { opacity: 1; }
-.goal-tab-add { width: 38px; color: #64748b; border-bottom: 1px solid var(--tab-line); }
-.dark .goal-tab-add { color: #d4d4d4; }
-.goal-tab-close:hover, .goal-tab-add:hover { background: #94a3b833; }
+.goal-tab-add { width: 38px; color: var(--ink-muted, #4E5666); border-bottom: 1px solid var(--tab-line); }
+.dark .goal-tab-add { color: var(--goaal-dark-muted, #9AA1B2); }
+.goal-tab-close:hover, .goal-tab-add:hover { background: rgba(148, 163, 184, 0.16); }
 .goal-tab-title:focus-visible, .goal-tab-close:focus-visible, .goal-tab-add:focus-visible {
-    outline: 2px solid #6366f1;
+    outline: 2px solid var(--accent-primary, #059669);
     outline-offset: -2px;
 }
 </style>

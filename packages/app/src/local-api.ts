@@ -18,6 +18,8 @@ const setting = (name: string): string =>
 export const cloudUrl: string = hosted ? setting('goaal-cloud') : '';
 // The relay that the share window uses: GOAAL_RELAY_URL. Empty: the one this computer used last, or the window asks.
 export const siteRelay: string = setting('goaal-relay');
+// The website with this site's landing page, privacy and terms: GOAAL_WEBSITE_URL. Empty: the app shows no links to them.
+export const website: string = setting('goaal-website');
 export const GUEST_KEY = 'goaal.guest.token';
 
 function stored(key: string): string | null {

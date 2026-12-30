@@ -21,8 +21,8 @@ import { syncState } from '../../app/sharing.ts';
 </template>
 
 <style>
-.sync-icon { display: inline-flex; color: #64748b; }
-.dark .sync-icon { color: #a3a3a3; }
+.sync-icon { display: inline-flex; color: var(--ink-muted, #525B56); }
+.dark .sync-icon { color: var(--goaal-dark-muted, #A6ADBB); }
 /* A quick save is over before the icon shows, so it does not flash on every edit. */
 .sync-icon.is-syncing { animation: sync-show 0s 0.4s both; }
 .sync-icon.is-syncing svg { animation: sync-turn 1.2s linear infinite; }

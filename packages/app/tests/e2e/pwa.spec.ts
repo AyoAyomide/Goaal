@@ -12,7 +12,7 @@ test('loads bundled styles and icons, and keeps goals after reloading offline', 
   await page.getByLabel('More options', { exact: true }).click();
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('#btn-agent-bridge svg')).toBeVisible();
-  await expect(page.locator('#viewport')).toHaveCSS('background-color', 'rgb(248, 250, 252)');
+  await expect(page.locator('#viewport')).toHaveCSS('background-color', 'rgb(247, 247, 243)');
   await expect(page.locator('#btn-agent-bridge')).toHaveCSS('display', 'flex');
 
   await page.getByRole('button', { name: 'MCP / CLI' }).click();

@@ -53,6 +53,7 @@ Measured on an Apple silicon Mac on 27 December 2026, with `npm run measure` and
 **Stays in TypeScript**
 
 - `packages/app`: the web app
+- `packages/website`: the website, www.goaal.app
 - `packages/relay`: the Cloudflare relay
 - `packages/server/src/shared`: the rules for merging, IDs, links, people, reviews and search
 

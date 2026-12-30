@@ -1,5 +1,6 @@
 // Lightweight reactive localization with English fallback and lazy-loaded locale catalogs.
 import { reactive, ref } from 'vue';
+import { LANGUAGE, saveChoice } from '../choice.ts';
 import en from './locales/en.ts';
 import type { MessageKey, Messages } from './locales/en.ts';
 
@@ -30,8 +31,6 @@ export const LOCALE_OPTIONS: readonly LocaleOption[] = [
   { code: 'it', label: 'Italiano', dir: 'ltr' },
   { code: 'tr', label: 'Türkçe', dir: 'ltr' },
 ];
-
-const STORAGE_KEY = 'goaal_locale';
 
 const LOADERS: Record<Exclude<Locale, 'en'>, () => Promise<{ default: Messages }>> = {
   es: () => import('./locales/es.ts'),
@@ -79,7 +78,7 @@ export function detectBrowserLocale(): Locale {
 function readSavedLocale(): Locale | null {
   if (typeof localStorage === 'undefined') return null;
   try {
-    return matchLocale(localStorage.getItem(STORAGE_KEY));
+    return matchLocale(localStorage.getItem(LANGUAGE));
   } catch {
     return null;
   }
@@ -107,7 +106,7 @@ export async function setLocale(code: Locale): Promise<void> {
   locale.value = code;
   applyDocumentLocale(code);
   if (typeof localStorage !== 'undefined') {
-    try { localStorage.setItem(STORAGE_KEY, code); } catch { /* ignore storage errors */ }
+    try { saveChoice(LANGUAGE, code); } catch { /* ignore storage errors */ }
   }
 }
 

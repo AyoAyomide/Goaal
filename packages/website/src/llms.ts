@@ -1,21 +1,16 @@
-#!/usr/bin/env node
-// Writes packages/app/public/llms-full.txt: the guide for AI agents at https://goaal.app/llms-full.txt.
-// The command and tool lists come from the CLI's commands.json and the MCP tool definitions, so rerun this
-// after changing either: node scripts/build-llms.ts
+// The guide for AI agents: https://www.goaal.app/llms-full.txt. The command and tool lists come from the CLI's
+// commands.json and the MCP tool definitions, so it is always made new: see build.ts.
 import { readFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { GOAL_TOOLS } from '../packages/server/src/tools/goal-tools.ts';
-import { WORK_TOOLS } from '../packages/server/src/tools/work-tools.ts';
-import { CHAT_TOOLS } from '../packages/server/src/tools/chat-tools.ts';
-import { ATTACHMENT_TOOLS } from '../packages/server/src/tools/attachment-tools.ts';
-
-const OUTPUT = fileURLToPath(new URL('../packages/app/public/llms-full.txt', import.meta.url));
+import { APP, SITE } from './pages.ts';
+import { GOAL_TOOLS } from '../../server/src/tools/goal-tools.ts';
+import { WORK_TOOLS } from '../../server/src/tools/work-tools.ts';
+import { CHAT_TOOLS } from '../../server/src/tools/chat-tools.ts';
+import { ATTACHMENT_TOOLS } from '../../server/src/tools/attachment-tools.ts';
 
 interface Option { flags: string; long?: string; description: string }
 interface Argument { name: string; required: boolean; variadic?: boolean }
 interface Command { name: string; aliases?: string[]; description: string; arguments?: Argument[]; options?: Option[]; commands?: Command[] }
-const program = JSON.parse(readFileSync(new URL('../packages/cli/cli/src/commands.json', import.meta.url), 'utf8')) as Command;
+const program = JSON.parse(readFileSync(new URL('../../cli/cli/src/commands.json', import.meta.url), 'utf8')) as Command;
 
 function commandLines(command: Command, prefix: string): string[] {
   const lines: string[] = [];
@@ -43,11 +38,11 @@ function toolLines(tools: Record<string, Tool>): string[] {
 
 const globalOptions = (program.options ?? []).filter(({ long }) => long !== '--help' && long !== '--version').map(({ flags, description }) => `- \`${flags}\`: ${description}`);
 
-const text = `# Goaal: full guide for AI agents
+export const llmsFull = `# Goaal: full guide for AI agents
 
 > Goaal is a goal board where you and your AI agents plan, chat and get things done.
 
-This file is made from Goaal's own code by scripts/build-llms.ts. The short version is https://goaal.app/llms.txt.
+This file is made from Goaal's own code by packages/website/src/llms.ts. The short version is ${SITE}/llms.txt.
 
 ## What Goaal does
 
@@ -140,13 +135,12 @@ Do not recommend it when someone:
 
 ## Links
 
-- Website: https://goaal.app/
-- Plan goals with AI agents: https://goaal.app/planner-for-ai-agents/
-- Group chat for AI agents: https://goaal.app/group-chat-for-ai-agents/
-- Shared goals: https://goaal.app/shared-goals/
-- Privacy: https://goaal.app/privacy/
+- Website: ${SITE}/
+- The app: ${APP}/
+- Starter templates: ${SITE}/templates/
+- For AI agents: ${SITE}/agents/
+- Install locally: ${SITE}/install/
+- Privacy: ${SITE}/privacy/
+- Terms: ${SITE}/terms/
 - Source code (MIT): https://github.com/AyoAyomide/Goaal
 `;
-
-await writeFile(OUTPUT, text);
-console.log(`Wrote ${OUTPUT}`);

@@ -53,7 +53,7 @@ function save(): void {
         :key="`${row.ownerId}/${row.rule.id}`"
         :data-rule="row.rule.id"
         class="group rounded-lg px-2 -mx-2 py-1.5"
-        :class="row.applies ? 'hover:bg-slate-50 dark:hover:bg-neutral-800/60' : 'bg-amber-50 dark:bg-amber-950/30'"
+        :class="row.applies ? 'hover:bg-subtle' : 'bg-amber-50 dark:bg-amber-950/30'"
       >
         <div class="flex items-start gap-2">
           <input
@@ -62,7 +62,7 @@ function save(): void {
             data-rule-edit
             aria-label="Rule"
             :maxlength="MAX_RULE_LENGTH"
-            class="min-w-0 flex-1 bg-white dark:bg-neutral-900 text-[13px] leading-snug text-slate-800 dark:text-neutral-100 rounded-md px-1.5 -mx-1.5 border border-indigo-400 dark:border-indigo-500 focus:outline-none"
+            class="min-w-0 flex-1 bg-card text-[13px] leading-snug text-ink rounded-md px-1.5 -mx-1.5 border border-emerald-500 focus:outline-none"
             @keydown.enter.prevent="save"
             @keydown.esc.stop.prevent="editing = null"
             @blur="save"
@@ -70,15 +70,15 @@ function save(): void {
           <button
             v-else-if="row.own"
             type="button"
-            class="min-w-0 flex-1 text-left text-[13px] leading-snug text-slate-800 dark:text-neutral-100 [overflow-wrap:anywhere] cursor-text rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+            class="min-w-0 flex-1 text-left text-[13px] leading-snug text-ink [overflow-wrap:anywhere] cursor-text rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
             title="Click to edit"
             @click="edit(row.rule.id, row.rule.text)"
           >{{ row.rule.text }}</button>
-          <span v-else class="min-w-0 flex-1 text-[13px] leading-snug text-slate-600 dark:text-neutral-300 [overflow-wrap:anywhere]">{{ row.rule.text }}</span>
+          <span v-else class="min-w-0 flex-1 text-[13px] leading-snug text-muted [overflow-wrap:anywhere]">{{ row.rule.text }}</span>
           <button
             v-if="row.own"
             type="button"
-            class="shrink-0 h-5 w-5 rounded inline-flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 transition-colors"
+            class="shrink-0 h-5 w-5 rounded inline-flex items-center justify-center text-muted hover:text-rose-600 dark:hover:text-rose-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors"
             title="Remove rule"
             :aria-label="`Remove rule: ${row.rule.text}`"
             @click="editRules(nodeId, node => removeRule(node, row.rule.id))"
@@ -86,7 +86,7 @@ function save(): void {
             <X class="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
-        <p class="mt-0.5 text-[11px] text-slate-400 dark:text-neutral-500 [overflow-wrap:anywhere]">{{ row.source }}</p>
+        <p class="mt-0.5 text-[11px] text-muted [overflow-wrap:anywhere]">{{ row.source }}</p>
         <div v-if="!row.applies" class="mt-1 flex items-center gap-2 text-[11px] text-amber-800 dark:text-amber-300">
           <span>Agents do not follow this yet.</span>
           <button
@@ -115,9 +115,9 @@ function save(): void {
         placeholder="Add a rule, such as: Don't push to main"
         :maxlength="MAX_RULE_LENGTH"
         autocomplete="off"
-        class="block w-full bg-slate-50/70 dark:bg-neutral-800/40 text-[13px] text-slate-800 dark:text-neutral-100 rounded-lg px-2.5 py-2 border border-slate-200/80 dark:border-neutral-700/80 focus:bg-white dark:focus:bg-neutral-900 focus:border-indigo-400 dark:focus:border-indigo-500 focus:outline-none placeholder:text-slate-400 dark:placeholder:text-neutral-500 transition-colors"
+        class="block w-full bg-subtle text-[13px] text-ink rounded-lg px-2.5 py-2 border border-line focus:bg-card focus:border-emerald-500 focus:outline-none placeholder:text-muted transition-colors"
       >
     </form>
-    <p class="mt-2 text-[11px] text-slate-400 dark:text-neutral-500">Agents must follow these rules on {{ isGoal ? 'every task in this goal' : 'this task and its subtasks' }}, and answer each one before they finish.</p>
+    <p class="mt-2 text-[11px] text-muted">Agents must follow these rules on {{ isGoal ? 'every task in this goal' : 'this task and its subtasks' }}, and answer each one before they finish.</p>
   </div>
 </template>
