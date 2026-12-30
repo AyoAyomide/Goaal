@@ -34,6 +34,10 @@ Cloudflare deploys the app (goaal.app), the server and the relay from `main`, al
 `packages/app`, `packages/server` or `packages/relay`, there is no build command, and the deploy command is `npx wrangler deploy`.
 The settings are in the `wrangler.jsonc` of each folder.
 
+The Workers are only at their own domains, never at a `workers.dev` address. Each `wrangler.jsonc` has `workers_dev` and
+`preview_urls` set to `false`, and a test checks that. A switch in Cloudflare's dashboard is not enough: the next deploy
+follows the file. Add the domain in the dashboard, under **Settings > Domains & Routes**.
+
 The server uses the relay through a binding. So in a new Cloudflare account, put the relay online first.
 
 The app's own settings are in [`packages/app/.env.goaal`](../packages/app/.env.goaal), such as the address of the server

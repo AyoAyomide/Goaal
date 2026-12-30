@@ -4,6 +4,9 @@
   "name": "goaal-server",
   "main": "src/cloudflare/index.ts",
   "compatibility_date": "2026-12-01",
+  // Never turn these on: the Worker is only at its own domain. Without these lines, a deploy turns them on again.
+  "workers_dev": false,
+  "preview_urls": false,
   "compatibility_flags": ["nodejs_compat"],
   // Only the Worker's own log lines are kept (route, status, duration). Invocation logs are
   // off because they record request details such as headers.
