@@ -54,9 +54,21 @@ export const GoaalPreset = definePreset(Aura, {
         primary: palette('emerald'),
         colorScheme: {
             light: {
+                primary: {
+                    color: '{primary.700}',
+                    inverseColor: '#FFFFFF',
+                    hoverColor: '{primary.800}',
+                    activeColor: '{primary.900}',
+                },
                 surface: warmPaperSurface,
             },
             dark: {
+                primary: {
+                    color: '{primary.400}',
+                    inverseColor: '#090A0D',
+                    hoverColor: '{primary.300}',
+                    activeColor: '{primary.200}',
+                },
                 surface: deepObsidianSurface,
             },
         },

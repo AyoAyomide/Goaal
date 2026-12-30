@@ -22,8 +22,8 @@ const invite = computed(() => inviteLink(shownInvite.value));
 const unused = computed(() => guest.days ? `when nobody uses them for ${guest.days} ${guest.days === 1 ? 'day' : 'days'}` : 'when nobody uses them');
 const showsInstall = computed(() => platform !== 'mobile' && (card.value === 'computer' || card.value === 'invite'));
 
-const link = 'font-medium text-emerald-600 dark:text-emerald-300 underline';
-const main = 'mt-4 flex w-full items-center justify-center rounded-md bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#14161D]';
+const link = 'font-medium text-emerald-700 dark:text-emerald-300 underline';
+const main = 'mt-4 flex w-full items-center justify-center rounded-md bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#14161D]';
 const paragraph = 'mt-1.5 text-xs text-muted leading-relaxed';
 const small = 'mt-3 text-[11px] text-muted leading-relaxed';
 

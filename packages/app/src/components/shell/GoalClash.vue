@@ -32,7 +32,7 @@ function keepBoth(): void {
     <p class="mt-1 text-muted">Change yours? Its old IDs will still find it.</p>
     <div class="mt-2.5 flex justify-end gap-1.5">
       <button type="button" class="px-2.5 py-1.5 rounded-lg font-medium hover:bg-subtle transition-colors" @click="keepBoth">Keep both</button>
-      <button type="button" class="px-2.5 py-1.5 rounded-lg font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition-colors" @click="giveGoalNewLetters(clash.mine.id)">Change mine</button>
+      <button type="button" class="px-2.5 py-1.5 rounded-lg font-medium bg-emerald-700 text-white hover:bg-emerald-800 transition-colors" @click="giveGoalNewLetters(clash.mine.id)">Change mine</button>
     </div>
   </div>
 </template>

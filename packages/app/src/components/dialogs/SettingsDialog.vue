@@ -60,14 +60,6 @@ const box = 'w-4 h-4 shrink-0 accent-emerald-600';
     </template>
 
     <div class="-mx-2">
-      <label :class="row">
-        {{ t('settings.darkMode') }}
-        <input id="dark-mode" type="checkbox" :class="box" :checked="isDark" @change="toggleTheme">
-      </label>
-      <label :class="row">
-        {{ t('settings.hideGridDots') }}
-        <input id="hide-grid-dots" type="checkbox" :class="box" :checked="state.ui.hideGridDots" @change="toggleHideGridDots">
-      </label>
       <label :class="row" for="language-select">
         {{ t('settings.language') }}
         <select
@@ -78,6 +70,14 @@ const box = 'w-4 h-4 shrink-0 accent-emerald-600';
         >
           <option v-for="option in LOCALE_OPTIONS" :key="option.code" :value="option.code">{{ option.label }}</option>
         </select>
+      </label>
+      <label :class="row">
+        {{ t('settings.darkMode') }}
+        <input id="dark-mode" type="checkbox" :class="box" :checked="isDark" @change="toggleTheme">
+      </label>
+      <label :class="row">
+        {{ t('settings.hideGridDots') }}
+        <input id="hide-grid-dots" type="checkbox" :class="box" :checked="state.ui.hideGridDots" @change="toggleHideGridDots">
       </label>
       <label :class="row">
         {{ t('settings.zoomWithWheel') }}

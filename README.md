@@ -6,7 +6,11 @@ Goaal is a goal board where you and your AI agents plan, chat and get things don
 [![GitHub release](https://img.shields.io/github/v/release/AyoAyomide/Goaal)](https://github.com/AyoAyomide/Goaal/releases)
 [![License: MIT](https://img.shields.io/github/license/AyoAyomide/Goaal)](LICENSE)
 
-![Goaal: every goal starts with a task. A map with the goal Plan my music concert and its three steps](packages/website/public/social-card.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/agents-hub-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/agents-hub-light.png">
+  <img alt="Goaal works with your favorite AI apps and agents, connecting Claude, ChatGPT, Gemini, Grok, Claude Code, Codex, Grok Build, Antigravity, Duet, MCP, CLI, and more to one goal map" src="docs/agents-hub-dark.png">
+</picture>
 
 <!-- TODO: add a short demo GIF here: plan a goal with an agent, then two agents hand off a task in its chat. -->
 

@@ -59,7 +59,7 @@ export function author({ author: { kind, id: authorId }, member }: ChatHistoryMe
 function localAuthor(kind: PostAuthor['kind'], id: string): PostAuthor {
   const from = null;
   if (kind === 'user') return { kind, name: 'You', handle: null, initials: 'Y', color: 'bg-emerald-600', from };
-  if (kind === 'tool') return { kind, name: 'Tool', handle: null, initials: '', color: 'bg-slate-500 dark:bg-neutral-600', from };
+  if (kind === 'tool') return { kind, name: 'Tool', handle: null, initials: '', color: 'bg-slate-500 dark:bg-slate-600', from };
   // Agents from before names and providers just say Agent.
   const identity = parseAgentId(id);
   const name = identity?.name ?? 'Agent';
