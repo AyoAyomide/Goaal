@@ -16,7 +16,7 @@ Claude sends you to goaal.app, where you allow it. You don't need an account. Th
 Claude sends the goals, tasks, notes and chats that it reads or changes through `mcp.goaal.app`. They are stored on Goaal's
 server, and the people who run it can read them. A guest's goals are deleted when nobody uses them for some days. This plugin
 stores nothing itself. You can remove Claude's access in Goaal under **More > Settings > MCP / CLI**.
-[Privacy](https://goaal.app/privacy/)
+[Privacy](https://www.goaal.app/privacy/)
 
 ## Test and publish
 

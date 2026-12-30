@@ -264,7 +264,12 @@ test('after the goals were deleted, a guest can keep the copy and start again', 
 
 test('a guest deletes everything, on the server and in every tab of the browser', async ({ page, baseURL }) => {
   await site(page, baseURL!);
-  await expect(page.locator('#start-privacy')).toHaveAttribute('href', '/privacy/');
+  const privacy = page.locator('#start-privacy');
+  await expect(privacy).toHaveAttribute('href', 'https://www.goaal.app/privacy/');
+  // The website has its own storage, so the link takes along what someone chose here.
+  await page.evaluate(() => localStorage.setItem('goal_organogram_theme', 'dark'));
+  await page.reload();
+  await expect(privacy).toHaveAttribute('href', 'https://www.goaal.app/privacy/#theme=dark');
   await start(page);
   await command(page, 'goaal goal create "Secret plan"');
   await expect.poll(() => online(page)).toContain('Secret plan');

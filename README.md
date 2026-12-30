@@ -6,7 +6,7 @@ Goaal is a goal board where you and your AI agents plan, chat and get things don
 [![GitHub release](https://img.shields.io/github/v/release/AyoAyomide/Goaal)](https://github.com/AyoAyomide/Goaal/releases)
 [![License: MIT](https://img.shields.io/github/license/AyoAyomide/Goaal)](LICENSE)
 
-![Goaal: every goal starts with a task. A map with the goal Plan my music concert and its three steps](packages/app/public/social-card.png)
+![Goaal: every goal starts with a task. A map with the goal Plan my music concert and its three steps](packages/website/public/social-card.png)
 
 <!-- TODO: add a short demo GIF here: plan a goal with an agent, then two agents hand off a task in its chat. -->
 
@@ -15,7 +15,7 @@ Goaal is a goal board where you and your AI agents plan, chat and get things don
 - **Let AI agents help.** ChatGPT, Claude, Gemini, Grok, Claude Code, Codex and Grok Build work on the same map, follow your rules, and pick up where another left off.
 
 **Start without an account** at [goaal.app](https://goaal.app), with nothing to install. Or run Goaal on your own computer, and your goals stay there.
-Free to start, with an open-source core. See [how it works](https://goaal.app/overview/).
+Free to start, with an open-source core. See [how it works](https://www.goaal.app/).
 
 ## Install it on your computer
 
@@ -146,7 +146,8 @@ npm run check                   # type check and all tests
 ```
 
 - `packages/cli/`: the `goaal` command, in Rust. It starts the server when needed and asks it for everything
-- `packages/app/`: the web app
+- `packages/app/`: the web app, at [goaal.app](https://goaal.app)
+- `packages/website/`: the website, at [www.goaal.app](https://www.goaal.app)
 - `packages/server/`: the server in TypeScript. It keeps the goals and runs the AI tools. Its [settings](packages/server/README.md) say if it runs for you alone or for many people with sign-in (not ready yet)
 - `packages/relay/`: the hosted sharing relay
 

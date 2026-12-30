@@ -1,0 +1,7 @@
+# Response headers on Cloudflare Pages.
+# Other sites must not show the pages in a frame.
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+/sw.js
+  Cache-Control: no-cache

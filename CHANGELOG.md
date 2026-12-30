@@ -12,6 +12,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The website has its own address: [www.goaal.app](https://www.goaal.app).** The app stays at goaal.app, with your goals. Old links, such as goaal.app/overview, go to the new address. The language and theme that you chose go along when you open the app from the website.
+- The website is not in the npm package `goaal-server` anymore. Goaal on your computer never showed it.
 - **A new look for the website**: green and gold on warm paper, in light and dark.
 - A new picture for shared links to goaal.app, with the green logo and a real goal map.
 - Green links and buttons on the website are darker, so they are easier to read.

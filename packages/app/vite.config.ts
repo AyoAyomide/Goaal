@@ -2,12 +2,11 @@ import { defineConfig, loadEnv } from 'vite';
 import type { Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
-import ts from 'typescript';
 import tailwindConfig from './tailwind.config.ts';
+import { compileTheme } from './theme-script.ts';
 import { relayUrl } from '../server/src/shared/share-code.ts';
 import { goalApi } from '../server/src/node/vite-api.ts';
 
@@ -40,16 +39,10 @@ const contentSecurityPolicy = (): Plugin => ({
 
 const here = fileURLToPath(new URL('./', import.meta.url));
 
-// Static pages and files in public/ for search engines and AI agents (see tests/e2e/seo.spec.ts).
-const SITE_PAGES = ['overview', 'templates', 'agents', 'install', 'terms', 'privacy', 'planner-for-ai-agents', 'group-chat-for-ai-agents', 'shared-goals'];
-const SITE_FILES = new RegExp(`/(${SITE_PAGES.join('|')})(/|$)|/(llms|llms-full|robots)\\.txt$|/sitemap\\.xml$|/install\\.(sh|ps1|md)$|/docs/.+\\.md$`);
+// Files that are not the app, and the old addresses of the website's pages, which public/_redirects sends on.
+const OLD_PAGES = ['overview', 'templates', 'agents', 'install', 'terms', 'privacy', 'planner-for-ai-agents', 'group-chat-for-ai-agents', 'shared-goals'];
+const NOT_THE_APP = new RegExp(`/(${OLD_PAGES.join('|')})(/|$)|/(llms|llms-full|robots)\\.txt$|/sitemap\\.xml$|/install\\.(sh|ps1|md)$|/docs/.+\\.md$`);
 
-// src/theme.ts must run as a plain (non-module) script before the page paints, so it is
-// compiled on its own to /theme.js instead of joining the app bundle.
-const themeSource = fileURLToPath(new URL('./src/theme.ts', import.meta.url));
-const compileTheme = (): string => ts.transpileModule(readFileSync(themeSource, 'utf8'), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, removeComments: true },
-}).outputText;
 const themeScript = (): Plugin => ({
   name: 'goaal-theme-script',
   configureServer(server) {
@@ -109,11 +102,9 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
-        // The public pages for search engines and AI agents are not part of the app.
-        globIgnores: [`{${SITE_PAGES.join(',')}}/**`, 'social-card.png'],
         navigateFallback: 'index.html',
-        // Open these as the files they are, never as the app.
-        navigateFallbackDenylist: [/^\/api\//, SITE_FILES],
+        // Leave these to the server, also in the installed app.
+        navigateFallbackDenylist: [/^\/api\//, NOT_THE_APP],
         // Image files are named by content hash and never change, so viewed images work offline.
         runtimeCaching: [{
           urlPattern: /\/api\/attachments\/[a-f0-9]{64}$/,

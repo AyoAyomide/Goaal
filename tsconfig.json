@@ -21,7 +21,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["packages/server", "scripts", "packages/app/tests", "packages/app/*.config.ts"],
+  "include": ["packages/server", "scripts", "packages/app/tests", "packages/app/*.ts", "packages/website"],
   // Runs on Cloudflare Workers: packages/server/tsconfig.cloudflare.json checks it.
-  "exclude": ["node_modules", "packages/server/src/cloudflare"]
+  "exclude": ["node_modules", "packages/server/src/cloudflare", "packages/website/dist"]
 }
