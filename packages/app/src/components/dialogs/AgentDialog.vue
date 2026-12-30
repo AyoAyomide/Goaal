@@ -87,21 +87,21 @@ function onVisible(value: boolean): void {
   >
     <template #header>
       <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+        <div class="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
           <Cpu class="w-4 h-4" aria-hidden="true" />
         </div>
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <h3 id="agent-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">Agent Bridge: MCP &amp; CLI Console</h3>
+            <h3 id="agent-modal-title" class="text-sm font-semibold text-ink">Agent Bridge: MCP &amp; CLI Console</h3>
             <span id="pwa-status-badge" :class="pwaBadge.className" :title="pwaBadge.title">{{ pwaBadge.text }}</span>
           </div>
-          <p class="text-[11px] text-slate-500 dark:text-neutral-400">Connect AI agents or run commands on your goals</p>
+          <p class="text-[11px] text-muted">Connect AI agents or run commands on your goals</p>
         </div>
       </div>
     </template>
 
     <div class="space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-neutral-800">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line">
         <div class="flex items-center gap-1.5" role="group" aria-label="Console mode">
           <Button
             v-for="tab in TABS"
@@ -141,14 +141,14 @@ function onVisible(value: boolean): void {
             :key="preset.command"
             type="button"
             :data-cli="preset.command"
-            class="cli-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-700 dark:text-neutral-200 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-neutral-700 transition-colors"
+            class="cli-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-subtle hover:bg-emerald-50 dark:hover:bg-emerald-950/80 text-ink hover:text-emerald-700 dark:hover:text-emerald-300 border border-line transition-colors"
             @click="runCliPreset(preset.command)"
           >
             {{ preset.label }}
           </button>
         </div>
         <form id="cli-form" class="flex items-center gap-2" @submit.prevent="runCli(cliInput)">
-          <div class="flex-1 flex items-center bg-slate-900 font-mono text-xs rounded-xl px-3 py-2 border border-slate-800">
+          <div class="flex-1 flex items-center bg-[#090A0D] font-mono text-xs rounded-xl px-3 py-2 border border-[#222530]">
             <span class="text-slate-500 mr-2 select-none" aria-hidden="true">$</span>
             <InputText
               id="cli-input"
@@ -159,7 +159,7 @@ function onVisible(value: boolean): void {
               autocomplete="off"
               spellcheck="false"
               placeholder="e.g. goaal task add &quot;Audit security&quot; --done"
-              class="w-full bg-transparent text-indigo-300 placeholder:text-slate-500 focus:outline-none"
+              class="w-full bg-transparent text-emerald-300 placeholder:text-slate-500 focus:outline-none"
             />
           </div>
           <Button type="submit" label="Run CLI" size="small" class="!text-xs !font-semibold !rounded-xl shrink-0" />
@@ -174,7 +174,7 @@ function onVisible(value: boolean): void {
             :key="preset.key"
             type="button"
             :data-mcp-preset="preset.key"
-            class="mcp-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 text-slate-700 dark:text-neutral-200 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200 dark:border-neutral-700 transition-colors"
+            class="mcp-preset text-[11px] font-mono px-2.5 py-1 rounded-lg bg-subtle hover:bg-emerald-50 dark:hover:bg-emerald-950/80 text-ink hover:text-emerald-700 dark:hover:text-emerald-300 border border-line transition-colors"
             @click="runPreset(preset.key)"
           >
             {{ preset.label }}
@@ -187,7 +187,7 @@ function onVisible(value: boolean): void {
           rows="6"
           aria-label="MCP JSON-RPC request"
           spellcheck="false"
-          class="w-full font-mono text-xs bg-slate-900 text-indigo-300 rounded-xl p-3 border border-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+          class="w-full font-mono text-xs bg-[#090A0D] text-emerald-300 rounded-xl p-3 border border-[#222530] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
         />
         <div class="flex justify-end">
           <Button id="btn-run-mcp" type="button" label="Send JSON-RPC Request" size="small" class="!text-xs !font-semibold !rounded-xl" @click="runMcp" />
@@ -196,20 +196,20 @@ function onVisible(value: boolean): void {
 
       <!-- MCP Server Spec / Agent Usage Panel -->
       <div v-show="mode === 'manifest'" id="bridge-panel-manifest" class="space-y-2">
-        <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
+        <p class="text-xs text-muted leading-relaxed">
           External or in-page AI agents can call
-          <code class="font-mono bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded">window.GoalOrganogramAgent.handleMCP(rpcRequest)</code>
+          <code class="font-mono bg-subtle px-1.5 py-0.5 rounded">window.GoalOrganogramAgent.handleMCP(rpcRequest)</code>
           or
-          <code class="font-mono bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded">window.GoalOrganogramAgent.execCLI(commandString)</code>
+          <code class="font-mono bg-subtle px-1.5 py-0.5 rounded">window.GoalOrganogramAgent.execCLI(commandString)</code>
           directly. Below is the MCP tool schema:
         </p>
-        <pre id="mcp-schema-preview" class="font-mono text-[11px] bg-slate-900 text-slate-200 rounded-xl p-3.5 overflow-x-auto leading-relaxed">{{ MCP_SCHEMA_PREVIEW }}</pre>
+        <pre id="mcp-schema-preview" class="font-mono text-[11px] bg-[#090A0D] text-slate-200 border border-[#222530] rounded-xl p-3.5 overflow-x-auto leading-relaxed">{{ MCP_SCHEMA_PREVIEW }}</pre>
       </div>
 
       <!-- Shared Output Console -->
       <div v-if="mode !== 'connect'">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Console Output</div>
-        <pre id="bridge-output" role="log" aria-live="polite" class="font-mono text-xs bg-slate-950 text-indigo-300 rounded-xl p-3.5 max-h-60 overflow-auto leading-relaxed whitespace-pre">{{ output }}</pre>
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5">Console Output</div>
+        <pre id="bridge-output" role="log" aria-live="polite" class="font-mono text-xs bg-[#090A0D] text-emerald-300 border border-[#222530] rounded-xl p-3.5 max-h-60 overflow-auto leading-relaxed whitespace-pre">{{ output }}</pre>
       </div>
     </div>
   </Dialog>

@@ -182,7 +182,7 @@ export interface Countdown {
     label: string;
     // "3d 4h" / "-2h"
     compactLabel: string;
-    // Tailwind classes for the countdown badge (indigo, amber within 24h, rose when overdue).
+    // Tailwind classes for the countdown badge (emerald, amber within 24h, rose when overdue).
     badgeClass: string;
 }
 
@@ -209,7 +209,7 @@ export function formatCountdown(deadlineIso: string | null | undefined, nowMs = 
         summary = `${minutes}m ${seconds}s`;
     }
 
-    let badgeClass = 'bg-indigo-50 dark:bg-indigo-500/10/80 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800';
+    let badgeClass = 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/40';
     if (isOverdue) {
         badgeClass = 'bg-rose-50 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
     } else if (diffMs <= 86400000) {
@@ -241,7 +241,7 @@ export function deadlinePreview(value: string | null | undefined, nowMs = Date.n
     if (!cd) {
         return {
             text: 'No deadline set',
-            className: 'text-[11px] font-mono bg-slate-50 dark:bg-neutral-800 border border-slate-200/80 dark:border-neutral-700/80 rounded-xl px-3 py-2 text-slate-500 dark:text-neutral-400',
+            className: 'text-[11px] font-mono bg-subtle border border-line rounded-xl px-3 py-2 text-muted',
         };
     }
     return {
@@ -335,7 +335,7 @@ export interface Connector {
     key: string;
     // SVG path data: a cubic bezier from the bottom centre of the parent to the top centre of the child.
     d: string;
-    // True when the child is 100% done; draw it with stroke '#6366f1', else 'var(--connector-color)'.
+    // True when the child is 100% done; draw it with stroke 'var(--state-done, #10B981)', else 'var(--connector-color)'.
     done: boolean;
     stroke: string;
 }
@@ -434,7 +434,7 @@ export function layoutTree(root: AppNode): TreeLayout {
                 key: `${item.node.id}->${child.id}`,
                 d: `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`,
                 done,
-                stroke: done ? '#6366f1' : 'var(--connector-color)',
+                stroke: done ? 'var(--state-done, #10B981)' : 'var(--connector-color)',
             });
         }
     }
@@ -473,16 +473,16 @@ export function getDepthTheme(depth: number): DepthTheme {
     }
     if (depth === 1) {
         return {
-            badge: 'bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300',
+            badge: 'bg-subtle text-muted',
             label: 'MILESTONE',
-            border: 'border-slate-200 dark:border-neutral-700',
+            border: 'border-line',
             bar: 'bg-slate-400'
         };
     }
     return {
-        badge: 'bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300',
+        badge: 'bg-subtle text-muted',
         label: 'TASK',
-        border: 'border-slate-200 dark:border-neutral-700',
+        border: 'border-line',
         bar: 'bg-slate-400'
     };
 }

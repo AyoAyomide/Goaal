@@ -210,12 +210,12 @@ watch(
     role="dialog"
     aria-label="Chat"
     tabindex="-1"
-    class="chat-history fixed z-40 flex flex-col overflow-hidden bg-white dark:bg-neutral-900 text-slate-800 dark:text-neutral-200 outline-none select-text"
+    class="chat-history fixed z-40 flex flex-col overflow-hidden bg-card text-ink outline-none select-text"
   >
-    <header class="flex items-center gap-2 pl-4 pr-2 pt-2.5 pb-2 border-b border-slate-200 dark:border-neutral-800">
+    <header class="flex items-center gap-2 pl-4 pr-2 pt-2.5 pb-2 border-b border-line">
       <div class="flex-1 min-w-0">
         <h2 class="text-base font-bold tracking-tight">Chat</h2>
-        <p class="text-xs text-slate-500 dark:text-neutral-400 truncate" :title="activeTab.tree.title">{{ activeTab.tree.title }}</p>
+        <p class="text-xs text-muted truncate" :title="activeTab.tree.title">{{ activeTab.tree.title }}</p>
       </div>
       <Button text severity="secondary" aria-label="Close chat" class="p-2 w-auto h-auto rounded-full" @click="closeChat()">
         <template #icon><X class="w-4 h-4" aria-hidden="true" /></template>
@@ -224,31 +224,31 @@ watch(
 
     <section
       v-if="onCall.length"
-      class="chat-on-call flex items-start gap-1.5 px-4 py-1.5 text-xs text-slate-600 dark:text-neutral-300 border-b border-slate-200 dark:border-neutral-800"
+      class="chat-on-call flex items-start gap-1.5 px-4 py-1.5 text-xs text-muted border-b border-line"
       aria-label="On call"
     >
-      <BellRing class="w-3.5 h-3.5 mt-px shrink-0 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
+      <BellRing class="w-3.5 h-3.5 mt-px shrink-0 text-muted" aria-hidden="true" />
       <p class="min-w-0">
         <span class="font-medium">On call:</span>
         <template v-for="({ entry, detail, title }, index) in onCall" :key="entry.agentId">
           {{ ' ' }}<span
             class="chat-on-call-agent"
-            :class="entry.stale ? 'text-slate-500 dark:text-neutral-400' : ''"
+            :class="entry.stale ? 'text-muted' : ''"
             :data-stale="entry.stale || undefined"
             :title="title"
-          ><span :class="entry.stale ? '' : 'font-medium text-slate-800 dark:text-neutral-100'">{{ entry.name }}</span> ({{ detail }})</span><template v-if="index < onCall.length - 1">,</template>
+          ><span :class="entry.stale ? '' : 'font-medium text-ink'">{{ entry.name }}</span> ({{ detail }})</span><template v-if="index < onCall.length - 1">,</template>
         </template>
       </p>
     </section>
 
-    <div v-if="openChat" class="flex items-center gap-2 px-2 py-1.5 border-b border-slate-200 dark:border-neutral-800">
+    <div v-if="openChat" class="flex items-center gap-2 px-2 py-1.5 border-b border-line">
       <Button ref="backButton" text severity="secondary" aria-label="Back to chat" title="Back to chat" class="p-2 w-auto h-auto rounded-full" @click="back()">
         <template #icon><ArrowLeft class="w-4 h-4" aria-hidden="true" /></template>
       </Button>
       <h3 class="text-sm font-semibold">Thread</h3>
     </div>
 
-    <div v-else-if="chat.found && (chat.search || posts.length)" class="px-4 py-2 border-b border-slate-200 dark:border-neutral-800">
+    <div v-else-if="chat.found && (chat.search || posts.length)" class="px-4 py-2 border-b border-line">
       <InputText v-model="searchText" type="search" class="chat-search w-full text-sm" placeholder="Search posts" aria-label="Search posts" autocomplete="off" maxlength="200" />
     </div>
 
@@ -263,13 +263,13 @@ watch(
       :aria-label="openChat ? 'Thread' : 'Posts'"
       class="flex-1 min-h-0 overflow-y-auto overscroll-contain"
     >
-      <p v-if="!chat.threads" class="p-6 text-sm text-center text-slate-500 dark:text-neutral-400"><template v-if="!chat.error">Loading posts…</template></p>
+      <p v-if="!chat.threads" class="p-6 text-sm text-center text-muted"><template v-if="!chat.error">Loading posts…</template></p>
 
-      <p v-else-if="!posts.length && chat.search" role="status" class="p-6 text-sm text-center text-slate-500 dark:text-neutral-400">No posts have all of these words.</p>
+      <p v-else-if="!posts.length && chat.search" role="status" class="p-6 text-sm text-center text-muted">No posts have all of these words.</p>
 
       <div v-else-if="!posts.length" class="p-6 text-center">
         <p class="text-sm font-medium">No posts yet</p>
-        <p class="mt-1 text-xs text-slate-500 dark:text-neutral-400">When an AI assistant works on this goal through a Goaal chat, its posts appear here.</p>
+        <p class="mt-1 text-xs text-muted">When an AI assistant works on this goal through a Goaal chat, its posts appear here.</p>
       </div>
 
       <ol v-else-if="openChat" class="chat-list chat-thread">
@@ -290,8 +290,8 @@ watch(
             @open-replies="index === 0 ? showPost(message.id) : open(message.id, message.id, message.id)"
           >
             <div v-if="index === 0 && (needs.length || missing.length || notes.length)" class="chat-needs mt-2 space-y-1 text-xs">
-              <p v-for="note in notes" :key="note" class="chat-shared-note rounded-lg px-2 py-1.5 text-slate-700 bg-slate-100 dark:text-neutral-200 dark:bg-neutral-800">{{ note }}</p>
-              <p v-if="needs.length" class="text-slate-600 dark:text-neutral-300"><span class="font-medium">Needs:</span> {{ needs.join(', ') }}</p>
+              <p v-for="note in notes" :key="note" class="chat-shared-note rounded-lg px-2 py-1.5 text-ink bg-subtle">{{ note }}</p>
+              <p v-if="needs.length" class="text-muted"><span class="font-medium">Needs:</span> {{ needs.join(', ') }}</p>
               <p
                 v-if="missing.length"
                 class="chat-missing flex items-start gap-1.5 rounded-lg px-2 py-1.5 text-amber-900 bg-amber-50 dark:text-amber-100 dark:bg-amber-950/50"
@@ -304,7 +304,7 @@ watch(
         </li>
       </ol>
 
-      <ol v-else class="chat-list divide-y divide-slate-200 dark:divide-neutral-800">
+      <ol v-else class="chat-list divide-y divide-line">
         <li v-for="{ message, thread } in posts" :key="message.id">
           <ChatPost
             :message="message"
@@ -326,7 +326,7 @@ watch(
       </div>
     </div>
 
-    <p class="px-4 py-2 text-[11px] text-center text-slate-500 dark:text-neutral-400 border-t border-slate-200 dark:border-neutral-800">Agents post here with Goaal chat tools.</p>
+    <p class="px-4 py-2 text-[11px] text-center text-muted border-t border-line">Agents post here with Goaal chat tools.</p>
   </section>
 </template>
 
@@ -339,11 +339,11 @@ watch(
     width: min(440px, calc(100vw - 2rem));
     height: min(680px, calc(100dvh - 12.25rem));
     padding: 0;
-    border: 1px solid #E4E2DC;
+    border: 1px solid var(--border-subtle, #E2E3DC);
     border-radius: 16px;
     box-shadow: 0 16px 48px rgba(17, 19, 26, 0.22);
   }
-  .dark .chat-history { border-color: #272B38; }
+  .dark .chat-history { border-color: var(--border-subtle, rgba(255, 255, 255, 0.10)); }
 }
 .chat-body { margin-top: 2px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .chat-body.attachment-markdown :is(h1, h2, h3, h4, h5, h6) { font-size: 14px; }
@@ -353,16 +353,16 @@ watch(
 /* Keep the line breaks people typed. */
 .chat-body.attachment-markdown p { white-space: pre-line; }
 .chat-body.attachment-markdown pre { padding: 10px; font-size: 12px; }
-.chat-mention { color: #4F46E5; font-weight: 500; }
-.dark .chat-mention { color: #A5B4FC; }
+.chat-mention { color: var(--accent-primary, #059669); font-weight: 500; }
+.dark .chat-mention { color: #34D399; }
 
 .chat-post { transition: background-color 0.4s; }
-.chat-post-highlight { background: #eef2ff; }
-.dark .chat-post-highlight { background: #1e1b4b; }
+.chat-post-highlight { background: var(--accent-primary-soft, rgba(5, 150, 105, 0.10)); }
+.dark .chat-post-highlight { background: rgba(16, 185, 129, 0.14); }
 /* A thread is drawn as a tree. A line runs down from the top post's avatar (centered at 36px), and
    each reply branches off it with a curve into its own avatar (left edge 56px, center 28px down). */
-.chat-thread { --chat-line: #CBD5E1; }
-.dark .chat-thread { --chat-line: #3E4559; }
+.chat-thread { --chat-line: var(--border-strong, #D2D5CD); }
+.dark .chat-thread { --chat-line: var(--border-strong, rgba(255, 255, 255, 0.20)); }
 .chat-line-below::before,
 .chat-line-through::before {
   content: ''; position: absolute; left: 35px; width: 2px; background: var(--chat-line);

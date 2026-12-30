@@ -11,7 +11,7 @@ import { activeTab } from './store.ts';
 const POLL_MS = 4000;
 const current = reactive(new Map<string, TaskWorkState>());
 
-export interface WorkLabel { text: string; title: string; kind: 'working' | 'waiting' | 'stuck' }
+export interface WorkLabel { text: string; title: string; kind: 'working' | 'waiting' | 'stuck'; agent?: string | null }
 
 export function workLabel(taskId: string): WorkLabel | null {
     const work = current.get(taskId);
@@ -19,8 +19,8 @@ export function workLabel(taskId: string): WorkLabel | null {
     const { status, agent, active } = work;
     if (status === 'in_progress') {
         return active
-            ? { text: `${agent} is working`, title: `${agent} is working on this task now`, kind: 'working' }
-            : { text: `${agent} stopped`, title: `${agent} started this task but is no longer active. Another agent can continue it.`, kind: 'stuck' };
+            ? { text: `${agent} is working`, title: `${agent} is working on this task now`, kind: 'working', agent }
+            : { text: `${agent} stopped`, title: `${agent} started this task but is no longer active. Another agent can continue it.`, kind: 'stuck', agent };
     }
     if (status === 'blocked') return { text: 'Blocked', title: 'Something must be solved before an agent can continue', kind: 'stuck' };
     if (status === 'paused') return { text: 'Paused', title: 'Work on this task is paused', kind: 'waiting' };

@@ -210,6 +210,7 @@ export interface UiState {
     viewportSize: { width: number; height: number };
     panning: boolean;
     wheelZoom: boolean;
+    hideGridDots: boolean;
     now: number;
     theme: ThemeName;
     canUndo: boolean;
@@ -236,6 +237,7 @@ export interface CreateGoalResult { tabId: string; rootId: string; title: string
 // ---------------------------------------------------------------------------
 
 const WHEEL_ZOOM_KEY = 'goal_organogram_wheel_zoom';
+const HIDE_GRID_DOTS_KEY = 'goal_organogram_hide_grid_dots';
 const TOAST_MS = 2200;
 
 function initialWorkspace(): AppWorkspace {
@@ -255,6 +257,10 @@ function initialWheelZoom(): boolean {
     try { return localStorage.getItem(WHEEL_ZOOM_KEY) === 'true'; } catch { return false; }
 }
 
+function initialHideGridDots(): boolean {
+    try { return localStorage.getItem(HIDE_GRID_DOTS_KEY) === 'true'; } catch { return false; }
+}
+
 export const state: AppState = reactive<AppState>({
     workspace: initialWorkspace(),
     ui: {
@@ -271,6 +277,7 @@ export const state: AppState = reactive<AppState>({
         viewportSize: { width: window.innerWidth, height: window.innerHeight },
         panning: false,
         wheelZoom: initialWheelZoom(),
+        hideGridDots: initialHideGridDots(),
         now: Date.now(),
         theme: initialTheme(),
         canUndo: false,
@@ -520,7 +527,7 @@ function applyTheme(): void {
     const dark = themePreference === 'dark' || (themePreference !== 'light' && system.matches);
     document.documentElement.classList.toggle('dark', dark);
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#171717' : '#4f46e5');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#090A0D' : '#059669');
     state.ui.theme = dark ? 'dark' : 'light';
 }
 
@@ -555,6 +562,11 @@ export function setViewportSize(width: number, height: number): void {
 export function toggleWheelZoom(): void {
     state.ui.wheelZoom = !state.ui.wheelZoom;
     try { localStorage.setItem(WHEEL_ZOOM_KEY, String(state.ui.wheelZoom)); } catch { /* Session only. */ }
+}
+
+export function toggleHideGridDots(): void {
+    state.ui.hideGridDots = !state.ui.hideGridDots;
+    try { localStorage.setItem(HIDE_GRID_DOTS_KEY, String(state.ui.hideGridDots)); } catch { /* Session only. */ }
 }
 
 export function centerTree(markInitialized = false): void {

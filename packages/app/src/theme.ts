@@ -31,7 +31,7 @@
     const dark = preference === 'dark' || (preference !== 'light' && system.matches);
     document.documentElement.classList.toggle('dark', dark);
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#11131A' : '#4F46E5');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#090A0D' : '#059669');
   }
 
   apply();

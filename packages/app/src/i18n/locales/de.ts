@@ -22,6 +22,7 @@ const de: Messages = {
   'settings.title': 'Einstellungen',
   'settings.close': 'Einstellungen schließen',
   'settings.darkMode': 'Dunkelmodus',
+  'settings.hideGridDots': 'Punktraster ausblenden',
   'settings.language': 'Sprache',
   'settings.zoomWithWheel': 'Mit Mausrad zoomen',
   'settings.allowReview': 'Prüfschritt aktivieren',

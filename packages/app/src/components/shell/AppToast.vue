@@ -13,7 +13,7 @@ watch(() => state.ui.toast, toast => { if (toast) message.value = toast.message;
     id="toast"
     role="status"
     aria-live="polite"
-    class="app-toast fixed left-1/2 -translate-x-1/2 z-[1200] max-w-[calc(100vw-2rem)] bg-slate-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-xs font-medium px-4 py-2 rounded-full shadow-lg transition-all duration-200"
+    class="app-toast fixed left-1/2 -translate-x-1/2 z-[1200] max-w-[calc(100vw-2rem)] bg-[#11131A] dark:bg-[#F5F6FA] text-[#F5F6FA] dark:text-[#090A0D] text-xs font-medium px-4 py-2 rounded-full shadow-lg transition-all duration-200"
     :class="state.ui.toast ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'"
   >{{ message }}</div>
 </template>

@@ -111,8 +111,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     @show="onShow"
     @after-hide="onHide"
   >
-    <div class="flex items-center gap-2 border-b border-slate-200 dark:border-neutral-700 px-1 pb-2">
-      <Search class="w-4 h-4 shrink-0 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
+    <div class="flex items-center gap-2 border-b border-line px-1 pb-2">
+      <Search class="w-4 h-4 shrink-0 text-muted" aria-hidden="true" />
       <input
         id="search-input"
         ref="input"
@@ -127,13 +127,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
         placeholder="Search tasks by words or ID"
         autocomplete="off"
         spellcheck="false"
-        class="flex-1 min-w-0 bg-transparent py-1.5 text-sm text-slate-800 dark:text-neutral-100 focus:outline-none"
+        class="flex-1 min-w-0 bg-transparent py-1.5 text-sm text-ink focus:outline-none"
         @keydown="onInputKeydown"
       >
-      <kbd class="hidden sm:inline text-[10px] font-mono text-slate-400 dark:text-neutral-500 border border-slate-200 dark:border-neutral-700 rounded px-1.5 py-0.5">Esc</kbd>
+      <kbd class="hidden sm:inline text-[10px] font-mono text-muted border border-line rounded px-1.5 py-0.5">Esc</kbd>
     </div>
 
-    <p id="search-status" class="px-1 pt-2 text-[11px] text-slate-500 dark:text-neutral-400" role="status" aria-live="polite">{{ status }}</p>
+    <p id="search-status" class="px-1 pt-2 text-[11px] text-muted" role="status" aria-live="polite">{{ status }}</p>
 
     <ul
       id="search-results"
@@ -150,21 +150,21 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
         :aria-selected="index === active"
         :data-search-result="result.nodeId"
         class="search-option flex items-start gap-2 rounded-xl px-2.5 py-2 cursor-pointer"
-        :class="index === active ? 'bg-indigo-50 dark:bg-indigo-950/80' : ''"
+        :class="index === active ? 'bg-emerald-50 dark:bg-emerald-950/60' : ''"
         @mousemove="active = index"
         @mousedown.prevent
         @click="pick(index)"
       >
         <span class="min-w-0 flex-1">
           <span class="flex items-center gap-1.5">
-            <Check v-if="result.completed" class="w-3.5 h-3.5 shrink-0 text-indigo-500" aria-label="Done" />
+            <Check v-if="result.completed" class="w-3.5 h-3.5 shrink-0 text-emerald-500" aria-label="Done" />
             <Eye v-else-if="result.state === 'review'" class="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-label="In review" />
-            <span class="truncate text-[13px] font-semibold text-slate-800 dark:text-neutral-100">{{ result.title }}</span>
+            <span class="truncate text-[13px] font-semibold text-ink">{{ result.title }}</span>
           </span>
-          <span class="block truncate text-[11px] text-slate-500 dark:text-neutral-400">{{ place(result) }}<template v-if="result.assignee"> · {{ personLabel(result.assignee) }}</template></span>
-          <span v-if="result.snippet" class="block truncate text-[11px] text-slate-400 dark:text-neutral-500">{{ result.snippet }}</span>
+          <span class="block truncate text-[11px] text-muted">{{ place(result) }}<template v-if="result.assignee"> · {{ personLabel(result.assignee) }}</template></span>
+          <span v-if="result.snippet" class="block truncate text-[11px] text-muted/80">{{ result.snippet }}</span>
         </span>
-        <span class="shrink-0 uppercase font-mono text-[11px] font-semibold text-slate-500 dark:text-neutral-400 bg-slate-100/80 dark:bg-neutral-800/80 rounded-md px-1.5 py-0.5">{{ result.shortId }}</span>
+        <span class="shrink-0 uppercase font-mono text-[11px] font-semibold text-muted bg-subtle rounded-md px-1.5 py-0.5">{{ result.shortId }}</span>
       </li>
     </ul>
   </Dialog>

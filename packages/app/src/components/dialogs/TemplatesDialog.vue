@@ -20,19 +20,19 @@ const CARDS: Record<TemplateKey, TemplateCard> = {
         title: 'Blank Goal',
         description: 'Just the goal, with no tasks. Add your own.',
         icon: FilePlus2,
-        iconClass: 'bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 group-hover:bg-indigo-100 group-hover:text-indigo-600 dark:group-hover:bg-indigo-500/20 dark:group-hover:text-indigo-300',
+        iconClass: 'bg-subtle text-muted group-hover:bg-emerald-100 group-hover:text-emerald-700 dark:group-hover:bg-emerald-500/20 dark:group-hover:text-emerald-300',
     },
     webapp: {
         title: 'Launch a Web App',
         description: 'Design, engineering, and go-to-market launch roadmap.',
         icon: Rocket,
-        iconClass: 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300',
+        iconClass: 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300',
     },
     skill: {
         title: 'Learn a New Skill',
         description: 'Foundations, hands-on practice projects, and mastery review.',
         icon: BookOpen,
-        iconClass: 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300',
+        iconClass: 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300',
     },
     fitness: {
         title: 'Fitness & Marathon',
@@ -44,7 +44,7 @@ const CARDS: Record<TemplateKey, TemplateCard> = {
         title: 'School Project Breakdown',
         description: 'Topic, supplies, poster, and practice steps for students.',
         icon: GraduationCap,
-        iconClass: 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300',
+        iconClass: 'bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-300',
     },
     family: {
         title: 'Family Week & Routines',
@@ -56,7 +56,7 @@ const CARDS: Record<TemplateKey, TemplateCard> = {
         title: 'Ship with AI Agents',
         description: 'Specs, task rules, agent execution, and human review.',
         icon: Bot,
-        iconClass: 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300',
+        iconClass: 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300',
     },
     sprint: {
         title: 'Team Sprint',
@@ -96,12 +96,12 @@ function choose(key: TemplateKey): void {
   >
     <template #header>
       <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+        <div class="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
           <Sparkles class="w-4 h-4" aria-hidden="true" />
         </div>
         <div>
-          <h3 id="template-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">Create New Goal Tab</h3>
-          <p class="text-xs text-slate-500 dark:text-neutral-400">Choose a starter template or start from a blank goal</p>
+          <h3 id="template-modal-title" class="text-sm font-semibold text-ink">Create New Goal Tab</h3>
+          <p class="text-xs text-muted">Choose a starter template or start from a blank goal</p>
         </div>
       </div>
     </template>
@@ -112,29 +112,29 @@ function choose(key: TemplateKey): void {
         :key="template.key"
         type="button"
         :data-template="template.key"
-        class="template-choice text-left p-3.5 rounded-xl border border-slate-200 dark:border-neutral-700 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 transition-all group"
+        class="template-choice text-left p-3.5 rounded-xl border border-line hover:border-emerald-500 dark:hover:border-emerald-400 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 transition-all group"
         @click="choose(template.key)"
       >
         <div class="flex items-center gap-2 mb-1">
           <span class="w-6 h-6 rounded-lg flex items-center justify-center transition-colors" :class="template.iconClass">
             <component :is="template.icon" class="w-3.5 h-3.5" aria-hidden="true" />
           </span>
-          <span class="text-xs font-semibold text-slate-800 dark:text-neutral-100">{{ template.title }}</span>
+          <span class="text-xs font-semibold text-ink">{{ template.title }}</span>
         </div>
-        <p class="text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">{{ template.description }}</p>
+        <p class="text-[11px] text-muted leading-relaxed">{{ template.description }}</p>
       </button>
     </div>
 
-    <div class="mt-4 pt-3 border-t border-slate-100 dark:border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-      <label for="new-goal-deadline" class="text-xs font-medium text-slate-600 dark:text-neutral-300 flex items-center gap-1.5">
-        <CalendarClock class="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+    <div class="mt-4 pt-3 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <label for="new-goal-deadline" class="text-xs font-medium text-muted flex items-center gap-1.5">
+        <CalendarClock class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
         <span>Optional Target Deadline</span>
       </label>
       <input
         id="new-goal-deadline"
         v-model="deadline"
         type="datetime-local"
-        class="text-xs bg-slate-50 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5 text-slate-700 dark:text-neutral-200 focus:outline-none focus:border-indigo-400 dark:focus:border-indigo-500 dark:[color-scheme:dark]"
+        class="text-xs bg-subtle border border-line rounded-xl px-2.5 py-1.5 text-ink focus:outline-none focus:border-emerald-500 dark:[color-scheme:dark]"
       >
     </div>
   </Dialog>

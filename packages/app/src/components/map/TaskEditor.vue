@@ -37,7 +37,7 @@ const reviewAction = computed(() => {
 });
 const notes = computed(() => node.value?.notes ?? '');
 
-const smallButton = 'h-6 px-2 rounded-md text-[11px] font-medium text-slate-500 dark:text-neutral-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors inline-flex items-center gap-1';
+const smallButton = 'h-6 px-2 rounded-md text-[11px] font-medium text-muted hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-subtle transition-colors inline-flex items-center gap-1';
 
 // Put the single-line value the store reports back into the field, keeping the caret.
 function showValue(field: HTMLTextAreaElement, shown: string): void {
@@ -260,7 +260,7 @@ onBeforeUnmount(() => {
     v-if="node"
     ref="panel"
     :data-node-details="nodeId"
-    class="task-editor absolute left-1/2 -translate-x-1/2 top-full mt-2.5 z-40 flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 dark:border-neutral-700/90 bg-white dark:bg-neutral-900 shadow-[0_18px_48px_-12px_rgba(15,23,42,0.18),0_4px_12px_-4px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.65)] cursor-auto select-text"
+    class="task-editor absolute left-1/2 -translate-x-1/2 top-full mt-2.5 z-40 flex flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-[0_18px_48px_-12px_rgba(15,23,42,0.18),0_4px_12px_-4px_rgba(15,23,42,0.08)] dark:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.65)] cursor-auto select-text"
     :class="size ? '' : 'w-[360px] max-h-[70vh]'"
     :style="sizeStyle"
     @click.stop
@@ -275,13 +275,13 @@ onBeforeUnmount(() => {
       rows="1"
       maxlength="10000"
       aria-label="Task title"
-      class="block w-full resize-none overflow-hidden bg-transparent text-[15px] font-semibold tracking-[-0.01em] leading-snug text-slate-900 dark:text-neutral-100 rounded-lg px-1.5 -mx-1.5 py-1 border border-transparent hover:bg-slate-50 dark:hover:bg-neutral-800/60 focus:bg-white dark:focus:bg-neutral-900 focus:border-indigo-400/80 dark:focus:border-indigo-500/80 focus:outline-none transition-colors"
+      class="block w-full resize-none overflow-hidden bg-transparent text-[15px] font-semibold tracking-[-0.01em] leading-snug text-ink rounded-lg px-1.5 -mx-1.5 py-1 border border-transparent hover:bg-subtle focus:bg-card focus:border-emerald-500 focus:outline-none transition-colors"
       @input="onTitleInput"
       @blur="onTitleBlur"
       @keydown="onTitleKeydown"
     />
 
-    <div class="sticky top-0 z-10 mt-1.5 mb-3 flex items-center gap-1 border-b border-slate-100 dark:border-neutral-800 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-sm">
+    <div class="sticky top-0 z-10 mt-1.5 mb-3 flex items-center gap-1 border-b border-line bg-card/95 backdrop-blur-sm">
       <div role="tablist" aria-label="Task sections" class="flex gap-4" @keydown="onTabKeydown">
         <button
           v-for="item in TABS"
@@ -293,26 +293,26 @@ onBeforeUnmount(() => {
           :aria-selected="tab === item.id"
           :aria-controls="`task-panel-${item.id}-${nodeId}`"
           :tabindex="tab === item.id ? 0 : -1"
-          class="-mb-px py-2 border-b-2 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+          class="-mb-px py-2 border-b-2 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
           :class="tab === item.id
-            ? 'border-indigo-500 text-slate-900 dark:text-neutral-100'
-            : 'border-transparent text-slate-400 dark:text-neutral-500 hover:text-slate-700 dark:hover:text-neutral-200'"
+            ? 'border-emerald-500 text-ink'
+            : 'border-transparent text-muted hover:text-ink'"
           @click="showTab(item.id)"
-        >{{ item.label }}<span v-if="counts[item.id]" class="ml-1.5 inline-flex items-center justify-center rounded-full bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 text-[10px] font-mono leading-none text-slate-600 dark:text-neutral-300">{{ counts[item.id] }}</span></button>
+        >{{ item.label }}<span v-if="counts[item.id]" class="ml-1.5 inline-flex items-center justify-center rounded-full bg-subtle px-1.5 py-0.5 text-[10px] font-mono leading-none text-muted">{{ counts[item.id] }}</span></button>
       </div>
       <div class="ml-auto flex items-center gap-0.5 pb-0.5">
         <!-- mousedown.prevent keeps the field from closing before the click. -->
-        <button v-if="tab === 'notes' && showField && notes.trim()" type="button" class="h-6 px-2 rounded-md text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors inline-flex items-center gap-1" title="Show the notes" @mousedown.prevent @click="editing = false">
+        <button v-if="tab === 'notes' && showField && notes.trim()" type="button" class="h-6 px-2 rounded-md text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors inline-flex items-center gap-1" title="Show the notes" @mousedown.prevent @click="editing = false">
           <Check class="w-3 h-3" aria-hidden="true" />Done
         </button>
         <button v-else-if="tab === 'notes' && !showField" type="button" :class="smallButton" title="Edit the notes" @click="editNotes()">
           <Pencil class="w-3 h-3" aria-hidden="true" />Edit
         </button>
-        <button v-if="reviewAction" type="button" data-node-review class="h-6 w-6 rounded-md text-slate-400 dark:text-neutral-500 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors inline-flex items-center justify-center" :title="reviewAction.title" :aria-label="reviewAction.label" @click="reviewAction.run()">
+        <button v-if="reviewAction" type="button" data-node-review class="h-6 w-6 rounded-md text-muted hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-subtle transition-colors inline-flex items-center justify-center" :title="reviewAction.title" :aria-label="reviewAction.label" @click="reviewAction.run()">
           <component :is="reviewAction.icon" class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <TaskPeople :node-id="nodeId" />
-        <button type="button" :data-node-copy-details="nodeId" class="h-6 w-6 rounded-md text-slate-400 dark:text-neutral-500 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors inline-flex items-center justify-center" title="Copy all details" aria-label="Copy" @click="copyNodeDetails(nodeId)">
+        <button type="button" :data-node-copy-details="nodeId" class="h-6 w-6 rounded-md text-muted hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-subtle transition-colors inline-flex items-center justify-center" title="Copy all details" aria-label="Copy" @click="copyNodeDetails(nodeId)">
           <Copy class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
@@ -328,7 +328,7 @@ onBeforeUnmount(() => {
         :maxlength="MAX_NOTES_LENGTH"
         aria-label="Notes"
         placeholder="Add notes, details, or a checklist (- [ ] step)…"
-        class="block w-full resize-none overflow-hidden bg-slate-50/70 dark:bg-neutral-800/40 text-[13px] leading-[1.65] text-slate-800 dark:text-neutral-100 rounded-lg px-2.5 py-2 border border-slate-200/80 dark:border-neutral-700/80 focus:bg-white dark:focus:bg-neutral-900 focus:border-indigo-400 dark:focus:border-indigo-500 focus:outline-none placeholder:text-slate-400 dark:placeholder:text-neutral-500 transition-colors"
+        class="block w-full resize-none overflow-hidden bg-subtle text-[13px] leading-[1.65] text-ink rounded-lg px-2.5 py-2 border border-line focus:bg-card focus:border-emerald-500 focus:outline-none placeholder:text-muted transition-colors"
         @focus="editing = true"
         @input="onNotesInput"
         @blur="onNotesBlur"
@@ -337,20 +337,20 @@ onBeforeUnmount(() => {
       <!-- eslint-disable-next-line vue/no-v-html -- renderNotes output is sanitized by DOMPurify. -->
       <div v-else-if="html !== null" data-notes-preview class="attachment-preview attachment-markdown task-notes" title="Click to edit" @click="onPreviewClick" @change="onPreviewChange" v-html="html" />
       <div v-else data-notes-preview class="task-notes whitespace-pre-wrap" @click="onPreviewClick">{{ notes }}</div>
-      <div v-if="backlinks.length" data-backlinks class="mt-4 pt-3 border-t border-slate-100 dark:border-neutral-800">
-        <div class="mb-1.5 text-[11px] font-semibold text-slate-400 dark:text-neutral-500">Linked from</div>
+      <div v-if="backlinks.length" data-backlinks class="mt-4 pt-3 border-t border-line">
+        <div class="mb-1.5 text-[11px] font-semibold text-muted">Linked from</div>
         <ul class="space-y-0.5">
           <li v-for="item in backlinks" :key="item.nodeId">
             <button
               type="button"
               :data-backlink="item.nodeId"
-              class="w-full text-left rounded-md px-1.5 -mx-1.5 py-1 flex items-center gap-1.5 text-[12px] hover:bg-slate-50 dark:hover:bg-neutral-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 transition-colors"
+              class="w-full text-left rounded-md px-1.5 -mx-1.5 py-1 flex items-center gap-1.5 text-[12px] hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors"
               :title="`Show ${item.title}`"
               @click="showLinkedTask(item.nodeId)"
             >
-              <Link class="w-3 h-3 shrink-0 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
-              <span class="min-w-0 truncate font-medium text-slate-700 dark:text-neutral-200">{{ item.title }}</span>
-              <span class="ml-auto shrink-0 max-w-[45%] truncate text-[11px] text-slate-400 dark:text-neutral-500">{{ item.goal }}</span>
+              <Link class="w-3 h-3 shrink-0 text-muted" aria-hidden="true" />
+              <span class="min-w-0 truncate font-medium text-ink">{{ item.title }}</span>
+              <span class="ml-auto shrink-0 max-w-[45%] truncate text-[11px] text-muted">{{ item.goal }}</span>
             </button>
           </li>
         </ul>
@@ -371,7 +371,7 @@ onBeforeUnmount(() => {
       :data-node-resize="side"
       :tabindex="side === 'right' ? 0 : -1"
       :class="side === 'right' ? 'right-0 cursor-nwse-resize rounded-br-2xl' : 'left-0 cursor-nesw-resize rounded-bl-2xl -scale-x-100'"
-      class="absolute bottom-0 w-5 h-5 flex items-end justify-end p-1.5 touch-none text-slate-300 dark:text-neutral-600 hover:text-indigo-500 dark:hover:text-indigo-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 transition-colors"
+      class="absolute bottom-0 w-5 h-5 flex items-end justify-end p-1.5 touch-none text-muted/60 hover:text-emerald-500 dark:hover:text-emerald-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors"
       title="Drag to resize, double-click to fit"
       aria-label="Resize card (arrow keys)"
       @pointerdown="onResizeStart($event, side)"

@@ -26,13 +26,13 @@ function keepBoth(): void {
     v-if="clash && !kept.includes(key)"
     id="goal-clash"
     role="status"
-    class="goal-clash fixed left-1/2 -translate-x-1/2 z-[60] w-[min(24rem,calc(100vw-2rem))] p-3.5 rounded-2xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-lg text-xs text-slate-600 dark:text-neutral-300"
+    class="goal-clash fixed left-1/2 -translate-x-1/2 z-[60] w-[min(24rem,calc(100vw-2rem))] p-3.5 rounded-2xl border border-line bg-card shadow-lg text-xs text-muted"
   >
-    <p class="break-words"><b class="font-semibold text-slate-900 dark:text-neutral-100">{{ clash.mine.tree.title }}</b> and <b class="font-semibold text-slate-900 dark:text-neutral-100">{{ clash.other.tree.title }}</b> both use <span class="uppercase">{{ clash.mine.tree.shortId }}</span>.</p>
-    <p class="mt-1 text-slate-500 dark:text-neutral-400">Change yours? Its old IDs will still find it.</p>
+    <p class="break-words"><b class="font-semibold text-ink">{{ clash.mine.tree.title }}</b> and <b class="font-semibold text-ink">{{ clash.other.tree.title }}</b> both use <span class="uppercase">{{ clash.mine.tree.shortId }}</span>.</p>
+    <p class="mt-1 text-muted">Change yours? Its old IDs will still find it.</p>
     <div class="mt-2.5 flex justify-end gap-1.5">
-      <button type="button" class="px-2.5 py-1.5 rounded-lg font-medium hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors" @click="keepBoth">Keep both</button>
-      <button type="button" class="px-2.5 py-1.5 rounded-lg font-medium bg-indigo-600 text-white hover:bg-indigo-700 transition-colors" @click="giveGoalNewLetters(clash.mine.id)">Change mine</button>
+      <button type="button" class="px-2.5 py-1.5 rounded-lg font-medium hover:bg-subtle transition-colors" @click="keepBoth">Keep both</button>
+      <button type="button" class="px-2.5 py-1.5 rounded-lg font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition-colors" @click="giveGoalNewLetters(clash.mine.id)">Change mine</button>
     </div>
   </div>
 </template>

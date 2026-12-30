@@ -3,7 +3,7 @@
 import { computed, ref } from 'vue';
 import Dialog from 'primevue/dialog';
 import { ChevronRight, Download, Settings, Upload } from '@lucide/vue';
-import { activeTab, closeDialog, exportWorkspaceFile, importWorkspaceFile, isDark, openDialog, state, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
+import { activeTab, closeDialog, exportWorkspaceFile, importWorkspaceFile, isDark, openDialog, state, toggleHideGridDots, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
 import { usesReview } from '../../../../server/src/shared/task-state.ts';
 import { LOCALE_OPTIONS, locale, setLocale, t, type Locale } from '../../i18n/index.ts';
 
@@ -33,8 +33,8 @@ function onVisible(value: boolean): void {
     if (!value) closeDialog();
 }
 
-const row = 'w-full flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 cursor-pointer text-left text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500';
-const box = 'w-4 h-4 shrink-0 accent-indigo-600';
+const row = 'w-full flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 cursor-pointer text-left text-xs font-medium text-ink hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500';
+const box = 'w-4 h-4 shrink-0 accent-emerald-600';
 </script>
 
 <template>
@@ -52,10 +52,10 @@ const box = 'w-4 h-4 shrink-0 accent-indigo-600';
   >
     <template #header>
       <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+        <div class="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
           <Settings class="w-4 h-4" aria-hidden="true" />
         </div>
-        <h2 id="settings-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">{{ t('settings.title') }}</h2>
+        <h2 id="settings-modal-title" class="text-sm font-semibold text-ink">{{ t('settings.title') }}</h2>
       </div>
     </template>
 
@@ -64,12 +64,16 @@ const box = 'w-4 h-4 shrink-0 accent-indigo-600';
         {{ t('settings.darkMode') }}
         <input id="dark-mode" type="checkbox" :class="box" :checked="isDark" @change="toggleTheme">
       </label>
+      <label :class="row">
+        {{ t('settings.hideGridDots') }}
+        <input id="hide-grid-dots" type="checkbox" :class="box" :checked="state.ui.hideGridDots" @change="toggleHideGridDots">
+      </label>
       <label :class="row" for="language-select">
         {{ t('settings.language') }}
         <select
           id="language-select"
           :value="locale"
-          class="rounded-md border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 px-2 py-1 text-xs font-normal text-slate-700 dark:text-neutral-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          class="rounded-md border border-line bg-subtle px-2 py-1 text-xs font-normal text-ink focus:outline-none focus:ring-2 focus:ring-emerald-500"
           @change="onLanguageChange"
         >
           <option v-for="option in LOCALE_OPTIONS" :key="option.code" :value="option.code">{{ option.label }}</option>

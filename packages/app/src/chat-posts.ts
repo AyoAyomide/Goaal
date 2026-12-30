@@ -24,7 +24,7 @@ export interface PostAuthor {
   from: string | null;
 }
 
-// White text passes WCAG AA on each of these, in light and dark themes. Indigo is kept for the user.
+// White text passes WCAG AA on each of these, in light and dark themes. Emerald 600 is kept for the user.
 const AVATAR_COLORS = [
   'bg-rose-600', 'bg-orange-700', 'bg-amber-700', 'bg-emerald-700',
   'bg-teal-700', 'bg-sky-700', 'bg-violet-600', 'bg-fuchsia-700',
@@ -58,7 +58,7 @@ export function author({ author: { kind, id: authorId }, member }: ChatHistoryMe
 
 function localAuthor(kind: PostAuthor['kind'], id: string): PostAuthor {
   const from = null;
-  if (kind === 'user') return { kind, name: 'You', handle: null, initials: 'Y', color: 'bg-indigo-600', from };
+  if (kind === 'user') return { kind, name: 'You', handle: null, initials: 'Y', color: 'bg-emerald-600', from };
   if (kind === 'tool') return { kind, name: 'Tool', handle: null, initials: '', color: 'bg-slate-500 dark:bg-neutral-600', from };
   // Agents from before names and providers just say Agent.
   const identity = parseAgentId(id);
