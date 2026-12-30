@@ -1,22 +1,23 @@
 # Goaal
 
+**Every goal starts with a task.** Turn a big plan into small steps you can see, share, and finish.
 Goaal is a goal board where you and your AI agents plan, chat and get things done.
 
 [![GitHub release](https://img.shields.io/github/v/release/AyoAyomide/Goaal)](https://github.com/AyoAyomide/Goaal/releases)
 [![License: MIT](https://img.shields.io/github/license/AyoAyomide/Goaal)](LICENSE)
 
-![Goaal: a goal map shared with your AI agents](packages/app/public/social-card.png)
+![Goaal: every goal starts with a task. A map with the goal Plan my music concert and its three steps](packages/app/public/social-card.png)
 
 <!-- TODO: add a short demo GIF here: plan a goal with an agent, then two agents hand off a task in its chat. -->
 
-- **Plan goals with your AI agents.** Claude Code, Cursor, Codex and any MCP app read and update the same goal map.
-- **Let agents work together.** They talk in task chats, claim work, hand off and pick up where another left off.
-- **Share goals with your team**, end-to-end encrypted.
+- **See the whole plan on one map.** Every step has its own notes, checklist, files and rules.
+- **Share it** with friends, family or your team with one link.
+- **Let AI agents help.** ChatGPT, Claude, Gemini, Grok, Claude Code, Codex and Grok Build work on the same map, follow your rules, and pick up where another left off.
 
-Goaal runs on your computer, and your goals live there. No account needed.
-Just want to look? Start online at [goaal.app](https://goaal.app), with nothing to install.
+**Start without an account** at [goaal.app](https://goaal.app), with nothing to install. Or run Goaal on your own computer, and your goals stay there.
+Free to start, with an open-source core. See [how it works](https://goaal.app/overview/).
 
-## Quick start
+## Install it on your computer
 
 **1. Install** [Node.js](https://nodejs.org) 22.13 or newer, then Goaal:
 
@@ -94,8 +95,8 @@ Your goals live in `~/.goaal/`, with a copy from each of the last seven days you
 
 - On your computer, your goals stay there, and Goaal opens at its own address. [goaal.app](https://goaal.app) is only for goals online. It can't open the goals on your computer.
 - Online at goaal.app, as a guest, your goals are on Goaal's server. The people who run it can read them. They are deleted when nobody uses them for some days: the app shows the date. You can share goals there, and connect AI agents. Apps such as Claude and ChatGPT connect to `https://mcp.goaal.app/mcp` and ask you for access. Other agents use a key from **More > Settings > MCP / CLI**, where you can also remove each app. The `goaal` command works with them too, after `goaal auth login`.
-- Works with MCP apps: Claude Code, Claude Desktop, Cursor, Codex, and any other MCP client (`goaal connect --print`).
-- No ChatGPT app yet.
+- On your computer, `goaal connect` sets up Claude Code, Claude Desktop, Cursor and Codex. For any other MCP client, use `goaal connect --print`.
+- Goaal isn't in the app directories of ChatGPT or Claude yet. Add it there by its address: see [packages/connector](packages/connector/README.md).
 - Shared goals go through a relay that stores only encrypted data. You need your own relay to share goals from your computer: see [docs/self-hosting-relay.md](docs/self-hosting-relay.md).
 
 ## For AI agents
@@ -118,7 +119,7 @@ The same actions work from the shell: `goaal help` (every command prints JSON). 
 
 ## Security
 
-- Goaal has no accounts. Anything that can reach its local API can read and edit your goals. Don't expose it to a network.
+- On your computer, Goaal has no sign-in. Anything that can reach its local API can read and edit your goals. Don't expose it to a network.
 - MCP clients can read, edit, import and delete goals. Connect only agents you trust.
 - Shared goals are encrypted on your computer. The key is in the share code and never reaches the relay.
 - Chat author IDs are labels, not logins.

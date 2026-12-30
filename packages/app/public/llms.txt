@@ -20,7 +20,7 @@ Install on macOS or Linux with `curl -fsSL https://goaal.app/install.sh | sh`, o
 
 ## Pages
 
-- [Overview — Every goal starts with a task](https://goaal.app/overview/): product overview for families, teams, and AI agents
+- [Overview: Every goal starts with a task](https://goaal.app/overview/): product overview for families, teams, and AI agents
 - [Starter templates](https://goaal.app/templates/): 1-click starter goal maps opening directly in Goaal
 - [For AI agents](https://goaal.app/agents/): Claude, ChatGPT, Cursor, Codex, MCP, task chats, rules, and handoffs
 - [Install locally](https://goaal.app/install/): macOS, Windows, and Linux local app & Rust CLI setup

@@ -153,8 +153,11 @@
   --border-strong: #CDD0C8;
   --ink-primary: var(--goaal-ink);
   --ink-muted: var(--goaal-ink-muted);
-  --accent-primary: var(--goaal-indigo);
-  --accent-primary-hover: var(--goaal-indigo-hover);
+  /* Green text, links and buttons with white text: #059669 is too light for them (WCAG AA needs 4.5:1). */
+  --accent-fill: #047857;
+  --accent-fill-hover: #065F46;
+  --accent-primary: var(--accent-fill);
+  --accent-primary-hover: var(--accent-fill-hover);
   --accent-mint: var(--goaal-mint);
   --accent-mint-text: var(--goaal-mint-ink);
   --accent-amber: var(--goaal-amber);

@@ -72,7 +72,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   z-index: 200;
   padding: 8px 16px;
   border-radius: 9999px;
-  background: var(--goaal-indigo);
+  background: var(--accent-fill);
   color: var(--goaal-white);
   font-weight: 500;
   font-size: 14px;
@@ -120,8 +120,8 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   --accent-primary-hover: var(--goaal-indigo-pale);
   --accent-mint-text: var(--goaal-mint-tint);
   --accent-amber-text: var(--goaal-amber-tint);
-  --goaal-indigo-soft: rgba(129, 140, 248, 0.16);
-  --goaal-indigo-border: rgba(129, 140, 248, 0.34);
+  --goaal-indigo-soft: rgba(52, 211, 153, 0.16);
+  --goaal-indigo-border: rgba(52, 211, 153, 0.34);
   --goaal-mint-soft: rgba(110, 231, 183, 0.14);
   --goaal-mint-border: rgba(110, 231, 183, 0.30);
   --goaal-amber-soft: rgba(245, 158, 11, 0.16);
@@ -205,7 +205,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
 .locale-menu {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  inset-inline-end: 0;
   z-index: 60;
   min-width: 184px;
   max-height: 296px;
@@ -233,7 +233,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 500;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
@@ -265,6 +265,14 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   .nav-actions .nav-hide-xs { display: none; }
   .nav-actions .btn-sm { padding: 6px 12px; font-size: 13px; }
 }
+/* The smallest phones: everything stays in the header, a little closer together. */
+@media (max-width: 380px) {
+  .site-nav-inner { padding: 0 12px; }
+  .site-nav .brand-link { gap: 6px; font-size: 16px; }
+  .nav-actions { gap: 4px; }
+  .nav-actions .icon-btn { width: 32px; height: 32px; }
+  .nav-actions .btn-sm { padding: 6px 10px; }
+}
 
 /* Buttons — zero colored shadows, calm feedback */
 .btn {
@@ -283,10 +291,10 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
 .btn:active { transform: scale(0.99); }
 
 .btn-primary {
-  background: var(--goaal-indigo);
+  background: var(--accent-fill);
   color: var(--goaal-white);
 }
-.btn-primary:hover { background: var(--goaal-indigo-hover); color: var(--goaal-white); }
+.btn-primary:hover { background: var(--accent-fill-hover); color: var(--goaal-white); }
 
 .btn-ink {
   background: var(--goaal-ink);
@@ -428,7 +436,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   border-radius: 12px;
   background: var(--surface-elevated);
   border: 1px solid var(--border-subtle);
-  text-align: left;
+  text-align: start;
 }
 
 .tree-connectors-3 { display: block; width: 100%; height: 48px; overflow: visible; }
@@ -437,7 +445,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
-  text-align: left;
+  text-align: start;
 }
 @media (max-width: 760px) {
   .tree-children-3 { grid-template-columns: 1fr; }
@@ -449,7 +457,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  text-align: left;
+  text-align: start;
   padding: 16px;
   border-radius: 12px;
   background: var(--surface-elevated);
@@ -596,7 +604,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
 .setup-body[hidden] { display: none; }
 .setup-steps {
   margin: 0 0 14px;
-  padding-left: 18px;
+  padding-inline-start: 18px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -719,8 +727,8 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   --accent-primary: var(--goaal-indigo-tint);
   --accent-mint-text: var(--goaal-mint-tint);
   --accent-amber-text: var(--goaal-amber-tint);
-  --goaal-indigo-soft: rgba(129, 140, 248, 0.16);
-  --goaal-indigo-border: rgba(129, 140, 248, 0.34);
+  --goaal-indigo-soft: rgba(52, 211, 153, 0.16);
+  --goaal-indigo-border: rgba(52, 211, 153, 0.34);
   --goaal-mint-soft: rgba(110, 231, 183, 0.14);
   --goaal-mint-border: rgba(110, 231, 183, 0.30);
   --goaal-amber-soft: rgba(245, 158, 11, 0.16);
@@ -1033,7 +1041,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   flex-direction: column;
   gap: 4px;
   width: 100%;
-  text-align: left;
+  text-align: start;
   padding: 13px 16px;
   border-radius: 14px;
   background: transparent;
@@ -1049,7 +1057,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
 .members-nav-btn.is-active {
   background: var(--surface-card);
   border-color: var(--goaal-indigo-border);
-  box-shadow: 0 4px 16px -8px rgba(79, 70, 229, 0.18);
+  box-shadow: 0 4px 16px -8px rgba(5, 150, 105, 0.18);
 }
 .members-nav-title {
   font-family: var(--font-display);
@@ -1719,7 +1727,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 16px 20px; background: transparent; border: 0;
   color: var(--ink-primary); font-family: var(--font-display); font-size: 16px; font-weight: 500;
-  text-align: left; cursor: pointer;
+  text-align: start; cursor: pointer;
 }
 .faq-icon { flex-shrink: 0; color: var(--ink-muted); transition: transform 150ms ease; }
 .faq-trigger[aria-expanded="true"] .faq-icon { transform: rotate(45deg); color: var(--accent-primary); }
@@ -1971,7 +1979,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
 .prose-section p:last-child { margin-bottom: 0; }
 .prose-section ul {
   margin: 12px 0 16px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
   color: var(--ink-muted);
   font-size: 15.5px;
   line-height: 1.65;
@@ -2689,7 +2697,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   gap: 10px;
   min-width: 0;
   width: 100%;
-  text-align: left;
+  text-align: start;
   font-family: inherit;
   color: inherit;
   box-shadow: 0 2px 10px -2px rgba(17, 21, 19, 0.08), 0 1px 2px rgba(17, 21, 19, 0.04);
@@ -2746,7 +2754,7 @@ button.gcard:hover {
   transition: background-color 220ms ease, color 220ms ease;
 }
 .gcard--root .gcard-badge {
-  background: #059669;
+  background: var(--accent-fill);
   color: #FFFFFF;
 }
 .gcard--milestone .gcard-badge,
@@ -3087,4 +3095,26 @@ button.gcard:hover {
   [data-board-pop] [data-node-idx] { opacity: 1 !important; transform: none !important; transition: none !important; }
   .bezier-draw, [data-live-loop] [data-branch], [data-board-pop] [data-branch] { stroke-dashoffset: 0 !important; transition: none !important; }
   .btn, .card, .tpl-card, .tree-node-btn, .stack-card { transition: none !important; transform: none !important; }
+}
+
+/* Right-to-left languages (lang.js sets dir="rtl" for Arabic). Commands, links and the map keep
+   their direction: the map's lines are drawn from left to right. */
+[dir="rtl"] :is(code, .code-block, .setup-cmd code, .members-invite-url) { direction: ltr; unicode-bidi: isolate; text-align: left; }
+[dir="rtl"] :is(.hero-showcase, .stack-board) { direction: ltr; }
+[dir="rtl"] :is(.gcard-title, .gcard-work > span) { unicode-bidi: plaintext; }
+[dir="rtl"] .carousel-arrow svg { transform: scaleX(-1); }
+
+/* The brand's fonts have no Arabic, Hindi, Chinese, Japanese or Korean, and tight or spaced letters
+   break joined scripts. */
+:is(:lang(ar), :lang(hi)) :is(h1, h2, h3, .gcard-badge, .brand-link) { letter-spacing: normal; }
+:is(:lang(ja), :lang(zh-CN)) :is(h1, h2, h3) { word-break: auto-phrase; }
+:lang(ko) :is(h1, h2, h3, p) { word-break: keep-all; overflow-wrap: anywhere; }
+
+/* Longer words of other languages on the smallest phones */
+@media (max-width: 380px) {
+  .btn-lg { white-space: normal; }
+  .members-tabs { grid-template-columns: repeat(4, auto); padding-inline: 4px; gap: 2px; }
+  .members-tab { padding-inline: 2px; gap: 4px; font-size: 12px; }
+  .members-tab-count { padding-inline: 4px; }
+  .legal-hero h1 { font-size: clamp(24px, 8vw, 32px); overflow-wrap: anywhere; hyphens: auto; }
 }

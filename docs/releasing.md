@@ -39,6 +39,20 @@ The server uses the relay through a binding. So in a new Cloudflare account, put
 The website's own settings are in [`packages/app/.env.goaal`](../packages/app/.env.goaal), such as the address of the server
 where visitors can start online.
 
+### The website's pages
+
+The overview, templates, agents, install, terms and privacy pages are made by `scripts/build-site.ts`. Don't edit the HTML.
+
+1. Change the text in `scripts/build-site.ts`, then run `node scripts/build-site.ts`.
+2. Put the new English text and its translation in each file of `packages/app/public/brand/lang/`, and take out the old one.
+   `site-language.spec.ts` names each text that is missing or not used anymore. `<0>…</0>` and `<1/>` stand for links, bold
+   text and icons: keep them all.
+3. The picture for shared links is `docs/social-card.html`. After a change there or in the overview's board, run
+   `node scripts/generate-social-card.ts`.
+
+Colours, fonts and spacing are in `packages/app/public/brand/tokens.css`: warm paper, green and gold. For green text, and green
+behind white text, use `--accent-fill` or `--accent-primary`. The logo's own green is too light for that.
+
 To host the site yourself, copy [`packages/app/.env.example`](../packages/app/.env.example) to `packages/app/.env`, set
 `GOAAL_CLOUD_URL` to the address of your server, and build it. Without that, the site only says how to install
 Goaal on a computer.

@@ -1,8 +1,8 @@
 /* Goaal Public Site Interactions — lightweight, zero dependencies, WCAG 2.1 AA */
 (() => {
   const THEME_KEY = 'goal_organogram_theme';
-  const LOCALE_KEY = 'goaal_locale';
   const COOKIE_PREF_KEY = 'goaal_cookie_preferences';
+  const { say, label } = window.goaalLanguage; // lang.js
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   /* 1. Theme sync (matches packages/app/src/theme.ts) */
@@ -18,7 +18,7 @@
     if (meta) meta.setAttribute('content', dark ? '#090A0D' : '#059669');
     document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
       btn.setAttribute('aria-pressed', String(dark));
-      btn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+      label(btn, 'aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
     });
   }
   applyTheme(getThemePreference());
@@ -113,7 +113,7 @@
           const dot = workEl.querySelector('.gcard-work-dot');
           const txt = workEl.querySelector('[data-card-work-text]');
           if (dot) dot.classList.toggle('is-review', Boolean(review));
-          if (txt) txt.textContent = workText;
+          if (txt) say(txt, workText);
         } else {
           workEl.hidden = true;
         }
@@ -317,31 +317,17 @@
   document.querySelectorAll('[data-copy]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const text = btn.getAttribute('data-copy') || '';
-      const original = btn.textContent;
+      const original = window.goaalLanguage.source(btn);
       try {
         await navigator.clipboard.writeText(text);
-        btn.textContent = 'Copied';
-        setTimeout(() => { btn.textContent = original; }, 1800);
+        say(btn, 'Copied');
+        setTimeout(() => say(btn, original), 1800);
       } catch {
-        btn.textContent = 'Select & copy';
-        setTimeout(() => { btn.textContent = original; }, 1800);
+        say(btn, 'Select & copy');
+        setTimeout(() => say(btn, original), 1800);
       }
     });
   });
-
-  /* 9. Footer Language Selector (syncs with Goaal app i18n localStorage key) */
-  const localeSelect = document.querySelector('[data-locale-select]');
-  if (localeSelect) {
-    try {
-      const saved = localStorage.getItem(LOCALE_KEY);
-      if (saved && localeSelect.querySelector(`option[value="${saved}"]`)) {
-        localeSelect.value = saved;
-      }
-    } catch { /* ignore */ }
-    localeSelect.addEventListener('change', () => {
-      try { localStorage.setItem(LOCALE_KEY, localeSelect.value); } catch { /* ignore */ }
-    });
-  }
 
   /* 10. Cookie Preferences Modal (strictly necessary storage only by default) */
   const modal = document.getElementById('cookie-modal');
@@ -409,7 +395,7 @@
       let bestIdx = 0;
       let bestDist = Infinity;
       cards.forEach((card, i) => {
-        const dist = Math.abs(card.offsetLeft - track.offsetLeft - left);
+        const dist = Math.abs(card.offsetLeft - cards[0].offsetLeft - left);
         if (dist < bestDist) {
           bestDist = dist;
           bestIdx = i;
@@ -590,7 +576,7 @@
       const target = cards[clamped];
       if (!target) return;
       track.scrollTo({
-        left: target.offsetLeft - track.offsetLeft,
+        left: target.offsetLeft - cards[0].offsetLeft,
         behavior: reducedMotion.matches ? 'auto' : 'smooth',
       });
     }
@@ -638,8 +624,8 @@
 
     function showAllStatic() {
       msgs.forEach(m => m.classList.add('is-shown'));
-      if (countEl) countEl.textContent = '47 messages';
-      if (statusEl) statusEl.textContent = 'Scroll up to find what was decided...';
+      if (countEl) say(countEl, '{n} messages', { n: 47 });
+      if (statusEl) say(statusEl, 'Scroll up to find what was decided...');
       viewport.scrollTop = viewport.scrollHeight;
     }
 
@@ -656,14 +642,14 @@
       msgs.forEach(m => m.classList.remove('is-shown'));
       viewport.scrollTop = 0;
       idx = 0;
-      if (countEl) countEl.textContent = '1 message';
-      if (statusEl) statusEl.textContent = 'Typing...';
+      if (countEl) say(countEl, '1 message');
+      if (statusEl) say(statusEl, 'Typing...');
     }
 
     function step() {
       if (!running) return;
       if (idx >= msgs.length) {
-        if (statusEl) statusEl.textContent = '47 messages buried in scroll...';
+        if (statusEl) say(statusEl, '47 messages buried in scroll...');
         timer = window.setTimeout(() => {
           resetChat();
           step();
@@ -674,13 +660,13 @@
       const msg = msgs[idx];
       msg.classList.add('is-shown');
       const count = parseInt(msg.getAttribute('data-count') || String(idx + 1), 10);
-      if (countEl) countEl.textContent = count === 1 ? '1 message' : `${count} messages`;
+      if (countEl) say(countEl, count === 1 ? '1 message' : '{n} messages', { n: count });
 
       const nextMsg = msgs[idx + 1];
       if (statusEl) {
-        if (!nextMsg) statusEl.textContent = 'Thread buried in scroll';
-        else if (nextMsg.classList.contains('is-right')) statusEl.textContent = 'You are typing...';
-        else statusEl.textContent = 'AI Agent is typing...';
+        if (!nextMsg) say(statusEl, 'Thread buried in scroll');
+        else if (nextMsg.classList.contains('is-right')) say(statusEl, 'You are typing...');
+        else say(statusEl, 'AI Agent is typing...');
       }
 
       viewport.scrollTo({ top: viewport.scrollHeight, behavior: idx < 5 ? 'smooth' : 'auto' });
@@ -804,7 +790,7 @@
     function render(count) {
       items.forEach((item, i) => item.classList.toggle('is-checked', i < count));
       const p = pcts[count - 1] || 33;
-      if (badge) badge.textContent = `${count}/3 checked`;
+      if (badge) say(badge, '{n}/3 checked', { n: count });
       if (bar) bar.style.width = `${p}%`;
       if (pct) pct.textContent = `${p}%`;
     }
@@ -843,12 +829,12 @@
       rules.forEach((r, i) => r.classList.toggle('is-passed', i < passedCount));
       const allDone = passedCount >= rules.length;
       if (status) {
-        status.textContent = allDone ? 'All rules passed' : 'Checking rules...';
+        say(status, allDone ? 'All rules passed' : 'Checking rules...');
         status.classList.toggle('tag-mint', allDone);
         status.classList.toggle('tag-indigo', !allDone);
       }
       if (footer) {
-        footer.textContent = allDone ? 'Ready to finish without mistakes' : 'ChatGPT checking task rules';
+        say(footer, allDone ? 'Ready to finish without mistakes' : 'ChatGPT checking task rules');
       }
     }
 
@@ -1013,6 +999,7 @@
     applyDepths();
     syncHeight();
     window.addEventListener('resize', syncHeight);
+    document.addEventListener('goaal-language', syncHeight);
 
     if ('IntersectionObserver' in window) {
       const obs = new IntersectionObserver(entries => {
@@ -1029,16 +1016,12 @@
     }
   });
 
-  /* 16. Header localization picker (syncs with Goaal app goaal_locale) */
+  /* 16. Header language menu (lang.js translates the page) */
   document.querySelectorAll('[data-locale-picker]').forEach(picker => {
     const toggle = picker.querySelector('[data-locale-toggle]');
     const menu = picker.querySelector('[data-locale-menu]');
     const options = Array.from(picker.querySelectorAll('[data-locale-code]'));
     if (!toggle || !menu || !options.length) return;
-
-    function getSavedLocale() {
-      try { return localStorage.getItem('goaal_locale') || 'en'; } catch { return 'en'; }
-    }
 
     function applyLocaleUi(code) {
       options.forEach(opt => {
@@ -1058,7 +1041,8 @@
       toggle.setAttribute('aria-expanded', 'true');
     }
 
-    applyLocaleUi(getSavedLocale());
+    applyLocaleUi(window.goaalLanguage.preferred());
+    document.addEventListener('goaal-language', e => applyLocaleUi(e.detail));
 
     toggle.addEventListener('click', e => {
       e.stopPropagation();
@@ -1069,9 +1053,10 @@
     options.forEach(opt => {
       opt.addEventListener('click', () => {
         const code = opt.getAttribute('data-locale-code') || 'en';
-        try { localStorage.setItem('goaal_locale', code); } catch {}
         applyLocaleUi(code);
         closeMenu();
+        toggle.focus();
+        void window.goaalLanguage.choose(code);
       });
     });
 

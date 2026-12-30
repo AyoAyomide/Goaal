@@ -78,6 +78,12 @@ test('the overview page renders all brand sections, interactive demo, and JSON-L
   await taskCard.click();
   await expect(taskCard).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  // The app reads an invite after #, which the browser never sends to a server.
+  await expect(page.locator('.members-invite-url')).toHaveText(/^https:\/\/goaal\.app\/#join=GOAAL-/);
+  // Apps connect by the address. No tool joins a board from a share code.
+  await expect(page.locator('#pillar-panel-mcp')).not.toContainText(/share code|goal code/i);
+  // White on this green is 5.5:1.
+  await expect(page.locator('.hero-cta-row .btn-primary').first()).toHaveCSS('background-color', 'rgb(4, 120, 87)');
 });
 
 test('the privacy page says how to delete goals, and fits a phone', async ({ page }) => {

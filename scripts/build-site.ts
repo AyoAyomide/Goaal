@@ -69,7 +69,7 @@ function getAgentAvatarSvg(agentName: string, wrapperClass = 'gcard-agent'): str
   for (const id of ids) {
     svg = svg.replaceAll(`id="${id}"`, `id="${uid}-${id}"`).replaceAll(`url(#${id})`, `url(#${uid}-${id})`);
   }
-  return `<span class="${wrapperClass}" title="${agentName}" aria-label="${agentName}">${svg}</span>`;
+  return `<span class="${wrapperClass}" title="${agentName}" aria-label="${agentName}" translate="no">${svg}</span>`;
 }
 
 interface BoardNodeSpec {
@@ -109,7 +109,7 @@ function renderGoaalBoard(spec: BoardSpec): string {
       <div class="gcard-title">${spec.root.title}</div>
       <div class="gcard-bottom">
         <div class="gcard-meta">
-          <span class="gcard-id">${spec.root.shortId}</span>
+          <span class="gcard-id" translate="no">${spec.root.shortId}</span>
           <span class="gcard-right">
             <span class="gcard-pct"${spec.interactive ? ' data-map-progress' : ''}>${spec.root.pct}%</span>
           </span>
@@ -162,7 +162,7 @@ function renderGoaalBoard(spec: BoardSpec): string {
           ${workHtml}
           <div class="gcard-bottom">
             <div class="gcard-meta">
-              <span class="gcard-id">${child.shortId}</span>
+              <span class="gcard-id" translate="no">${child.shortId}</span>
               <span class="gcard-right">
                 ${agentHtml}
                 ${filesHtml}
@@ -244,11 +244,11 @@ function layout(opts: PageOptions): string {
       <div class="container site-nav-inner">
         <a class="brand-link" href="/overview/">
           ${LOGO_SVG}
-          <span>Goaal</span>
+          <span translate="no">Goaal</span>
         </a>
 
         <div class="nav-actions">
-          <a class="icon-btn" href="${REPO}" target="_blank" rel="noopener noreferrer" aria-label="GitHub" title="GitHub">
+          <a class="icon-btn" href="${REPO}" target="_blank" rel="noopener noreferrer" aria-label="GitHub" title="GitHub" translate="no">
             ${GITHUB_SVG}
           </a>
           <button type="button" class="icon-btn" data-theme-toggle aria-label="Toggle color theme" title="Toggle color theme" aria-pressed="false">
@@ -259,7 +259,7 @@ function layout(opts: PageOptions): string {
               ${GLOBE_SVG}
             </button>
             <div class="locale-menu" data-locale-menu role="menu" aria-label="Choose language" hidden>
-              ${SITE_LOCALES.map((loc) => `<button type="button" class="locale-option" role="menuitemradio" aria-checked="false" data-locale-code="${loc.code}">${loc.label}</button>`).join('\n              ')}
+              ${SITE_LOCALES.map((loc) => `<button type="button" class="locale-option" role="menuitemradio" aria-checked="false" data-locale-code="${loc.code}" lang="${loc.code}" translate="no">${loc.label}</button>`).join('\n              ')}
             </div>
           </div>
           <span data-account-slot hidden></span>
@@ -277,7 +277,7 @@ ${opts.body}
         <div class="footer-top">
           <a class="brand-link" href="/overview/">
             ${LOGO_SVG}
-            <span>Goaal</span>
+            <span translate="no">Goaal</span>
           </a>
           <nav class="footer-links" aria-label="Footer navigation">
             <a href="/privacy/">Privacy</a>
@@ -290,7 +290,7 @@ ${opts.body}
           <span>&copy; 2026 Goaal &middot; Open source under MIT</span>
           <div class="footer-meta">
             <a href="${REPO}/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">v${VERSION}</a>
-            <a href="/llms.txt">llms.txt</a>
+            <a href="/llms.txt" translate="no">llms.txt</a>
           </div>
         </div>
       </div>
@@ -330,6 +330,7 @@ ${opts.body}
       </div>
     </div>
 
+    <script src="/brand/lang.js" defer></script>
     <script src="/brand/site.js" defer></script>
   </body>
 </html>
@@ -491,16 +492,16 @@ const overviewBody = `
 
                   <div class="chat-bubble is-right" data-chat-msg data-delay="780" data-count="5">
                     <span class="chat-sender">You</span>
-                    Make the date bigger and change the top color to indigo
+                    Make the date bigger and change the top color to green
                   </div>
 
                   <div class="chat-bubble" data-chat-msg data-delay="820" data-count="6">
                     <span class="chat-sender">AI Agent</span>
-                    Updated Draft 2 with indigo header and larger date:
+                    Updated Draft 2 with a green header and larger date:
                     <div class="chat-mockup" aria-label="Ticket design mockup Draft 2 missing QR code">
                       <svg viewBox="0 0 320 116" xmlns="http://www.w3.org/2000/svg" role="img">
                         <rect width="320" height="116" rx="10" fill="#14161D"/>
-                        <path d="M0 10C0 4.477 4.477 0 10 0H310C315.523 0 320 4.477 320 10V36H0V10Z" fill="#4F46E5"/>
+                        <path d="M0 10C0 4.477 4.477 0 10 0H310C315.523 0 320 4.477 320 10V36H0V10Z" fill="#047857"/>
                         <text x="16" y="23" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" letter-spacing="1">DRAFT 2 · OCT 14 · 8:00 PM</text>
                         <text x="16" y="66" fill="#F5F6FA" font-family="Plus Jakarta Sans, sans-serif" font-size="16" font-weight="700">SUMMER SOUND LIVE</text>
                         <text x="16" y="88" fill="#A1A8B8" font-family="Inter, sans-serif" font-size="11">Main Hall · General Admission · $30</text>
@@ -531,7 +532,7 @@ const overviewBody = `
                     <div class="chat-mockup" aria-label="Ticket design mockup Draft 3 with wrong price">
                       <svg viewBox="0 0 320 116" xmlns="http://www.w3.org/2000/svg" role="img">
                         <rect width="320" height="116" rx="10" fill="#14161D"/>
-                        <path d="M0 10C0 4.477 4.477 0 10 0H310C315.523 0 320 4.477 320 10V36H0V10Z" fill="#4F46E5"/>
+                        <path d="M0 10C0 4.477 4.477 0 10 0H310C315.523 0 320 4.477 320 10V36H0V10Z" fill="#047857"/>
                         <text x="16" y="23" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600">DRAFT 3 · OCT 14</text>
                         <text x="16" y="66" fill="#F5F6FA" font-family="Plus Jakarta Sans, sans-serif" font-size="16" font-weight="700">SUMMER SOUND LIVE</text>
                         <text x="16" y="90" fill="#EF4444" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">$45</text>
@@ -609,7 +610,7 @@ const overviewBody = `
               <div class="task-view" data-beat-checklist>
                 <div class="task-view-head">
                   <div style="display: flex; align-items: center; gap: 8px;">
-                    <span class="gcard-id">GL_GIG2</span>
+                    <span class="gcard-id" translate="no">GL_GIG2</span>
                     <strong style="font-size: 15px;">Design ticket</strong>
                   </div>
                 </div>
@@ -624,8 +625,8 @@ const overviewBody = `
                   <div class="task-view-check" data-bc-item="2">${CHECK_ICON}<span>Export print-ready PDF</span></div>
                   <div class="task-attach-chip">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-                    <span>ticket-final-v3.png</span>
-                    <span class="task-attach-size">420 KB</span>
+                    <span translate="no">ticket-final-v3.png</span>
+                    <span class="task-attach-size" translate="no">420 KB</span>
                   </div>
                 </div>
                 <div class="task-view-footer">
@@ -722,7 +723,7 @@ const overviewBody = `
                   <ul class="members-rows is-active" data-member-panel="people">
                     <li class="member-row">
                       <div class="member-identity">
-                        <span class="member-avatar member-avatar--indigo">YO</span>
+                        <span class="member-avatar member-avatar--indigo" translate="no">YO</span>
                         <div class="member-info">
                           <div class="member-name">You <span class="member-pill">Host</span></div>
                           <div class="member-sub"><span class="member-online"></span>Managing Plan my music concert</div>
@@ -732,9 +733,9 @@ const overviewBody = `
                     </li>
                     <li class="member-row">
                       <div class="member-identity">
-                        <span class="member-avatar member-avatar--mint">MA</span>
+                        <span class="member-avatar member-avatar--mint" translate="no">MA</span>
                         <div class="member-info">
-                          <div class="member-name">Maya</div>
+                          <div class="member-name" translate="no">Maya</div>
                           <div class="member-sub"><span class="member-online"></span>Online &middot; Book venue</div>
                         </div>
                       </div>
@@ -742,9 +743,9 @@ const overviewBody = `
                     </li>
                     <li class="member-row">
                       <div class="member-identity">
-                        <span class="member-avatar member-avatar--amber">TB</span>
+                        <span class="member-avatar member-avatar--amber" translate="no">TB</span>
                         <div class="member-info">
-                          <div class="member-name">Tobi</div>
+                          <div class="member-name" translate="no">Tobi</div>
                           <div class="member-sub"><span class="member-online"></span>Online &middot; Checking sound gear</div>
                         </div>
                       </div>
@@ -757,7 +758,7 @@ const overviewBody = `
                       <div class="member-identity">
                         ${getAgentAvatarSvg('ChatGPT', 'member-avatar-logo')}
                         <div class="member-info">
-                          <div class="member-name">ChatGPT</div>
+                          <div class="member-name" translate="no">ChatGPT</div>
                           <div class="member-sub"><span class="member-online"></span>Connected &middot; Design ticket</div>
                         </div>
                       </div>
@@ -767,7 +768,7 @@ const overviewBody = `
                       <div class="member-identity">
                         ${getAgentAvatarSvg('Claude', 'member-avatar-logo')}
                         <div class="member-info">
-                          <div class="member-name">Claude</div>
+                          <div class="member-name" translate="no">Claude</div>
                           <div class="member-sub"><span class="member-online"></span>Connected &middot; Event promo copy</div>
                         </div>
                       </div>
@@ -777,7 +778,7 @@ const overviewBody = `
                       <div class="member-identity">
                         ${getAgentAvatarSvg('Gemini', 'member-avatar-logo')}
                         <div class="member-info">
-                          <div class="member-name">Gemini</div>
+                          <div class="member-name" translate="no">Gemini</div>
                           <div class="member-sub"><span class="member-online"></span>Connected &middot; Ticket checklist</div>
                         </div>
                       </div>
@@ -790,7 +791,7 @@ const overviewBody = `
                       <div class="member-identity">
                         ${getAgentAvatarSvg('Claude Code', 'member-avatar-logo')}
                         <div class="member-info">
-                          <div class="member-name">Claude Code</div>
+                          <div class="member-name" translate="no">Claude Code</div>
                           <div class="member-sub"><span class="member-online"></span>Working &middot; Build ticket website</div>
                         </div>
                       </div>
@@ -800,7 +801,7 @@ const overviewBody = `
                       <div class="member-identity">
                         ${getAgentAvatarSvg('Codex', 'member-avatar-logo')}
                         <div class="member-info">
-                          <div class="member-name">Codex</div>
+                          <div class="member-name" translate="no">Codex</div>
                           <div class="member-sub"><span class="member-online"></span>Connected &middot; Checkout flow</div>
                         </div>
                       </div>
@@ -810,7 +811,7 @@ const overviewBody = `
                       <div class="member-identity">
                         ${getAgentAvatarSvg('Grok Build', 'member-avatar-logo')}
                         <div class="member-info">
-                          <div class="member-name">Grok Build</div>
+                          <div class="member-name" translate="no">Grok Build</div>
                           <div class="member-sub"><span class="member-online"></span>Connected &middot; Mobile ticket page</div>
                         </div>
                       </div>
@@ -823,7 +824,7 @@ const overviewBody = `
                       <div class="member-identity">
                         ${getAgentAvatarSvg('OpenClaw', 'member-avatar-logo')}
                         <div class="member-info">
-                          <div class="member-name">OpenClaw</div>
+                          <div class="member-name" translate="no">OpenClaw</div>
                           <div class="member-sub"><span class="member-online"></span>Active &middot; Auto-syncing tasks</div>
                         </div>
                       </div>
@@ -833,7 +834,7 @@ const overviewBody = `
                       <div class="member-identity">
                         ${getAgentAvatarSvg('Hermes', 'member-avatar-logo')}
                         <div class="member-info">
-                          <div class="member-name">Hermes</div>
+                          <div class="member-name" translate="no">Hermes</div>
                           <div class="member-sub"><span class="member-online"></span>Active &middot; Venue deadline alerts</div>
                         </div>
                       </div>
@@ -843,7 +844,7 @@ const overviewBody = `
                       <div class="member-identity">
                         ${getAgentAvatarSvg('Grok Bot', 'member-avatar-logo')}
                         <div class="member-info">
-                          <div class="member-name">Grok Bot</div>
+                          <div class="member-name" translate="no">Grok Bot</div>
                           <div class="member-sub"><span class="member-online"></span>Active &middot; Ticket launch updates</div>
                         </div>
                       </div>
@@ -855,8 +856,8 @@ const overviewBody = `
                 <div class="members-invite">
                   <div class="members-invite-label">Invite anyone with this link</div>
                   <div class="members-invite-row">
-                    <code class="members-invite-url">https://goaal.app/?join=GOAAL-GIG48</code>
-                    <button type="button" class="btn btn-primary btn-sm" data-copy="https://goaal.app/?join=GOAAL-GIG48">Copy link</button>
+                    <code class="members-invite-url">https://goaal.app/#join=GOAAL-GIG48</code>
+                    <button type="button" class="btn btn-primary btn-sm" data-copy="https://goaal.app/#join=GOAAL-GIG48">Copy link</button>
                   </div>
                 </div>
               </div>
@@ -904,7 +905,7 @@ const overviewBody = `
                     { title: 'Park picnic', shortId: 'gl_fam3', pct: 33, checks: '1/3' },
                   ],
                   interactive: true,
-                  connectorAccent: '#6366F1',
+                  connectorAccent: '#059669',
                 })}
               </div>
             </article>
@@ -979,7 +980,7 @@ const overviewBody = `
                     { title: 'Final review', shortId: 'gl_dev3', pct: 80, review: true, agent: 'Gemini' },
                   ],
                   interactive: true,
-                  connectorAccent: '#4F46E5',
+                  connectorAccent: '#059669',
                 })}
               </div>
             </article>
@@ -1008,7 +1009,7 @@ const overviewBody = `
             <!-- Beat 1: Goaal.App -->
             <div class="flow-step flow-step--board" id="pillar-panel-app">
               <div>
-                <h3 style="font-size: 24px;">Goaal.App</h3>
+                <h3 style="font-size: 24px;" translate="no">Goaal.App</h3>
                 <p style="margin-top: 10px; font-size: 15.5px;">Lay out every step for <strong>Maya’s Bakery Shop</strong> (menu prices, store copy, and the online order page) right on one open visual board in your browser.</p>
                 <div style="margin-top: 20px;"><a class="btn btn-primary btn-sm" href="/">Open Goaal App</a></div>
               </div>
@@ -1033,20 +1034,20 @@ const overviewBody = `
             <!-- Beat 2: Goaal MCP (Connect AI chat across ChatGPT, Claude, Gemini, Grok & others) -->
             <div class="flow-step" id="pillar-panel-mcp">
               <div>
-                <h3 style="font-size: 24px;">Goaal MCP</h3>
+                <h3 style="font-size: 24px;" translate="no">Goaal MCP</h3>
                 <p style="margin-top: 10px; font-size: 15.5px;">Connect your favorite AI chat app to the exact same board so it can read your tasks, draft copy, and check off finished steps for you.</p>
                 <div style="margin-top: 20px;"><a class="btn btn-secondary btn-sm" href="/agents/">Connect AI chat</a></div>
               </div>
               <div class="setup-panel" data-tabs>
                 <div class="setup-tabs" role="tablist" aria-label="Choose your AI chat app">
                   <button type="button" class="setup-tab" role="tab" aria-selected="true" aria-controls="mcp-tab-chatgpt" tabindex="0">
-                    ${getAgentAvatarSvg('ChatGPT', 'setup-tab-icon')}<span>ChatGPT</span>
+                    ${getAgentAvatarSvg('ChatGPT', 'setup-tab-icon')}<span translate="no">ChatGPT</span>
                   </button>
                   <button type="button" class="setup-tab" role="tab" aria-selected="false" aria-controls="mcp-tab-claude" tabindex="-1">
-                    ${getAgentAvatarSvg('Claude', 'setup-tab-icon')}<span>Claude</span>
+                    ${getAgentAvatarSvg('Claude', 'setup-tab-icon')}<span translate="no">Claude</span>
                   </button>
                   <button type="button" class="setup-tab" role="tab" aria-selected="false" aria-controls="mcp-tab-gemini" tabindex="-1">
-                    ${getAgentAvatarSvg('Gemini', 'setup-tab-icon')}<span>Gemini</span>
+                    ${getAgentAvatarSvg('Gemini', 'setup-tab-icon')}<span translate="no">Gemini</span>
                   </button>
                   <button type="button" class="setup-tab" role="tab" aria-selected="false" aria-controls="mcp-tab-grok" tabindex="-1">
                     ${getAgentAvatarSvg('Grok', 'setup-tab-icon')}<span>Grok &amp; others</span>
@@ -1055,9 +1056,9 @@ const overviewBody = `
 
                 <div class="setup-body" id="mcp-tab-chatgpt" role="tabpanel">
                   <ol class="setup-steps">
-                    <li>Open <strong>ChatGPT Settings &rarr; Apps &amp; Connectors</strong> and click <strong>Create</strong>.</li>
-                    <li>Paste the Goaal MCP link below and click <strong>Connect</strong>.</li>
-                    <li>Send your goal share code in chat to let ChatGPT join your board.</li>
+                    <li>Open <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">ChatGPT Plugins</a>, click the plus button, then choose <strong>Add custom MCP server</strong>.</li>
+                    <li>Paste the Goaal link below, and choose <strong>OAuth</strong> under <strong>Authentication</strong>.</li>
+                    <li>Allow access when goaal.app opens. Then ask ChatGPT to show your goals.</li>
                   </ol>
                   <div class="setup-cmd">
                     <code>https://mcp.goaal.app/mcp</code>
@@ -1067,9 +1068,9 @@ const overviewBody = `
 
                 <div class="setup-body" id="mcp-tab-claude" role="tabpanel" hidden>
                   <ol class="setup-steps">
-                    <li>Open <strong>Claude Settings &rarr; Connectors</strong> and choose <strong>Add custom connector</strong>.</li>
-                    <li>Paste the Goaal MCP link below and approve access.</li>
-                    <li>Ask Claude to join your goal code and start checking off tasks.</li>
+                    <li>In Claude, open <strong>Customize &rarr; Connectors</strong> and add a custom connector.</li>
+                    <li>Paste the Goaal link below, and allow access when goaal.app opens.</li>
+                    <li>Ask Claude to show your goals and check off finished tasks.</li>
                   </ol>
                   <div class="setup-cmd">
                     <code>https://mcp.goaal.app/mcp</code>
@@ -1079,8 +1080,9 @@ const overviewBody = `
 
                 <div class="setup-body" id="mcp-tab-gemini" role="tabpanel" hidden>
                   <ol class="setup-steps">
-                    <li>Add Goaal as a remote MCP server in Gemini using the link below (or run <code>goaal connect</code> locally).</li>
-                    <li>Share your goal code in chat so Gemini sees every milestone and rule.</li>
+                    <li>In Gemini CLI, add the Goaal link below as an MCP server.</li>
+                    <li>Type <code>/mcp auth goaal</code>, and allow access when goaal.app opens.</li>
+                    <li>Ask Gemini to show your goals. The Gemini app needs early access from Google first.</li>
                   </ol>
                   <div class="setup-cmd">
                     <code>https://mcp.goaal.app/mcp</code>
@@ -1090,8 +1092,8 @@ const overviewBody = `
 
                 <div class="setup-body" id="mcp-tab-grok" role="tabpanel" hidden>
                   <ol class="setup-steps">
-                    <li>In Grok, Kimi, or any MCP-compatible chat app, add a new remote MCP server.</li>
-                    <li>Paste the link below, or run <code>goaal connect</code> for desktop apps on your computer.</li>
+                    <li>In Grok, open <a href="https://grok.com/connectors" target="_blank" rel="noopener noreferrer">Connectors</a> and choose <strong>New Connector &rarr; Custom</strong>. In other apps, look for a way to add a custom connector.</li>
+                    <li>Paste the Goaal link below, and allow access when goaal.app opens.</li>
                   </ol>
                   <div class="setup-cmd">
                     <code>https://mcp.goaal.app/mcp</code>
@@ -1110,15 +1112,15 @@ const overviewBody = `
             <!-- Beat 3: Goaal CLI (Install CLI for macOS, Linux, Windows) -->
             <div class="flow-step" id="pillar-panel-cli">
               <div>
-                <h3 style="font-size: 24px;">Goaal CLI</h3>
+                <h3 style="font-size: 24px;" translate="no">Goaal CLI</h3>
                 <p style="margin-top: 10px; font-size: 15.5px;">Install Goaal on your computer so coding agents like Claude Code, Codex, and Grok Build can pick up tasks, follow rules, and finish work right from your terminal.</p>
                 <div style="margin-top: 20px;"><a class="btn btn-secondary btn-sm" href="/install/">Install CLI</a></div>
               </div>
               <div class="setup-panel" data-tabs>
                 <div class="setup-tabs" role="tablist" aria-label="Choose your operating system">
-                  <button type="button" class="setup-tab" role="tab" aria-selected="true" aria-controls="cli-tab-macos" tabindex="0">macOS</button>
-                  <button type="button" class="setup-tab" role="tab" aria-selected="false" aria-controls="cli-tab-linux" tabindex="-1">Linux</button>
-                  <button type="button" class="setup-tab" role="tab" aria-selected="false" aria-controls="cli-tab-windows" tabindex="-1">Windows</button>
+                  <button type="button" class="setup-tab" role="tab" aria-selected="true" aria-controls="cli-tab-macos" tabindex="0" translate="no">macOS</button>
+                  <button type="button" class="setup-tab" role="tab" aria-selected="false" aria-controls="cli-tab-linux" tabindex="-1" translate="no">Linux</button>
+                  <button type="button" class="setup-tab" role="tab" aria-selected="false" aria-controls="cli-tab-windows" tabindex="-1" translate="no">Windows</button>
                 </div>
 
                 <div class="setup-body" id="cli-tab-macos" role="tabpanel">
@@ -1128,7 +1130,7 @@ const overviewBody = `
                     <button type="button" class="btn btn-secondary btn-sm" data-copy="curl -fsSL https://goaal.app/install.sh | sh">Copy</button>
                   </div>
                   <div class="setup-label" style="margin-top: 12px;">2. Connect your local agents &amp; open your board</div>
-                  <div class="code-block" style="margin-top: 6px; padding: 12px 14px;">
+                  <div class="code-block" translate="no" style="margin-top: 6px; padding: 12px 14px;">
                     <span class="c-muted">$</span> goaal connect<br>
                     <span class="c-muted">$</span> goaal start
                   </div>
@@ -1141,7 +1143,7 @@ const overviewBody = `
                     <button type="button" class="btn btn-secondary btn-sm" data-copy="curl -fsSL https://goaal.app/install.sh | sh">Copy</button>
                   </div>
                   <div class="setup-label" style="margin-top: 12px;">2. Connect your local agents &amp; open your board</div>
-                  <div class="code-block" style="margin-top: 6px; padding: 12px 14px;">
+                  <div class="code-block" translate="no" style="margin-top: 6px; padding: 12px 14px;">
                     <span class="c-muted">$</span> goaal connect<br>
                     <span class="c-muted">$</span> goaal start
                   </div>
@@ -1154,7 +1156,7 @@ const overviewBody = `
                     <button type="button" class="btn btn-secondary btn-sm" data-copy="irm https://goaal.app/install.ps1 | iex">Copy</button>
                   </div>
                   <div class="setup-label" style="margin-top: 12px;">2. Connect your local agents &amp; open your board</div>
-                  <div class="code-block" style="margin-top: 6px; padding: 12px 14px;">
+                  <div class="code-block" translate="no" style="margin-top: 6px; padding: 12px 14px;">
                     <span class="c-muted">&gt;</span> goaal connect<br>
                     <span class="c-muted">&gt;</span> goaal start
                   </div>
@@ -1169,11 +1171,11 @@ const overviewBody = `
               <svg class="loki-wires" data-loki-wires aria-hidden="true"></svg>
 
               <div class="loki-wing loki-wing--left">
-                ${AGENT_LOGOS.slice(0, Math.ceil(AGENT_LOGOS.length / 2)).map((item, idx) => `<span class="stack-chip loki-node" data-loki-node="${idx}" data-loki-side="left">${item.svg}<span>${item.name}</span></span>`).join('\n                ')}
+                ${AGENT_LOGOS.slice(0, Math.ceil(AGENT_LOGOS.length / 2)).map((item, idx) => `<span class="stack-chip loki-node" translate="no" data-loki-node="${idx}" data-loki-side="left">${item.svg}<span>${item.name}</span></span>`).join('\n                ')}
               </div>
 
               <div class="loki-core-wrap">
-                <div class="loki-core" data-loki-core aria-label="Goaal">
+                <div class="loki-core" data-loki-core aria-label="Goaal" translate="no">
                   <span class="loki-core-ring loki-core-ring--outer" aria-hidden="true"></span>
                   <span class="loki-core-ring loki-core-ring--inner" aria-hidden="true"></span>
                   <span class="loki-core-badge">${LOGO_SVG}</span>
@@ -1181,7 +1183,7 @@ const overviewBody = `
               </div>
 
               <div class="loki-wing loki-wing--right">
-                ${AGENT_LOGOS.slice(Math.ceil(AGENT_LOGOS.length / 2)).map((item, idx) => `<span class="stack-chip loki-node" data-loki-node="${idx + Math.ceil(AGENT_LOGOS.length / 2)}" data-loki-side="right">${item.svg}<span>${item.name}</span></span>`).join('\n                ')}
+                ${AGENT_LOGOS.slice(Math.ceil(AGENT_LOGOS.length / 2)).map((item, idx) => `<span class="stack-chip loki-node" translate="no" data-loki-node="${idx + Math.ceil(AGENT_LOGOS.length / 2)}" data-loki-side="right">${item.svg}<span>${item.name}</span></span>`).join('\n                ')}
               </div>
             </div>
           </div>
@@ -1344,7 +1346,7 @@ const templatesBody = `
                 <h2 style="font-size: 19px;">School Project Breakdown</h2>
                 <p style="margin-top: 6px; font-size: 14px;">Break a science fair, essay, or class presentation into bite-sized steps.</p>
               </div>
-              ${miniTreeSvg('#4F46E5')}
+              ${miniTreeSvg('#059669')}
             </a>
 
             <a class="tpl-card" href="/?template=family">
@@ -1360,7 +1362,7 @@ const templatesBody = `
                 <h2 style="font-size: 19px;">Launch a Side Project</h2>
                 <p style="margin-top: 6px; font-size: 14px;">Move cleanly from UX flows and core engineering to production launch.</p>
               </div>
-              ${miniTreeSvg('#4F46E5')}
+              ${miniTreeSvg('#059669')}
             </a>
 
             <a class="tpl-card" href="/?template=agents">
@@ -1384,7 +1386,7 @@ const templatesBody = `
                 <h2 style="font-size: 19px;">Team Sprint (Human + AI)</h2>
                 <p style="margin-top: 6px; font-size: 14px;">Align a small team on sprint goals, clear owners, and a lightweight review column.</p>
               </div>
-              ${miniTreeSvg('#4F46E5')}
+              ${miniTreeSvg('#059669')}
             </a>
           </div>
         </div>
@@ -1400,24 +1402,24 @@ const agentsBody = `
           <div>
             <h1 style="font-size: clamp(28px, 4vw, 44px); line-height: 1.08;">One shared map for Claude, ChatGPT, Grok Build, and Codex</h1>
             <p style="margin-top: 16px; font-size: 16px;">
-              Give every AI assistant the exact same plan, short task codes, rules, and handoff history, locally on your computer or online at <code>mcp.goaal.app</code>.
+              Give every AI assistant the same plan, the same rules, and the story of what was done before. Use it on your computer, or online at goaal.app.
             </p>
             <div style="margin-top: 24px; display: flex; flex-wrap: wrap; gap: 12px;">
-              <a class="btn btn-primary btn-lg" href="/install/">Connect local agents</a>
-              <a class="btn btn-secondary btn-lg" href="/llms.txt">Read llms.txt</a>
+              <a class="btn btn-primary btn-lg" href="/install/">Connect agents on your computer</a>
+              <a class="btn btn-secondary btn-lg" href="/llms.txt">Guide for AI agents</a>
             </div>
           </div>
 
           <div class="handoff-card">
-            <div class="handoff-card-head">gl_kfm12 &middot; <strong>UI Polish</strong></div>
+            <div class="handoff-card-head">gl_gig3 &middot; <strong>Build ticket website</strong></div>
             <div class="handoff-entry">
-              <strong style="font-size: 14px;">@claude-code</strong>
-              <p style="margin-top: 4px; font-size: 14px;">Completed main layout and accessibility fixes.</p>
-              <div style="margin-top: 12px;"><span class="tag tag-mint">${CHECK_ICON} Rules verified</span></div>
+              <strong style="font-size: 14px;" translate="no">@claude-code</strong>
+              <p style="margin-top: 4px; font-size: 14px;">I finished the main page. It is easy to read on a phone too.</p>
+              <div style="margin-top: 12px;"><span class="tag tag-mint">${CHECK_ICON} Rules checked</span></div>
             </div>
             <div class="handoff-entry">
-              <strong style="font-size: 14px;">@cursor</strong>
-              <p style="margin-top: 4px; font-size: 14px;">Claiming: refine micro-interactions and transitions.</p>
+              <strong style="font-size: 14px;" translate="no">@grok-build</strong>
+              <p style="margin-top: 4px; font-size: 14px;">I am taking the next step: the page where people pay.</p>
             </div>
           </div>
         </div>
@@ -1426,24 +1428,24 @@ const agentsBody = `
       <section class="band band-white">
         <div class="container">
           <div class="section-head-centered" data-reveal>
-            <h2>Works with every MCP client and shell agent</h2>
+            <h2>Works with the AI tools you already use</h2>
           </div>
 
           <div class="grid-3" data-stagger>
             <div class="card">
-              <h3 style="font-size: 17px;">Claude, Grok Build &amp; Codex</h3>
-              <p style="margin-top: 8px; font-size: 14px;">Auto-detects installed tools and wires <code>goaal mcp</code> into their config files.</p>
-              <div class="code-block">goaal connect</div>
+              <h3 style="font-size: 17px;">Claude &amp; Codex on your computer</h3>
+              <p style="margin-top: 8px; font-size: 14px;">One command finds Claude Code, Claude Desktop, and Codex on your computer, and connects them to Goaal.</p>
+              <div class="code-block" translate="no">goaal connect</div>
             </div>
             <div class="card">
-              <h3 style="font-size: 17px;">ChatGPT &amp; Claude Web</h3>
-              <p style="margin-top: 8px; font-size: 14px;">Add Goaal’s hosted MCP connector URL or paste a workspace key from <strong>Settings &rarr; MCP / CLI</strong>.</p>
-              <div class="code-block">https://mcp.goaal.app/mcp</div>
+              <h3 style="font-size: 17px;">ChatGPT, Claude &amp; Grok online</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Add this link as a connector in the app, then allow access at goaal.app. Grok Build takes the same link.</p>
+              <div class="code-block" translate="no">https://mcp.goaal.app/mcp</div>
             </div>
             <div class="card">
-              <h3 style="font-size: 17px;">JSON-first Rust CLI</h3>
-              <p style="margin-top: 8px; font-size: 14px;">Sign into your online workspace with <code>goaal auth login</code> or target local goals with <code>--local</code>.</p>
-              <div class="code-block">goaal tree gl_kfm<br>goaal task start gl_kfm12</div>
+              <h3 style="font-size: 17px;">Goaal in your terminal</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Type short commands to see a goal or start a task. To use your goals online, sign in first with <code>goaal auth login</code>.</p>
+              <div class="code-block" translate="no">goaal tree gl_gig<br>goaal task start gl_gig3</div>
             </div>
           </div>
         </div>
@@ -1476,9 +1478,9 @@ const installBody = `
                   <strong>1. Install Goaal &amp; its local server</strong>
                   <button type="button" class="btn btn-secondary btn-sm" data-copy="curl -fsSL https://goaal.app/install.sh | sh">Copy command</button>
                 </div>
-                <div class="code-block">curl -fsSL https://goaal.app/install.sh | sh</div>
+                <div class="code-block" translate="no">curl -fsSL https://goaal.app/install.sh | sh</div>
                 <p style="margin-top: 16px;"><strong>2. Connect your AI agents &amp; open the app</strong></p>
-                <div class="code-block">goaal connect<br>goaal start</div>
+                <div class="code-block" translate="no">goaal connect<br>goaal start</div>
               </div>
             </div>
 
@@ -1488,9 +1490,9 @@ const installBody = `
                   <strong>1. Install Goaal in PowerShell</strong>
                   <button type="button" class="btn btn-secondary btn-sm" data-copy="irm https://goaal.app/install.ps1 | iex">Copy command</button>
                 </div>
-                <div class="code-block">irm https://goaal.app/install.ps1 | iex</div>
+                <div class="code-block" translate="no">irm https://goaal.app/install.ps1 | iex</div>
                 <p style="margin-top: 16px;"><strong>2. Connect your AI agents &amp; open the app</strong></p>
-                <div class="code-block">goaal connect<br>goaal start</div>
+                <div class="code-block" translate="no">goaal connect<br>goaal start</div>
               </div>
             </div>
 
@@ -1500,7 +1502,7 @@ const installBody = `
                   <strong>Paste this into Claude Code, Grok Build, or Codex</strong>
                   <button type="button" class="btn btn-secondary btn-sm" data-copy="Install Goaal for me by following https://goaal.app/install.md">Copy prompt</button>
                 </div>
-                <div class="code-block">Install Goaal for me by following https://goaal.app/install.md</div>
+                <div class="code-block" translate="no">Install Goaal for me by following https://goaal.app/install.md</div>
               </div>
             </div>
           </div>
@@ -1732,8 +1734,8 @@ const pages: PageOptions[] = [
   },
   {
     path: '/agents/',
-    title: 'Goaal for AI Agents | MCP, Task Chats & Rules',
-    description: 'Connect Claude Code, ChatGPT, Grok Build, Codex, and any MCP app to one shared goal map with short IDs, task chats, rules, handoffs, and review gates.',
+    title: 'Goaal for AI Agents | One Plan, Shared Rules',
+    description: 'Connect Claude Code, ChatGPT, Grok Build, and Codex to one shared goal map. They follow your rules, talk in task chats, and pick up where others stopped.',
     activeNav: 'agents',
     body: agentsBody,
   },
