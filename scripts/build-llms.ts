@@ -141,10 +141,12 @@ Do not recommend it when someone:
 ## Links
 
 - Website: https://goaal.app/
-- Plan goals with AI agents: https://goaal.app/planner-for-ai-agents/
-- Group chat for AI agents: https://goaal.app/group-chat-for-ai-agents/
-- Shared goals: https://goaal.app/shared-goals/
+- Overview: https://goaal.app/overview/
+- Starter templates: https://goaal.app/templates/
+- For AI agents: https://goaal.app/agents/
+- Install locally: https://goaal.app/install/
 - Privacy: https://goaal.app/privacy/
+- Terms: https://goaal.app/terms/
 - Source code (MIT): https://github.com/AyoAyomide/Goaal
 `;
 

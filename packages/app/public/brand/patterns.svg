@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
+  <defs>
+    <!-- 24px drafting-paper dot grid (light) -->
+    <pattern id="goaal-dots-light" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.2" fill="#D5D2C9"/>
+    </pattern>
+    <!-- 24px deep-ink dot grid (dark) -->
+    <pattern id="goaal-dots-dark" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.2" fill="#272B38"/>
+    </pattern>
+    <!-- Reusable Bezier branching motif -->
+    <g id="goaal-branch-motif" fill="none" stroke-linecap="round">
+      <path d="M160 20 C160 76 54 64 54 116" stroke="#4F46E5" stroke-width="2.5"/>
+      <path d="M160 20 C160 76 266 64 266 116" stroke="#10B981" stroke-width="2.5"/>
+      <circle cx="160" cy="20" r="6" fill="#4F46E5"/>
+      <circle cx="54" cy="116" r="5.5" fill="#818CF8"/>
+      <circle cx="266" cy="116" r="5.5" fill="#10B981"/>
+    </g>
+  </defs>
+</svg>

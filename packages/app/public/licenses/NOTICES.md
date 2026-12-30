@@ -6,6 +6,10 @@ Goaal's source license does not replace the licenses of its dependencies.
   The full notice is in [lucide.txt](lucide.txt).
 - **Inter fonts, distributed by Fontsource:** SIL Open Font License 1.1.
   The full notice is in [inter.txt](inter.txt).
+- **Plus Jakarta Sans fonts, distributed by Fontsource:** SIL Open Font License 1.1.
+  The full notice is in [plus-jakarta-sans.txt](plus-jakarta-sans.txt).
+- **JetBrains Mono fonts, distributed by Fontsource:** SIL Open Font License 1.1.
+  The full notice is in [jetbrains-mono.txt](jetbrains-mono.txt).
 
 - **Marked (Markdown rendering):** MIT; see [marked.txt](marked.txt).
 - **DOMPurify (HTML sanitizing):** distributed under Apache-2.0; see [dompurify.txt](dompurify.txt).

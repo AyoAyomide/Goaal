@@ -11,31 +11,23 @@
 
 
 body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-}
-
-:root {
-    --connector-color: #cbd5e1;
-}
-
-:root.dark {
-    --connector-color: #525252;
+    font-family: var(--font-sans, 'Inter', -apple-system, BlinkMacSystemFont, sans-serif);
 }
 
 .dark #viewport {
-    background-color: #171717;
-    background-image: radial-gradient(#404040 1.2px, transparent 0);
+    background-color: var(--goaal-dark-bg, #11131A);
+    background-image: radial-gradient(var(--dot-grid-color, #272B38) 1.2px, transparent 0);
 }
 
 .dark input::placeholder,
 .dark textarea::placeholder {
-    color: #a3a3a3;
+    color: var(--goaal-dark-muted, #9AA1B2);
 }
 
-/* Dot-grid 2D canvas background */
+/* Dot-grid 2D canvas background — warm drafting paper in light, deep ink in dark */
 #viewport {
-    background-color: #f8fafc;
-    background-image: radial-gradient(#cbd5e1 1.2px, transparent 0);
+    background-color: var(--goaal-paper, #F7F6F2);
+    background-image: radial-gradient(var(--dot-grid-color, #D5D2C9) 1.2px, transparent 0);
     background-size: 24px 24px;
     cursor: grab;
 }

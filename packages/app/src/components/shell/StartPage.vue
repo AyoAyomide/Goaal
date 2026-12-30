@@ -39,13 +39,16 @@ async function copy(text: string): Promise<void> {
     role="dialog"
     aria-modal="true"
     aria-labelledby="start-page-title"
-    class="fixed inset-0 z-[1200] flex overflow-y-auto bg-slate-50/95 dark:bg-neutral-900/95 p-4 select-text"
+    class="fixed inset-0 z-[1200] flex overflow-y-auto bg-[#F7F6F2]/95 dark:bg-[#11131A]/95 p-4 select-text"
   >
-    <div class="m-auto w-full max-w-md rounded-2xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-5 sm:p-6 shadow-xl">
-      <img :src="`${baseUrl}icons/icon.svg`" width="48" height="48" alt="" class="rounded-xl shadow-sm">
+    <div class="m-auto w-full max-w-md rounded-2xl border border-[#E4E2DC] dark:border-[#272B38] bg-white dark:bg-[#181B24] p-5 sm:p-6 shadow-xl">
+      <div class="flex items-center justify-between gap-2">
+        <img :src="`${baseUrl}icons/icon.svg`" width="48" height="48" alt="" class="rounded-xl shadow-sm">
+        <a :href="`${baseUrl}overview/`" class="text-xs font-medium text-[#525866] dark:text-[#9AA1B2] hover:text-[#4F46E5] dark:hover:text-[#818CF8] transition-colors">Overview &rarr;</a>
+      </div>
 
       <template v-if="card === 'ended'">
-        <h2 id="start-page-title" class="mt-4 text-base font-semibold">These goals are not on our server anymore</h2>
+        <h2 id="start-page-title" class="mt-4 font-display text-base font-semibold">These goals are not on our server anymore</h2>
         <p :class="paragraph">Guest goals are deleted {{ unused }}. Download your browser copy first to keep it, because starting again clears it.</p>
         <div class="mt-4 flex flex-wrap gap-2">
           <Button id="guest-copy" type="button" size="small" severity="secondary" label="Download my copy" @click="exportWorkspaceFile()" />
@@ -55,17 +58,17 @@ async function copy(text: string): Promise<void> {
       </template>
 
       <template v-else-if="card === 'opening'">
-        <h2 id="start-page-title" class="mt-4 text-base font-semibold">Opening Goaal…</h2>
+        <h2 id="start-page-title" class="mt-4 font-display text-base font-semibold">Opening Goaal…</h2>
       </template>
 
       <template v-else-if="card === 'connect'">
         <template v-if="connecting.answered">
-          <h2 id="start-page-title" class="mt-4 text-base font-semibold">{{ connecting.answered === 'allowed' ? 'The app has access' : 'The app has no access' }}</h2>
+          <h2 id="start-page-title" class="mt-4 font-display text-base font-semibold">{{ connecting.answered === 'allowed' ? 'The app has access' : 'The app has no access' }}</h2>
           <p :class="paragraph">Go back to the app. You can close this page.</p>
           <Button id="connect-close" type="button" size="small" severity="secondary" class="mt-4" label="Open Goaal" @click="closeConnect()" />
         </template>
         <template v-else-if="askingApp.app">
-          <h2 id="start-page-title" class="mt-4 text-base font-semibold break-words">Connect “{{ askingApp.app.name }}” to your goals?</h2>
+          <h2 id="start-page-title" class="mt-4 font-display text-base font-semibold break-words">Connect “{{ askingApp.app.name }}” to your goals?</h2>
           <p :class="paragraph">It can read and change your goals. You can remove it anytime in Settings &gt; MCP / CLI.</p>
           <p v-if="askingApp.app.host" id="connect-host" :class="paragraph">Asked by <strong class="break-all">{{ askingApp.app.host }}</strong>. Make sure you trust this site.</p>
           <p v-else id="connect-host" :class="paragraph">Asked by <strong>a program on this computer</strong>.</p>
@@ -79,22 +82,23 @@ async function copy(text: string): Promise<void> {
           <p v-if="!inCloud" :class="small">Saved on Goaal’s server for this browser, and deleted {{ unused }}. The server team can read them. <a :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a></p>
         </template>
         <template v-else>
-          <h2 id="start-page-title" class="mt-4 text-base font-semibold">This app can’t connect</h2>
+          <h2 id="start-page-title" class="mt-4 font-display text-base font-semibold">This app can’t connect</h2>
           <p role="alert" :class="paragraph">{{ askingApp.problem }}</p>
           <Button type="button" size="small" severity="secondary" class="mt-4" label="Open Goaal" @click="closeConnect()" />
         </template>
       </template>
 
       <template v-else-if="card === 'online' || card === 'join'">
-        <h2 id="start-page-title" class="mt-4 text-base font-semibold">{{ card === 'join' ? 'You were invited to a goal' : 'Plan your goals with Goaal' }}</h2>
-        <p v-if="card === 'join'" :class="paragraph">Synced with everyone on this goal. No account or install needed.</p>
-        <p v-else :class="paragraph">Map big goals into small steps with your AI agents. No account or install needed.</p>
+        <h2 id="start-page-title" class="mt-4 font-display text-lg font-bold tracking-tight">{{ card === 'join' ? 'You were invited to a goal' : 'Plan your goals with Goaal' }}</h2>
+        <p v-if="card === 'online'" class="mt-1 font-display text-sm font-semibold text-[#4F46E5] dark:text-[#818CF8]">Every goal starts with a task.</p>
+        <p v-if="card === 'join'" :class="paragraph">Synced with everyone on this goal. Start without an account or install.</p>
+        <p v-else :class="paragraph">One calm map for you, your family, your team, and your AI. Start without an account or install.</p>
         <Button id="start-online" type="button" class="mt-4 w-full" :label="card === 'join' ? 'Join the goal' : 'Start now'" :loading="guest.starting" @click="startOnline()" />
         <p v-if="guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ guest.error }}</p>
-        <p :class="small">Saved on Goaal’s server for this browser, and deleted {{ unused }}. The server team can read them. <a id="start-privacy" :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a></p>
-        <div v-if="card === 'online' && platform !== 'mobile'" class="mt-5 border-t border-slate-200 dark:border-neutral-700 pt-4">
-          <p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">Prefer to keep goals on your computer?</p>
-          <Button id="show-computer" type="button" size="small" severity="secondary" class="mt-2" label="Get Goaal for this computer" @click="showComputer()" />
+        <p :class="small">Saved on Goaal’s server for this browser, and deleted {{ unused }}. The server team can read them. <a id="start-privacy" :href="`${baseUrl}privacy/`" target="_blank" rel="noopener" :class="link">Privacy</a> · <a :href="`${baseUrl}terms/`" target="_blank" rel="noopener" :class="link">Terms</a></p>
+        <div v-if="card === 'online' && platform !== 'mobile'" class="mt-5 border-t border-[#E4E2DC] dark:border-[#272B38] pt-4 flex items-center justify-between gap-2 flex-wrap">
+          <p class="text-xs text-[#525866] dark:text-[#9AA1B2] leading-relaxed">Prefer to keep goals on your computer?</p>
+          <Button id="show-computer" type="button" size="small" severity="secondary" label="Get Goaal for this computer" @click="showComputer()" />
         </div>
       </template>
 

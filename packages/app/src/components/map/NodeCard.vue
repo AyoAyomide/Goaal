@@ -46,6 +46,30 @@ const countdown = computed(() => (isRoot.value ? rootCountdown.value : null));
 // Briefly set by revealNode(), after a search pick.
 const highlighted = computed(() => state.ui.highlightNodeId === props.nodeId);
 
+// 3-state task colors: Pending = Grey, Being worked on / Review = Yellow/Gold, Completed = Green.
+const visualState = computed<'done' | 'working' | 'pending'>(() => {
+    if (pct.value === 100) return 'done';
+    if (inReview.value || work.value?.kind === 'working' || pct.value > 0) return 'working';
+    return 'pending';
+});
+const stateBorder = computed(() => {
+    if (isRoot.value) return theme.value.border;
+    if (visualState.value === 'done') return 'border-emerald-300 dark:border-emerald-500/50';
+    if (visualState.value === 'working') return 'border-amber-300 dark:border-amber-500/50';
+    return 'border-slate-200 dark:border-neutral-700';
+});
+const stateBadge = computed(() => {
+    if (isRoot.value) return theme.value.badge;
+    if (visualState.value === 'done') return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
+    if (visualState.value === 'working') return 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300';
+    return 'bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300';
+});
+const stateBar = computed(() => {
+    if (visualState.value === 'done') return 'bg-emerald-500';
+    if (visualState.value === 'working') return 'bg-amber-500';
+    return 'bg-slate-400 dark:bg-neutral-500';
+});
+
 const cardStyle = computed(() => {
     const item = placed.value;
     return {
@@ -90,21 +114,22 @@ async function addChild(): Promise<void> {
   <div
     v-if="node"
     :data-node-card="node.id"
+    :data-visual-state="visualState"
     :style="cardStyle"
-    class="node-card pointer-events-auto cursor-pointer absolute top-0 left-0 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-sm rounded-2xl border shadow-[0_2px_10px_-2px_rgba(15,23,42,0.08),0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_28px_-8px_rgba(15,23,42,0.14),0_2px_6px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_-2px_rgba(0,0,0,0.45)] transition-shadow p-3.5 flex flex-col justify-between gap-2.5"
-    :class="[theme.border, { 'node-card-highlight': highlighted }]"
+    class="node-card pointer-events-auto cursor-pointer absolute top-0 left-0 bg-white/95 dark:bg-[#181B24]/95 backdrop-blur-sm rounded-2xl border shadow-[0_2px_10px_-2px_rgba(17,19,26,0.08),0_1px_2px_rgba(17,19,26,0.04)] hover:shadow-[0_10px_28px_-8px_rgba(17,19,26,0.14),0_2px_6px_-2px_rgba(17,19,26,0.06)] dark:shadow-[0_2px_12px_-2px_rgba(0,0,0,0.45)] transition-shadow p-3.5 flex flex-col justify-between gap-2.5"
+    :class="[stateBorder, { 'node-card-highlight': highlighted }]"
     :data-highlighted="highlighted || undefined"
     @click="onCardClick"
   >
     <div class="flex items-center justify-between gap-1.5">
-      <span class="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-md" :class="theme.badge">{{ theme.label }}</span>
+      <span class="text-[10px] font-mono font-semibold tracking-wider uppercase px-2 py-0.5 rounded-md" :class="stateBadge">{{ theme.label }}</span>
       <div class="flex items-center gap-0.5">
         <button
           v-if="isRoot"
           type="button"
           :data-node-deadline="node.id"
           :class="iconButton"
-          class="hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-indigo-600 dark:hover:text-indigo-300"
+          class="hover:bg-[#F7F6F2] dark:hover:bg-[#202432] hover:text-[#4F46E5] dark:hover:text-[#818CF8]"
           title="Set or edit goal deadline"
           aria-label="Set or edit goal deadline"
           @click.stop="openDeadlineDialog()"
@@ -116,10 +141,10 @@ async function addChild(): Promise<void> {
           :data-node-toggle="node.id"
           class="p-1 rounded-md transition-colors"
           :class="pct === 100
-            ? 'bg-indigo-500 text-white hover:bg-indigo-600'
+            ? 'bg-[#10B981] text-white hover:bg-[#059669]'
             : inReview
-              ? 'bg-amber-400 text-amber-950 hover:bg-amber-500'
-              : 'text-slate-400 dark:text-neutral-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 hover:text-indigo-600 dark:hover:text-indigo-300'"
+              ? 'bg-[#F59E0B] text-[#11131A] hover:bg-amber-500'
+              : 'text-slate-400 dark:text-[#9AA1B2] hover:bg-indigo-50 dark:hover:bg-indigo-950/80 hover:text-[#4F46E5] dark:hover:text-[#818CF8]'"
           :title="pct === 100 ? 'Mark incomplete' : inReview ? 'In review. Click to complete' : 'Mark complete'"
           :data-node-state="node._state"
           :aria-label="pct === 100 ? `Mark ${taskLabel} incomplete` : inReview ? `${taskLabel} is in review. Mark complete` : `Mark ${taskLabel} complete`"
@@ -217,7 +242,7 @@ async function addChild(): Promise<void> {
         </span>
       </div>
       <div class="w-full h-1.5 bg-slate-100 dark:bg-neutral-800 rounded-full overflow-hidden">
-        <div class="h-full transition-all duration-200" :class="theme.bar" :style="{ width: `${pct}%` }" />
+        <div class="h-full transition-all duration-200" :class="stateBar" :style="{ width: `${pct}%` }" />
       </div>
     </div>
 

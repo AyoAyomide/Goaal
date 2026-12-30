@@ -339,11 +339,11 @@ watch(
     width: min(440px, calc(100vw - 2rem));
     height: min(680px, calc(100dvh - 12.25rem));
     padding: 0;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #E4E2DC;
     border-radius: 16px;
-    box-shadow: 0 16px 48px #0003;
+    box-shadow: 0 16px 48px rgba(17, 19, 26, 0.22);
   }
-  .dark .chat-history { border-color: #404040; }
+  .dark .chat-history { border-color: #272B38; }
 }
 .chat-body { margin-top: 2px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .chat-body.attachment-markdown :is(h1, h2, h3, h4, h5, h6) { font-size: 14px; }
@@ -353,16 +353,16 @@ watch(
 /* Keep the line breaks people typed. */
 .chat-body.attachment-markdown p { white-space: pre-line; }
 .chat-body.attachment-markdown pre { padding: 10px; font-size: 12px; }
-.chat-mention { color: #4f46e5; font-weight: 500; }
-.dark .chat-mention { color: #a5b4fc; }
+.chat-mention { color: #4F46E5; font-weight: 500; }
+.dark .chat-mention { color: #A5B4FC; }
 
 .chat-post { transition: background-color 0.4s; }
 .chat-post-highlight { background: #eef2ff; }
 .dark .chat-post-highlight { background: #1e1b4b; }
 /* A thread is drawn as a tree. A line runs down from the top post's avatar (centered at 36px), and
    each reply branches off it with a curve into its own avatar (left edge 56px, center 28px down). */
-.chat-thread { --chat-line: #cbd5e1; }
-.dark .chat-thread { --chat-line: #525252; }
+.chat-thread { --chat-line: #CBD5E1; }
+.dark .chat-thread { --chat-line: #3E4559; }
 .chat-line-below::before,
 .chat-line-through::before {
   content: ''; position: absolute; left: 35px; width: 2px; background: var(--chat-line);

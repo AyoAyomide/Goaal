@@ -1,0 +1,7 @@
+# 301 permanent redirects from legacy long slugs to Goaal's shortened brand routes (Cloudflare Workers Assets)
+/planner-for-ai-agents /overview/ 301
+/planner-for-ai-agents/ /overview/ 301
+/group-chat-for-ai-agents /agents/ 301
+/group-chat-for-ai-agents/ /agents/ 301
+/shared-goals /overview/#trust 301
+/shared-goals/ /overview/#trust 301

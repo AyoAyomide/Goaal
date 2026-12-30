@@ -1,0 +1,222 @@
+/* Goaal Brand Tokens — single source of truth for typography, color surfaces,
+   accents, geometry, dot-grid canvas, and motion across goaal.app and the web app. */
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('/brand/fonts/plus-jakarta-sans-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('/brand/fonts/plus-jakarta-sans-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('/brand/fonts/plus-jakarta-sans-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('/brand/fonts/inter-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('/brand/fonts/inter-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('/brand/fonts/inter-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('/brand/fonts/inter-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('/brand/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('/brand/fonts/jetbrains-mono-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('/brand/fonts/jetbrains-mono-latin-600-normal.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Three-voice typography */
+  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Type scale */
+  --text-hero: clamp(2.5rem, 5.2vw, 4rem);
+  --text-h1: clamp(2rem, 4vw, 3rem);
+  --text-h2: clamp(1.625rem, 3vw, 2.375rem);
+  --text-h3: 1.25rem;
+  --text-lead: clamp(1.0625rem, 1.5vw, 1.25rem);
+  --text-body: 1rem;
+  --text-sm: 0.875rem;
+  --text-xs: 0.75rem;
+  --tracking-display: -0.028em;
+  --tracking-eyebrow: 0.08em;
+
+  /* Fixed palette primitives (World Tree: Warm Paper + Deep Obsidian) */
+  --goaal-white: #FFFFFF;
+  --goaal-paper: #F7F7F3;
+  --goaal-paper-subtle: #EEEEE8;
+  --goaal-line-warm: #E2E3DC;
+  --goaal-line-cool: #DDE3DF;
+
+  --goaal-ink: #111513;
+  --goaal-ink-muted: #525B56;
+
+  --goaal-dark-bg: #090A0D;
+  --goaal-dark-band: #0E1015;
+  --goaal-dark-card: #14161D;
+  --goaal-dark-elevated: #1B1E28;
+  --goaal-dark-line: rgba(255, 255, 255, 0.10);
+  --goaal-dark-ink: #F5F6FA;
+  --goaal-dark-muted: #A6ADBB;
+
+  /* Brand & semantic accents (World Tree Emerald + Temporal Gold) */
+  --goaal-indigo: #059669;
+  --goaal-indigo-hover: #047857;
+  --goaal-indigo-tint: #34D399;
+  --goaal-indigo-pale: #6EE7B7;
+  --goaal-indigo-soft: rgba(5, 150, 105, 0.10);
+  --goaal-indigo-border: rgba(5, 150, 105, 0.28);
+
+  --goaal-mint: #10B981;
+  --goaal-mint-ink: #047857;
+  --goaal-mint-tint: #6EE7B7;
+  --goaal-mint-soft: rgba(16, 185, 129, 0.12);
+  --goaal-mint-border: rgba(16, 185, 129, 0.30);
+
+  --goaal-amber: #D97706;
+  --goaal-amber-ink: #B45309;
+  --goaal-amber-tint: #FBBF24;
+  --goaal-amber-soft: rgba(217, 119, 6, 0.12);
+  --goaal-amber-border: rgba(217, 119, 6, 0.32);
+
+  /* 3-state task colors: Pending = Grey, Working = Yellow/Gold, Done = Green */
+  --state-pending: #94A3B8;
+  --state-pending-border: #CBD5E1;
+  --state-working: #D97706;
+  --state-working-bar: #F59E0B;
+  --state-working-border: rgba(217, 119, 6, 0.42);
+  --state-done: #059669;
+  --state-done-bar: #10B981;
+  --state-done-border: rgba(16, 185, 129, 0.45);
+
+  /* Active semantic surface tokens (Light default) */
+  --surface-canvas: var(--goaal-paper);
+  --surface-band: var(--goaal-white);
+  --surface-card: var(--goaal-white);
+  --surface-showcase: var(--goaal-white);
+  --surface-elevated: var(--goaal-white);
+  --surface-subtle: var(--goaal-paper-subtle);
+  --border-subtle: var(--goaal-line-warm);
+  --border-strong: #CDD0C8;
+  --ink-primary: var(--goaal-ink);
+  --ink-muted: var(--goaal-ink-muted);
+  --accent-primary: var(--goaal-indigo);
+  --accent-primary-hover: var(--goaal-indigo-hover);
+  --accent-mint: var(--goaal-mint);
+  --accent-mint-text: var(--goaal-mint-ink);
+  --accent-amber: var(--goaal-amber);
+  --accent-amber-text: var(--goaal-amber-ink);
+  --dot-grid-color: #D2D5CD;
+  --connector-color: #94A3B8;
+  --nav-bg: rgba(247, 247, 243, 0.88);
+
+  /* Geometry */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-pill: 9999px;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(17, 19, 26, 0.05);
+  --shadow-md: 0 8px 24px -8px rgba(17, 19, 26, 0.10), 0 1px 3px rgba(17, 19, 26, 0.04);
+  --shadow-lg: 0 20px 48px -16px rgba(17, 19, 26, 0.14), 0 2px 6px rgba(17, 19, 26, 0.05);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 150ms;
+  --duration-base: 260ms;
+  --duration-slow: 520ms;
+}
+
+:root.dark {
+  --surface-canvas: var(--goaal-dark-bg);
+  --surface-band: var(--goaal-dark-band);
+  --surface-card: var(--goaal-dark-card);
+  --surface-showcase: var(--goaal-dark-band);
+  --surface-elevated: var(--goaal-dark-elevated);
+  --surface-subtle: var(--goaal-dark-elevated);
+  --border-subtle: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.20);
+  --ink-primary: var(--goaal-dark-ink);
+  --ink-muted: var(--goaal-dark-muted);
+  --accent-primary: var(--goaal-indigo-tint);
+  --accent-primary-hover: var(--goaal-indigo-pale);
+  --accent-mint: var(--goaal-mint-tint);
+  --accent-mint-text: var(--goaal-mint-tint);
+  --accent-amber: #F59E0B;
+  --accent-amber-text: var(--goaal-amber-tint);
+  --goaal-indigo-soft: rgba(52, 211, 153, 0.16);
+  --goaal-indigo-border: rgba(52, 211, 153, 0.34);
+  --goaal-mint-soft: rgba(110, 231, 183, 0.14);
+  --goaal-mint-border: rgba(110, 231, 183, 0.30);
+  --goaal-amber-soft: rgba(245, 158, 11, 0.16);
+  --goaal-amber-border: rgba(245, 158, 11, 0.36);
+  --state-pending: #64748B;
+  --state-pending-border: rgba(148, 163, 184, 0.24);
+  --state-working: #F59E0B;
+  --state-working-bar: #FBBF24;
+  --state-working-border: rgba(245, 158, 11, 0.48);
+  --state-done: #10B981;
+  --state-done-bar: #34D399;
+  --state-done-border: rgba(52, 211, 153, 0.45);
+  --dot-grid-color: #222530;
+  --connector-color: #4A5268;
+  --nav-bg: rgba(9, 10, 13, 0.88);
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+}

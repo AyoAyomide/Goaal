@@ -500,8 +500,8 @@ header.app-header {
 /* Browser / VS Code style goal tabs: a flush strip of square tabs with dividers. The
    active tab takes the toolbar's colour and joins it, marked by an indigo top line;
    inactive tabs show their close button on hover. */
-.workspace-header { --tab-surface: #fff; --tab-strip: #f1f5f9; --tab-line: #e2e8f0; --tab-hover: #e8edf3; }
-.dark .workspace-header { --tab-surface: #171717; --tab-strip: #0d0d0d; --tab-line: #262626; --tab-hover: #1c1c1c; }
+.workspace-header { --tab-surface: #FFFFFF; --tab-strip: #F7F6F2; --tab-line: #E4E2DC; --tab-hover: #EFECE6; }
+.dark .workspace-header { --tab-surface: #181B24; --tab-strip: #11131A; --tab-line: #272B38; --tab-hover: #202432; }
 .goal-tabs-row {
     display: flex;
     align-items: stretch;
@@ -523,20 +523,20 @@ header.app-header {
     min-width: 110px;
     height: 38px;
     padding: 0 6px 0 12px;
-    color: #64748b;
+    color: #525866;
     border-right: 1px solid var(--tab-line);
     border-bottom: 1px solid var(--tab-line);
     position: relative;
 }
-.goal-tab:not(.is-active):hover { background: var(--tab-hover); color: #334155; }
-.dark .goal-tab { color: #a3a3a3; }
-.dark .goal-tab:not(.is-active):hover { color: #e5e5e5; }
+.goal-tab:not(.is-active):hover { background: var(--tab-hover); color: #11131A; }
+.dark .goal-tab { color: #9AA1B2; }
+.dark .goal-tab:not(.is-active):hover { color: #F5F6FA; }
 .goal-tab.is-active {
     background: var(--tab-surface);
-    color: #0f172a;
+    color: #11131A;
     border-bottom-color: transparent;
 }
-.dark .goal-tab.is-active { color: #f5f5f5; }
+.dark .goal-tab.is-active { color: #F5F6FA; }
 .goal-tab.is-active::before {
     content: '';
     position: absolute;
@@ -544,8 +544,9 @@ header.app-header {
     left: 0;
     right: 0;
     height: 2px;
-    background: #6366f1;
+    background: #4F46E5;
 }
+.dark .goal-tab.is-active::before { background: #818CF8; }
 .goal-tab[draggable="true"] { cursor: grab; }
 .goal-tab.is-dragging { opacity: .45; }
 .goal-tab.drop-before { box-shadow: inset 2px 0 0 #6366f1; }

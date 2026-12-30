@@ -6,7 +6,7 @@ import { useGoals } from './program.ts';
 import { SITE_URL } from './test-data.ts';
 
 const PITCH = 'Goaal is a goal board where you and your AI agents plan, chat and get things done.';
-const USE_PAGES = ['/planner-for-ai-agents/', '/group-chat-for-ai-agents/', '/shared-goals/'];
+const USE_PAGES = ['/overview/', '/templates/', '/agents/', '/install/', '/terms/'];
 
 const goals = useGoals();
 
@@ -37,7 +37,7 @@ test('the home page has a title, description, canonical link, social tags and JS
   expect(errors).toEqual([]);
 });
 
-test('robots.txt, sitemap.xml and the llms files are served as text, not the app', async ({ request }) => {
+test('robots.txt, sitemap.xml, _redirects and the llms files are served as text, not the app', async ({ request }) => {
   const text = async (path: string) => {
     const response = await request.get(path);
     expect(response.status(), path).toBe(200);
@@ -48,6 +48,10 @@ test('robots.txt, sitemap.xml and the llms files are served as text, not the app
   expect(await text('/robots.txt')).toContain('Sitemap: https://goaal.app/sitemap.xml');
   const sitemap = await text('/sitemap.xml');
   for (const path of ['/', ...USE_PAGES, '/privacy/', '/llms.txt', '/llms-full.txt']) expect(sitemap).toContain(`<loc>https://goaal.app${path}</loc>`);
+  const redirects = await text('/_redirects');
+  expect(redirects).toContain('/planner-for-ai-agents/ /overview/ 301');
+  expect(redirects).toContain('/group-chat-for-ai-agents/ /agents/ 301');
+  expect(redirects).toContain('/shared-goals/ /overview/#trust 301');
   const llms = await text('/llms.txt');
   expect(llms).toMatch(/^# Goaal\n\n> /);
   expect(llms).toContain(PITCH);
@@ -60,6 +64,22 @@ test('robots.txt, sitemap.xml and the llms files are served as text, not the app
   for (const command of ['goaal connect [agent]', 'goaal mcp', 'goaal chat join <taskId>', 'goaal share create [goalId]']) expect(full).toContain(command);
 });
 
+test('the overview page renders all brand sections, interactive demo, and JSON-LD, and fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect((await page.goto('/overview/'))?.status()).toBe(200);
+  await expect(page.locator('#app')).toHaveCount(0);
+  await expect(page.locator('h1')).toHaveText('Every goal starts with a task.');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://goaal.app/overview/');
+  const ld = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent() ?? '[]') as Array<Record<string, unknown>>;
+  expect(ld.some(item => item['@type'] === 'SoftwareApplication')).toBe(true);
+  expect(ld.some(item => item['@type'] === 'FAQPage')).toBe(true);
+  // Interactive hero task card toggles completion and updates progress
+  const taskCard = page.locator('#hero-demo .tree-node-btn').nth(1);
+  await taskCard.click();
+  await expect(taskCard).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test('the privacy page says how to delete goals, and fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   expect((await page.goto('/privacy/'))?.status()).toBe(200);
@@ -69,4 +89,39 @@ test('the privacy page says how to delete goals, and fits a phone', async ({ pag
   await expect(page.locator('main')).toContainText('not end-to-end encrypted');
   expect(await page.locator('link[rel="canonical"]').getAttribute('href')).toBe('https://goaal.app/privacy/');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('all brand pages render cleanly in Light and Dark modes with interactive controls', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+
+  for (const path of ['/overview/', '/templates/', '/agents/', '/install/', '/terms/', '/privacy/']) {
+    expect((await page.goto(path))?.status(), path).toBe(200);
+    await expect(page.locator('#app'), path).toHaveCount(0);
+    await expect(page.locator('h1'), path).toBeVisible();
+  }
+
+  // Light -> Dark theme toggle on /overview/
+  await page.goto('/overview/');
+  await page.evaluate(() => localStorage.setItem('goal_organogram_theme', 'light'));
+  await page.reload();
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 247, 243)');
+  await page.locator('[data-theme-toggle]').click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(9, 10, 13)');
+  // Ensure navbar theme icon stays high-contrast in dark mode
+  await expect(page.locator('[data-theme-toggle]')).toHaveCSS('color', 'rgb(245, 246, 250)');
+
+  // Stacking showcase cards, connected 3-step flow, FAQ accordion, and Cookie Preferences modal
+  await expect(page.locator('[data-stack-card]')).toHaveCount(4);
+  await expect(page.locator('#pillar-panel-app')).toBeVisible();
+  await expect(page.locator('#pillar-panel-mcp')).toBeVisible();
+  await expect(page.locator('#pillar-panel-cli')).toBeVisible();
+  await page.getByRole('button', { name: /Do I need an account/ }).click();
+  await expect(page.locator('#faq-1')).toBeVisible();
+  await page.getByRole('button', { name: 'Cookie Preferences' }).click();
+  await expect(page.locator('#cookie-modal')).toBeVisible();
+  await page.getByRole('button', { name: 'Reject non-essential' }).click();
+  await expect(page.locator('#cookie-modal')).toBeHidden();
+  expect(errors).toEqual([]);
 });

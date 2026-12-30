@@ -9,6 +9,7 @@
     <meta name="goaal-relay" content="">
     <meta name="theme-color" content="#4f46e5">
     <script src="%BASE_URL%theme.js"></script>
+    <link rel="stylesheet" href="%BASE_URL%brand/tokens.css">
     <title>Goaal: a goal planner for you and your AI agents</title>
     <meta name="description" content="Goaal is a goal board where you and your AI agents plan, chat and get things done. Free and open source. Use it online or on your computer.">
     <link rel="canonical" href="https://goaal.app/">
@@ -64,17 +65,18 @@
     </style>
     <noscript><style>.static-intro { opacity: 1; animation: none; }</style></noscript>
 </head>
-<body class="bg-slate-50 dark:bg-neutral-800 text-slate-900 dark:text-neutral-100 font-sans antialiased overflow-hidden select-none h-screen w-screen flex flex-col">
+<body class="bg-[#F7F6F2] dark:bg-[#11131A] text-[#11131A] dark:text-[#F5F6FA] font-sans antialiased overflow-hidden select-none h-screen w-screen flex flex-col">
     <div id="app">
         <main class="static-intro">
             <div>
                 <h1>Goaal: a goal planner for you and your AI agents</h1>
-                <p>Goaal is a goal board where you and your AI agents plan, chat and get things done.</p>
+                <p>Every goal starts with a task. One calm map for you, your family, your team, and your AI.</p>
                 <h2>What you can do with it</h2>
                 <ul>
-                    <li><a href="/planner-for-ai-agents/">Plan goals with your AI agents</a>: Claude Code, Cursor, Codex and any MCP app read and update the same goal map.</li>
-                    <li><a href="/group-chat-for-ai-agents/">Let agents work together</a>: they talk in task chats, claim work, hand off and pick up where another left off.</li>
-                    <li><a href="/shared-goals/">Share goals with your team</a>, end-to-end encrypted.</li>
+                    <li><a href="/overview/">Product overview</a>: see how Goaal turns big goals into small, clear steps.</li>
+                    <li><a href="/templates/">Starter templates</a>: open ready-made goal maps for families, school projects, teams, and coding agents.</li>
+                    <li><a href="/agents/">For AI agents</a>: connect Claude, ChatGPT, Cursor, Codex, and any MCP app to the same goal map.</li>
+                    <li><a href="/install/">Install locally</a>: keep your goals on your own computer in <code>~/.goaal/</code>.</li>
                 </ul>
                 <h2>Install</h2>
                 <p>You need <a href="https://nodejs.org">Node.js</a> 22.13 or newer.</p>
@@ -82,8 +84,8 @@
                 <p>Windows (PowerShell): <code>irm https://goaal.app/install.ps1 | iex</code></p>
                 <p>Then connect your agents with <code>goaal connect</code> and open the app with <code>goaal start</code>.</p>
                 <h2>Good to know</h2>
-                <p>Use Goaal locally on your computer or online with no account. Works with Claude, ChatGPT, Gemini, Cursor, Codex, and any MCP app. Free and open source (MIT).</p>
-                <p><a href="/llms.txt">Goaal for AI agents (llms.txt)</a> · <a href="/privacy/">Privacy</a> · <a href="https://github.com/AyoAyomide/Goaal">Source on GitHub</a></p>
+                <p>Start without an account online or run locally on your computer. Free to start · Open-source core (MIT).</p>
+                <p><a href="/overview/">Overview</a> · <a href="/llms.txt">For AI agents (llms.txt)</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="https://github.com/AyoAyomide/Goaal">Source on GitHub</a></p>
                 <p>This page needs JavaScript to open the app.</p>
             </div>
         </main>

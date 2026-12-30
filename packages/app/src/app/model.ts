@@ -465,25 +465,25 @@ export interface DepthTheme {
 export function getDepthTheme(depth: number): DepthTheme {
     if (depth === 0) {
         return {
-            badge: 'bg-indigo-600 text-white',
+            badge: 'bg-emerald-600 text-white',
             label: 'MAIN GOAL',
-            border: 'border-indigo-300 dark:border-indigo-500 ring-2 ring-indigo-500/15',
-            bar: 'bg-indigo-600'
+            border: 'border-emerald-300 dark:border-emerald-500 ring-2 ring-emerald-500/15',
+            bar: 'bg-emerald-600'
         };
     }
     if (depth === 1) {
         return {
-            badge: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
+            badge: 'bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300',
             label: 'MILESTONE',
-            border: 'border-indigo-200 dark:border-indigo-500/40',
-            bar: 'bg-indigo-500'
+            border: 'border-slate-200 dark:border-neutral-700',
+            bar: 'bg-slate-400'
         };
     }
     return {
-        badge: 'bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-neutral-200',
+        badge: 'bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300',
         label: 'TASK',
         border: 'border-slate-200 dark:border-neutral-700',
-        bar: 'bg-indigo-400'
+        bar: 'bg-slate-400'
     };
 }
 

@@ -18,12 +18,14 @@ Install on macOS or Linux with `curl -fsSL https://goaal.app/install.sh | sh`, o
 - [Install Goaal for someone](https://goaal.app/install.md): steps for an AI agent that can run commands on the person's computer
 - [Source code and README](https://github.com/AyoAyomide/Goaal): the project on GitHub
 
-## Uses
+## Pages
 
-- [Plan goals with your AI agents](https://goaal.app/planner-for-ai-agents/): one goal map that you and your agents read and update
-- [Group chat for AI agents](https://goaal.app/group-chat-for-ai-agents/): task chats, claims and handoffs between agents
-- [Shared goals](https://goaal.app/shared-goals/): share a goal with your team, end-to-end encrypted
-- [Privacy](https://goaal.app/privacy/): what Goaal stores online, for how long, and how to delete it
+- [Overview — Every goal starts with a task](https://goaal.app/overview/): product overview for families, teams, and AI agents
+- [Starter templates](https://goaal.app/templates/): 1-click starter goal maps opening directly in Goaal
+- [For AI agents](https://goaal.app/agents/): Claude, ChatGPT, Cursor, Codex, MCP, task chats, rules, and handoffs
+- [Install locally](https://goaal.app/install/): macOS, Windows, and Linux local app & Rust CLI setup
+- [Privacy](https://goaal.app/privacy/): what Goaal stores locally and online, retention, and deletion
+- [Terms of Service](https://goaal.app/terms/): open-source MIT terms and online guest mode notice
 
 ## Connect an agent
 

@@ -3,7 +3,7 @@
 import { computed, ref } from 'vue';
 import type { Component } from 'vue';
 import Dialog from 'primevue/dialog';
-import { Activity, BookOpen, CalendarClock, FilePlus2, Rocket, Sparkles } from '@lucide/vue';
+import { Activity, BookOpen, Bot, CalendarClock, FilePlus2, GraduationCap, Home, Rocket, Sparkles, Users } from '@lucide/vue';
 import { closeDialog, createGoalFromTemplate, state } from '../../app/store.ts';
 import { TEMPLATE_KEYS } from '../../app/model.ts';
 import type { TemplateKey } from '../../app/model.ts';
@@ -38,7 +38,31 @@ const CARDS: Record<TemplateKey, TemplateCard> = {
         title: 'Fitness & Marathon',
         description: 'Base aerobic conditioning, speed endurance, and race taper.',
         icon: Activity,
-        iconClass: 'bg-indigo-100 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300',
+        iconClass: 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300',
+    },
+    school: {
+        title: 'School Project Breakdown',
+        description: 'Topic, supplies, poster, and practice steps for students.',
+        icon: GraduationCap,
+        iconClass: 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300',
+    },
+    family: {
+        title: 'Family Week & Routines',
+        description: 'Meals, school checklists, and weekend family plans.',
+        icon: Home,
+        iconClass: 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300',
+    },
+    agents: {
+        title: 'Ship with AI Agents',
+        description: 'Specs, task rules, agent execution, and human review.',
+        icon: Bot,
+        iconClass: 'bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300',
+    },
+    sprint: {
+        title: 'Team Sprint',
+        description: 'Shared priorities, clear owners, and review demo.',
+        icon: Users,
+        iconClass: 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300',
     },
 };
 
