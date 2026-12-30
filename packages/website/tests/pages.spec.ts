@@ -40,7 +40,7 @@ test('old addresses lead to a page that exists', async ({ request }) => {
     expect(response.headers().location, from).toBe(to);
   }
   // On goaal.app: the page that each one names is here.
-  for (const [from, to] of rules('../../app/public/_redirects')) {
+  for (const [from, to] of rules('../../app/_redirects.goaal')) {
     expect(to, from).toMatch(/^https:\/\/www\.goaal\.app\//);
     expect((await request.get(new URL(to).pathname, { maxRedirects: 0 })).status(), from).toBe(200);
   }
@@ -78,20 +78,24 @@ test('every link and file of the pages works, and links to the app go to goaal.a
   for (const address of own) expect((await request.get(address, { maxRedirects: 0 })).status(), address).toBe(200);
 });
 
-test('links to the app take along the language and theme that someone chose', async ({ page }) => {
+test('links to the app take along the language and theme that someone chose, and when', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   const open = page.getByRole('link', { name: 'Open App' });
   const hrefs = (): Promise<(string | null)[]> => page.locator('a[href^="https://goaal.app/"]').evaluateAll(all => all.map(link => link.getAttribute('href')));
   await page.goto('/templates/');
   await expect(open).toHaveAttribute('href', 'https://goaal.app/');
   await page.locator('[data-theme-toggle]').click();
-  await expect(open).toHaveAttribute('href', 'https://goaal.app/#theme=dark');
+  await expect(open).toHaveAttribute('href', /^https:\/\/goaal\.app\/#theme=dark\.\d{13}$/);
   await page.locator('[data-locale-toggle]').click();
   await page.locator('[data-locale-code="de"]').click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-  expect(await hrefs()).toContain('https://goaal.app/?template=family#lang=de&theme=dark');
-  // And the other way: a link from the app.
-  await page.goto('/privacy/#lang=fr&theme=light');
+  expect((await hrefs()).map(href => href?.replace(/\.\d{13}/g, '.TIME'))).toContain('https://goaal.app/?template=family#lang=de.TIME&theme=dark.TIME');
+  // And the other way: a link from the app. An older choice from there changes nothing.
+  await page.goto('/privacy/#lang=fr.1000&theme=light.1000');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.goto('about:blank');
+  await page.goto(`/privacy/#lang=fr.${Date.now()}&theme=light.${Date.now()}`);
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
   await expect(page.locator('html')).not.toHaveClass(/dark/);
   expect(new URL(page.url()).hash).toBe('');

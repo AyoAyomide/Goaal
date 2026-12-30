@@ -7,6 +7,7 @@ import { UserRound } from '@lucide/vue';
 import { closeDialog, exportWorkspaceFile, requestConfirm, state } from '../../app/store.ts';
 import { deleteDate, deleteOnline, guest } from '../../app/guest.ts';
 import { showComputer } from '../../app/start-page.ts';
+import { websiteLink } from '../../app/website.ts';
 import { t } from '../../i18n/index.ts';
 
 const visible = computed(() => state.ui.dialog === 'guest');
@@ -15,7 +16,7 @@ const deletedParts = computed(() => {
     const [before = '', after = ''] = t('guest.deletedOn', { date: '\0' }).split('\0');
     return { before, after };
 });
-const privacy = `${import.meta.env.BASE_URL}privacy/`;
+const privacy = computed(() => websiteLink('privacy/'));
 
 function askDelete(): void {
     requestConfirm(t('guest.deleteConfirmTitle'), t('guest.deleteConfirmBody'), () => void deleteOnline(), t('guest.deleteConfirmAction'));
@@ -50,7 +51,7 @@ function onVisible(value: boolean): void {
     <div class="space-y-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
       <p v-if="date">{{ deletedParts.before }}<strong id="guest-delete-date" class="text-slate-900 dark:text-neutral-50">{{ date }}</strong>{{ deletedParts.after }}</p>
       <p>{{ t('guest.browserOnly') }}</p>
-      <p>{{ t('guest.serverNote') }} <a id="guest-privacy" :href="privacy" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">{{ t('guest.privacy') }}</a></p>
+      <p>{{ t('guest.serverNote') }} <a v-if="privacy" id="guest-privacy" :href="privacy" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">{{ t('guest.privacy') }}</a></p>
       <div class="border-t border-slate-200 dark:border-neutral-700 pt-3">
         <Button id="guest-delete" type="button" :label="t('guest.deleteNow')" severity="danger" text size="small" class="-ml-2" :loading="guest.deleting" @click="askDelete()" />
         <p v-if="guest.error" role="alert" class="mt-1 text-red-600 dark:text-red-400">{{ guest.error }}</p>

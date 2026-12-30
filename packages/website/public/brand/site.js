@@ -23,13 +23,15 @@
   }
   applyTheme(getThemePreference());
 
-  // Links to the app carry the language and theme that someone chose here: see packages/app/src/theme.ts.
+  // Links to the app carry the language and theme that someone chose here, and when: the newest choice wins.
+  // See packages/app/src/theme.ts.
   function carry() {
     const chosen = new URLSearchParams();
     try {
       for (const [name, item] of [['lang', 'goaal_locale'], ['theme', THEME_KEY]]) {
         const value = localStorage.getItem(item);
-        if (value) chosen.set(name, value);
+        const at = localStorage.getItem(`${item}_at`);
+        if (value) chosen.set(name, at ? `${value}.${at}` : value);
       }
     } catch { /* storage is off */ }
     document.querySelectorAll('a[href^="https://goaal.app/"]').forEach(link => { link.hash = chosen.toString(); });
@@ -40,7 +42,7 @@
   document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
     btn.addEventListener('click', () => {
       const next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
-      try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
+      try { localStorage.setItem(THEME_KEY, next); localStorage.setItem(`${THEME_KEY}_at`, String(Date.now())); } catch { /* ignore */ }
       applyTheme(next);
       carry();
     });

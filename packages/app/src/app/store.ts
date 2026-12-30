@@ -146,6 +146,7 @@ import { changeGoalCode, relinkCopies } from '../../../server/src/shared/task-li
 import { assignShortIds, keepLastNumber, lastNumberOf } from '../../../server/src/shared/short-ids.ts';
 import { MAX_NOTES_LENGTH, setCheck } from '../../../server/src/shared/task-notes.ts';
 import { recordWorker } from '../../../server/src/shared/task-people.ts';
+import { saveChoice, THEME } from '../choice.ts';
 import { apiFetch } from '../local-api.ts';
 import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../server/src/shared/attachments.ts';
@@ -234,7 +235,6 @@ export interface CreateGoalResult { tabId: string; rootId: string; title: string
 // State
 // ---------------------------------------------------------------------------
 
-const THEME_KEY = 'goal_organogram_theme';
 const WHEEL_ZOOM_KEY = 'goal_organogram_wheel_zoom';
 const TOAST_MS = 2200;
 
@@ -527,11 +527,11 @@ function applyTheme(): void {
 // Same rules as src/theme.ts (which applies the theme before first paint): a stored
 // 'light'/'dark' preference wins, otherwise follow the system; other tabs' changes apply too.
 export function initTheme(): void {
-    try { themePreference = localStorage.getItem(THEME_KEY); } catch { /* Use the system theme. */ }
+    try { themePreference = localStorage.getItem(THEME); } catch { /* Use the system theme. */ }
     applyTheme();
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
     window.addEventListener('storage', event => {
-        if (event.key === THEME_KEY || event.key === null) {
+        if (event.key === THEME || event.key === null) {
             themePreference = event.newValue;
             applyTheme();
         }
@@ -540,7 +540,7 @@ export function initTheme(): void {
 
 export function toggleTheme(): void {
     themePreference = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
-    try { localStorage.setItem(THEME_KEY, themePreference); } catch { /* Keep the choice for this visit. */ }
+    try { saveChoice(THEME, themePreference); } catch { /* Keep the choice for this visit. */ }
     applyTheme();
 }
 

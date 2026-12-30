@@ -45,7 +45,7 @@ async function copy(text: string): Promise<void> {
     <div class="m-auto w-full max-w-md rounded-2xl border border-[#E4E2DC] dark:border-[#272B38] bg-white dark:bg-[#181B24] p-5 sm:p-6 shadow-xl">
       <div class="flex items-center justify-between gap-2">
         <img :src="`${baseUrl}icons/icon.svg`" width="48" height="48" alt="" class="rounded-xl shadow-sm">
-        <a :href="websiteLink()" class="text-xs font-medium text-[#525866] dark:text-[#9AA1B2] hover:text-[#4F46E5] dark:hover:text-[#818CF8] transition-colors">Overview &rarr;</a>
+        <a v-if="websiteLink()" id="start-overview" :href="websiteLink()" class="text-xs font-medium text-[#525866] dark:text-[#9AA1B2] hover:text-[#4F46E5] dark:hover:text-[#818CF8] transition-colors">Overview &rarr;</a>
       </div>
 
       <template v-if="card === 'ended'">
@@ -80,7 +80,7 @@ async function copy(text: string): Promise<void> {
             <Button id="connect-refuse" type="button" size="small" severity="secondary" label="Don’t allow" :disabled="connecting.busy || guest.starting" @click="refuseApp(askingApp.app)" />
           </div>
           <p v-if="connecting.error || guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ connecting.error || guest.error }}</p>
-          <p v-if="!inCloud" :class="small">Saved on Goaal’s server for this browser, and deleted {{ unused }}. The server team can read them. <a :href="websiteLink('privacy/')" target="_blank" rel="noopener" :class="link">Privacy</a></p>
+          <p v-if="!inCloud" :class="small">Saved on Goaal’s server for this browser, and deleted {{ unused }}. The server team can read them. <a v-if="websiteLink()" :href="websiteLink('privacy/')" target="_blank" rel="noopener" :class="link">Privacy</a></p>
         </template>
         <template v-else>
           <h2 id="start-page-title" class="mt-4 font-display text-base font-semibold">This app can’t connect</h2>
@@ -96,7 +96,7 @@ async function copy(text: string): Promise<void> {
         <p v-else :class="paragraph">One calm map for you, your family, your team, and your AI. Start without an account or install.</p>
         <Button id="start-online" type="button" class="mt-4 w-full" :label="card === 'join' ? 'Join the goal' : 'Start now'" :loading="guest.starting" @click="startOnline()" />
         <p v-if="guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ guest.error }}</p>
-        <p :class="small">Saved on Goaal’s server for this browser, and deleted {{ unused }}. The server team can read them. <a id="start-privacy" :href="websiteLink('privacy/')" target="_blank" rel="noopener" :class="link">Privacy</a> · <a :href="websiteLink('terms/')" target="_blank" rel="noopener" :class="link">Terms</a></p>
+        <p :class="small">Saved on Goaal’s server for this browser, and deleted {{ unused }}. The server team can read them. <template v-if="websiteLink()"><a id="start-privacy" :href="websiteLink('privacy/')" target="_blank" rel="noopener" :class="link">Privacy</a> · <a :href="websiteLink('terms/')" target="_blank" rel="noopener" :class="link">Terms</a></template></p>
         <div v-if="card === 'online' && platform !== 'mobile'" class="mt-5 border-t border-[#E4E2DC] dark:border-[#272B38] pt-4 flex items-center justify-between gap-2 flex-wrap">
           <p class="text-xs text-[#525866] dark:text-[#9AA1B2] leading-relaxed">Prefer to keep goals on your computer?</p>
           <Button id="show-computer" type="button" size="small" severity="secondary" label="Get Goaal for this computer" @click="showComputer()" />

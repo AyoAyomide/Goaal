@@ -9,10 +9,11 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **The website speaks 14 languages.** The language menu now translates the overview, templates, agents, install, terms and privacy pages. It uses the same choice as the app, or else your browser's language.
+- For people who host Goaal themselves: `GOAAL_WEBSITE_URL` names your own website, with your privacy page and terms. Without it, the app shows no links to them.
 
 ### Changed
 
-- **The website has its own address: [www.goaal.app](https://www.goaal.app).** The app stays at goaal.app, with your goals. Old links, such as goaal.app/overview, go to the new address. The language and theme that you chose go along when you open the app from the website.
+- **The website has its own address: [www.goaal.app](https://www.goaal.app).** The app stays at goaal.app, with your goals. Old links, such as goaal.app/overview, go to the new address. The language and theme that you chose go along when you open the app from the website, and the newest choice wins.
 - The website is not in the npm package `goaal-server` anymore. Goaal on your computer never showed it.
 - **A new look for the website**: green and gold on warm paper, in light and dark.
 - A new picture for shared links to goaal.app, with the green logo and a real goal map.

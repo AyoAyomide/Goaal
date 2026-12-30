@@ -118,7 +118,7 @@
   async function use(next, save) {
     wanted = match(next) || 'en';
     const target = wanted;
-    if (save) try { localStorage.setItem(KEY, target); } catch { /* storage is off */ }
+    if (save) try { localStorage.setItem(KEY, target); localStorage.setItem(`${KEY}_at`, String(Date.now())); } catch { /* storage is off */ }
     let loaded = {};
     if (target !== 'en') {
       try {

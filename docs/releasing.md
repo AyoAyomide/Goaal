@@ -37,11 +37,12 @@ The settings are in the `wrangler.jsonc` of each folder.
 The server uses the relay through a binding. So in a new Cloudflare account, put the relay online first.
 
 The app's own settings are in [`packages/app/.env.goaal`](../packages/app/.env.goaal), such as the address of the server
-where visitors can start online.
+where visitors can start online, and of the website.
 
 To host the site yourself, copy [`packages/app/.env.example`](../packages/app/.env.example) to `packages/app/.env`, set
 `GOAAL_CLOUD_URL` to the address of your server, and build it. Without that, the site only says how to install
-Goaal on a computer.
+Goaal on a computer. For links to a privacy page and terms, set `GOAAL_WEBSITE_URL` to your own website. The redirects in
+`packages/app/_redirects.goaal` are only for goaal.app.
 
 Put the server online first: see [its README](../packages/server/README.md). It must allow the site's address in
 `GOAAL_ALLOWED_ORIGINS`. While the site can't reach the server, it doesn't offer to start online.
@@ -63,7 +64,7 @@ The first time, make this project and give it `www.goaal.app` **before** the app
 `www.goaal.app` still shows the app, the redirects would go round in a circle.
 
 Put the website online before an app that links to a new page. The app sends its old addresses, such as `goaal.app/overview/`, to
-the website: see `packages/app/public/_redirects`.
+the website: see `packages/app/_redirects.goaal`.
 
 `npm run dev -w @goaal/website` opens it on your computer, and `npm run test:website` tests it. To change a page:
 

@@ -7,13 +7,19 @@
   const key = 'goal_organogram_theme';
   const system = window.matchMedia('(prefers-color-scheme: dark)');
   // The app and the website have their own address, so each has its own storage. A link between them carries what
-  // someone chose: #lang=fr&theme=dark. See src/app/website.ts, and carry() in packages/website/public/brand/site.js.
-  if (/^#(?=.)(lang=[\w-]{2,8})?(&?theme=(light|dark))?$/.test(location.hash)) {
+  // someone chose and when: #lang=fr.1767100000000&theme=dark.1767100000000. The newest choice wins. See src/choice.ts,
+  // and carry() in packages/website/public/brand/site.js.
+  if (/^#(?=.)(lang=[\w-]{2,8}(\.\d{1,15})?)?(&?theme=(light|dark)(\.\d{1,15})?)?$/.test(location.hash)) {
     const chosen = new URLSearchParams(location.hash.slice(1));
     try {
       for (const [name, item] of [['lang', 'goaal_locale'], ['theme', key]]) {
-        const value = chosen.get(name);
-        if (value) localStorage.setItem(item, value);
+        const [value, time] = (chosen.get(name) ?? '').split('.');
+        if (!value) continue;
+        // A link can't claim a time that is still to come, or no later choice could win from it.
+        const at = Math.min(Number(time) || 0, Date.now());
+        if (localStorage.getItem(item) && at <= (Number(localStorage.getItem(`${item}_at`)) || 0)) continue;
+        localStorage.setItem(item, value);
+        localStorage.setItem(`${item}_at`, String(at));
       }
     } catch { /* Without storage, the page opens as on a first visit. */ }
     history.replaceState(null, '', location.pathname + location.search);

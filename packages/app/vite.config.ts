@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite';
 import type { Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
@@ -18,13 +19,19 @@ const base = settings.GOAAL_BASE || '/';
 // Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
 // works as a header: see public/_headers.
 const cloud = settings.GOAAL_CLOUD_URL?.trim() ? new URL(settings.GOAAL_CLOUD_URL.trim()).origin : '';
+// Its landing page, privacy/ and terms/ belong to whoever hosts this site.
+const websiteUrl = settings.GOAAL_WEBSITE_URL?.trim() ? new URL(settings.GOAAL_WEBSITE_URL.trim()) : null;
+const website = websiteUrl ? `${websiteUrl.origin}${websiteUrl.pathname.replace(/\/$/, '')}` : '';
 // The page never calls the relay itself: Goaal's server on the computer does. So it is not in the CSP.
 const relay = settings.GOAAL_RELAY_URL?.trim() ? relayUrl(settings.GOAAL_RELAY_URL) : '';
 const addresses = (): Plugin => ({
   name: 'goaal-addresses',
   transformIndexHtml: html => html
     .replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`)
-    .replace('<meta name="goaal-relay" content="">', `<meta name="goaal-relay" content="${relay}">`),
+    .replace('<meta name="goaal-relay" content="">', `<meta name="goaal-relay" content="${relay}">`)
+    .replace('<meta name="goaal-website" content="">', `<meta name="goaal-website" content="${website}">`)
+    // The text for search engines, before the app starts.
+    .replace(/ · <a href="https:\/\/www\.goaal\.app\/(privacy|terms)\/">(\w+)<\/a>/g, (_, page, name) => website && ` · <a href="${website}/${page}/">${name}</a>`),
 });
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
@@ -39,9 +46,18 @@ const contentSecurityPolicy = (): Plugin => ({
 
 const here = fileURLToPath(new URL('./', import.meta.url));
 
-// Files that are not the app, and the old addresses of the website's pages, which public/_redirects sends on.
+// Files that are not the app, and the old addresses of the website's pages, which _redirects.goaal sends on.
 const OLD_PAGES = ['overview', 'templates', 'agents', 'install', 'terms', 'privacy', 'planner-for-ai-agents', 'group-chat-for-ai-agents', 'shared-goals'];
 const NOT_THE_APP = new RegExp(`/(${OLD_PAGES.join('|')})(/|$)|/(llms|llms-full|robots)\\.txt$|/sitemap\\.xml$|/install\\.(sh|ps1|md)$|/docs/.+\\.md$`);
+
+// The redirects of one site: goaal.app has _redirects.goaal. Another site can have its own pages at those addresses.
+const redirects = (): Plugin => ({
+  name: 'goaal-redirects',
+  generateBundle() {
+    const file = `${here}_redirects.${process.env.GOAAL_SITE}`;
+    if (process.env.GOAAL_SITE && existsSync(file)) this.emitFile({ type: 'asset', fileName: '_redirects', source: readFileSync(file, 'utf8') });
+  },
+});
 
 const themeScript = (): Plugin => ({
   name: 'goaal-theme-script',
@@ -68,6 +84,7 @@ export default defineConfig({
   css: { postcss: { plugins: [tailwindcss(tailwindConfig), autoprefixer()] } },
   plugins: [
     themeScript(),
+    redirects(),
     vue(),
     goalApi(),
     contentSecurityPolicy(),
