@@ -75,8 +75,8 @@ export interface ProgressStats {
 
 export type TemplateKey = keyof typeof TEMPLATES;
 export const TEMPLATE_TREES: Record<string, CloneSource> = TEMPLATES;
-// The templates offered in the "New goal" dialog, in the legacy order.
-export const TEMPLATE_KEYS: TemplateKey[] = ['blank', 'webapp', 'skill', 'fitness'];
+// The templates offered in the "New goal" dialog, in this order.
+export const TEMPLATE_KEYS: TemplateKey[] = ['blank', 'webapp', 'skill', 'fitness', 'school', 'family', 'agents', 'sprint'];
 
 export function isGoalTree(value: ImportPayload): value is ImportPayload & CloneSource {
     return Boolean(value.title);

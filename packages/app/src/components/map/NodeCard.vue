@@ -12,7 +12,7 @@ import {
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
 import { me } from '../../app/people.ts';
 import { brokenRules, workLabel } from '../../app/task-work.ts';
-import { personLabel } from '../../../../server/src/shared/task-people.ts';
+import { parsePerson, personLabel } from '../../../../server/src/shared/task-people.ts';
 import PersonAvatar from './PersonAvatar.vue';
 import AgentWorkIcon from './AgentWorkIcon.vue';
 import { checklistStats } from '../../../../server/src/shared/task-notes.ts';
@@ -39,7 +39,11 @@ const taskLabel = computed(() => shortId.value || 'this task');
 const childCount = computed(() => node.value?.children?.length ?? 0);
 const checks = computed(() => checklistStats(node.value?.notes));
 // One face per card: who it is for, or else who worked on it last.
-const person = computed(() => node.value?.assignee ?? [...node.value?.workers ?? []].sort((a, b) => b.lastAt.localeCompare(a.lastAt))[0]?.id);
+const lastWorkers = computed(() => [...node.value?.workers ?? []].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).map(worker => worker.id));
+const person = computed(() => node.value?.assignee ?? lastWorkers.value[0]);
+// The AI app of the agent that is working now. The server gives only its name, and the task can be for someone else.
+const workProvider = computed(() => [...lastWorkers.value, node.value?.assignee].map(parsePerson)
+    .find(one => one?.kind === 'agent' && one.name === work.value?.agent)?.provider);
 const personTitle = computed(() => person.value ? `${node.value?.assignee ? 'Assigned to' : 'Worked on by'} ${personLabel(person.value)}` : '');
 const fileCount = computed(() => node.value?.attachments?.length ?? 0);
 const detailsOpen = computed(() => isDetailsOpen(props.nodeId));
@@ -131,7 +135,7 @@ async function addChild(): Promise<void> {
           :title="work.title"
           class="inline-flex items-center"
         >
-          <AgentWorkIcon :agent="work.agent" :person="person" />
+          <AgentWorkIcon :agent="work.agent" :provider="workProvider" />
           <span class="sr-only">{{ work.text }}</span>
         </span>
       </div>
@@ -208,6 +212,13 @@ async function addChild(): Promise<void> {
       title="Click to open and edit"
     >{{ node.title }}</div>
 
+    <!-- Without a mouse there is no tooltip on the icon, so say who it is. Screen readers have the icon's own label. -->
+    <div
+      v-if="work && work.kind === 'working'"
+      :data-node-worker="node.id"
+      class="hidden [@media(hover:none)]:block truncate text-[10.5px] font-medium text-muted"
+      aria-hidden="true"
+    >{{ work.text }}</div>
     <div v-if="work && work.kind !== 'working'" :data-node-work="node.id" :title="work.title" class="flex items-center gap-1.5 text-[10.5px] font-medium text-muted">
       <span
         class="w-1.5 h-1.5 rounded-full shrink-0"

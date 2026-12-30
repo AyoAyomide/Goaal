@@ -3,22 +3,27 @@
 import { computed } from 'vue';
 import { Bot } from '@lucide/vue';
 
-const props = defineProps<{ agent?: string | null; person?: string | null }>();
+// agent: the name of the one that works on the task. provider: the AI app it runs on, such as claude-code, when known.
+const props = defineProps<{ agent?: string | null; provider?: string | null }>();
 
 type BrandKind = 'chatgpt' | 'claude' | 'gemini' | 'grok' | 'generic';
 
-const brand = computed<BrandKind>(() => {
-    const raw = `${props.agent ?? ''} ${props.person ?? ''}`.toLowerCase();
+function brandOf(text: string | null | undefined): BrandKind {
+    const raw = (text ?? '').toLowerCase();
     if (/(chatgpt|openai|codex)/.test(raw)) return 'chatgpt';
     if (/(claude|anthropic)/.test(raw)) return 'claude';
     if (/(gemini|antigravity|google)/.test(raw)) return 'gemini';
     if (/(grok|xai)/.test(raw)) return 'grok';
     return 'generic';
-});
+}
+
+// An agent can have any name, so its app says more.
+const brand = computed(() => brandOf(props.provider || props.agent));
 </script>
 
 <template>
   <span
+    :data-agent-brand="brand"
     class="relative inline-flex w-5 h-5 shrink-0 items-center justify-center rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-300/80 dark:border-amber-500/40 text-amber-700 dark:text-amber-300"
     aria-hidden="true"
   >

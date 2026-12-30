@@ -77,6 +77,8 @@ test('a new visitor starts without an account, and finds the goals again', async
   const card = page.getByRole('dialog', { name: 'Plan your goals with Goaal' });
   await expect(card).toContainText('when nobody uses them for 7 days');
   await expect(card).toContainText('can read them');
+  // The card's page hides the map behind it.
+  expect(await page.locator('#start-page').evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/ \/ 0\.95\)$|, 0\.95\)$/);
   // Nothing is asked of this computer, so the browser shows no question about it.
   expect(seen.local).toEqual([]);
 
