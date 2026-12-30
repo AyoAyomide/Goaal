@@ -21,6 +21,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 - The overview page now has the right steps to connect ChatGPT, Claude, Gemini and Grok. It no longer says to send a share code in the chat, because that doesn't work.
 - The invite link in the overview's picture has the same form as a real one.
+- **Text you type is no longer cut off when Goaal is open in two tabs.** The other tab could save an older piece of a title or note over the full one.
 - **Open App** is no longer cut off on small phones.
 
 ## [2.3.0] - 2026-12-29
