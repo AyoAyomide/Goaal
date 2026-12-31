@@ -112,7 +112,8 @@ function imageMatches(bytes: Uint8Array, mime: string): boolean {
 
 function cleanAddedBy(value: unknown): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== 'string' || !value.trim() || value.length > 300 || /[\x00-\x1f\x7f]/.test(value)) {
+  // Online it can have the ID of a person in front.
+  if (typeof value !== 'string' || !value.trim() || value.replace(/^member\/[\w-]{1,64}\//, '').length > 300 || /[\x00-\x1f\x7f]/.test(value)) {
     throw new Error('Invalid addedBy value.');
   }
   return value.trim();

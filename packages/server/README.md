@@ -61,7 +61,7 @@ On Cloudflare each of them is a Durable Object.
 - With sign-in, a workspace can store 100 MB of goals and chats together (`GOAAL_MAX_DATA_MB`). Deleted goals
   count too, and so does history that is not in files yet. The database counts it by itself, in `shard_workspaces.data_bytes`. On disk it can be more, because of
   the text search and the indexes. When it is full:
-  1. The oldest history that is not in files yet is removed, of any goal.
+  1. History that is not in files yet is removed: the oldest versions of the goal that has the most.
   2. Then the goals that were deleted first are removed for good, with their chats.
   3. Only then new goals, tasks, chats and images are refused, with a 413 that says why. People can still read, edit,
      delete and finish work. Edits can go 5% over the limit.
@@ -139,7 +139,7 @@ Small text files (up to 256 KB) are inside their goal. Binary files and larger t
 - `GOAAL_FILES` says where files are: a folder on Node.js, `r2` on Cloudflare. Each is at
   `<workspace ID>/<SHA-256>`. So workspaces never share one, and a workspace that moves to another shard keeps them.
 - The shard knows which files a workspace has (`files`), and which tasks show them (`attachments`).
-- With sign-in, a workspace can store 100 MB of files (`GOAAL_MAX_FILES_MB`; 10 MB for guests via `GOAAL_GUEST_MAX_FILES_MB`). One file can be 10 MB (`GOAAL_MAX_FILE_MB`).
+- With sign-in, a workspace can store 100 MB of files (`GOAAL_MAX_FILES_MB`; 10 MB for guests via `GOAAL_GUEST_MAX_FILES_MB`). One file can be 10 MB (`GOAAL_MAX_FILE_MB`). One person can have 100 open upload links in a workspace (`GOAAL_MAX_UPLOAD_LINKS`).
 - A goal can only get a file that its workspace has stored.
 - Once a day, files are removed that nothing used for 24 hours. Earlier versions and deleted goals that are still
   kept count as use.
@@ -154,7 +154,7 @@ Earlier versions of goals take the most space, and people rarely open them. So t
 - When a file can't be written, the version stays in the database, and the job tries again later. Opening and
   restoring a version works in both places.
 - With sign-in, a workspace can store 100 MB of history (`GOAAL_MAX_HISTORY_MB`), in files or not. Over that, the
-  oldest versions go first, of any goal. It never stops a save.
+  goal with the most history loses its oldest versions first. It never stops a save.
 - The file of a version that is removed goes the next time the job runs. On Node.js it stays as long as there is a daily copy of the
   database that can still name it (`GOAAL_BACKUPS`).
 - If you go back to an older copy of a database in another way, such as Cloudflare's point-in-time recovery, versions that were removed
@@ -288,6 +288,8 @@ to them. Guests have only drafts.
 - Nobody can write in the name of someone else: not in chats and rules, not as the one who did a task or added a file. When
   someone brings back a deleted task, the names of others who worked on it are not there anymore. The same check runs in Drafts
   and while someone is alone, because other people can come later.
+- What someone else said last about the work on a task (began it, sent it back, handed it on, let it go on) starts your
+  agents only once you agreed. The server remembers who that was (`setBy` in the work of a task), and never shows it.
 - A goal of a workspace can also be shared by code. People outside then see other IDs for the people inside, and what they
   send in the name of one of them does not count.
 - Someone who leaves loses their access at once. Their name stays on what they wrote. When they delete their account, the

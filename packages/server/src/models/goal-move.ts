@@ -17,6 +17,7 @@ import type { FoundPlace, ShardOf } from './gateway.ts';
 import { nodeIds } from './goal-rules.ts';
 import { ALONE, idsOf, treeSaved } from './person-view.ts';
 import type { Viewer } from './person-view.ts';
+import type { ChatThread } from './chat-schema.ts';
 import type { ShardRepository } from './shard-repository.ts';
 import { emptyTeam } from './chat-team.ts';
 import type { ArrivalTables, GoalPlace, GoalRow, GoalRows, GoalTable } from './sqlite/arrival-tables.ts';
@@ -73,9 +74,14 @@ export function createGoalMoves(hold: <T>(access: Access, action: (place: MovePl
 
   function convertRow(table: GoalTable, row: GoalRow, viewer: Viewer): GoalRow {
     const { saved } = idsOf(viewer);
+    const { me, owner } = viewer;
     if (table === 'messages') return { ...row, author_id: saved(row.author_id as string) };
     if (table === 'claims') return { ...row, agent_id: saved(row.agent_id as string) };
-    if (table === 'work') return { ...row, agents: JSON.stringify((JSON.parse(row.agents as string) as { id: string }[]).map(agent => ({ ...agent, id: saved(agent.id) }))) };
+    if (table === 'work') {
+      // Who set it as it is now: missing for the owner, here and there.
+      const { setBy = me, ...checkpoint } = JSON.parse(row.checkpoint as string) as ChatThread['checkpoint'];
+      return { ...row, checkpoint: JSON.stringify({ ...checkpoint, ...(setBy === owner ? {} : { setBy }) }), agents: JSON.stringify((JSON.parse(row.agents as string) as { id: string }[]).map(agent => ({ ...agent, id: saved(agent.id) }))) };
+    }
     return row;
   }
 

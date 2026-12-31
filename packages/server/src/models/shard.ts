@@ -140,10 +140,10 @@ function readOnly({ repository, chats, shares, agents, changes }: Place): Place 
   return { repository: workspace, chats: { ...chats, workspace, change: refuse }, shares, agents, changes };
 }
 
-export function createShard(database: SqlDatabase, { limits, guests, kept, agents: agentLimits, maxBodyBytes, relay, shareSync, maxShareBytes }: Settings, contents: FileContents, copies: Hooks = {}): LocalShard {
+export function createShard(database: SqlDatabase, { limits, guests, kept, agents: agentLimits, maxBodyBytes, relay, shareSync, maxShareBytes, uploadLinks }: Settings, contents: FileContents, copies: Hooks = {}): LocalShard {
   const tables = createShardTables(database, kept);
   const history = createHistory(tables.history, contents, copies.oldestBackup);
-  const uploadTickets = createUploadTicketStore();
+  const uploadTickets = createUploadTicketStore(uploadLinks);
   const routes = createRouter<ShareEnv>();
   addGoalRoutes(routes as unknown as Routes<GoalEnv>, { maxBodyBytes, logger: privateLogger });
   addFileRoutes(routes as unknown as Routes<GoalEnv>, { logger: privateLogger });

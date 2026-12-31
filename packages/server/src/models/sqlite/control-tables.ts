@@ -273,7 +273,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     database.run(`UPDATE users SET status = 'deleting' WHERE is_guest = 1 AND expires_at <= ? AND status = 'active'
       AND id NOT IN (SELECT user_id FROM members JOIN workspaces ON workspaces.id = workspace_id WHERE role = 'owner' AND workspaces.status = 'moving')`, now);
     database.run(`UPDATE workspaces SET status = 'deleting' WHERE status = 'active'
-      AND id IN (SELECT workspace_id FROM members JOIN users ON users.id = user_id WHERE role = 'owner' AND users.status = 'deleting')`);
+      AND id IN (SELECT workspace_id FROM members JOIN users ON users.id = user_id WHERE role = 'owner' AND (users.status = 'deleting' OR (is_guest = 1 AND expires_at <= ?)))`, now);
   }
 
   // What must be cleared of someone who is closed now.
@@ -486,11 +486,14 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     useCopy: run => database.transaction('write', () => {
       const [move] = database.all<{ id: string; to: string }>('SELECT workspace_id AS id, to_shard AS "to" FROM moves WHERE run = ?', run);
       if (move) database.run("UPDATE workspaces SET shard_id = ?, status = 'active' WHERE id = ?", move.to, move.id);
+      // Its owner can have ended the account in the meantime.
+      closeOld(Date.now());
       return move !== undefined;
     }),
     cancelMove: run => database.transaction('write', () => {
       database.run("UPDATE workspaces SET status = 'active' WHERE id = (SELECT workspace_id FROM moves WHERE run = ?)", run);
       database.run('DELETE FROM moves WHERE run = ?', run);
+      closeOld(Date.now());
     }),
     endMove: run => database.run('DELETE FROM moves WHERE run = ?', run),
     unfinishedMoves: startedBefore => database.all('SELECT workspace_id AS workspaceId, to_shard AS "to" FROM moves WHERE started_at <= ? ORDER BY run', startedBefore),

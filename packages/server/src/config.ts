@@ -2,13 +2,14 @@
 // node/env-file.ts and .env.example), and from the vars in wrangler.jsonc on Cloudflare. The same
 // server runs in both; only these values say how it behaves.
 import { MAX_WORKSPACE_BYTES } from './shared/attachments.ts';
+import { UPLOAD_LINKS } from './models/upload-tickets.ts';
 import { relayUrl } from './shared/share-code.ts';
 
 export const SETTING_NAMES = [
   'GOAAL_HOST', 'GOAAL_APP_PORT',
   'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS', 'GOAAL_AUTH_NAME', 'GOAAL_AUTH_URL',
   'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
-  'GOAAL_MAX_GOALS', 'GOAAL_MAX_FOLDERS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_FILE_MB', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_PEOPLE', 'GOAAL_INVITE_DAYS', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_MAX_GOALS', 'GOAAL_MAX_FOLDERS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_FILE_MB', 'GOAAL_MAX_UPLOAD_LINKS', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_PEOPLE', 'GOAAL_INVITE_DAYS', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
   'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
   'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS', 'GOAAL_HISTORY_DELAY_MINUTES',
   'GOAAL_BACKUPS', 'GOAAL_RELAY_URL', 'GOAAL_SHARE_SYNC_SECONDS', 'GOAAL_MAX_SHARE_MB', 'GOAAL_BACKGROUND_SYNC',
@@ -52,6 +53,8 @@ export interface AgentLimits { days: number; max: number }
 export interface PeopleLimits { max: number; inviteDays: number }
 
 export interface Settings {
+  // Links to upload a file that one person can have open in one workspace.
+  uploadLinks: number;
   host: '127.0.0.1' | '0.0.0.0';
   port: number;
   // Missing: no sign-in, one person, and this computer only.
@@ -221,6 +224,7 @@ export function readSettings(values: object): Settings {
     files: text('GOAAL_FILES'),
     maxBodyBytes,
     maxFileBytes,
+    uploadLinks: whole('GOAAL_MAX_UPLOAD_LINKS', UPLOAD_LINKS),
     logRequests: text('GOAAL_LOG_REQUESTS') === '1',
     backupDays,
     backgroundSync: text('GOAAL_BACKGROUND_SYNC') !== '0',

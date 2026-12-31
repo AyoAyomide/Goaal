@@ -5,6 +5,7 @@
 import { randomInt } from 'node:crypto';
 import RefusedError from '../../errors/refusedError.ts';
 import type { SqlDatabase, SqlInput } from './database.ts';
+import type { GoalLimits } from '../../config.ts';
 import type { Room } from './size-tables.ts';
 
 // `stamp`: the goal as it was where it came from. `arrived`: as it was here when it became a normal goal. Null: it is not one yet.
@@ -55,7 +56,7 @@ export interface ArrivalTables {
 }
 
 // `current` throws when this shard does not hold the workspace, or when it is being moved.
-export function createArrivalTables(database: SqlDatabase, workspaceId: string, current: () => { seq: number }, room: Room): ArrivalTables {
+export function createArrivalTables(database: SqlDatabase, workspaceId: string, current: () => { seq: number }, room: Room, limits: Pick<GoalLimits, 'historyBytes'>): ArrivalTables {
   // Which revision and which chats: any change to the goal, its work or its messages is another stamp.
   function stampOf(goalId: string): string | null {
     const [goal] = database.all<{ revision: number; saves: number }>(`SELECT revision, coalesce((SELECT saves FROM goal_chats WHERE goal_chats.workspace_id = goals.workspace_id AND goal_id = goals.id), 0) AS saves
@@ -128,7 +129,14 @@ export function createArrivalTables(database: SqlDatabase, workspaceId: string, 
         const columns = Object.keys(row);
         database.run(`INSERT INTO ${table} (workspace_id, goal_id, ${columns.join(', ')}) VALUES (?, ?, ${columns.map(() => '?').join(', ')})`, workspaceId, goalId, ...columns.map(name => row[name]!));
       }
-      room.settle(room.used() - before, true);
+      const { historyBytes } = limits;
+      if (table === 'versions' && historyBytes !== Infinity) {
+        // It gets the room that is left. The other goals keep all their versions.
+        database.run(`DELETE FROM versions WHERE number IN (SELECT number FROM (
+          SELECT number, goal_id, sum(coalesce(octet_length(goal), size, 0)) OVER (ORDER BY goal_id = ?, saved_at DESC, number DESC) AS total
+          FROM versions LEFT JOIN history_files USING (workspace_id, file) WHERE workspace_id = ?) WHERE total > ? AND goal_id = ?)`, goalId, workspaceId, historyBytes, goalId);
+      }
+      room.settle(room.used() - before, true, goalId);
       if (!arrivalOf(goalId)) throw stopped();
     }),
     finish(goalId, run) {

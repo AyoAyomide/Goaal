@@ -1,6 +1,7 @@
 // Moving goals between two workspaces in two databases, when something fails or changes on the way.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -272,6 +273,43 @@ test('limits of the place where goals go, and a large history in files', async t
   await server.gateway.moveWorkspace(server.to, other);
   assert.equal((await server.ask(ben, 'GET', 'workspace', undefined, server.to)).body.workspace.tabs.length, 2);
   assert.equal((await history(server.to)).length, before.length);
+});
+
+test('a goal with much history does not cost other goals theirs', async t => {
+  const { ask, tool, from, to, move } = await setUp(t, { GOAAL_MAX_HISTORY_MB: '1', GOAAL_MAX_VERSIONS: '50' });
+  await ask(ann, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('o', 'Old')], folders: [] } }, to);
+  for (let index = 0; index < 5; index++) await tool(to, 'rename_goal', { tabId: 'tab_o', title: `Old ${index}` });
+  await tool(to, 'set_notes', { nodeId: 'node_o1', notes: randomBytes(14_000).toString('base64') });
+  for (let index = 0; index < 10; index++) await tool(to, 'rename_goal', { tabId: 'tab_o', title: `Older ${index}` });
+  await ask(ann, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('n', 'New')] } }, from);
+  for (let index = 0; index < 20; index++) {
+    const { revision, workspace } = (await ask(ann, 'GET', 'workspace', undefined, from)).body;
+    workspace.tabs[0].tree.children = Array.from({ length: 6 }, (_, child) => ({ id: `node_n${child}`, title: 'Task', notes: randomBytes(12_000).toString('base64') }));
+    assert.equal((await ask(ann, 'PUT', 'workspace', { revision, workspace }, from)).status, 200);
+  }
+  const versions = async (id: string, place: string) => (await ask(ann, 'GET', `goal-history?goalId=${id}`, undefined, place)).body.versions.length as number;
+  const [old, all] = [await versions('tab_o', to), await versions('tab_n', from)];
+  assert.deepEqual(await move(['tab_n']), ['tab_n']);
+  const arrived = await versions('tab_n', to);
+  assert.ok(arrived > 5 && arrived < all, `${arrived} of ${all}`);
+  await tool(to, 'rename_goal', { tabId: 'tab_n', title: 'New 2' });
+  assert.equal(await versions('tab_o', to), old);
+});
+
+test('an account that ends while its workspace is moved to another database closes it', async t => {
+  const { gateway, control, open, to, ask } = await setUp(t);
+  const ben = { provider: ann.provider, subject: 'ben' };
+  await ask(ann, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a')], folders: [] } }, to);
+  await gateway.acceptInvite(ben, (await gateway.invite(ann, to, { read: true, write: true, name: 'Ann' })).code, 'Ben');
+  for (const isDone of [true, false]) {
+    const shardOf = () => open('control').all<{ shard: string }>('SELECT shard_id AS shard FROM workspaces WHERE id = ?', to)[0]!.shard;
+    const move = control.startMove(to, shardOf() === 'shard_0' ? 'shard_1' : 'shard_0');
+    assert.ok(move && 'run' in move);
+    if (isDone) { control.cancelMove(move.run); assert.equal((await gateway.people(ben, to)).people.length, 2); continue; }
+    await gateway.deleteAccount(ann);
+    control.cancelMove(move.run);
+    await assert.rejects(gateway.people(ben, to), (error: any) => error.status === 404);
+  }
 });
 
 test('the goals of a guest go to the drafts of an account in another database, also after a stop', async t => {

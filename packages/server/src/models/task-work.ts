@@ -79,12 +79,14 @@ export async function saveTask(repository: ChatRepository, taskId: string, { wor
   } catch (error) { return { taskNotSaved: (error as Error).message }; }
 }
 
+export const SENT_BACK_BY_USER = 'The user sent this back: ';
+
 // Makes a finished chat ready again, with what the user wants changed as its next step.
 export function reopen(thread: ChatThread, userId: string, reason: string, time: string): ChatMessage | undefined {
   thread.status = 'ready';
   thread.statusAt = time;
   delete thread.checkpoint.rules;
-  thread.checkpoint.nextStep = `The user sent this back: ${reason}`;
+  thread.checkpoint.nextStep = SENT_BACK_BY_USER + reason;
   return note(thread, { author: { kind: 'user', id: userId }, type: 'decision', body: `ready: ${reason}`, clientRequestId: statusChangeId() }, time);
 }
 

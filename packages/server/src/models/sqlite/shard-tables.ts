@@ -17,7 +17,7 @@ import { createPersonTables, PERSON_SCHEMA } from './person-tables.ts';
 import { prepareSchema } from './schema.ts';
 import { createShareTables, SHARE_SCHEMA } from './share-tables.ts';
 import type { ShareTables } from './share-tables.ts';
-import { createRoom, SIZE_TRIGGERS } from './size-tables.ts';
+import { createRoom, SIZE_TRIGGERS, versionsToRemove } from './size-tables.ts';
 import { createShardChatTables } from './shard-chat-tables.ts';
 import type { WorkspaceDelta } from '../goal-rules.ts';
 import type { PersonTeams } from '../person-view.ts';
@@ -374,7 +374,7 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
       agents: createAgentTables(database, workspaceId, current),
       agentsOf: personId => createAgentTables(database, workspaceId, current, personId),
       teams: createPersonTables(database, workspaceId, current),
-      arrivals: createArrivalTables(database, workspaceId, current, room),
+      arrivals: createArrivalTables(database, workspaceId, current, room, limits),
       versions: {
         list: goalId => database.all<Omit<GoalVersion, 'savedAt'> & { savedAt: number }>('SELECT id, title, saved_at AS savedAt, tasks FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC', workspaceId, goalId)
           .map(row => ({ ...row, savedAt: time(row.savedAt) })),
@@ -382,12 +382,13 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
         add({ goalId, id, title, savedAt, tasks, images, goal }, kept) {
           database.run('INSERT OR IGNORE INTO versions (workspace_id, goal_id, id, title, saved_at, tasks, images, goal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', workspaceId, goalId, id, plain(title), Date.parse(savedAt), tasks, JSON.stringify(images), goal);
           database.run('DELETE FROM versions WHERE number IN (SELECT number FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC LIMIT -1 OFFSET ?)', workspaceId, goalId, kept);
-          // Of all goals together, those that were made first go first: never the one of this save.
+          // Never the one of this save. Their numbers say when they came here, which is later for a goal that was moved.
           const { historyBytes } = limits;
           if (historyBytes !== Infinity) {
-            database.run(`DELETE FROM versions WHERE number IN (SELECT number FROM (
-              SELECT number, sum(coalesce(octet_length(goal), size, 0)) OVER (ORDER BY number DESC) AS total
-              FROM versions LEFT JOIN history_files USING (workspace_id, file) WHERE workspace_id = ?) WHERE total > ?)`, workspaceId, historyBytes);
+            const all = database.all<{ number: number; goalId: string; id: string; bytes: number }>(`SELECT number, goal_id AS goalId, id, coalesce(octet_length(goal), size, 0) AS bytes
+              FROM versions LEFT JOIN history_files USING (workspace_id, file) WHERE workspace_id = ? ORDER BY saved_at, number`, workspaceId);
+            const removed = versionsToRemove(all.filter(version => version.goalId !== goalId || version.id !== id), all.reduce((sum, { bytes }) => sum + bytes, 0) - historyBytes);
+            if (removed.length) database.run('DELETE FROM versions WHERE number IN (SELECT value FROM json_each(?))', JSON.stringify(removed));
           }
         },
       },

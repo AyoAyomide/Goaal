@@ -39,7 +39,7 @@ export const sharedFileSchema = z.object({
   // True while what was damaged has not come back from the relay.
   rebuild: z.boolean().optional(),
 });
-// `asks`: tasks that another person of the workspace began, and that the person who looks has not agreed to. Never saved:
+// `asks`: tasks where another person of the workspace said last what to do, and that the person who looks has not agreed to. Never saved:
 // see person-view.ts.
 export type SharedChats = z.infer<typeof sharedFileSchema> & { asks?: string[] };
 export type ChatMember = z.infer<typeof memberSchema>;
@@ -102,12 +102,6 @@ export const statusChangeId = (): string => STATUS_CHANGE + randomUUID();
 
 // Goaal 1.4 saved no time for a change of status, but posted a message with every one. Undefined: no
 // change here yet.
-// Whether the person here paused, resumed or cancelled the task.
-const isOwnStatusChange = (message: ChatMessage): boolean => message.author.kind === 'user' && !parseMemberAuthor(message.author.id) && message.clientRequestId.startsWith(STATUS_CHANGE);
-
-// Whether the last thing that they did with it was to let it go on.
-export const saidToStart = (messages: ChatMessage[]): boolean => messages.findLast(isOwnStatusChange)?.body.startsWith('ready: ') === true;
-
 export const oldStatusAt = (messages: ChatMessage[]): string | undefined => messages.findLast(message => !parseMemberAuthor(message.author.id) && (
   message.type === 'handoff' || message.type === 'completion' || isClaimNote(message)
   || (message.author.kind === 'user' && message.type === 'decision' && message.clientRequestId.startsWith(STATUS_CHANGE))))?.createdAt;

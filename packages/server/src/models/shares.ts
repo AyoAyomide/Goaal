@@ -12,9 +12,9 @@ import { validWorkspace } from './goal-rules.ts';
 import { adoptIds, assignShortIds, cleanWireIds, rememberIds } from '../shared/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
 import { isPersonId, MEMBER_PREFIX, parseMemberAuthor } from '../shared/agent-identity.ts';
-import { cleanWirePeople, eachPerson, peopleFromWire, peopleToWire } from '../shared/task-people.ts';
+import { cleanWirePeople, eachPerson, parsePerson, peopleFromWire, peopleToWire } from '../shared/task-people.ts';
 import { checkArrivedRules, cleanWireRules } from '../shared/task-rules.ts';
-import type { GoalNode, TaskWorker, Workspace } from '../shared/types.ts';
+import type { Attachment, GoalNode, TaskWorker, Workspace } from '../shared/types.ts';
 import type { EncryptedPayload } from './share-crypto.ts';
 import { createImageRecords } from './stored-images.ts';
 import type { ChatRepository } from './chat-repository.ts';
@@ -202,11 +202,12 @@ function strip<T>(tree: T): T {
 // Keep the wire format compatible with older clients.
 type Sender = Pick<ShareEntry, 'shareId' | 'memberId'>;
 const outgoing = (tree: GoalNode, workspace: Workspace, { shareId, memberId }: Sender): GoalNode =>
-  changeAll(peopleToWire(cleanWireIds(linksToInternalIds(strip(tree), workspace)), memberId), ref => withId(ref, wireId(shareId)));
+  changeAll(peopleToWire(cleanWireIds(linksToInternalIds(strip(tree), workspace)), memberId), ref => withId(ref, wireId({ shareId, memberId })), sentName);
 
 // The goal of a workspace can be shared by code too. The people of the workspace then get another ID for the others, which
-// leads nowhere. So nobody outside learns who they are, or can write in their name.
-const wireId = (shareId: string) => (id: string): string => isPersonId(id) ? `p${createHash('sha256').update(`${shareId}/${id}`).digest('hex').slice(0, 32)}` : id;
+// leads nowhere. So nobody outside learns who they are, or can write in their name. It is another one on each side: someone can
+// be in both.
+const wireId = ({ shareId, memberId }: Sender) => (id: string): string => isPersonId(id) ? `p${createHash('sha256').update(`${shareId}/${memberId}/${id}`).digest('hex').slice(0, 32)}` : id;
 function withId(ref: string, change: (id: string) => string): string {
   const from = parseMemberAuthor(ref);
   return from ? `${MEMBER_PREFIX}${change(from.memberId)}/${from.agentId}` : ref;
@@ -215,36 +216,53 @@ function eachNode(tree: GoalNode, visit: (node: GoalNode) => void): void {
   visit(tree);
   for (const child of tree.children ?? []) eachNode(child, visit);
 }
+// Who added a file is only a name for the others, as it always was. Here, one that came from them says so.
+const OUTSIDE = `${MEMBER_PREFIX}unknown/`;
+const sentName = (by: string): string => {
+  const from = parseMemberAuthor(by);
+  if (!from) return by;
+  const person = isPersonId(from.memberId) ? parsePerson(from.agentId) : null;
+  return person?.kind === 'person' ? person.name : from.agentId || 'Unknown';
+};
 // Everyone who is named in a goal, also who added a file.
-function changeAll(tree: GoalNode, change: (ref: string) => string): GoalNode {
+function changeAll(tree: GoalNode, change: (ref: string) => string, changeFile: (ref: string) => string): GoalNode {
   eachPerson(tree, change);
-  eachNode(tree, node => node.attachments?.forEach(file => { if (file.addedBy) file.addedBy = change(file.addedBy); }));
+  eachNode(tree, node => node.attachments?.forEach(file => { if (file.addedBy) file.addedBy = changeFile(file.addedBy); }));
   return tree;
 }
+const fileKey = (node: GoalNode, file: Attachment): string => JSON.stringify([node.id, file.id, file.name, file.sha256, file.content]);
 // Back again, for the people who were in the goal here. What the others say about the work of one of them does not count.
-function insiders(tree: GoalNode, shareId: string, before?: GoalNode): void {
+function insiders(tree: GoalNode, { shareId, memberId, pastIds = [] }: Sender & Pick<ShareEntry, 'pastIds'>, before?: GoalNode): void {
   const known = new Map<string, string>();
   const workers = new Map<string, TaskWorker[]>();
   const files = new Map<string, string | undefined>();
   if (before) {
-    changeAll(structuredClone(before), ref => { const id = parseMemberAuthor(ref)?.memberId; if (id && isPersonId(id)) known.set(wireId(shareId)(id), id); return ref; });
-    eachNode(before, node => { if (node.workers) workers.set(node.id, node.workers); node.attachments?.forEach(file => files.set(`${file.id}/${file.sha256}/${file.content}`, file.addedBy)); });
+    eachPerson(structuredClone(before), ref => {
+      const id = parseMemberAuthor(ref)?.memberId;
+      if (id && isPersonId(id)) for (const own of [memberId, ...pastIds]) known.set(wireId({ shareId, memberId: own })(id), id);
+      return ref;
+    });
+    eachNode(before, node => { if (node.workers) workers.set(node.id, node.workers); node.attachments?.forEach(file => files.set(fileKey(node, file), file.addedBy)); });
   }
   const isInside = (ref: string): boolean => isPersonId(parseMemberAuthor(ref)?.memberId ?? '');
   // An ID of a person is never sent, so one that comes in is made up.
-  changeAll(tree, ref => withId(ref, id => isPersonId(id) ? 'unknown' : known.get(id) ?? id));
+  eachPerson(tree, ref => withId(ref, id => isPersonId(id) ? 'unknown' : known.get(id) ?? id));
   eachNode(tree, node => {
     if (node.workers?.some(({ id }) => isInside(id))) {
       node.workers = node.workers.flatMap(worker => isInside(worker.id) ? (workers.get(node.id) ?? []).filter(({ id }) => id === worker.id) : [worker]);
       if (!node.workers.length) delete node.workers;
     }
-    node.attachments?.forEach(file => { if (file.addedBy && isInside(file.addedBy) && files.get(`${file.id}/${file.sha256}/${file.content}`) !== file.addedBy) delete file.addedBy; });
+    node.attachments?.forEach(file => {
+      const key = fileKey(node, file);
+      const by = files.has(key) ? files.get(key) : file.addedBy && OUTSIDE + sentName(file.addedBy);
+      if (by === undefined) delete file.addedBy; else file.addedBy = by;
+    });
   });
 }
 
 function localize(tree: GoalNode, workspace: Workspace, entry: ShareEntry, before?: GoalNode): void {
   peopleFromWire(tree, entry.memberId, entry.pastIds);
-  insiders(tree, entry.shareId, before);
+  insiders(tree, entry, before);
   checkArrivedRules(tree, before);
   tree.sharedIds = true;
   assignShortIds(workspace);
@@ -353,7 +371,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     if (cached?.stamp === stamp) return cached;
     const threads = await chatStore.readGoal(entry.tabId);
     const shared = await chatStore.readGoalShared(entry.tabId);
-    const wire = toWire(threads, shared, self, entry.role === 'member' ? entry.chatsSince ?? null : null, wireId(entry.shareId));
+    const wire = toWire(threads, shared, self, entry.role === 'member' ? entry.chatsSince ?? null : null, wireId(entry));
     const result = { stamp, wire, digest: wireDigest(wire, self.id), rebuild: needsRebuild(shared, threads) };
     chatCache.set(entry.shareId, result);
     return result;

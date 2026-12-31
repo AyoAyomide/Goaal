@@ -39,6 +39,9 @@ const threadFields = {
   checkpoint: z.object({ ...checkpointFields, throughMessageId: identifier.nullable(), updatedAt: timestamp,
     // Once finished: the answer to each rule of the task (shared/task-rules.ts).
     rules: z.array(z.object({ ruleId: identifier, text, followed: z.boolean(), note: text }).strict()).optional(),
+    // The ID of whoever set the status and the next step as they are now. Missing: the owner. Only in a workspace with other
+    // people, and never shown: see person-view.ts.
+    setBy: identifier.optional(),
   }).strict(),
 };
 

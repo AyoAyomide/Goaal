@@ -432,6 +432,8 @@ export function createGateway(databases: Databases): Gateway {
       if (guest.no === undefined && (!guest.access.guest || guest.access.agent || guest.access.app)) throw new RefusedError(...REFUSED.ended);
       let how: KeepGuest = 'empty';
       let isClosed = false;
+      let isUnused = false;
+      let hadGoals = 0;
       if (guest.no === undefined) {
         const from = guest.access.workspaceId;
         // Someone new becomes this guest, and keeps everything.
@@ -440,9 +442,12 @@ export function createGateway(databases: Databases): Gateway {
           // An app that the guest connected keeps its access. Without one, an empty place or only the sample goal goes with the
           // guest, within a day.
           const hasApps = (await control().apps({ tokenHash })).length > 0;
-          const isUnused = !hasApps && await shard(guest.shardId).dropUnused(from);
+          isUnused = !hasApps && await shard(guest.shardId).dropUnused(from);
           isClosed = !hasApps && !isUnused && await shard(guest.shardId).closeSample(from);
-          if (!isUnused && !isClosed) how = await mergeGuest(guest, account);
+          if (!isUnused && !isClosed) {
+            hadGoals = await shard(guest.shardId).countGoals(from);
+            how = await mergeGuest(guest, account);
+          }
           if (how === 'merged') isClosed = true;
         }
       }
@@ -450,8 +455,16 @@ export function createGateway(databases: Databases): Gateway {
       try { no = await control().keepGuest(identity, tokenHash, how); } finally {
         // The guest stays, so they need their workspace.
         if (no && isClosed && guest.no === undefined) await shard(guest.shardId).reopenSample(guest.access.workspaceId);
+        if (no === 'failed' && isUnused && guest.no === undefined) {
+          // Two tabs can both bring it back.
+          try { await shard(guest.shardId).addWorkspace(guest.access.workspaceId); } catch { /* It is there. */ }
+        }
       }
-      if (no === 'full') throw new RefusedError(413, 'This account has too many workspaces to add these goals. They are still here as long as you do not sign in.');
+      if (no === 'full') {
+        const isSplit = guest.no === undefined && await shard(guest.shardId).countGoals(guest.access.workspaceId) < hadGoals;
+        throw new RefusedError(413, isSplit ? 'This account is full. Some of your goals are in it now. The others are still here as long as you do not sign in.'
+          : 'This account has too many workspaces to add these goals. They are still here as long as you do not sign in.');
+      }
       if (no) throw new RefusedError(...REFUSED[no]);
       if (guest.no !== undefined || how === 'empty' || how === 'merged') return;
       // The key that the guest made for agents ended too.

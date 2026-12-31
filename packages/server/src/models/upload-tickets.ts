@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { Who } from './sqlite/control-tables.ts';
 
 export const UPLOAD_TTL_MS = 5 * 60 * 1000;
-const MAX_TICKETS = 500;
+export const UPLOAD_LINKS = 100;
 
 export interface UploadTicket {
   workspaceId: string;
@@ -23,24 +23,26 @@ export interface UploadTicketStore {
   look(token: string): UploadTicket | null;
 }
 
-export function createUploadTicketStore(now: () => number = Date.now): UploadTicketStore {
+// `max`: for each person in each workspace. With more, their own oldest ones end.
+export function createUploadTicketStore(max = UPLOAD_LINKS, now: () => number = Date.now): UploadTicketStore {
   const tickets = new Map<string, UploadTicket>();
 
-  function prune(): void {
+  const ownerOf = ({ workspaceId, who }: Pick<UploadTicket, 'workspaceId' | 'who'>): string => JSON.stringify([workspaceId, who]);
+
+  function prune(ticket: Pick<UploadTicket, 'workspaceId' | 'who'>): void {
     const t = now();
-    for (const [token, ticket] of tickets) {
-      if (ticket.expiresAt <= t) tickets.delete(token);
+    const owner = ownerOf(ticket);
+    const own: string[] = [];
+    for (const [token, other] of tickets) {
+      if (other.expiresAt <= t) tickets.delete(token);
+      else if (ownerOf(other) === owner) own.push(token);
     }
-    while (tickets.size >= MAX_TICKETS) {
-      const oldest = tickets.keys().next().value;
-      if (oldest === undefined) break;
-      tickets.delete(oldest);
-    }
+    for (const token of own.slice(0, Math.max(0, own.length - max + 1))) tickets.delete(token);
   }
 
   return {
     create(ticket, prefix) {
-      prune();
+      prune(ticket);
       const secret = randomBytes(32).toString('hex');
       const token = prefix ? `${prefix}.${secret}` : secret;
       const expiresAt = now() + UPLOAD_TTL_MS;
