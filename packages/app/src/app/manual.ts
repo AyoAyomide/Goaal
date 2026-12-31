@@ -1,7 +1,7 @@
 // The Manual dialog's text (ManualDialog.vue shows it). Keep every line short and plain, and
 // only describe what the app really does. Edit the sections here to update the Manual.
 // Text in `backticks` shows as code.
-import { inCloud } from '../local-api.ts';
+import { inCloud, person, signInUrl } from '../local-api.ts';
 import { detectPlatform } from './start-page.ts';
 import { t } from '../i18n/index.ts';
 
@@ -68,7 +68,8 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
             id: 'agents',
             title: t('manual.agents.title'),
             lines: [
-                t('manual.agents.1'),
+                // With sign-in, the command opens the browser unless a guest asks for the key.
+                person ? t('manual.agents.signedIn') : t('manual.agents.1').replace('goaal auth login', signInUrl ? 'goaal auth login --key' : 'goaal auth login'),
                 t('manual.agents.2'),
             ],
         } : {

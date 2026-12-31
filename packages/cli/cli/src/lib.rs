@@ -12,6 +12,7 @@ mod output;
 mod self_check;
 mod server;
 mod share_commands;
+mod sign_in;
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -38,7 +39,7 @@ impl App {
         let directory = call.global.get("dataDir").and_then(Json::as_str).filter(|directory| !directory.is_empty()).map(Path::new);
         let cloud = call.global.get("cloud").is_some_and(Json::is_truthy);
         let local = call.global.get("local").is_some_and(Json::is_truthy);
-        // Without a key that can be read, setup commands can still fix that.
+        // Without a file that can be read, setup commands can still fix that.
         let is_setup = ["auth ", "use", "uninstall"].iter().any(|name| call.path.starts_with(name));
         let online = if is_setup { None } else { online::for_call(cloud, local, directory.is_some())? };
         Ok(Self {

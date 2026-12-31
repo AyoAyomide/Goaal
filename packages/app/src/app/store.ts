@@ -169,7 +169,7 @@ import { inlineImages, readAttachment, storeImages } from './attachments-view.ts
 // Types
 // ---------------------------------------------------------------------------
 
-export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest';
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest' | 'account';
 
 export interface ConfirmRequest {
     id: number;

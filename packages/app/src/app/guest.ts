@@ -1,12 +1,13 @@
 // Goals on Goaal's own server, for people who have nothing installed. Only the hosted site has it, and only when
 // the page names a server (see `cloudUrl` in src/local-api.ts).
 //
+// Someone can also sign in, and keep the goals that they made as a guest: see sign-in.ts and open-account.ts.
 // Nobody needs an account: startOnline() makes a guest, and its token stays in this browser. The server deletes the
 // goals of a guest that nobody used for some days. Starting and ending reload the page, so the goals of two guests are
 // never in memory together.
 import { reactive } from 'vue';
 import {
-  apiFetch, cloudUrl, forgetGuest, GUEST_KEY, inCloud, saveGuest, whenGuestEnded,
+  apiFetch, cloudUrl, forgetGuest, GUEST_KEY, isGuest, saveGuest, whenGuestEnded,
 } from '../local-api.ts';
 import { formatDate } from '../i18n/index.ts';
 
@@ -101,7 +102,7 @@ export function deleteDate(style: 'short' | 'long'): string {
 
 // After the first sync, which counts as use and can move the date.
 export function followGuest(): void {
-  if (!inCloud) return;
+  if (!isGuest) return;
   void readDate();
   setInterval(readDate, HOUR);
   // Another tab started again: this page has the wrong goals then.

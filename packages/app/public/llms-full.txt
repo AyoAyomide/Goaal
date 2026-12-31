@@ -307,11 +307,13 @@ Run `goaal help <command>` for details and examples. Options for every command:
   - `--output <file>`: Save it in this new file instead of printing it
 - `goaal import <file>`: Append goals from a JSON backup or a single goal file
   - `--replace`: Replace all existing goals
-- `goaal auth`: Connect the goaal command to your goals online, with a key from the web app
-- `goaal auth login`: Save your key and use your goals online. Asks for the key, or reads it from stdin
+- `goaal auth`: Connect the goaal command to your goals online
+- `goaal auth login`: Connect this computer to your account and use your goals online. You approve it in the browser
   - `--server <address>`: The server with your goals (default: https://api.goaal.app)
-- `goaal auth logout`: Forget your key, and use the goals on this computer
-- `goaal auth status`: Show which goals are used, and whether the key works
+  - `--key`: Ask for a key from the web app instead
+  - `--no-open`: Do not open a browser, only print the address
+- `goaal auth logout`: Sign this computer out or forget your key, and use the goals on this computer
+- `goaal auth status`: Show which goals are used, how this computer is connected, and whether that works
 - `goaal use <where>`: Choose which goals the commands work with: cloud (your goals online) or local (the ones on this computer)
 - `goaal connect [agent]`: Let an AI agent use Goaal: claude (Claude Code and Claude Desktop), cursor, codex, or one of claude-code, claude-desktop. With no agent, connects every one found.
   - `--print`: Print the MCP settings to paste into any other agent instead

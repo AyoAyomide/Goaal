@@ -19,17 +19,19 @@ const base = settings.GOAAL_BASE || '/';
 // Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
 // works as a header: see public/_headers.
 const cloud = settings.GOAAL_CLOUD_URL?.trim() ? new URL(settings.GOAAL_CLOUD_URL.trim()).origin : '';
+const signIn = settings.GOAAL_SIGN_IN_URL?.trim() ? new URL(settings.GOAAL_SIGN_IN_URL.trim()).origin : '';
 // The page never calls the relay itself: Goaal's server on the computer does. So it is not in the CSP.
 const relay = settings.GOAAL_RELAY_URL?.trim() ? relayUrl(settings.GOAAL_RELAY_URL) : '';
 const addresses = (): Plugin => ({
   name: 'goaal-addresses',
   transformIndexHtml: html => html
     .replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`)
+    .replace('<meta name="goaal-sign-in" content="">', `<meta name="goaal-sign-in" content="${signIn}">`)
     .replace('<meta name="goaal-relay" content="">', `<meta name="goaal-relay" content="${relay}">`),
 });
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud}`}`,
+  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud}`}${signIn && ` ${signIn}`}`,
   "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 const contentSecurityPolicy = (): Plugin => ({

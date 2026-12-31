@@ -7,13 +7,15 @@ import type { ConnectedApp } from '../../app/agent-access.ts';
 import { guest } from '../../app/guest.ts';
 import { copyInvite } from '../../app/sharing.ts';
 import { requestConfirm } from '../../app/store.ts';
+import { person } from '../../local-api.ts';
+import { t } from '../../i18n/index.ts';
 
 const date = (time: string): string => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 const since = computed(() => agentAccess.since && date(agentAccess.since));
 const texts = computed(() => [
     { id: 'agent-claude', label: 'Claude Code', text: claudeCommand(agentAccess.key) },
     { id: 'agent-settings', label: 'Other MCP agents', text: agentSettings(agentAccess.key) },
-    { id: 'agent-login', label: 'Goaal CLI (run, then paste the key)', text: loginCommand },
+    ...(person ? [] : [{ id: 'agent-login', label: 'Goaal CLI (run, then paste the key)', text: loginCommand }]),
     { id: 'agent-key', label: 'Access key', text: agentAccess.key },
 ]);
 
@@ -31,6 +33,14 @@ onMounted(() => void readAccess());
 
 <template>
   <div class="space-y-3 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
+    <template v-if="person">
+      <h3 class="font-semibold text-slate-900 dark:text-neutral-100"><code class="font-mono">goaal</code> CLI</h3>
+      <p>{{ t('account.command') }}</p>
+      <div class="flex items-center gap-2">
+        <code id="agent-login" class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap font-mono bg-slate-100 dark:bg-neutral-800 px-1.5 py-1 rounded">{{ loginCommand }}</code>
+        <Button type="button" size="small" severity="secondary" label="Copy" class="!text-[11px] !rounded-lg" @click="copyInvite(loginCommand, 'Copied')" />
+      </div>
+    </template>
     <template v-if="guest.mcp">
       <h3 class="font-semibold text-slate-900 dark:text-neutral-100">Chat apps (Claude, ChatGPT, Gemini)</h3>
       <p>Add this URL as a custom MCP connector:</p>
@@ -48,9 +58,10 @@ onMounted(() => void readAccess());
         </li>
       </ul>
       <Button v-if="agentAccess.apps.length > 1" id="apps-remove-all" type="button" size="small" severity="danger" text label="Remove all" :disabled="agentAccess.busy" @click="remove()" />
-      <h3 class="pt-1 font-semibold text-slate-900 dark:text-neutral-100">Other agents &amp; <code class="font-mono">goaal</code> CLI</h3>
+      <h3 class="pt-1 font-semibold text-slate-900 dark:text-neutral-100">Other agents<template v-if="!person"> &amp; <code class="font-mono">goaal</code> CLI</template></h3>
       <p>Use an access key below.</p>
     </template>
+    <p v-else-if="person">Connect agents to <code id="agent-address" class="font-mono bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded">{{ agentAddress }}</code> with a key.</p>
     <p v-else>Connect agents or the <code class="font-mono">goaal</code> CLI to <code id="agent-address" class="font-mono bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded">{{ agentAddress }}</code> with a key.</p>
     <template v-if="agentAccess.key">
       <div v-for="item in texts" :key="item.id">

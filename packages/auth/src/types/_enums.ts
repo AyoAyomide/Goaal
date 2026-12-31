@@ -12,3 +12,11 @@ export const GRANT_KIND = {
 } as const;
 
 export type GrantKind = (typeof GRANT_KIND)[keyof typeof GRANT_KIND];
+
+// The emails that Firebase sends for us.
+export const EMAIL_KIND = {
+  confirm: 'confirm',
+  reset: 'reset',
+} as const;
+
+export type EmailKind = (typeof EMAIL_KIND)[keyof typeof EMAIL_KIND];

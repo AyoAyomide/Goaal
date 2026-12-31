@@ -17,6 +17,7 @@ import AccountLink from './service/accountLink.ts';
 import AccountUnlink from './service/accountUnlink.ts';
 import AccountDelete from './service/accountDelete.ts';
 import CliStart from './service/cliStart.ts';
+import CliLookup from './service/cliLookup.ts';
 import CliApprove from './service/cliApprove.ts';
 import CliPoll from './service/cliPoll.ts';
 import CliGrants from './service/cliGrants.ts';
@@ -27,36 +28,37 @@ export default () => {
 
   route.use(routeMD.globalMD);
 
-  route.get(routePath.status, routeMD.publicMD, c => new Status(c).execute());
-  route.get(routePath.jwks, routeMD.publicMD, c => new Jwks(c).execute());
+  route.get(routePath.status, routeMD.statusMD, c => new Status(c).execute());
+  route.get(routePath.jwks, routeMD.jwksMD, c => new Jwks(c).execute());
 
   // Firebase Auth flows
-  route.post(routePath.signUp, routeMD.jsonBodyMD, c => new PasswordSignUp(c).execute());
-  route.post(routePath.signIn, routeMD.jsonBodyMD, c => new PasswordSignIn(c).execute());
-  route.post(routePath.googleSignIn, routeMD.jsonBodyMD, c => new GoogleSignIn(c).execute());
-  route.post(routePath.emailVerifySend, routeMD.jsonBodyMD, c => new ConfirmEmail(c, 'send').execute());
-  route.post(routePath.emailVerifyConfirm, routeMD.jsonBodyMD, c => new ConfirmEmail(c, 'confirm').execute());
-  route.post(routePath.passwordResetSend, routeMD.jsonBodyMD, c => new ResetPassword(c, 'send').execute());
-  route.post(routePath.passwordResetConfirm, routeMD.jsonBodyMD, c => new ResetPassword(c, 'confirm').execute());
+  route.post(routePath.signUp, routeMD.signUpMD, c => new PasswordSignUp(c).execute());
+  route.post(routePath.signIn, routeMD.signInMD, c => new PasswordSignIn(c).execute());
+  route.post(routePath.googleSignIn, routeMD.googleSignInMD, c => new GoogleSignIn(c).execute());
+  route.post(routePath.emailVerifySend, routeMD.emailVerifySendMD, c => new ConfirmEmail(c, 'send').execute());
+  route.post(routePath.emailVerifyConfirm, routeMD.emailVerifyConfirmMD, c => new ConfirmEmail(c, 'confirm').execute());
+  route.post(routePath.passwordResetSend, routeMD.passwordResetSendMD, c => new ResetPassword(c, 'send').execute());
+  route.post(routePath.passwordResetConfirm, routeMD.passwordResetConfirmMD, c => new ResetPassword(c, 'confirm').execute());
 
   // Generic OpenID Connect flows
-  route.post(routePath.oidcStart, routeMD.optionalJsonBodyMD, c => new OidcStart(c).execute());
-  route.post(routePath.oidcCallback, routeMD.jsonBodyMD, c => new OidcCallback(c).execute());
+  route.post(routePath.oidcStart, routeMD.oidcStartMD, c => new OidcStart(c).execute());
+  route.post(routePath.oidcCallback, routeMD.oidcCallbackMD, c => new OidcCallback(c).execute());
 
   // Goaal token & account lifecycle
-  route.get(routePath.me, routeMD.authMD, c => new TokenMe(c).execute());
-  route.post(routePath.tokenRefresh, routeMD.jsonBodyMD, c => new TokenRefresh(c).execute());
-  route.post(routePath.tokenRevoke, routeMD.jsonBodyMD, c => new TokenRevoke(c).execute());
-  route.post(routePath.accountLink, routeMD.authJsonMD, c => new AccountLink(c).execute());
-  route.post(routePath.accountUnlink, routeMD.authJsonMD, c => new AccountUnlink(c).execute());
-  route.delete(routePath.accountDelete, routeMD.authOptionalJsonMD, c => new AccountDelete(c).execute());
+  route.get(routePath.me, routeMD.meMD, c => new TokenMe(c).execute());
+  route.post(routePath.tokenRefresh, routeMD.tokenRefreshMD, c => new TokenRefresh(c).execute());
+  route.post(routePath.tokenRevoke, routeMD.tokenRevokeMD, c => new TokenRevoke(c).execute());
+  route.post(routePath.accountLink, routeMD.accountLinkMD, c => new AccountLink(c).execute());
+  route.post(routePath.accountUnlink, routeMD.accountUnlinkMD, c => new AccountUnlink(c).execute());
+  route.delete(routePath.accountDelete, routeMD.accountDeleteMD, c => new AccountDelete(c).execute());
 
   // CLI browser login & grant management
-  route.post(routePath.cliStart, routeMD.optionalJsonBodyMD, c => new CliStart(c).execute());
-  route.post(routePath.cliApprove, routeMD.authJsonMD, c => new CliApprove(c).execute());
-  route.post(routePath.cliPoll, routeMD.jsonBodyMD, c => new CliPoll(c).execute());
-  route.get(routePath.cliGrants, routeMD.authMD, c => new CliGrants(c).execute());
-  route.delete(routePath.cliGrantRevoke, routeMD.authMD, c => new CliGrantRevoke(c).execute());
+  route.post(routePath.cliStart, routeMD.cliStartMD, c => new CliStart(c).execute());
+  route.post(routePath.cliLookup, routeMD.cliLookupMD, c => new CliLookup(c).execute());
+  route.post(routePath.cliApprove, routeMD.cliApproveMD, c => new CliApprove(c).execute());
+  route.post(routePath.cliPoll, routeMD.cliPollMD, c => new CliPoll(c).execute());
+  route.get(routePath.cliGrants, routeMD.cliGrantsMD, c => new CliGrants(c).execute());
+  route.delete(routePath.cliGrantRevoke, routeMD.cliGrantRevokeMD, c => new CliGrantRevoke(c).execute());
 
   return route;
 };

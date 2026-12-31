@@ -6,7 +6,7 @@ import { relayUrl } from './shared/share-code.ts';
 
 export const SETTING_NAMES = [
   'GOAAL_HOST', 'GOAAL_APP_PORT',
-  'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS',
+  'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS', 'GOAAL_AUTH_NAME', 'GOAAL_AUTH_URL',
   'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
   'GOAAL_MAX_GOALS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_FILE_MB', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
   'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
@@ -24,8 +24,9 @@ const MB = 1024 * 1024;
 const MAX_SHARDS = 1000;
 
 // Who signs the sign-in tokens, for which app, and the public keys that prove them (a JWKS): their
-// address, or the keys themselves as JSON.
-export interface SignIn { issuer: string; audience: string; keysUrl?: string; keys?: string }
+// address, or the keys themselves as JSON. `name`: under which people are saved, together with their ID. It is the issuer,
+// unless it has a name of its own, so that the issuer can get another address and everyone keeps their goals.
+export interface SignIn { issuer: string; audience: string; name: string; keysUrl?: string; keys?: string }
 // For each workspace. `goalBytes`: all goals as they are now. `dataBytes`: what is in the database: goals, chats,
 // and history that is not in files yet. `historyBytes`: all history, in files or not. `fileBytes`: all stored files.
 // `maxFileBytes`: largest single attached file.
@@ -52,6 +53,9 @@ export interface Settings {
   port: number;
   // Missing: no sign-in, one person, and this computer only.
   signIn?: SignIn;
+  // With sign-in: the address of packages/auth, where people and the goaal command sign in. Without it, only the web app
+  // knows where that is, and the command needs a key.
+  signInUrl?: string;
   // With sign-in: the web apps that may call this server.
   allowedOrigins: string[];
   // What each user can keep. Without sign-in there is no limit, unless one is set.
@@ -126,7 +130,7 @@ export function readSettings(values: object): Settings {
     if (!issuer || !audience || !(keysUrl || keys)) throw new Error('Sign-in is not set up. Set GOAAL_AUTH_ISSUER, GOAAL_AUTH_AUDIENCE, and GOAAL_AUTH_KEYS_URL or GOAAL_AUTH_KEYS.');
     if (keysUrl && !isUrl(keysUrl)) throw new Error('GOAAL_AUTH_KEYS_URL must be an https:// address.');
     if (keys && !hasKeys(keys)) throw new Error('GOAAL_AUTH_KEYS must be JSON with a list of keys.');
-    return { issuer, audience, keysUrl, keys };
+    return { issuer, audience, name: text('GOAAL_AUTH_NAME') ?? issuer, keysUrl, keys };
   }
 
   const whole = (name: SettingName, fallback: number): number => {
@@ -185,6 +189,8 @@ export function readSettings(values: object): Settings {
   for (const origin of allowedOrigins) {
     if (!isUrl(origin) || new URL(origin).origin !== origin) throw new Error('GOAAL_ALLOWED_ORIGINS must be addresses such as https://goaal.app, without a path, separated by commas.');
   }
+  const signInUrl = text('GOAAL_AUTH_URL');
+  if (signInUrl && (!isUrl(signInUrl) || new URL(signInUrl).origin !== signInUrl)) throw new Error('GOAAL_AUTH_URL must be an address such as https://auth.example.com, without a path.');
   const mcpUrl = text('GOAAL_MCP_URL');
   if (mcpUrl && (!isUrl(mcpUrl) || new URL(mcpUrl).origin !== mcpUrl)) throw new Error('GOAAL_MCP_URL must be an address such as https://mcp.example.com, without a path.');
   // People allow an app on the website.
@@ -199,6 +205,7 @@ export function readSettings(values: object): Settings {
     guests,
     addressHeader,
     kept: { versions: whole('GOAAL_MAX_VERSIONS', 20), deletedGoals: whole('GOAAL_MAX_DELETED_GOALS', 100), deletedDays: whole('GOAAL_DELETED_DAYS', 30) },
+    ...(signInUrl ? { signInUrl } : {}),
     ...(mcpUrl ? { mcpUrl } : {}),
     apps: { accessTime: whole('GOAAL_APP_ACCESS_MINUTES', 60) * 60_000, days: whole('GOAAL_APP_DAYS', 90), max: whole('GOAAL_MAX_APPS', 20) },
     agents: { days: whole('GOAAL_AGENT_DAYS', 30), max: whole('GOAAL_MAX_AGENTS', 100) },

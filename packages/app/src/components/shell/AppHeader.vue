@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { CalendarClock, CircleHelp, Download, Ellipsis, History, Link, Plus, Redo2, Search, Settings, Undo2, Upload, Users, X } from '@lucide/vue';
+import { CalendarClock, CircleHelp, Download, Ellipsis, History, Link, LogIn, Plus, Redo2, Search, Settings, Undo2, Upload, UserRound, Users, X } from '@lucide/vue';
 import {
     activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportGoalFile,
     importGoalFile, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
@@ -14,7 +14,8 @@ import {
 } from '../../app/store.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
 import { deleteDate, guest } from '../../app/guest.ts';
-import { inCloud } from '../../local-api.ts';
+import { canSignIn, openSignIn } from '../../app/sign-in.ts';
+import { isGuest, person } from '../../local-api.ts';
 import SyncIcon from './SyncIcon.vue';
 import { openSearch, taskSearch } from '../../app/task-search.ts';
 import { t } from '../../i18n/index.ts';
@@ -282,7 +283,7 @@ function onImportChange(event: Event): void {
       <div class="flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
         <div class="min-w-0 flex items-center gap-2 sm:gap-3">
           <h1 class="text-sm font-semibold text-slate-800 dark:text-neutral-100">Goaal</h1>
-          <span id="header-stats" class="text-xs text-slate-500 dark:text-neutral-400 whitespace-nowrap">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
+          <span id="header-stats" class="text-xs text-slate-500 dark:text-neutral-400 whitespace-nowrap" :class="(person || isGuest) && 'min-w-0 truncate'">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
           <span
             v-if="rootCountdown"
             class="header-countdown hidden sm:inline-block text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap"
@@ -296,7 +297,7 @@ function onImportChange(event: Event): void {
             :title="shareIndicator?.title"
           >{{ shareIndicator?.text }}</span>
           <button
-            v-if="inCloud"
+            v-if="isGuest"
             id="btn-guest"
             type="button"
             class="shrink-0 rounded-md border border-slate-200 dark:border-neutral-700 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-neutral-300 whitespace-nowrap hover:bg-slate-100 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
@@ -304,6 +305,16 @@ function onImportChange(event: Event): void {
             title="When your goals are deleted, and how to keep them"
             @click="openDialog('guest')"
           >{{ t('header.guest') }}<span v-if="guest.expiresAt" class="hidden sm:inline"> · {{ t('header.keptUntil', { date: deleteDate('short') }) }}</span></button>
+          <button
+            v-else-if="person"
+            id="btn-account"
+            type="button"
+            class="shrink-0 sm:shrink sm:min-w-0 rounded-md border border-slate-200 dark:border-neutral-700 px-1.5 sm:px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-neutral-300 whitespace-nowrap hover:bg-slate-100 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+            aria-haspopup="dialog"
+            :aria-label="`${t('account.title')}: ${person.email}`"
+            :title="person.email"
+            @click="openDialog('account')"
+          ><UserRound class="sm:hidden w-3.5 h-3.5" aria-hidden="true" /><span class="hidden sm:block max-w-[14rem] truncate">{{ person.email }}</span></button>
           <SyncIcon />
         </div>
         <div class="flex items-center gap-1 shrink-0">
@@ -411,6 +422,27 @@ function onImportChange(event: Event): void {
                 @click="chooseImport"
               >
                 <Upload class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.importGoal') }}</span>
+              </Button>
+              <Button
+                v-if="canSignIn && isGuest"
+                id="btn-sign-in"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                @click="openSignIn()"
+              >
+                <LogIn class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('signIn.title') }}</span>
+              </Button>
+              <Button
+                v-else-if="person"
+                id="btn-menu-account"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                aria-haspopup="dialog"
+                @click="openDialog('account')"
+              >
+                <UserRound class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('account.short') }}</span>
               </Button>
               <Button
                 id="btn-settings"

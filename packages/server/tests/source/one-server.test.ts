@@ -97,6 +97,7 @@ test('settings that are unsafe or can not be right are refused, without showing 
   for (const name of ['GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS']) refused({ ...SIGN_IN, [name]: '' }, /Sign-in is not set up/);
   refused({ ...SIGN_IN, GOAAL_AUTH_KEYS: '{"secret' }, /^Error: GOAAL_AUTH_KEYS must be JSON with a list of keys\.$/);
   refused({ ...SIGN_IN, GOAAL_AUTH_KEYS_URL: 'http://sign-in.test/keys' }, /https/);
+  for (const address of ['auth.goaal.app', 'http://auth.goaal.app', 'https://auth.goaal.app/v1', 'https://auth.goaal.app/']) refused({ ...SIGN_IN, GOAAL_AUTH_URL: address }, /GOAAL_AUTH_URL must be an address/);
   for (const origin of ['goaal.app', '*', 'https://goaal.app/', 'http://goaal.app']) refused({ ...SIGN_IN, GOAAL_ALLOWED_ORIGINS: origin }, /GOAAL_ALLOWED_ORIGINS/);
   for (const value of ['0', '-1', 'many']) refused({ GOAAL_MAX_GOALS: value }, /GOAAL_MAX_GOALS must be a number above 0/);
   for (const value of ['0', '1.5', '1001']) refused({ GOAAL_SHARDS: value }, /GOAAL_SHARDS must be/);
@@ -115,6 +116,34 @@ test('settings that are unsafe or can not be right are refused, without showing 
   // One address can have about 400 guests at once, and a Cloudflare shard holds 10 GB.
   assert.equal(readSettings({ ...SIGN_IN, GOAAL_GUEST_MAX_DATA_MB: '' }).guests.limits.dataBytes, 2 * 1024 * 1024);
   assert.deepEqual([readSettings(SIGN_IN).guests.days, readSettings({}).guests.days], [7, 0]);
+});
+
+test('the server says where people sign in, when it knows', async t => {
+  const said = async (values: object) => {
+    const settings = readSettings({ ...SIGN_IN, ...values });
+    const users = createUsers(await folder(t), settings);
+    t.after(() => users.close());
+    return (await request(fetch, await listen(t, { settings, users }), null, 'GET', 'info')).body.signInUrl;
+  };
+  assert.deepEqual([await said({}), await said({ GOAAL_AUTH_URL: 'https://auth.test' })], [null, 'https://auth.test']);
+});
+
+test('people keep their goals when the sign-in service gets another address', async t => {
+  const directory = await folder(t);
+  const titleWith = async (values: object, issuer: string, goals?: object) => {
+    const settings = readSettings({ ...SIGN_IN, ...values, GOAAL_AUTH_ISSUER: issuer });
+    const users = createUsers(directory, settings);
+    try {
+      const url = await listen(t, { settings, users });
+      const token = await tokenFor({ keys } as never, 'usr_sam', { issuer });
+      if (goals) assert.equal((await request(fetch, url, token, 'PUT', 'workspace', { revision: 0, workspace: goals })).status, 200);
+      return (await request(fetch, url, token, 'GET', 'workspace')).body.workspace?.tabs[0].tree.title ?? null;
+    } finally { users.close(); }
+  };
+  const goals = { tabs: [{ id: 'tab_a', tree: { id: 'node_a', title: 'Trip', children: [] } }] };
+  assert.equal(await titleWith({}, 'https://old.test', goals), 'Trip');
+  assert.equal(await titleWith({}, 'https://new.test'), null);
+  assert.equal(await titleWith({ GOAAL_AUTH_NAME: 'https://old.test' }, 'https://newer.test'), 'Trip');
 });
 
 test('the goaal command works with the goals of a guest online, and goes back to the ones on the computer', async t => {

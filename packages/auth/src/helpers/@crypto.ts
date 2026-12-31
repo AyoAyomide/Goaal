@@ -31,6 +31,15 @@ export async function tokenMatches(token: unknown, expectedHash: string | undefi
   return given.byteLength === expected.byteLength && crypto.subtle.timingSafeEqual(given, expected);
 }
 
+const hmacKey = (secret: string): Promise<CryptoKey> =>
+  crypto.subtle.importKey('raw', fromBase64Url(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+
+export const hmacOf = async (secret: string, text: string): Promise<string> =>
+  toBase64Url(await crypto.subtle.sign('HMAC', await hmacKey(secret), new TextEncoder().encode(text)));
+
+export const hmacMatches = async (secret: string, text: string, code: string): Promise<boolean> =>
+  crypto.subtle.verify('HMAC', await hmacKey(secret), fromBase64Url(code), new TextEncoder().encode(text));
+
 export const randomBytes = (size = 32): Uint8Array<ArrayBuffer> => {
   const buf = new Uint8Array(new ArrayBuffer(size));
   crypto.getRandomValues(buf);

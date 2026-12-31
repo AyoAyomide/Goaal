@@ -54,6 +54,12 @@ pub async fn ask(port: u16, method: Method, path: &str, headers: Headers<'_>, bo
     exchange(TokioIo::new(stream), &format!("127.0.0.1:{port}"), method, path, headers, body.into()).await
 }
 
+/// HTTPS, or HTTP to this computer: nobody in between can read or change what is sent.
+pub fn is_safe(address: &Uri) -> bool {
+    let is_here = matches!(address.host(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    address.scheme_str() == Some("https") || (is_here && address.scheme_str() == Some("http"))
+}
+
 /// Asks a server by its address: https://, or http:// for one on this computer.
 pub async fn ask_online(server: &Uri, method: Method, path: &str, headers: Headers<'_>, body: impl Into<Bytes>) -> Result<Response<Incoming>, Error> {
     let authority = server.authority().ok_or("The address has no name.")?;

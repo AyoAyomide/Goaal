@@ -15,7 +15,9 @@ use it.
 
 It refuses to start when other computers could reach it without sign-in, or when a setting is missing or wrong.
 
-**With sign-in, it is not ready for use yet.** `packages/auth` and the web app's sign-in are not built.
+**With sign-in, it is not ready for use yet.** The sign-in service is in [`packages/auth`](../auth/README.md), and the web
+app has the screens (`GOAAL_SIGN_IN_URL` in `packages/app/.env.example`). goaal.app does not use them yet, and nobody has
+tested them with the real Firebase.
 
 ## How the code is split
 
@@ -106,6 +108,8 @@ everyone else.
 - A guest can also delete everything at once, with `DELETE /api/account`. The token stops first. What can't be removed
   right then, such as when R2 doesn't answer, goes within a day. Cloudflare can still bring a database back to an earlier
   time for 30 days.
+- Someone who signed in can do the same. Their sign-in token can still be valid for some minutes, so their ID stays for a
+  day, without any goals, to refuse it. `packages/auth` asks for this when someone deletes their account.
 - A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS`, `GOAAL_GUEST_MAX_DATA_MB`,
   `GOAAL_GUEST_MAX_HISTORY_MB` and `GOAAL_GUEST_MAX_FILES_MB`. Goals and chats together can be 2 MB, history 5 MB and
   images 10 MB. One address can have about 400 guests at once, so all of them full take about 7 GB at most, and less
@@ -120,7 +124,9 @@ everyone else.
   | Someone with goals in their account | The account gets the guest's workspace, as a second one |
   | Someone with an account without goals | The guest's workspace becomes the first one, so the goals are there at once |
 
-  A workspace that nothing was ever saved in is removed, whoever it was from.
+  A workspace that nothing was ever saved in is removed, whoever it was from. Someone who has an account also doesn't get
+  a guest's workspace with only the sample goal that everyone starts with, unless they changed it, shared it or
+  connected an app.
 
   Someone can have 5 workspaces of their own (`GOAAL_MAX_WORKSPACES`), and each has its own limits. An account that has
   them all gets a 413, and the guest keeps the goals and the token.
@@ -217,11 +223,11 @@ another.
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays, relay, mcp }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses. `relay`: the relay of shared goals, or null. `mcp`: where apps connect, or null |
+| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays, relay, mcp, signInUrl }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses. `relay`: the relay of shared goals, or null. `mcp`: where apps connect, or null. `signInUrl`: the sign-in service (`GOAAL_AUTH_URL`), or null |
 | `POST /api/guest` | A new guest: `{ token, expiresAt }`. 429: too many from this address today |
 | `POST /api/guest/keep` | `{ token }`, the one of the guest, sent with a sign-in -> `{ kept: true }` |
 | `GET /api/account` | `{ guest, expiresAt, workspaces: [{ id, name, role }] }`. `expiresAt`: when a guest's goals are deleted. The first workspace is the one that is used without the header |
-| `DELETE /api/account` | Deletes a guest now, with everything they stored: `{ deleted: true }`. 403 for someone who signed in |
+| `DELETE /api/account` | Deletes a guest, or someone who signed in, now and with everything they stored: `{ deleted: true }`. 403 for the `goaal` command of someone who signed in |
 | `GET /api/agents` | `{ since }`: since when AI agents have access, or null |
 | `POST /api/agents` | `{ token }`: new access for agents, instead of the one before. It is shown only now |
 | `DELETE /api/agents` | Ends it: `{ ended: true }` |
@@ -304,6 +310,11 @@ To share goals, add `--var GOAAL_RELAY_URL:https://relay.example.com`, with the 
 With this empty list of keys only guests can use the server, and nobody can sign in. With a sign-in service, set
 `GOAAL_AUTH_ISSUER`, `GOAAL_AUTH_AUDIENCE` and `GOAAL_AUTH_KEYS_URL` instead.
 
+People are saved under the issuer and their ID there. When the issuer gets another address, also set `GOAAL_AUTH_NAME` to the
+old one. Without it, everyone starts with an empty Goaal. Their goals are still stored, and come back once it is set.
+
+`GOAAL_AUTH_URL` is the address where people sign in, for the `goaal` command. Without it, `goaal auth login` asks for a key.
+
 Give all of these settings with every deploy: one without them makes the server refuse everyone. The goals stay.
 
 `npx wrangler tail goaal-server` shows requests while they happen. Goals and tokens are not in it, but the addresses of
@@ -311,7 +322,7 @@ people are. Cloudflare keeps only the server's own lines: route, status and time
 
 ## Tests
 
-There are 60 server tests, for the parts that matter most. There are also 60 frontend tests.
+There are 84 server tests, for the parts that matter most. There are also 93 frontend tests.
 
 ```sh
 npm run test:server     # from the Goaal folder

@@ -178,7 +178,7 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
   },
 };
 
-export interface TokenOptions { issuer?: string; audience?: string; expires?: number; key?: string }
+export interface TokenOptions { issuer?: string; audience?: string; expires?: number; key?: string; claims?: Record<string, unknown> }
 export interface SignInServer {
   // Private keys, as JSON: the one that the server trusts, and another.
   keys: { trusted: string; other: string };
@@ -187,9 +187,9 @@ export interface SignInServer {
   sql(user: string, text: string): Promise<any[]>;
 }
 
-export async function tokenFor({ keys }: SignInServer, user: string, { issuer = SIGN_IN_SETTINGS.GOAAL_AUTH_ISSUER, audience = SIGN_IN_SETTINGS.GOAAL_AUTH_AUDIENCE, expires = 3600, key = keys.trusted }: TokenOptions = {}): Promise<string> {
+export async function tokenFor({ keys }: SignInServer, user: string, { issuer = SIGN_IN_SETTINGS.GOAAL_AUTH_ISSUER, audience = SIGN_IN_SETTINGS.GOAAL_AUTH_AUDIENCE, expires = 3600, key = keys.trusted, claims = {} }: TokenOptions = {}): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({}).setProtectedHeader({ alg: 'ES256', kid: 'test' }).setSubject(user).setIssuer(issuer).setAudience(audience)
+  return new SignJWT(claims).setProtectedHeader({ alg: 'ES256', kid: 'test' }).setSubject(user).setIssuer(issuer).setAudience(audience)
     .setIssuedAt(now - 60).setExpirationTime(now + expires).sign(await importJWK(JSON.parse(key), 'ES256'));
 }
 

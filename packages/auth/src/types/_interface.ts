@@ -6,6 +6,7 @@ import type { GrantKind, ProviderKind } from './_enums.ts';
 export interface Env {
   AUTH_STORE: DurableObjectNamespace<AuthStore>;
   REQUEST_LIMITER?: RateLimit;
+  START_LIMITER?: RateLimit;
 
   // Core auth settings
   AUTH_PROVIDER?: string;
@@ -13,12 +14,14 @@ export interface Env {
   AUTH_AUDIENCE?: string;
   APP_URL?: string;
   ALLOWED_ORIGINS?: string;
+  SERVER_URL?: string;
   AUTH_SIGNING_JWK?: string;
 
   // Firebase Auth settings (used only in models/providers/firebase.ts)
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_API_KEY?: string;
   FIREBASE_EMULATOR_HOST?: string;
+  GOOGLE_CLIENT_ID?: string;
 
   // Generic OpenID Connect settings (used only in models/providers/oidc.ts)
   OIDC_ISSUER?: string;
@@ -37,8 +40,14 @@ export interface Env {
   // Lifetimes and limits
   ACCESS_TOKEN_SECONDS?: string;
   REFRESH_TOKEN_DAYS?: string;
+  REFRESH_GRACE_SECONDS?: string;
+  MAX_CLI_GRANTS?: string;
   CLI_SESSION_SECONDS?: string;
   OIDC_STATE_SECONDS?: string;
+  MAX_PASSWORD_TRIES?: string;
+  PASSWORD_WAIT_MINUTES?: string;
+  MAX_EMAILS_PER_HOUR?: string;
+  RECENT_SIGN_IN_MINUTES?: string;
   MAX_BODY_KB?: string;
 }
 
@@ -50,9 +59,12 @@ export interface ProviderIdentity {
   email?: string;
   emailVerified?: boolean;
   displayName?: string;
+  // When the service last saw a new password, if it says so.
+  passwordChangedAt?: number;
 }
 
 export interface LinkedIdentityView {
+  id: string;
   providerKey: string;
   kind: ProviderKind;
   email?: string;
@@ -75,6 +87,14 @@ export interface CliGrantView {
   lastUsedAt: number;
 }
 
+// A command that waits for someone to approve it.
+export interface CliRequestView {
+  label: string;
+  place?: string;
+  startedAt: number;
+  expiresAt: number;
+}
+
 export interface AuthTokenClaims {
   iss: string;
   aud: string;
@@ -82,8 +102,9 @@ export interface AuthTokenClaims {
   iat: number;
   exp: number;
   jti: string;
+  // The session, which is the CLI grant for a command.
+  sid: string;
   kind: GrantKind;
-  grantId?: string;
 }
 
 export interface PublicJwk {
@@ -109,6 +130,33 @@ export interface Locals {
   userId: string;
   claims: AuthTokenClaims;
   bearerToken: string;
+  // When this session began, with a password or at the sign-in service.
+  signedInAt: number;
+
+  // What the body checks found. Each service reads only what its own chain sets.
+  email: string;
+  password: string;
+  displayName?: string;
+  googleIdToken: string;
+  requestUri?: string;
+  nonce?: string;
+  firebaseIdToken: string;
+  firebaseIdTokens: string[];
+  oobCode: string;
+  refreshToken: string;
+  provider: ProviderKind;
+  redirectUri: string;
+  // The service must check who it is, and not use a session that is open there.
+  again: boolean;
+  code: string;
+  state: string;
+  browserSecret: string;
+  linked: string;
+  userCode: string;
+  label?: string;
+  sessionId: string;
+  pollSecret: string;
+  grantId: string;
 }
 
 export interface RouteContext {

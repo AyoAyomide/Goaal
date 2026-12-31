@@ -1,7 +1,7 @@
 // Zero-dependency ES256 JWT signing and RS256/ES256 JWT verification using Web Crypto.
 // Compatible with packages/server/src/access/token.ts (which verifies ES256/RS256 via JWKS).
 import type { PublicJwk } from '../types/_interface.ts';
-import { fromBase64Url, randomToken, toBase64Url } from './@crypto.ts';
+import { fromBase64Url, randomToken, sha256, toBase64Url } from './@crypto.ts';
 
 export interface StoredSigningKey {
   kid: string;
@@ -47,7 +47,9 @@ export async function keyPairFromPrivateJwk(jwkJson: string): Promise<StoredSign
   if (parsed.kty !== 'EC' || parsed.crv !== 'P-256' || !parsed.d || !parsed.x || !parsed.y) {
     throw new Error('AUTH_SIGNING_JWK must be an ES256 (EC P-256) private JWK');
   }
-  const kid = parsed.kid ?? 'goaal_env';
+  // Made from the key itself (RFC 7638), so a new key always has a new name. Whoever knows the old one then loads the
+  // new one, and does not check new tokens with the old key.
+  const kid = `goaal_${toBase64Url(await sha256(JSON.stringify({ crv: parsed.crv, kty: parsed.kty, x: parsed.x, y: parsed.y })))}`;
   const publicJwk: PublicJwk = {
     kty: 'EC',
     crv: 'P-256',
@@ -107,6 +109,16 @@ async function importVerifyKey(jwk: PublicJwk, alg: string): Promise<CryptoKey |
     return crypto.subtle.importKey('jwk', jwk as JsonWebKey, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   }
   return null;
+}
+
+// Whether a token was made for this nonce. The token has the hash of it. Says nothing about who signed the token: that is
+// still to be checked.
+export async function hasNonce(token: string, nonce: string | undefined): Promise<boolean> {
+  let claims: { nonce?: unknown } = {};
+  try { claims = JSON.parse(decoder.decode(fromBase64Url(token.split('.')[1] ?? ''))); } catch { /* Whoever checks the signature refuses it. */ }
+  if (!nonce) return claims.nonce === undefined;
+  const hash = [...new Uint8Array(await sha256(nonce))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  return claims.nonce === hash;
 }
 
 export async function verifyJwt(

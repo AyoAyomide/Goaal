@@ -1,25 +1,25 @@
-import type { RouteContext } from '../../types/_interface.ts';
+import type { Locals, RouteContext } from '../../types/_interface.ts';
 import Echo from '../../helpers/@response.ts';
 import { authStoreOf } from '../../models/account/index.ts';
 import { exchangeOidcCode } from '../../models/providers/index.ts';
+import { PROVIDER } from '../../types/_enums.ts';
 
 export default class OidcCallback {
   constructor(private readonly c: RouteContext) {}
 
   async execute(): Promise<Response> {
-    const { code, state } = this.c.body;
-    if (typeof code !== 'string' || !code.trim() || typeof state !== 'string' || !state.trim()) {
-      return Echo.Error(400, 'code and state are required');
-    }
+    const { config, code, state, browserSecret } = this.c.locals as Required<Locals>;
+    // Only there when someone is signed in.
+    const { userId } = this.c.locals;
 
     const store = authStoreOf(this.c.env);
-    const consumed = await store.consumeOidcState(state.trim());
+    const consumed = await store.consumeOidcState(state, browserSecret, userId);
     if (consumed.status !== 200 || !consumed.data) {
       return Echo.Error(consumed.status, consumed.errors ?? 'invalid state');
     }
 
-    const identity = await exchangeOidcCode(this.c.locals.config, {
-      code: code.trim(),
+    const identity = await exchangeOidcCode(config, {
+      code,
       codeVerifier: consumed.data.codeVerifier,
       nonce: consumed.data.nonce,
       redirectUri: consumed.data.redirectUri,
@@ -29,12 +29,13 @@ export default class OidcCallback {
     }
 
     // If this OIDC flow was started from /v1/account/link, attach the new identity to that Goaal user.
+    // The store checked that this same person is signed in here.
     if (consumed.data.linkUserId) {
       const linked = await store.linkIdentity(consumed.data.linkUserId, identity.data);
       return Echo.Result(linked);
     }
 
-    const signedIn = await store.signInWithIdentity(identity.data);
+    const signedIn = await store.signInWithIdentity(identity.data, config.provider === PROVIDER.oidc);
     return Echo.Result(signedIn);
   }
 }

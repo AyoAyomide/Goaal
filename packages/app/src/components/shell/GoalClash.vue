@@ -6,8 +6,9 @@
 import { computed, ref } from 'vue';
 import { findClash } from '../../../../server/src/shared/short-ids.ts';
 import { giveGoalNewLetters, state } from '../../app/store.ts';
+import { mayKeepCopy, personKey } from '../../local-api.ts';
 
-const KEY = 'goal_organogram_kept_clashes';
+const KEY = personKey('goal_organogram_kept_clashes');
 const read = (): string[] => {
     try { const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(value) ? value : []; } catch { return []; }
 };
@@ -17,7 +18,7 @@ const key = computed(() => clash.value ? [clash.value.mine.tree.id, clash.value.
 
 function keepBoth(): void {
     kept.value = [...kept.value, key.value].slice(-50);
-    try { localStorage.setItem(KEY, JSON.stringify(kept.value)); } catch { /* It shows again next time. */ }
+    if (mayKeepCopy()) try { localStorage.setItem(KEY, JSON.stringify(kept.value)); } catch { /* It shows again next time. */ }
 }
 </script>
 

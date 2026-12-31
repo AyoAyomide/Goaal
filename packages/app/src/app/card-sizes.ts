@@ -1,7 +1,8 @@
 // Sizes the user gave to open task cards, kept on this device. A card without one fits its content.
 import { reactive } from 'vue';
+import { mayKeepCopy, personKey } from '../local-api.ts';
 
-const STORAGE_KEY = 'goaal_card_sizes_v1';
+const STORAGE_KEY = personKey('goaal_card_sizes_v1');
 const MAX_SAVED = 200;
 export const MIN_CARD = { width: 260, height: 180 };
 export const MAX_CARD = { width: 1000, height: 1200 };
@@ -36,6 +37,7 @@ export function resetCardSize(nodeId: string): void {
 }
 
 export function saveCardSizes(): void {
+    if (!mayKeepCopy()) return;
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify([...sizes].slice(-MAX_SAVED))); }
     catch { /* Keep the sizes for this visit. */ }
 }

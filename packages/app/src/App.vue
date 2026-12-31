@@ -23,6 +23,7 @@ const ManualDialog = defineAsyncComponent(() => import('./components/dialogs/Man
 const SettingsDialog = defineAsyncComponent(() => import('./components/dialogs/SettingsDialog.vue'));
 const GoalHistoryDialog = defineAsyncComponent(() => import('./components/dialogs/GoalHistoryDialog.vue'));
 const GuestDialog = defineAsyncComponent(() => import('./components/dialogs/GuestDialog.vue'));
+const AccountDialog = defineAsyncComponent(() => import('./components/dialogs/AccountDialog.vue'));
 const ShareDialog = defineAsyncComponent(() => import('./components/sharing/ShareDialog.vue'));
 const JoinDialog = defineAsyncComponent(() => import('./components/sharing/JoinDialog.vue'));
 const ChatHistory = defineAsyncComponent(() => import('./components/chat/ChatHistory.vue'));
@@ -105,6 +106,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     <SettingsDialog v-if="shown('settings')" />
     <GoalHistoryDialog v-if="state.ui.dialog === 'history'" />
     <GuestDialog v-if="state.ui.dialog === 'guest' || opened.dialogs.has('guest')" />
+    <AccountDialog v-if="state.ui.dialog === 'account' || opened.dialogs.has('account')" />
     <ShareDialog v-if="shown('share')" />
     <JoinDialog v-if="shown('join')" />
     <SearchDialog v-if="opened.idle || opened.search" />

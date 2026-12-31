@@ -4,7 +4,7 @@ import type { Env } from './types/_interface.ts';
 import routes from './routes/routes.ts';
 import errorHandler from './errors/errorHandler.ts';
 import { logger } from './helpers/@logger.ts';
-import { authStoreOf } from './models/account/index.ts';
+import { publicKeysOf } from './models/account/keys.ts';
 import Echo from './helpers/@response.ts';
 
 // The Durable Object class must be exported from the Worker's main module.
@@ -21,8 +21,8 @@ export default {
     if (request.method === 'GET' && url.pathname === '/.well-known/jwks.json') {
       let response: Response;
       try {
-        const keys = await authStoreOf(env).publicJwks();
-        response = Echo.Json(200, JSON.stringify({ keys }), 'public, max-age=300');
+        const keys = await publicKeysOf(env);
+        response = Echo.Json(200, JSON.stringify({ keys }), 'public, max-age=60');
       } catch (error) {
         response = errorHandler(error, 'jwks');
       }

@@ -15,6 +15,8 @@ export default class Status {
         firebase: firebase.configured,
         oidc: oidc.configured,
       },
+      // Public: the web app sends people to Google with it.
+      google: firebase.configured && firebase.googleClientId ? { clientId: firebase.googleClientId } : null,
     });
   }
 }

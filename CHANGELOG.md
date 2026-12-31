@@ -6,6 +6,53 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- For your own server: `GOAAL_AUTH_NAME` is the name under which people are saved. With it, the sign-in service can get another address and everyone keeps their goals.
+- **`goaal auth login` connects a computer in the browser.** It shows a code, and you approve it in the web app. This needs a server with `GOAAL_AUTH_URL`, the address of your sign-in service. goaal.app does not have it yet, so there the command still asks for a key.
+- `goaal auth login --key` always asks for a key. A script can still give one on stdin.
+- `goaal auth status` says how the computer is connected: `browser` or `key`.
+- **The web app has sign-in**, when the site is built with `GOAAL_SIGN_IN_URL`. goaal.app does not have it yet. You can still start without an account.
+  - Sign up with Google, or with an email and password. A site can also use its own OpenID service.
+  - The goals you made without an account go along. If your account has goals already, they become a second workspace, and you can open both.
+  - If you only have the sample goal and never used it, it does not become a second workspace. Changing it, sharing it or connecting an app counts as use.
+  - Deleting your account always asks you to sign in once more.
+  - See your connected computers and remove them, sign out, and delete your account.
+  - On a small phone, the search button no longer covers the guest button.
+  - Connect ChatGPT, Claude and other apps to the goals of your account.
+- **Someone who signed in can delete everything on the server**, with `DELETE /api/account`, as a guest already can.
+
+### Changed
+
+- The `goaal` command of someone who signed in can use the goals, but not the account: it can't delete it, connect apps or make keys.
+
+### Fixed
+
+`packages/auth`, which is not online yet:
+
+- Nobody can link another person's sign-in to their own account, or start a sign-in that someone else finishes.
+- The access of a command can't link a sign-in, approve another command or delete the account. A command that you remove while it renews its access stays removed.
+- You see which command asks before you approve it.
+- All linked sign-ins are shown, also two of the same service, and each can be removed.
+- A new password signs you out everywhere.
+- Nobody gets access before their email is confirmed, and Goaal stores nothing about them until then.
+- Only a sign-in with a confirmed email can be linked to an account.
+- A sign-in that Firebase did not finish signs nobody in.
+- New accounts only start with the service in `AUTH_PROVIDER`.
+- Every sign-in service, also an OpenID one, must say that the email is confirmed.
+- After 10 wrong passwords, password sign-in for that address waits 15 minutes.
+- One address gets at most 3 emails an hour to reset its password, and 3 to confirm it.
+- You stay signed in while you use Goaal at least once in 7 days. This also counts for connected computers.
+- Connecting a computer or linking a sign-in needs a sign-in of the last 10 minutes.
+- Removing a sign-in also stops a computer that it approved and that has not connected yet.
+- Two tabs that renew at once both stay signed in. An old token that is used again ends the session.
+- Deleting an account also deletes the goals and the Firebase account. If the goals can't be deleted right then, Goaal tries again each hour.
+- Sign-ins that ran out are removed. Commands that ran out don't count toward the limit (`MAX_CLI_GRANTS`).
+- One address can't fill the sign-in service or slow it down for everyone.
+- OpenID services that want the client secret in the header work.
+- A new signing key works at once, and tokens of the old one stay valid until they run out.
+- Signing up or asking for a password reset does not show who has an account.
+
 ## [2.3.0] - 2026-12-29
 
 ### Added

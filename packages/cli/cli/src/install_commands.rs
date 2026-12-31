@@ -79,7 +79,7 @@ fn uninstall(app: &App, command: &McpCommand, is_sure: bool, delete_data: bool) 
         print(&format!("Removed the unpacked app from {}", cache.display()))?;
     }
     let _ = fs::remove_file(saved_place());
-    // It holds a key.
+    // It holds a key or a sign-in.
     let _ = online::forget();
     if delete_data {
         if data.exists() {

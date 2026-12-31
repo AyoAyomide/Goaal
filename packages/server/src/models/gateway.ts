@@ -50,8 +50,8 @@ export interface Gateway {
   keepGuest(identity: Identity, token: string): Promise<void>;
   // Deletes guests whose time is over, with their goals. True: there are more.
   removeGuests(): Promise<boolean>;
-  // Deletes one guest now, because they asked for it.
-  deleteGuest(who: Who): Promise<void>;
+  // Deletes someone now, because they asked for it: a guest, or a person who signed in.
+  deleteAccount(who: Who): Promise<void>;
 
   // For whoever runs the server, and not for a route. People can't use the workspace while it moves.
   moveWorkspace(workspaceId: string, toShardId: string): Promise<void>;
@@ -110,10 +110,15 @@ export function createGateway(databases: Databases): Gateway {
     catch (error) { console.error(`Could not disconnect the agents of workspace ${workspaceId}: ${(error as Error).name}`); }
   }
 
-  // The person themself, and not an agent with a token of their own.
+  const forAgents = () => new RefusedError(403, 'This key is only for AI agents and the goaal command.');
+  // Or it could make access that stays after the person removed the command.
+  const isCommand = (who: Who): boolean => 'isCommand' in who && who.isCommand === true;
+
+  // The person themself, and not their command or an agent with a token of their own.
   async function findPerson(who: Who, workspaceId?: string) {
+    if (isCommand(who)) throw forAgents();
     const place = await find(who, workspaceId);
-    if (place.access.agent) throw new RefusedError(403, 'This key is only for AI agents and the goaal command.');
+    if (place.access.agent) throw forAgents();
     return place;
   }
 
@@ -195,15 +200,25 @@ export function createGateway(databases: Databases): Gateway {
       return { token, expiresAt: await control().addGuest(hashToken(token), workspaceId, shardId) };
     },
     async keepGuest(identity, token) {
+      if (isCommand(identity)) throw forAgents();
       const tokenHash = hashToken(token);
       const [guest, account] = [await control().find({ tokenHash }), await control().find(identity)];
       // Another request, such as from a second tab, did this in between: these goals are theirs already.
       if (guest.no === undefined && account.no === undefined && guest.access.workspaceId === account.access.workspaceId) return;
       // Someone who opens Goaal and then signs in to an account should not get an empty workspace each time.
-      const isEmpty = guest.no === undefined && account.no !== 'new' && account.no !== 'gone' && await shard(guest.shardId).dropUnused(guest.access.workspaceId);
+      // Also not one with only the sample goal: that goes with the guest, within a day. But an app that the guest connected
+      // keeps its access, and it can only use this workspace.
+      const mayGo = guest.no === undefined && account.no !== 'new' && account.no !== 'gone' && !(await control().apps({ tokenHash })).length;
+      const isUnused = mayGo && await shard(guest.shardId).dropUnused(guest.access.workspaceId);
+      const isSample = mayGo && !isUnused && await shard(guest.shardId).closeSample(guest.access.workspaceId);
+      const isEmpty = isUnused || isSample;
       // Or sees an empty page, because they signed in somewhere before and saved nothing: then these goals come first.
       const own = guest.no !== 'ended' && account.no === undefined && !isEmpty && !await shard(account.shardId).hasGoals(account.access.workspaceId) ? account : null;
-      const no = await control().keepGuest(identity, tokenHash, isEmpty, own !== null);
+      let no: Awaited<ReturnType<ReturnType<typeof control>['keepGuest']>> | 'failed' = 'failed';
+      try { no = await control().keepGuest(identity, tokenHash, isEmpty, own !== null); } finally {
+        // The guest stays, so they need their workspace.
+        if (no && isSample) await shard(guest.shardId).reopenSample(guest.access.workspaceId);
+      }
       if (no === 'full') throw new RefusedError(413, 'This account has too many workspaces to add these goals. They are still here as long as you do not sign in.');
       if (no) throw new RefusedError(...REFUSED[no]);
       // The key that the guest made for agents ended too.
@@ -217,9 +232,10 @@ export function createGateway(databases: Databases): Gateway {
       // When all of them fail, the next day is soon enough.
       return old.length === GUESTS_AT_ONCE && removed > 0;
     },
-    async deleteGuest(who) {
-      const closed = 'tokenHash' in who ? await control().closeGuest(who.tokenHash) : 'user';
-      if (closed === 'user') throw new RefusedError(403, 'Only the goals of a guest can be deleted here.');
+    async deleteAccount(who) {
+      if (isCommand(who)) throw forAgents();
+      const closed = 'tokenHash' in who ? await control().closeGuest(who.tokenHash) : await control().closeUser(who);
+      if (closed === 'user') throw new RefusedError(403, 'Sign in to delete this account.');
       if (closed === 'ended') throw new RefusedError(...REFUSED.ended);
       // Nobody can open them anymore. What can't be removed now goes with the old guests, within a day.
       await clear(closed);

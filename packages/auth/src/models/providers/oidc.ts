@@ -12,7 +12,11 @@ interface OidcDiscoveryDoc {
   token_endpoint: string;
   jwks_uri: string;
   userinfo_endpoint?: string;
+  token_endpoint_auth_methods_supported?: string[];
 }
+
+// As a form field, which is how the standard wants the ID and the secret in the header.
+const formEncoded = (text: string): string => new URLSearchParams({ v: text }).toString().slice(2);
 
 const discoveryCache = new Map<string, { doc: OidcDiscoveryDoc; fetchedAt: number }>();
 const jwksCache = new Map<string, { keys: PublicJwk[]; fetchedAt: number }>();
@@ -84,7 +88,7 @@ async function fetchJwks(jwksUri: string, forceRefresh = false): Promise<StoreRe
 
 export async function buildOidcAuthorizeUrl(
   config: ServiceConfigShape,
-  params: { state: string; codeVerifier: string; nonce: string; redirectUri: string },
+  params: { state: string; codeVerifier: string; nonce: string; redirectUri: string; again?: boolean },
 ): Promise<StoreResult<{ authorizeUrl: string; state: string }>> {
   if (!config.oidc.configured || !config.oidc.issuer || !config.oidc.clientId) {
     return { status: 503, errors: 'openid provider is not configured' };
@@ -104,6 +108,7 @@ export async function buildOidcAuthorizeUrl(
   url.searchParams.set('nonce', params.nonce);
   url.searchParams.set('code_challenge', challenge);
   url.searchParams.set('code_challenge_method', 'S256');
+  if (params.again) url.searchParams.set('prompt', 'login');
 
   return { status: 200, data: { authorizeUrl: url.toString(), state: params.state } };
 }
@@ -124,18 +129,23 @@ export async function exchangeOidcCode(
     grant_type: 'authorization_code',
     code: params.code,
     redirect_uri: params.redirectUri,
-    client_id: config.oidc.clientId,
     code_verifier: params.codeVerifier,
   });
-  if (config.oidc.clientSecret) {
-    form.set('client_secret', config.oidc.clientSecret);
+  const headers: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' };
+  const { clientId, clientSecret } = config.oidc;
+  // A service that does not say what it accepts takes the header: that is the default of the standard.
+  if (clientSecret && !discovered.data.token_endpoint_auth_methods_supported?.includes('client_secret_post')) {
+    headers.Authorization = `Basic ${btoa(`${formEncoded(clientId)}:${formEncoded(clientSecret)}`)}`;
+  } else {
+    form.set('client_id', clientId);
+    if (clientSecret) form.set('client_secret', clientSecret);
   }
 
   let response: Response;
   try {
     response = await fetch(discovered.data.token_endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers,
       body: form.toString(),
     });
   } catch {
@@ -189,7 +199,7 @@ export async function exchangeOidcCode(
       kind: PROVIDER.oidc,
       subject: String(payload.sub),
       email: typeof payload.email === 'string' ? payload.email : undefined,
-      emailVerified: Boolean(payload.email_verified),
+      emailVerified: payload.email_verified === true || payload.email_verified === 'true',
       displayName: typeof payload.name === 'string' ? payload.name : undefined,
     },
   };

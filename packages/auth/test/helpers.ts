@@ -1,15 +1,19 @@
 // Test helpers: HTTP calls against the Worker, an in-memory Firebase Auth Emulator
 // (matching Identity Toolkit v1 REST endpoints), and an in-memory OpenID Connect provider
 // with Discovery, PKCE S256 verification, and ES256 signed id_tokens.
-import { SELF } from 'cloudflare:test';
+import { createExecutionContext, env, SELF } from 'cloudflare:test';
+import worker from '../src/index.ts';
+import type { Env } from '../src/types/_interface.ts';
 import { pkceChallenge, randomToken } from '../src/helpers/@crypto.ts';
-import { generateSigningKeyPair, signJwt, type StoredSigningKey } from '../src/helpers/@jwt.ts';
+import { generateSigningKeyPair, signJwt, verifyJwt, type StoredSigningKey } from '../src/helpers/@jwt.ts';
 
 export interface CallOptions {
   method?: string;
   token?: string;
   origin?: string;
   ip?: string;
+  // Other settings than in vitest.config.ts, for the Worker only.
+  vars?: Partial<Env>;
 }
 
 export async function api(path: string, body?: Record<string, unknown>, options: CallOptions = {}) {
@@ -20,11 +24,14 @@ export async function api(path: string, body?: Record<string, unknown>, options:
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.origin) headers.origin = options.origin;
 
-  const response = await SELF.fetch(`https://auth.test${path}`, {
+  const init = {
     method: options.method ?? (body !== undefined ? 'POST' : 'GET'),
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  };
+  const response = options.vars
+    ? await worker.fetch(new Request(`https://auth.test${path}`, init), { ...env as unknown as Env, ...options.vars }, createExecutionContext())
+    : await SELF.fetch(`https://auth.test${path}`, init);
   const text = await response.text();
   let json: any;
   try { json = JSON.parse(text); } catch { json = text; }
@@ -39,6 +46,7 @@ interface FakeFirebaseUser {
   password: string;
   displayName?: string;
   emailVerified: boolean;
+  passwordUpdatedAt?: number;
   idToken: string;
 }
 
@@ -47,6 +55,8 @@ export class MockFirebaseEmulator {
   usersByToken = new Map<string, FakeFirebaseUser>();
   oobVerifyCodes = new Map<string, string>(); // oobCode -> email
   oobResetCodes = new Map<string, string>(); // oobCode -> email
+  // Set by a test: the answer of an endpoint, in place of the real one.
+  answers = new Map<string, unknown>();
 
   private json(status: number, data: unknown): Response {
     return new Response(JSON.stringify(data), {
@@ -62,6 +72,8 @@ export class MockFirebaseEmulator {
   async handle(url: URL, init?: RequestInit): Promise<Response> {
     const endpoint = url.pathname.split('/').pop() ?? '';
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, any> : {};
+
+    if (this.answers.has(endpoint)) return this.json(200, this.answers.get(endpoint));
 
     if (endpoint === 'accounts:signUp') {
       const email = String(body.email ?? '').toLowerCase();
@@ -102,7 +114,7 @@ export class MockFirebaseEmulator {
       const params = new URLSearchParams(String(body.postBody ?? ''));
       const googleToken = params.get('id_token') ?? '';
       if (!googleToken.startsWith('google_')) return this.error('INVALID_ID_TOKEN');
-      const email = `${googleToken.slice('google_'.length)}@gmail.com`;
+      const email = `${googleToken.slice('google_'.length).split('.')[0]}@gmail.com`;
       let user = this.usersByEmail.get(email);
       if (!user) {
         user = {
@@ -133,6 +145,7 @@ export class MockFirebaseEmulator {
           localId: user.localId,
           email: user.email,
           emailVerified: user.emailVerified,
+          passwordUpdatedAt: user.passwordUpdatedAt,
           displayName: user.displayName,
         }],
       });
@@ -164,7 +177,7 @@ export class MockFirebaseEmulator {
       const user = this.usersByEmail.get(email);
       if (!user) return this.error('EMAIL_NOT_FOUND');
       user.emailVerified = true;
-      return this.json(200, { email: user.email, emailVerified: true });
+      return this.json(200, { localId: user.localId, email: user.email, emailVerified: true });
     }
 
     if (endpoint === 'accounts:resetPassword') {
@@ -175,6 +188,9 @@ export class MockFirebaseEmulator {
       const user = this.usersByEmail.get(email);
       if (!user) return this.error('EMAIL_NOT_FOUND');
       user.password = String(body.newPassword ?? '');
+      // Only the owner of the address gets the code. Firebase counts that as confirmed too.
+      user.emailVerified = true;
+      user.passwordUpdatedAt = Date.now();
       return this.json(200, { email: user.email });
     }
 
@@ -188,6 +204,20 @@ export class MockFirebaseEmulator {
 
     return this.json(404, { error: { code: 404, message: 'UNKNOWN_ENDPOINT' } });
   }
+}
+
+// Someone opens the link in the email that Firebase sent to confirm the address.
+export function confirmEmail(firebase: MockFirebaseEmulator, email: string) {
+  return api('/v1/email/verify/confirm', { oobCode: [...firebase.oobVerifyCodes].find(([, address]) => address === email)![0] });
+}
+
+// Signs up, confirms the email and signs in: what someone new has to do.
+export async function newPerson(firebase: MockFirebaseEmulator, email: string, password: string, more: Record<string, unknown> = {}) {
+  await api('/v1/signup', { email, password, ...more });
+  await confirmEmail(firebase, email.trim());
+  const { status, body } = await api('/v1/signin', { email, password });
+  if (status !== 200) throw new Error(`could not sign in: ${status} ${body.data.errors}`);
+  return body.data;
 }
 
 // --- In-memory OpenID Connect Provider (Discovery + PKCE S256 + JWKS + signed id_token) ---
@@ -206,6 +236,10 @@ export class MockOidcProvider {
   readonly issuer = 'https://oidc.test';
   private keyPair?: StoredSigningKey;
   private codes = new Map<string, PendingOidcCode>();
+  // How it lets an app prove who it is, if it says so.
+  methods?: string[];
+  // What it says about the email of the next person.
+  emailVerified: unknown = true;
 
   private async keys(): Promise<StoredSigningKey> {
     if (!this.keyPair) this.keyPair = await generateSigningKeyPair();
@@ -235,6 +269,7 @@ export class MockOidcProvider {
         authorization_endpoint: `${this.issuer}/authorize`,
         token_endpoint: `${this.issuer}/token`,
         jwks_uri: `${this.issuer}/jwks`,
+        token_endpoint_auth_methods_supported: this.methods,
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
 
@@ -248,6 +283,12 @@ export class MockOidcProvider {
 
     if (url.pathname === '/token') {
       const form = new URLSearchParams(String(init?.body ?? ''));
+      const header = new Headers(init?.headers).get('authorization');
+      const isPost = this.methods?.includes('client_secret_post') ?? false;
+      const proof = isPost ? `${form.get('client_id')}:${form.get('client_secret')}` : atob(header?.replace('Basic ', '') ?? '');
+      if (proof !== 'goaal-client:goaal-secret' || (isPost ? header : form.get('client_secret'))) {
+        return new Response(JSON.stringify({ error: 'invalid_client' }), { status: 401 });
+      }
       const code = form.get('code') ?? '';
       const verifier = form.get('code_verifier') ?? '';
       const pending = this.codes.get(code);
@@ -269,7 +310,7 @@ export class MockOidcProvider {
           aud: pending.clientId,
           sub: pending.subject,
           email: pending.email,
-          email_verified: true,
+          email_verified: this.emailVerified,
           name: pending.name,
           nonce: pending.nonce,
           iat: now,
@@ -288,5 +329,19 @@ export class MockOidcProvider {
     }
 
     return new Response('not found', { status: 404 });
+  }
+}
+
+// The Goaal server (packages/server), which deletes the goals of whoever the token is from.
+export class MockGoaalServer {
+  isDown = false;
+  deleted: unknown[] = [];
+
+  async handle(url: URL, init?: RequestInit): Promise<Response> {
+    if (this.isDown || init?.method !== 'DELETE' || url.pathname !== '/api/account') return new Response('{}', { status: 503 });
+    const token = new Headers(init.headers).get('authorization')!.replace('Bearer ', '');
+    const { keys } = (await api('/.well-known/jwks.json')).body;
+    this.deleted.push((await verifyJwt(token, keys, { issuer: 'https://auth.test', audience: 'goaal' })).payload.sub);
+    return new Response('{}');
   }
 }

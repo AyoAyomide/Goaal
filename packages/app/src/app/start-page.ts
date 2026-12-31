@@ -6,6 +6,7 @@ import { computed, reactive } from 'vue';
 import { askCloud, guest } from './guest.ts';
 import { connecting, showConnect } from './connect-app.ts';
 import { isOnlineInvite, showInvite, shownInvite, takeInvite } from './invite.ts';
+import { signIn } from './sign-in.ts';
 import { DEFAULT_LOCAL_PORT, hosted, inCloud } from '../local-api.ts';
 
 // opening: before the first card. online: start here. computer: how to use Goaal on this computer.
@@ -22,7 +23,9 @@ export const startPage = reactive({
 // What the card shows now, or '' for no card.
 // join: an invite to a goal online, before someone started. After that, the join dialog opens (sharing.ts).
 // connect: an app asks for access to the goals (connect-app.ts).
-export const card = computed<StartView | 'ended' | 'invite' | 'join' | 'connect'>(() => {
+// sign-in: everything about signing in (sign-in.ts). It is on top of what someone was doing, and they come back to that.
+export const card = computed<StartView | 'ended' | 'invite' | 'join' | 'connect' | 'sign-in'>(() => {
+  if (signIn.view) return 'sign-in';
   if (guest.ended) return 'ended';
   if (connecting.request && startPage.view !== 'opening') return 'connect';
   if (!shownInvite.value || startPage.view === 'opening') return startPage.view;

@@ -16,7 +16,7 @@ import type { AppUsers } from './apps.ts';
 import type { AppEnv } from './this-computer.ts';
 import { identityOf } from './token.ts';
 
-export interface Users extends AppUsers, Pick<Gateway, 'answer' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest' | 'agentsSince' | 'addAgents' | 'endAgents'> {
+export interface Users extends AppUsers, Pick<Gateway, 'answer' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteAccount' | 'agentsSince' | 'addAgents' | 'endAgents'> {
   // False: too many requests.
   mayAsk(who: Who): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
@@ -37,7 +37,7 @@ const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APP
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, users: Users): void {
-  const { allowedOrigins, maxBodyBytes, maxFileBytes, logRequests, guests, addressHeader, relay, mcpUrl } = settings;
+  const { allowedOrigins, maxBodyBytes, maxFileBytes, logRequests, guests, addressHeader, relay, mcpUrl, signInUrl } = settings;
   const tooMany = () => new RefusedError(429, 'Too many requests. Wait a minute and try again.');
 
   // Lets the allowed web apps read the answers, also the refused ones, and writes one line to the log.
@@ -92,7 +92,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   app.use(MCP_PATH, answerMD, originMD, tryMD);
   if (mcpUrl) for (const path of APP_PATHS) app.use(path, answerMD, tryMD);
 
-  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, maxFileBytes, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null, mcp: mcpAddress(settings) }));
+  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, maxFileBytes, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null, mcp: mcpAddress(settings), signInUrl: signInUrl ?? null }));
 
   const isoTime = (time: number | null): string | null => time === null ? null : new Date(time).toISOString();
   app.post(GUEST_PATH, async c => {
@@ -114,7 +114,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
     return Echo.Passed({ guest: expiresAt !== null, expiresAt: isoTime(expiresAt), workspaces });
   });
   app.delete(ACCOUNT_PATH, signedInMD, async c => {
-    await users.deleteGuest(c.get('who')!);
+    await users.deleteAccount(c.get('who')!);
     return Echo.Passed({ deleted: true });
   });
 

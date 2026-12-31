@@ -2,6 +2,7 @@
 // This is the ONLY file in packages/auth that knows about Firebase.
 // Works against both production Firebase Auth and the Firebase Auth emulator
 // when FIREBASE_EMULATOR_HOST is configured.
+import { logger } from '../../helpers/@logger.ts';
 import type { ServiceConfigShape } from '../../constants/config.ts';
 import { PROVIDER } from '../../types/_enums.ts';
 import type { ProviderIdentity, StoreResult } from '../../types/_interface.ts';
@@ -26,11 +27,14 @@ function mapFirebaseError(raw: string): { status: number; message: string } {
     case 'EMAIL_EXISTS':
       return { status: 409, message: 'an account with this email already exists' };
     case 'EMAIL_NOT_FOUND':
+      return { status: 404, message: 'invalid credentials' };
     case 'INVALID_PASSWORD':
     case 'INVALID_LOGIN_CREDENTIALS':
     case 'INVALID_ID_TOKEN':
     case 'TOKEN_EXPIRED':
     case 'USER_DISABLED':
+    case 'USER_NOT_FOUND':
+    case 'CREDENTIAL_TOO_OLD_LOGIN_AGAIN':
       return { status: 401, message: 'invalid credentials' };
     case 'WEAK_PASSWORD':
       return { status: 400, message: 'password is too weak' };
@@ -82,52 +86,63 @@ async function firebasePost<T>(
   return { status: 200, data: data as T };
 }
 
-function toIdentity(data: {
+interface FirebaseUser {
   localId?: string;
   email?: string;
   emailVerified?: boolean;
   displayName?: string;
-}): ProviderIdentity {
+  // Milliseconds.
+  passwordUpdatedAt?: number;
+  // Seconds, as text.
+  validSince?: string;
+}
+
+// Null: Firebase did not say who this is.
+function toIdentity(data: FirebaseUser): ProviderIdentity | null {
+  if (!data.localId) return null;
+  const passwordChangedAt = Math.max(Number(data.passwordUpdatedAt) || 0, (Number(data.validSince) || 0) * 1000);
   return {
     providerKey: PROVIDER.firebase,
     kind: PROVIDER.firebase,
-    subject: data.localId ?? '',
+    subject: data.localId,
     email: data.email,
-    emailVerified: Boolean(data.emailVerified),
+    emailVerified: data.emailVerified === true,
     displayName: data.displayName,
+    ...(passwordChangedAt ? { passwordChangedAt } : {}),
   };
 }
 
+// Firebase can answer 200 and still want a second factor or a confirmation. Then there is no token, or no user ID, and
+// nobody is signed in. What it knows about the account comes from the account itself.
+async function finishSignIn(
+  config: ServiceConfigShape,
+  answer: StoreResult<{ localId?: string; idToken?: string }>,
+): Promise<StoreResult<FirebaseSignInResult>> {
+  if (answer.status !== 200 || !answer.data) return { status: answer.status === 404 ? 401 : answer.status, errors: answer.errors };
+  const { localId, idToken } = answer.data;
+  if (!localId || !idToken) return { status: 401, errors: 'sign-in was not finished: this account needs another step' };
+  const found = await firebaseLookupIdToken(config, idToken);
+  if (found.status !== 200 || !found.data) return { status: found.status, errors: found.errors };
+  if (found.data.subject !== localId) return { status: 401, errors: 'invalid firebase token' };
+  return { status: 200, data: { identity: found.data, firebaseIdToken: idToken } };
+}
+
+// `hasAccount`: nothing was made. Nobody outside may hear that.
 export async function firebaseSignUp(
   config: ServiceConfigShape,
   email: string,
   password: string,
   displayName?: string,
-): Promise<StoreResult<FirebaseSignInResult>> {
-  const created = await firebasePost<{
-    localId: string;
-    email?: string;
-    idToken: string;
-  }>(config, 'accounts:signUp', {
+): Promise<StoreResult<{ hasAccount: boolean; firebaseIdToken: string }>> {
+  const created = await firebasePost<{ idToken?: string }>(config, 'accounts:signUp', {
     email,
     password,
     ...(displayName ? { displayName } : {}),
     returnSecureToken: true,
   });
-  if (created.status !== 200 || !created.data) return { status: created.status, errors: created.errors };
-
-  return {
-    status: 200,
-    data: {
-      identity: toIdentity({
-        localId: created.data.localId,
-        email: created.data.email ?? email,
-        emailVerified: false,
-        displayName,
-      }),
-      firebaseIdToken: created.data.idToken,
-    },
-  };
+  const hasAccount = created.status === 409;
+  if (created.status !== 200 && !hasAccount) return { status: created.status, errors: created.errors };
+  return { status: 200, data: { hasAccount, firebaseIdToken: created.data?.idToken ?? '' } };
 }
 
 export async function firebaseSignInWithPassword(
@@ -135,80 +150,36 @@ export async function firebaseSignInWithPassword(
   email: string,
   password: string,
 ): Promise<StoreResult<FirebaseSignInResult>> {
-  const signedIn = await firebasePost<{
-    localId: string;
-    email?: string;
-    displayName?: string;
-    idToken: string;
-  }>(config, 'accounts:signInWithPassword', {
+  return finishSignIn(config, await firebasePost(config, 'accounts:signInWithPassword', {
     email,
     password,
     returnSecureToken: true,
-  });
-  if (signedIn.status !== 200 || !signedIn.data) return { status: signedIn.status, errors: signedIn.errors };
-
-  // Look up emailVerified status from the account record.
-  const lookup = await firebaseLookupIdToken(config, signedIn.data.idToken);
-  const verified = lookup.status === 200 && lookup.data ? lookup.data.emailVerified : false;
-
-  return {
-    status: 200,
-    data: {
-      identity: toIdentity({
-        localId: signedIn.data.localId,
-        email: signedIn.data.email ?? email,
-        emailVerified: verified,
-        displayName: signedIn.data.displayName,
-      }),
-      firebaseIdToken: signedIn.data.idToken,
-    },
-  };
+  }));
 }
 
 export async function firebaseSignInWithGoogle(
   config: ServiceConfigShape,
   googleIdToken: string,
   requestUri?: string,
+  nonce?: string,
 ): Promise<StoreResult<FirebaseSignInResult>> {
-  const signedIn = await firebasePost<{
-    localId: string;
-    email?: string;
-    emailVerified?: boolean;
-    displayName?: string;
-    idToken: string;
-  }>(config, 'accounts:signInWithIdp', {
-    postBody: `id_token=${encodeURIComponent(googleIdToken)}&providerId=google.com`,
+  return finishSignIn(config, await firebasePost(config, 'accounts:signInWithIdp', {
+    // Google puts the hash of the nonce in its token. Firebase checks that this is the same one.
+    postBody: new URLSearchParams({ id_token: googleIdToken, providerId: 'google.com', ...(nonce ? { nonce } : {}) }).toString(),
     requestUri: requestUri ?? config.appUrl,
     returnIdpCredential: true,
     returnSecureToken: true,
-  });
-  if (signedIn.status !== 200 || !signedIn.data) return { status: signedIn.status, errors: signedIn.errors };
-
-  return {
-    status: 200,
-    data: {
-      identity: toIdentity(signedIn.data),
-      firebaseIdToken: signedIn.data.idToken,
-    },
-  };
+  }));
 }
 
 export async function firebaseLookupIdToken(
   config: ServiceConfigShape,
   idToken: string,
 ): Promise<StoreResult<ProviderIdentity>> {
-  const result = await firebasePost<{
-    users?: Array<{
-      localId: string;
-      email?: string;
-      emailVerified?: boolean;
-      displayName?: string;
-    }>;
-  }>(config, 'accounts:lookup', { idToken });
-  if (result.status !== 200 || !result.data?.users?.length) {
-    return { status: result.status === 200 ? 401 : result.status, errors: result.errors ?? 'invalid firebase token' };
-  }
-  return { status: 200, data: toIdentity(result.data.users[0]!) };
+  const result = await firebasePost<{ users?: FirebaseUser[] }>(config, 'accounts:lookup', { idToken });
+  if (result.status !== 200) return { status: result.status, errors: result.errors ?? 'invalid firebase token' };
+  const identity = result.data?.users?.[0] && toIdentity(result.data.users[0]);
+  return identity ? { status: 200, data: identity } : { status: 401, errors: 'invalid firebase token' };
 }
 
 export async function firebaseSendEmailVerification(
@@ -226,12 +197,12 @@ export async function firebaseSendEmailVerification(
 export async function firebaseConfirmEmail(
   config: ServiceConfigShape,
   oobCode: string,
-): Promise<StoreResult<{ confirmed: boolean; email?: string }>> {
-  const result = await firebasePost<{ email?: string; emailVerified?: boolean }>(config, 'accounts:update', {
+): Promise<StoreResult<{ email?: string }>> {
+  const result = await firebasePost<{ email?: string }>(config, 'accounts:update', {
     oobCode,
   });
   if (result.status !== 200) return { status: result.status, errors: result.errors };
-  return { status: 200, data: { confirmed: true, email: result.data?.email } };
+  return { status: 200, data: { email: result.data?.email } };
 }
 
 export async function firebaseSendPasswordReset(
@@ -242,7 +213,10 @@ export async function firebaseSendPasswordReset(
     requestType: 'PASSWORD_RESET',
     email,
   });
-  if (result.status !== 200) return { status: result.status, errors: result.errors };
+  if (result.status >= 500) return { status: result.status, errors: result.errors };
+  // Nobody may find out here who has an account. Firebase refuses some things only for an address that has one, such as
+  // too many of these emails.
+  if (result.status !== 200 && result.status !== 404) logger.error({ route: 'password reset', error: `email not sent: ${result.status} ${result.errors ?? ''}` });
   return { status: 200, data: { sent: true } };
 }
 

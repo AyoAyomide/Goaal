@@ -1,0 +1,764 @@
+// Signing in on the hosted site. As in guests.spec.ts, a made-up address is answered with this build, and the goals are on
+// a real server. The sign-in service is a small stand-in (sign-in-service.ts), whose tokens that server accepts.
+// Google and the OpenID service are pages of this test: nothing here ever asks the real ones.
+import { execFile } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { expect, test } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
+import { SUPPORTED_LOCALES } from '../../src/i18n/index.ts';
+import { AUDIENCE, ISSUER, OPENID, startSignInService } from './sign-in-service.ts';
+import type { SignInService } from './sign-in-service.ts';
+
+const SITE = 'https://goaal.test';
+const MCP = 'https://mcp.goaal.test';
+const GOOGLE = 'https://accounts.google.com';
+const PASSWORD = 'a good password';
+const START = fileURLToPath(new URL('../../../server/src/node/start.ts', import.meta.url));
+
+let home = '';
+let cloud = '';
+let service: SignInService;
+const server = async (...args: string[]): Promise<string> => (await promisify(execFile)(process.execPath, [START, ...args, '--data-dir', join(home, 'data')], {
+  cwd: home,
+  env: {
+    PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: home, USERPROFILE: home,
+    GOAAL_APP_PORT: '4427',
+    GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: ISSUER, GOAAL_AUTH_AUDIENCE: AUDIENCE, GOAAL_AUTH_KEYS: service.keys,
+    GOAAL_RELAY_URL: process.env.GOAAL_TEST_RELAY_URL,
+    GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_MCP_URL: MCP, GOAAL_GUESTS_PER_ADDRESS: '1000',
+  },
+})).stdout;
+
+test.beforeAll(async () => {
+  service = await startSignInService();
+  home = await mkdtemp(join(tmpdir(), 'goaal-sign-in-'));
+  cloud = JSON.parse(await server('start', '--json', '--any-port')).url.replace(/\/$/, '');
+});
+test.afterAll(async () => {
+  await server('stop');
+  await service.stop();
+  await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+test.beforeEach(() => { Object.assign(service, { provider: 'firebase', lifetime: 900, grace: 60_000, fresh: 600_000, down: false, asked: [], mails: [] }); });
+
+test.use({ serviceWorkers: 'block' });
+
+// asPerson: what was asked with a token of the sign-in service.
+interface Seen { asPerson: string[]; logs: string[] }
+// Every page of this browser gets the site, with sign-in. `google`: who signs in there.
+async function browserFor(context: BrowserContext, baseURL: string, { signIn = true, google = '', state = '' } = {}): Promise<Seen> {
+  const seen: Seen = { asPerson: [], logs: [] };
+  await context.grantPermissions(['local-network-access'], { origin: SITE }).catch(() => {});
+  context.on('request', request => {
+    const url = new URL(request.url());
+    if (url.origin === cloud && request.headers().authorization?.startsWith('Bearer eyJ')) seen.asPerson.push(`${request.method()} ${url.pathname}`);
+    // Codes and tokens are only in the address of the link itself, and of the page that it opens.
+    if (!request.isNavigationRequest() && !url.href.startsWith(GOOGLE) && !url.href.startsWith(OPENID)) expect(url.search).not.toMatch(/token|secret|code|password|nonce/i);
+  });
+  context.on('console', message => seen.logs.push(message.text()));
+  await context.route('http://127.0.0.1:4317/**', route => route.abort());
+  await context.route(`${SITE}/**`, async route => {
+    const response = await fetch(route.request().url().replace(SITE, baseURL));
+    let body = Buffer.from(await response.arrayBuffer());
+    // As vite.config.ts does with GOAAL_CLOUD_URL and GOAAL_SIGN_IN_URL.
+    if (response.headers.get('content-type')?.includes('text/html')) {
+      const html = body.toString();
+      expect(html).toContain('<meta name="goaal-sign-in" content="">');
+      body = Buffer.from(html.replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`)
+        .replace('<meta name="goaal-sign-in" content="">', signIn ? `<meta name="goaal-sign-in" content="${service.url}">` : '$&')
+        .replace('connect-src', `connect-src ${cloud}${signIn ? ` ${service.url}` : ''}`));
+    }
+    await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body });
+  });
+  await context.route(`${GOOGLE}/**`, route => {
+    const asked = new URL(route.request().url()).searchParams;
+    expect([asked.get('response_type'), asked.get('redirect_uri'), asked.get('prompt')]).toEqual(['id_token', `${SITE}/auth/google`, 'select_account']);
+    const back = google ? new URLSearchParams({ state: state || asked.get('state')!, id_token: service.googleToken(google, asked.get('nonce')!) }) : new URLSearchParams({ state: asked.get('state')!, error: 'access_denied' });
+    return route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(`${asked.get('redirect_uri')}#${back}`)})</script>` });
+  });
+  await context.route(`${OPENID}/**`, route => {
+    const asked = new URL(route.request().url()).searchParams;
+    return route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(`${asked.get('redirect_uri')}?${new URLSearchParams({ state: asked.get('state')!, code: google })}`)})</script>` });
+  });
+  return seen;
+}
+
+const card = (page: Page, name: string | RegExp) => page.getByRole('dialog', { name, exact: true });
+const goal = (page: Page, title: string) => page.locator('[data-node-title]', { hasText: title });
+const command = (page: Page, text: string): Promise<unknown> => page.evaluate(line => window.GoalOrganogramAgent.execCLI(line), text);
+const stored = (page: Page): Promise<Record<string, string>> => page.evaluate(() => ({ ...localStorage }));
+const session = async (page: Page): Promise<{ access: string; workspace: string; ended?: boolean }> => JSON.parse((await stored(page))['goaal.session'] ?? 'null');
+const isSaved = (page: Page): Promise<void> => expect(page.locator('#save-status')).toHaveText('Saved');
+
+async function start(page: Page, title = ''): Promise<void> {
+  await page.getByRole('button', { name: 'Start now' }).click();
+  await isSaved(page);
+  if (title) await addGoal(page, title);
+}
+async function addGoal(page: Page, title: string): Promise<void> {
+  await command(page, `goaal goal create "${title}"`);
+  await expect(goal(page, title)).toBeVisible();
+  await expect(page.locator('#save-status')).toHaveText('Saved');
+  await expect.poll(() => online(page)).toContain(title);
+}
+// What the server has in the workspace that is open.
+const online = (page: Page): Promise<string> => page.evaluate(async address => {
+  const session = JSON.parse(localStorage.getItem('goaal.session') ?? 'null');
+  const headers: Record<string, string> = session ? { Authorization: `Bearer ${session.access}`, 'Goaal-Workspace': session.workspace } : { Authorization: `Bearer ${localStorage.getItem('goaal.guest.token')}` };
+  return (await fetch(`${address}/api/workspace`, { headers })).text();
+}, cloud);
+
+async function fill(page: Page, email: string, password = PASSWORD): Promise<void> {
+  const field = page.getByLabel('Email', { exact: true });
+  if (await field.isEditable()) await field.fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.locator('#sign-in-submit').click();
+}
+async function signIn(page: Page, email: string, password = PASSWORD): Promise<void> {
+  await fill(page, email, password);
+  await expect(page.locator('#btn-account')).toBeVisible();
+  await isSaved(page);
+}
+const newEmail = (name: string): string => `${name}-${randomUUID().slice(0, 8)}@example.com`;
+// Someone who has an account, with a goal in it.
+async function accountWith(name: string, ...titles: string[]): Promise<string> {
+  const email = newEmail(name);
+  service.addAccount(email, PASSWORD);
+  const token = await tokenOf(email);
+  if (titles.length) await save(token, titles);
+  return email;
+}
+async function tokenOf(email: string): Promise<string> {
+  const answer = await fetch(`${service.url}/v1/signin`, { method: 'POST', body: JSON.stringify({ email, password: PASSWORD }) });
+  return (await answer.json() as { data: { accessToken: string } }).data.accessToken;
+}
+async function save(token: string, titles: string[]): Promise<void> {
+  const tabs = titles.map(title => { const id = `tab_${randomUUID().slice(0, 8)}`; return { id, tree: { id: `${id}_root`, title, completed: false, collapsed: false, children: [] } }; });
+  const answer = await fetch(`${cloud}/api/workspace`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: 0, workspace: { tabs } }) });
+  expect(answer.status, await answer.text()).toBe(200);
+}
+async function openAccount(page: Page): Promise<ReturnType<typeof card>> {
+  await page.locator('#btn-account').click();
+  return card(page, 'Your account');
+}
+const shot = async (page: Page, name: string): Promise<void> => { if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${name}.png` }); };
+
+test('without the setting, nothing about sign-in shows and nothing is asked', async ({ page, context, baseURL }) => {
+  await browserFor(context, baseURL!, { signIn: false });
+  await page.goto(`${SITE}/auth/cli?code=ABCD-1234`);
+  await expect(card(page, 'Plan your goals with Goaal')).toBeVisible();
+  await expect(page.getByText('Sign in')).toHaveCount(0);
+  await start(page, 'Run a marathon');
+  await page.locator('#workspace-menu summary').click();
+  await expect(page.locator('#btn-settings')).toBeVisible();
+  await expect(page.locator('#btn-sign-in')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.locator('#btn-guest').click();
+  await expect(card(page, 'You are here as a guest').or(page.locator('#guest-modal'))).toBeVisible();
+  await expect(page.locator('#guest-keep')).toHaveCount(0);
+  expect(service.asked).toEqual([]);
+  expect(Object.keys(await stored(page)).filter(key => key.startsWith('goaal.session'))).toEqual([]);
+});
+
+test('a guest makes an account, confirms the email, and keeps the goals', async ({ page, context, baseURL }) => {
+  const email = newEmail('ada');
+  const seen = await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await expect(page.locator('#start-sign-in')).toBeVisible();
+  // Starting without an account is still the main thing, and asks nothing of the sign-in service.
+  await start(page, 'Run a marathon');
+  expect(service.asked).toEqual([]);
+
+  await page.locator('#btn-guest').click();
+  await page.locator('#guest-sign-in').click();
+  await expect(card(page, 'Sign in')).toContainText('The goals that you made in this browser go to your account.');
+  await page.locator('#sign-in-create').click();
+  await expect(card(page, 'Create an account')).toBeVisible();
+  await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'new-password');
+  await shot(page, 'sign-up');
+  await fill(page, email);
+  const check = card(page, 'Check your email');
+  await expect(check).toContainText(`We sent a link to ${email}.`);
+  await shot(page, 'check');
+  await check.getByRole('button', { name: 'Send it again' }).click();
+  await expect(check).toContainText('We sent it again.');
+  expect(service.mails.filter(({ to }) => to === email)).toHaveLength(2);
+
+  // Before the email is confirmed.
+  await page.locator('#check-sign-in').click();
+  await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'current-password');
+  await fill(page, email, 'a wrong password');
+  await expect(page.locator('#sign-in-problem')).toHaveText('The email or the password is wrong.');
+  await fill(page, email);
+  await expect(check).toContainText('Your email is not confirmed yet.');
+
+  await page.goto(SITE + service.lastMail(email));
+  await expect(page.locator('#sign-in-note')).toHaveText('Your email is confirmed.');
+  expect(page.url()).toBe(`${SITE}/`);
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue(email);
+  await signIn(page, email);
+  await expect(goal(page, 'Run a marathon')).toBeVisible();
+  await expect(page.locator('#btn-account')).toHaveText(/ada-/);
+  await expect(page.locator('#btn-guest')).toHaveCount(0);
+  // Before anything else, as this person.
+  expect(seen.asPerson[0]).toBe('POST /api/guest/keep');
+  const storage = await stored(page);
+  expect(storage['goaal.guest.token']).toBeUndefined();
+  expect(Object.keys(storage).filter(key => key.startsWith('goaal.cloud.')).every(key => key.startsWith(`goaal.cloud.${service.idOf(email)}.`))).toBe(true);
+
+  // The same link again is used.
+  await page.goto(`${SITE}/auth/action?mode=verifyEmail&oobCode=used`);
+  await expect(card(page, 'This link does not work anymore')).toBeVisible();
+  expect(page.url()).toBe(`${SITE}/`);
+  await page.locator('#link-go-on').click();
+  await expect(goal(page, 'Run a marathon')).toBeVisible();
+
+  const dialog = await openAccount(page);
+  await expect(dialog.locator('#account-email')).toHaveText(email);
+  await expect(dialog.locator('#account-command')).toHaveText(`goaal auth login --server ${cloud}`);
+  await expect(dialog.locator('#account-workspaces')).toHaveCount(0);
+  expect(seen.logs.join('\n')).not.toMatch(/eyJ|oobCode|a good password/);
+});
+
+test('changes that the server did not get yet go along to the account', async ({ page, context, baseURL }) => {
+  const email = await accountWith('eve');
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await start(page, 'Saved goal');
+  await context.route(`${cloud}/api/workspace`, route => route.request().method() === 'PUT' ? route.abort() : route.fallback());
+  await command(page, 'goaal goal create "Not saved yet"');
+  await expect(page.locator('#save-status')).not.toHaveText('Saved');
+  await context.unroute(`${cloud}/api/workspace`);
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-sign-in').click();
+  await signIn(page, email);
+  await expect(goal(page, 'Not saved yet')).toBeVisible();
+  await expect.poll(() => online(page)).toMatch(/Saved goal.*Not saved yet|Not saved yet.*Saved goal/);
+});
+
+test('an account with goals gets those of the guest as a second workspace, and they never mix', async ({ page, context, baseURL }) => {
+  const email = await accountWith('grace', 'Goal of the account');
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await start(page, 'Goal of the guest');
+  await page.locator('#btn-guest').click();
+  await page.locator('#guest-sign-in').click();
+  await fill(page, email);
+
+  // They hear once where the guest's goals are.
+  const dialog = card(page, 'Your account');
+  await expect(dialog.locator('#account-guest-note')).toContainText('in a workspace of their own');
+  await expect(goal(page, 'Goal of the account')).toBeVisible();
+  await expect(goal(page, 'Goal of the guest')).toHaveCount(0);
+  await expect(dialog.locator('#account-workspaces li')).toHaveCount(2);
+  await shot(page, 'account');
+  await dialog.getByRole('button', { name: 'Open: Guest goals' }).click();
+  await expect(goal(page, 'Goal of the guest')).toBeVisible();
+  await expect(goal(page, 'Goal of the account')).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  await addGoal(page, 'Added to the guest');
+
+  // Remembered in this browser.
+  await page.reload();
+  await expect(goal(page, 'Added to the guest')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(await online(page)).not.toContain('Goal of the account');
+  await (await openAccount(page)).getByRole('button', { name: 'Open: Main workspace' }).click();
+  await expect(goal(page, 'Goal of the account')).toBeVisible();
+  await isSaved(page);
+  expect(await online(page)).not.toMatch(/of the guest|to the guest/);
+});
+
+test('when the goals of the guest can not be kept, nothing is lost', async ({ page, context, baseURL }) => {
+  const email = await accountWith('full', 'First');
+  const token = await tokenOf(email);
+  for (const title of ['Two', 'Three', 'Four', 'Five']) {
+    const guest = await (await fetch(`${cloud}/api/guest`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: SITE }, body: '{}' })).json() as { token: string };
+    await save(guest.token, [title]);
+    const kept = await fetch(`${cloud}/api/guest/keep`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: guest.token }) });
+    expect(kept.status).toBe(200);
+  }
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await start(page, 'Goal of the guest');
+  const before = (await stored(page))['goaal.guest.token'];
+  const openSignIn = async (): Promise<void> => { await page.locator('#btn-guest').click(); await page.locator('#guest-sign-in').click(); };
+  await openSignIn();
+
+  // No network.
+  await context.route(`${cloud}/api/guest/keep`, route => route.abort());
+  await fill(page, email);
+  const problem = card(page, 'Your goals are not in your account yet');
+  await expect(problem).toContainText('Could not reach Goaal.');
+  await expect(problem).toContainText('Nothing is lost.');
+  await context.unroute(`${cloud}/api/guest/keep`);
+  // No room.
+  await page.locator('#keep-again').click();
+  await expect(page.locator('#not-kept-reason')).toHaveText('Your account has too many workspaces to add these goals.');
+  await shot(page, 'not-kept');
+  expect((await stored(page))['goaal.guest.token']).toBe(before);
+  await page.locator('#keep-stay').click();
+  await expect(goal(page, 'Goal of the guest')).toBeVisible();
+  await expect(page.locator('#btn-guest')).toBeVisible();
+  expect(await session(page)).toBeNull();
+
+  // The account opens without them, and they wait here.
+  await openSignIn();
+  await fill(page, email);
+  await page.locator('#keep-without').click();
+  await expect(goal(page, 'First')).toBeVisible();
+  await isSaved(page);
+  expect((await stored(page))['goaal.guest.token']).toBe(before);
+  const dialog = await openAccount(page);
+  await expect(dialog.locator('#account-guest-later')).toBeVisible();
+  await expect(dialog.locator('#account-workspaces li')).toHaveCount(5);
+  // The guest comes back after a sign-out.
+  await dialog.locator('#sign-out').click();
+  await expect(goal(page, 'Goal of the guest')).toBeVisible();
+  expect(JSON.stringify(await stored(page))).not.toContain('First');
+});
+
+test('a guest whose goals are gone from the server can keep the copy, and still sign in', async ({ page, context, baseURL }) => {
+  const email = await accountWith('old', 'Goal of the account');
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await start(page, 'Forgotten goal');
+  const control = new DatabaseSync(join(home, 'data', 'control.db'));
+  control.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000');
+  control.exec('UPDATE users SET expires_at = 1 WHERE expires_at IS NOT NULL');
+  control.close();
+  await page.reload();
+  await expect(card(page, 'These goals are not on our server anymore')).toBeVisible();
+  await page.locator('#start-sign-in').click();
+  await fill(page, email);
+  await expect(page.locator('#not-kept-reason')).toContainText('This browser still has a copy.');
+  const saving = page.waitForEvent('download');
+  await page.locator('#keep-copy').click();
+  const chunks: Buffer[] = [];
+  for await (const chunk of await (await saving).createReadStream()) chunks.push(chunk as Buffer);
+  expect(Buffer.concat(chunks).toString()).toContain('Forgotten goal');
+  await page.locator('#keep-without').click();
+  await expect(goal(page, 'Goal of the account')).toBeVisible();
+  expect(JSON.stringify(await stored(page))).not.toMatch(/Forgotten goal|goaal\.guest/);
+});
+
+test('a reload and two tabs stay signed in when the access token is over', async ({ page, context, baseURL }) => {
+  const email = await accountWith('tabs', 'Learn to swim');
+  // An old refresh token ends the session at once here, so two tabs may never use the same one.
+  Object.assign(service, { lifetime: 1, grace: 0 });
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await page.locator('#start-sign-in').click();
+  await signIn(page, email);
+  const second = await context.newPage();
+  await second.goto(SITE);
+  await expect(goal(second, 'Learn to swim')).toBeVisible();
+  // Each request needs a new token now.
+  await page.waitForTimeout(1500);
+  await Promise.all([page.reload(), second.reload()]);
+  for (const tab of [page, second]) { await expect(goal(tab, 'Learn to swim')).toBeVisible(); await isSaved(tab); }
+  await Promise.all([page, second].map((tab, index) => command(tab, `goaal task add "From tab ${index}"`)));
+  service.lifetime = 900;
+  for (const index of [0, 1]) await expect(goal(page, `From tab ${index}`)).toBeVisible({ timeout: 30_000 });
+  // This one, and the one that made the account.
+  expect([(await session(page)).ended, service.openSessions(email)]).toEqual([undefined, 2]);
+
+  // A token that the server does not take: one new one, and it goes on.
+  await page.evaluate(() => { const session = JSON.parse(localStorage.getItem('goaal.session')!); localStorage.setItem('goaal.session', JSON.stringify({ ...session, access: `${session.access}x`, until: Date.now() + 900_000 })); });
+  await page.reload();
+  await expect(goal(page, 'Learn to swim')).toBeVisible();
+  await addGoal(page, 'After a new token');
+
+  // No answer says nothing about the session.
+  service.down = true;
+  await page.evaluate(() => { const session = JSON.parse(localStorage.getItem('goaal.session')!); localStorage.setItem('goaal.session', JSON.stringify({ ...session, until: 0 })); });
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Learn to swim' })).toBeVisible();
+  await expect(page.locator('#start-page')).toHaveCount(0);
+  await expect(page.locator('#btn-account')).toBeVisible();
+  expect((await session(page)).ended).toBeUndefined();
+  service.down = false;
+  await page.reload();
+  await isSaved(page);
+});
+
+test('when a session has ended, only the same person gets back what this browser kept', async ({ page, context, baseURL }) => {
+  const [email, other] = [await accountWith('kim', 'Write a book'), await accountWith('lee', 'Goal of someone else')];
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await page.locator('#start-sign-in').click();
+  await signIn(page, email);
+  await context.route(`${cloud}/api/workspace`, route => route.request().method() === 'PUT' ? route.abort() : route.fallback());
+  await command(page, 'goaal goal create "Only in this browser"');
+  await expect(page.locator('#save-status')).not.toHaveText('Saved');
+  service.endSessions(email);
+  await page.evaluate(() => { const session = JSON.parse(localStorage.getItem('goaal.session')!); localStorage.setItem('goaal.session', JSON.stringify({ ...session, until: 0 })); });
+  await page.reload();
+  const again = card(page, 'Sign in again');
+  await expect(again).toContainText('your last changes are still in this browser');
+  await context.unroute(`${cloud}/api/workspace`);
+  await expect(again.getByLabel('Email', { exact: true })).toHaveValue(email);
+  await expect(again.getByLabel('Email', { exact: true })).toHaveAttribute('readonly', '');
+  await shot(page, 'again');
+
+  // Someone else, through Google.
+  await context.unroute(`${GOOGLE}/**`);
+  await browserFor(context, baseURL!, { google: other });
+  await page.locator('#sign-in-google').click();
+  await expect(page.locator('#sign-in-problem')).toContainText(`The goals in this browser belong to ${email}.`);
+  await expect(again).toBeVisible();
+  await expect.poll(() => service.openSessions(other)).toBe(1);
+  expect(JSON.stringify(await stored(page))).toContain('Only in this browser');
+
+  await signIn(page, email);
+  await expect(goal(page, 'Only in this browser')).toBeVisible();
+  await expect.poll(() => online(page)).toContain('Only in this browser');
+  expect(await online(page)).toContain('Write a book');
+});
+
+test('signing out leaves nothing in this browser, and says so before changes are lost', async ({ page, context, baseURL }) => {
+  const email = await accountWith('max', 'Secret plan');
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  const before = Object.keys(await stored(page));
+  await page.locator('#start-sign-in').click();
+  await signIn(page, email);
+  const second = await context.newPage();
+  await second.goto(SITE);
+  await expect(goal(second, 'Secret plan')).toBeVisible();
+
+  await context.route(`${cloud}/api/workspace`, route => route.request().method() === 'PUT' ? route.abort() : route.fallback());
+  await command(page, 'goaal goal create "Late change"');
+  let dialog = await openAccount(page);
+  await dialog.locator('#sign-out').click();
+  await expect(dialog.locator('#sign-out-unsaved')).toContainText('If you sign out now, you lose them.', { timeout: 30_000 });
+  await shot(page, 'unsaved');
+  expect((await session(page)).workspace).not.toBe('');
+  await context.unroute(`${cloud}/api/workspace`);
+  await dialog.locator('#sign-out').click();
+
+  for (const tab of [page, second]) await expect(card(tab, 'Plan your goals with Goaal')).toBeVisible();
+  const storage = await stored(page);
+  expect(JSON.stringify(storage)).not.toMatch(/Secret plan|Late change|goaal\.cloud|goaal\.session|eyJ/);
+  expect(Object.keys(storage).filter(key => !before.includes(key) && key.startsWith('goaal.'))).toEqual([]);
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  await expect.poll(() => service.openSessions(email)).toBe(1);
+  // It was saved first.
+  await page.locator('#start-sign-in').click();
+  await signIn(page, email);
+  await expect(page.getByRole('tab', { name: 'Late change' })).toBeVisible();
+  dialog = await openAccount(page);
+  await dialog.locator('#sign-out').click();
+
+  // Someone else can sign in now, and sees nothing of the first one.
+  const other = await accountWith('zoe', 'Another life');
+  await page.locator('#start-sign-in').click();
+  await signIn(page, other);
+  await expect(goal(page, 'Another life')).toBeVisible();
+  expect(JSON.stringify(await stored(page))).not.toContain('Secret plan');
+});
+
+test('someone who forgot the password sets a new one', async ({ page, context, baseURL }) => {
+  const email = await accountWith('ida', 'Plant a tree');
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await page.locator('#start-sign-in').click();
+  await page.locator('#sign-in-forgot').click();
+  // The same answer for an address without an account.
+  for (const address of [newEmail('nobody'), email]) {
+    await page.getByLabel('Email', { exact: true }).fill(address);
+    await page.getByRole('button', { name: 'Send the link' }).click();
+    await expect(card(page, 'Check your email')).toContainText(`If there is an account for ${address}`);
+    await page.locator('#check-sign-in').click();
+    await page.locator('#sign-in-forgot').click();
+  }
+  await page.goto(SITE + service.lastMail(email));
+  await expect(card(page, 'Set a new password')).toBeVisible();
+  expect(page.url()).toBe(`${SITE}/`);
+  await page.getByLabel('New password', { exact: true }).fill('another good password');
+  await page.getByRole('button', { name: 'Save the password' }).click();
+  await expect(page.locator('#sign-in-note')).toHaveText('Your new password is saved.');
+  await fill(page, email);
+  await expect(page.locator('#sign-in-problem')).toHaveText('The email or the password is wrong.');
+  await signIn(page, email, 'another good password');
+  await expect(goal(page, 'Plant a tree')).toBeVisible();
+});
+
+test('someone approves a computer, after a sign-in, and removes it', async ({ page, context, baseURL }) => {
+  const email = await accountWith('noa', 'Learn Spanish');
+  await browserFor(context, baseURL!);
+  const code = await service.startCommand('goaal on noa-laptop <b>x</b>');
+  await page.goto(`${SITE}/auth/cli?code=${code}`);
+  expect(page.url()).toBe(`${SITE}/`);
+  await expect(card(page, 'Sign in')).toContainText('Sign in to connect your computer.');
+  await fill(page, email);
+  const ask = card(page, 'Connect a computer?');
+  await expect(ask.locator('#computer-asks')).toContainText('goaal on noa-laptop <b>x</b>');
+  await expect(ask.locator('#computer-asks')).toContainText('Lagos, NG');
+  await expect(ask.locator('#computer-code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  await expect(ask).toContainText(email);
+  await expect(ask).toContainText('Only approve a command that you just started yourself.');
+  await shot(page, 'computer');
+  await ask.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(card(page, 'The computer is connected')).toBeVisible();
+  await page.locator('#computer-close').click();
+  await expect(goal(page, 'Learn Spanish')).toBeVisible();
+
+  // A code works once.
+  await page.goto(`${SITE}/auth/cli?code=${code}`);
+  await expect(card(page, 'This request does not work anymore')).toBeVisible();
+  // Without a yes, nothing is connected.
+  await page.goto(`${SITE}/auth/cli?code=${await service.startCommand('Another')}`);
+  await page.getByRole('button', { name: 'Don’t approve' }).click();
+  await expect(card(page, 'Nothing was connected')).toBeVisible();
+  await page.locator('#computer-close').click();
+
+  const dialog = await openAccount(page);
+  await expect(dialog.locator('#account-computers li')).toHaveCount(1);
+  await dialog.getByRole('button', { name: /^Remove: goaal on noa-laptop/ }).click();
+  await page.locator('#modal-confirm').click();
+  await expect(dialog.locator('#account-computers')).toHaveCount(0);
+});
+
+test('someone who signed in long ago shows who they are before a computer is approved', async ({ page, context, baseURL }) => {
+  const [email, other] = [await accountWith('ben', 'Fix the roof'), await accountWith('joy')];
+  await browserFor(context, baseURL!, { google: email });
+  await page.goto(SITE);
+  await page.locator('#start-sign-in').click();
+  await signIn(page, email);
+  await addGoal(page, 'Second goal');
+
+  // With the password.
+  const approve = async (): Promise<void> => {
+    service.fresh = 0;
+    await page.goto(`${SITE}/auth/cli?code=${await service.startCommand('A laptop')}`);
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(card(page, 'Is it still you?')).toContainText(email);
+    service.fresh = 600_000;
+  };
+  await approve();
+  await shot(page, 'prove');
+  await fill(page, email, 'a wrong password');
+  await expect(page.locator('#sign-in-problem')).toHaveText('The email or the password is wrong.');
+  await fill(page, email);
+  await expect(card(page, 'The computer is connected')).toBeVisible();
+
+  // With Google, on a page that opens again.
+  await approve();
+  await page.locator('#sign-in-google').click();
+  await expect(card(page, 'The computer is connected')).toBeVisible();
+  await page.locator('#computer-close').click();
+  await expect(goal(page, 'Second goal')).toBeVisible();
+
+  // Someone else can't approve it.
+  await browserFor(context, baseURL!, { google: other });
+  await approve();
+  await page.locator('#sign-in-google').click();
+  await expect(page.locator('#sign-in-problem')).toContainText('That is another account.');
+  await expect(card(page, 'Is it still you?')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#btn-account')).toHaveAccessibleName(`Your account: ${email}`);
+});
+
+test('someone gives an app access to their account, also through Google', async ({ page, context, baseURL }) => {
+  const email = newEmail('uma');
+  const app = 'https://chat.test';
+  const { client_id } = await (await fetch(`${cloud}/oauth/register`, { method: 'POST', body: JSON.stringify({ client_name: 'Chat', redirect_uris: [`${app}/back`] }) })).json() as { client_id: string };
+  const verifier = 'a-secret-that-only-the-app-knows-0123456789';
+  const query = new URLSearchParams({ client_id, redirect_uri: `${app}/back`, response_type: 'code', state: 'x', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: `${MCP}/mcp` });
+  const address = (await fetch(`${cloud}/oauth/authorize?${query}`, { redirect: 'manual' })).headers.get('location')!;
+  await context.route(`${app}/**`, route => route.fulfill({ contentType: 'text/html', body: 'Back in the app' }));
+  await browserFor(context, baseURL!, { google: email });
+  await page.goto(address);
+  const ask = card(page, 'Connect “Chat” to your goals?');
+  await expect(ask.getByRole('button', { name: 'Continue without an account' })).toBeVisible();
+  await shot(page, 'connect');
+  await ask.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.locator('#sign-in-back').click();
+  await expect(ask).toBeVisible();
+  await page.locator('#connect-sign-in').click();
+  await page.locator('#sign-in-google').click();
+  await expect(ask.locator('#connect-account')).toContainText(`Signed in as ${email}.`);
+  await expect(ask.getByRole('button', { name: 'Continue without an account' })).toHaveCount(0);
+  await ask.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(page.locator('body')).toHaveText('Back in the app');
+  const body = new URLSearchParams({ grant_type: 'authorization_code', client_id, redirect_uri: `${app}/back`, code_verifier: verifier, code: new URL(page.url()).searchParams.get('code')! });
+  const { access_token } = await (await fetch(`${cloud}/oauth/token`, { method: 'POST', body })).json() as { access_token: string };
+  expect(access_token).toBeTruthy();
+  await page.goto(SITE);
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-settings').click();
+  await page.getByRole('button', { name: 'MCP / CLI' }).click();
+  await expect(page.locator('#connected-apps')).toContainText('chat.test');
+  // They need no key for the command.
+  await expect(page.locator('#agent-login')).toHaveText(`goaal auth login --server ${cloud}`);
+});
+
+test('a guest on a site with sign-in is told how to use a key', async ({ page, context, baseURL }) => {
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await start(page);
+  await page.locator('#workspace-menu summary').click();
+  await page.locator('#btn-settings').click();
+  await page.getByRole('button', { name: 'MCP / CLI' }).click();
+  await page.getByRole('button', { name: 'Make a key' }).click();
+  await expect(page.locator('#agent-login')).toHaveText(`goaal auth login --key --server ${cloud}`);
+});
+
+test('an answer of Google that this tab did not ask for is refused', async ({ page, context, baseURL }) => {
+  const victim = newEmail('attacker');
+  await browserFor(context, baseURL!, { google: victim, state: 'made-up' });
+  await page.goto(SITE);
+  await page.locator('#start-sign-in').click();
+  await page.locator('#sign-in-google').click();
+  await expect(page.locator('#sign-in-problem')).toContainText('did not start in this tab');
+  expect(page.url()).toBe(`${SITE}/`);
+  await page.goto(`${SITE}/auth/google#state=undefined&id_token=${service.googleToken(victim, 'x')}`);
+  await expect(page.locator('#sign-in-problem')).toContainText('did not start in this tab');
+  expect(page.url()).toBe(`${SITE}/`);
+  expect(service.asked.filter(line => line.includes('google'))).toEqual([]);
+  expect(await session(page)).toBeNull();
+
+  // Someone who stops at Google.
+  await browserFor(context, baseURL!);
+  await page.locator('#sign-in-google').click();
+  await expect(page.locator('#sign-in-problem')).toHaveText('The sign-in was stopped. Try again.');
+});
+
+test('with an OpenID service there is one button for it', async ({ page, context, baseURL }) => {
+  service.provider = 'oidc';
+  const email = newEmail('oli');
+  await browserFor(context, baseURL!, { google: email });
+  await page.goto(SITE);
+  await start(page, 'Goal of the guest');
+  await page.locator('#btn-guest').click();
+  await page.locator('#guest-sign-in').click();
+  await expect(page.locator('#sign-in-openid')).toBeVisible();
+  await expect(page.locator('#sign-in-google, #sign-in-form, #sign-in-create')).toHaveCount(0);
+  await page.locator('#sign-in-openid').click();
+  await expect(page.locator('#btn-account')).toHaveAccessibleName(`Your account: ${email}`);
+  await expect(goal(page, 'Goal of the guest')).toBeVisible();
+  expect(page.url()).toBe(`${SITE}/`);
+  // Deleting the account asks the service again who it is.
+  await (await openAccount(page)).locator('#account-delete').click();
+  const warning = card(page, 'Delete your account?');
+  await expect(warning.locator('#sign-in-openid')).toBeVisible();
+  await expect(warning.locator('#delete-now')).toHaveCount(0);
+  await page.locator('#sign-in-openid').click();
+  await warning.locator('#delete-now').click();
+  await expect(card(page, 'Your account is deleted')).toBeVisible();
+  expect(service.idOf(email)).toBe('');
+});
+
+test('someone deletes the account, after they show who they are', async ({ page, context, baseURL }) => {
+  const email = await accountWith('del', 'Old plans');
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await page.locator('#start-sign-in').click();
+  await signIn(page, email);
+  await (await openAccount(page)).locator('#account-delete').click();
+  const warning = card(page, 'Delete your account?');
+  await expect(warning.locator('#delete-warning')).toContainText('You can’t undo this.');
+  await expect(warning.locator('#delete-now')).toHaveCount(0);
+  await shot(page, 'delete');
+  await page.locator('#sign-in-back').click();
+  await expect(goal(page, 'Old plans')).toBeVisible();
+  await (await openAccount(page)).locator('#account-delete').click();
+  await fill(page, email);
+  await warning.locator('#delete-now').click();
+  await expect(card(page, 'Your account is deleted')).toBeVisible();
+  expect(service.idOf(email)).toBe('');
+  expect(JSON.stringify(await stored(page))).not.toMatch(/Old plans|goaal\.cloud|goaal\.session/);
+  await page.locator('#deleted-close').click();
+  await expect(card(page, 'Plan your goals with Goaal')).toBeVisible();
+});
+
+test.describe('on a small phone, in the dark', () => {
+  test.use({ viewport: { width: 320, height: 568 }, colorScheme: 'dark' });
+  test('everything works with the keyboard and fits', async ({ page, context, baseURL }) => {
+    const email = await accountWith('pia', 'A goal on the phone');
+    await browserFor(context, baseURL!);
+    await page.goto(SITE);
+    const fits = async (name: string): Promise<void> => {
+      expect(await page.evaluate(() => [document.documentElement, document.querySelector('#start-page')!].every(one => one.scrollWidth <= one.clientWidth))).toBe(true);
+      await shot(page, `phone-${name}`);
+    };
+    await fits('start');
+    await page.locator('#start-sign-in').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Email', { exact: true })).toBeFocused();
+    await fits('sign-in');
+    // Escape goes back, and the sign-in opens again.
+    await page.keyboard.press('Escape');
+    await expect(card(page, 'Plan your goals with Goaal')).toBeVisible();
+    await page.locator('#start-sign-in').press('Enter');
+    await page.keyboard.type(email);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#btn-account')).toHaveAccessibleName(`Your account: ${email}`);
+    expect(await page.evaluate(() => { const [one, two] = ['#btn-account', '#btn-search'].map(id => document.querySelector(id)!.getBoundingClientRect()); return one!.right <= two!.left; })).toBe(true);
+    await page.goto(`${SITE}/auth/cli?code=${await service.startCommand('goaal on a-computer-with-a-very-long-name-that-goes-on-and-on.local')}`);
+    await expect(page.locator('#computer-approve')).toBeVisible();
+    await fits('computer');
+    await expect(page.locator('#start-page-title')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#computer-approve')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(card(page, 'The computer is connected')).toBeVisible();
+    await page.locator('#computer-close').press('Enter');
+    await page.locator('#btn-account').press('Enter');
+    const dialog = card(page, 'Your account');
+    await expect(dialog.locator('#account-computers li')).toHaveCount(1);
+    await page.waitForTimeout(400);
+    await shot(page, 'phone-account');
+    expect(await dialog.evaluate(one => one.scrollWidth <= one.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  });
+});
+
+test.describe('in every language', () => {
+  test.use({ viewport: { width: 320, height: 568 } });
+  test('the cards fit a small phone', async ({ page, context, baseURL }) => {
+    const email = await accountWith('lang');
+    await browserFor(context, baseURL!);
+    await page.goto(SITE);
+    await page.locator('#start-sign-in').click();
+    await signIn(page, email);
+    const code = await service.startCommand('A laptop');
+    for (const locale of SUPPORTED_LOCALES) {
+      await page.evaluate(name => localStorage.setItem('goaal_locale', name), locale);
+      await page.goto(`${SITE}/auth/cli?code=${code}`);
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      await expect(page.locator('#computer-approve')).toBeVisible();
+      const overflow = (id: string): Promise<boolean> => page.evaluate(one => { const element = document.querySelector(one)!; return element.scrollWidth > element.clientWidth; }, id);
+      expect(await overflow('#start-page'), locale).toBe(false);
+      await shot(page, `lang-${locale}`);
+      await page.locator('#computer-refuse').click();
+      await page.locator('#computer-close').click();
+      await page.locator('#btn-account').click();
+      await expect(page.locator('#account-command')).toBeVisible();
+      expect(await overflow('#account-modal'), locale).toBe(false);
+      await page.locator('#account-delete').click();
+      await expect(page.locator('#sign-in-form')).toBeVisible();
+      expect(await overflow('#start-page'), locale).toBe(false);
+      await shot(page, `lang-delete-${locale}`);
+      // Back to no card.
+      await page.locator('#sign-in-back').click();
+    }
+  });
+});
+
+test('the addresses of the sign-in open the app', async ({ request }) => {
+  for (const page of ['google', 'callback', 'action?mode=verifyEmail&oobCode=x', 'cli?code=ABCD-1234']) {
+    const answer = await request.get(`/auth/${page}`);
+    expect([answer.status(), answer.headers()['content-type']]).toEqual([200, expect.stringContaining('text/html')]);
+  }
+});

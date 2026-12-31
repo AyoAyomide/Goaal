@@ -47,6 +47,8 @@ export type ToolAnswer = { result: string; error?: undefined } | { result?: unde
 export interface Shard extends MoveTables {
   addWorkspace(workspaceId: string): void;
   dropUnused(workspaceId: string): boolean;
+  closeSample(workspaceId: string): boolean;
+  reopenSample(workspaceId: string): void;
   hasGoals(workspaceId: string): boolean;
   // The key of its AI agents ended, so they are not connected anymore.
   disconnectAgents(workspaceId: string): void;
@@ -196,6 +198,8 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     use,
     addWorkspace: tables.addWorkspace,
     dropUnused: tables.dropUnused,
+    closeSample: tables.closeSample,
+    reopenSample: tables.reopenSample,
     hasGoals: tables.hasGoals,
     disconnectAgents: workspaceId => tables.workspace(workspaceId).agents.disconnect(),
     async deleteWorkspace(workspaceId) {

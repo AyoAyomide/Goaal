@@ -1,18 +1,26 @@
-// Singleton Durable Object holding Goaal user IDs, linked provider identities, ES256 signing
-// keys, refresh tokens, OIDC PKCE state, and CLI browser login sessions and grants.
+// Singleton Durable Object holding Goaal user IDs, linked sign-ins, ES256 signing keys, sessions, OIDC PKCE state,
+// and CLI browser login sessions.
 //
-// Secrets (refresh tokens, CLI poll secrets) are stored only as SHA-256 hashes.
+// Each sign-in, in a browser or of a command, is one session. No refresh token is stored: each is an HMAC over the
+// session ID and a counter, so an older one can still be recognised. CLI poll secrets are stored only as hashes.
+//
+// Other requests can run at each `await`. So after the last one, a method reads again what it is about to change.
 import { DurableObject } from 'cloudflare:workers';
 import {
   GRANT_ID_PREFIX,
-  MAX_CLI_GRANTS,
+  IDENTITY_ID_PREFIX,
+  REFRESH_PATTERN,
   REFRESH_PREFIX,
   SESSION_ID_PREFIX,
   USER_ID_PREFIX,
+  WEB_SESSION_PREFIX,
+  SIGN_IN_AGAIN,
 } from '../../constants/index.ts';
 import { serviceConfig } from '../../constants/config.ts';
 import {
   hashToken,
+  hmacMatches,
+  hmacOf,
   randomId,
   randomToken,
   randomUserCode,
@@ -25,10 +33,13 @@ import {
   verifyJwt,
   type StoredSigningKey,
 } from '../../helpers/@jwt.ts';
-import { GRANT_KIND, type GrantKind, type ProviderKind } from '../../types/_enums.ts';
+import { logger } from '../../helpers/@logger.ts';
+import { isConfirmed } from '../../helpers/@rules.ts';
+import { GRANT_KIND, type EmailKind, type GrantKind, type ProviderKind } from '../../types/_enums.ts';
 import type {
   AuthTokenClaims,
   CliGrantView,
+  CliRequestView,
   Env,
   LinkedIdentityView,
   ProviderIdentity,
@@ -41,44 +52,41 @@ interface UserRecord {
   id: string;
   email?: string;
   emailVerified: boolean;
+  // The sign-in that the email is from. Only that one may change it.
+  emailFrom?: string;
   displayName?: string;
   createdAt: number;
   updatedAt: number;
+  // Every session from before this was ended.
+  sessionsFrom?: number;
+  // The account is gone for the person. Only their goals must still be deleted on the Goaal server.
+  deleting?: boolean;
 }
 
 interface IdentityRecord {
-  userId: string;
-  providerKey: string;
-  kind: ProviderKind;
-  subject: string;
-  email?: string;
-  linkedAt: number;
-}
-
-interface UserIdentityLink {
-  providerKey: string;
-  subject: string;
-  kind: ProviderKind;
-  email?: string;
-  linkedAt: number;
-}
-
-interface RefreshRecord {
-  tokenHash: string;
-  userId: string;
-  kind: GrantKind;
-  grantId?: string;
-  createdAt: number;
-  expiresAt: number;
-}
-
-interface CliGrantRecord {
   id: string;
   userId: string;
-  label: string;
-  refreshTokenHash: string;
-  createdAt: number;
+  providerKey: string;
+  kind: ProviderKind;
+  subject: string;
+  email?: string;
+  emailVerified: boolean;
+  linkedAt: number;
+}
+
+interface SessionRecord {
+  id: string;
+  userId: string;
+  kind: GrantKind;
+  // The sign-in it began with. A command has the one of the browser that approved it.
+  via: string;
+  label?: string;
+  signedInAt: number;
   lastUsedAt: number;
+  // The number of the refresh token that works now, and since when.
+  count: number;
+  rotatedAt: number;
+  expiresAt: number;
 }
 
 interface CliSessionRecord {
@@ -86,15 +94,19 @@ interface CliSessionRecord {
   userCode: string;
   pollSecretHash: string;
   label: string;
+  place?: string;
   createdAt: number;
   expiresAt: number;
   approvedUserId?: string;
+  approvedVia?: string;
   approvedAt?: number;
-  consumed?: boolean;
+  // The session of the command, once it asked for its tokens.
+  grantId?: string;
 }
 
 interface OidcStateRecord {
   state: string;
+  browserSecretHash: string;
   codeVerifier: string;
   nonce: string;
   redirectUri: string;
@@ -102,6 +114,12 @@ interface OidcStateRecord {
   createdAt: number;
   expiresAt: number;
 }
+
+// How often something happened for one email address.
+interface LimitRecord { count: number; expiresAt: number }
+
+// `until`: a key that was replaced stays public until its last access token has ended.
+interface PublishedKey { jwk: PublicJwk; until?: number }
 
 export interface TokenBundle {
   accessToken: string;
@@ -112,11 +130,21 @@ export interface TokenBundle {
   grantId?: string;
 }
 
+const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const CLEANED_AT_ONCE = 1000;
+const SERVER_TIMEOUT = 10 * 1000;
+// Firebase has its own clock.
+const CLOCK_DIFFERENCE = 5 * 1000;
+
 const identityStorageKey = (providerKey: string, subject: string): string =>
   `identity:${encodeURIComponent(providerKey)}:${encodeURIComponent(subject)}`;
+const emailStorageKey = (providerKey: string, email: string): string =>
+  `identityEmail:${encodeURIComponent(providerKey)}:${encodeURIComponent(email.toLowerCase())}`;
+const sessionStorageKey = (sessionId: string): string => `session:${sessionId}`;
 
-const userIdentityStorageKey = (userId: string, providerKey: string): string =>
-  `userIdentity:${userId}:${encodeURIComponent(providerKey)}`;
+const ENDED = { status: 401, errors: 'invalid refresh token' } as const;
+const NO_ACCOUNT = { status: 404, errors: 'account not found' } as const;
 
 export class AuthStore extends DurableObject<Env> {
   private cachedKey?: StoredSigningKey;
@@ -129,33 +157,102 @@ export class AuthStore extends DurableObject<Env> {
     return serviceConfig(this.env);
   }
 
+  // --- Keys ---
+
   private async signingKey(): Promise<StoredSigningKey> {
-    const configured = this.config().signingJwk;
-    if (configured) {
-      if (!this.cachedKey) this.cachedKey = await keyPairFromPrivateJwk(configured);
-      return this.cachedKey;
-    }
     if (this.cachedKey) return this.cachedKey;
-    let stored = this.kv.get<StoredSigningKey>('signingKey');
-    if (!stored) {
-      stored = await generateSigningKeyPair();
-      this.kv.put('signingKey', stored);
+    const configured = this.config().signingJwk;
+    let key: StoredSigningKey | undefined;
+    if (configured) {
+      key = await keyPairFromPrivateJwk(configured);
+    } else {
+      key = this.kv.get<StoredSigningKey>('signingKey');
+      if (!key) {
+        key = await generateSigningKeyPair();
+        this.kv.put('signingKey', key);
+      }
     }
-    this.cachedKey = stored;
-    return stored;
+    this.publish(key.publicJwk);
+    this.cachedKey = key;
+    return key;
   }
 
-  private linkedProvidersOf(userId: string): LinkedIdentityView[] {
-    const links: LinkedIdentityView[] = [];
-    for (const [, value] of this.kv.list<UserIdentityLink>({ prefix: `userIdentity:${userId}:` })) {
-      links.push({
-        providerKey: value.providerKey,
-        kind: value.kind,
-        email: value.email,
-        linkedAt: value.linkedAt,
-      });
+  private publish(current: PublicJwk): void {
+    const now = Date.now();
+    const until = now + this.config().accessTokenSeconds * 1000 + MINUTE;
+    const others = (this.kv.get<PublishedKey[]>('publishedKeys') ?? [])
+      .filter(key => key.jwk.kid !== current.kid)
+      .map(key => ({ jwk: key.jwk, until: key.until ?? until }))
+      .filter(key => key.until > now);
+    this.kv.put('publishedKeys', [{ jwk: current }, ...others] satisfies PublishedKey[]);
+  }
+
+  async publicJwks(): Promise<PublicJwk[]> {
+    await this.signingKey();
+    const now = Date.now();
+    return (this.kv.get<PublishedKey[]>('publishedKeys') ?? []).filter(key => !key.until || key.until > now).map(key => key.jwk);
+  }
+
+  private refreshSecret(): string {
+    let secret = this.kv.get<string>('refreshSecret');
+    if (!secret) {
+      secret = randomToken(32);
+      this.kv.put('refreshSecret', secret);
     }
-    return links.sort((a, b) => a.linkedAt - b.linkedAt);
+    return secret;
+  }
+
+  // --- Records that end by themselves ---
+
+  // `due:` lists them by time, so that nothing has to read through all of them. When a record got more time since, the
+  // clean-up only lists it again.
+  private endsAt(key: string, time: number): void {
+    this.kv.put(`due:${String(time).padStart(15, '0')}:${key}`, key);
+  }
+
+  private async wakeWithin(time: number): Promise<void> {
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > Date.now() + time) await this.ctx.storage.setAlarm(Date.now() + time);
+  }
+
+  // True: there are more.
+  private cleanUp(): boolean {
+    const now = Date.now();
+    const due = [...this.kv.list<string>({ start: 'due:', end: `due:${String(now + 1).padStart(15, '0')}`, limit: CLEANED_AT_ONCE })];
+    for (const [dueKey, key] of due) {
+      this.kv.delete(dueKey);
+      const record = this.kv.get<{ expiresAt: number }>(key);
+      if (!record) continue;
+      if (record.expiresAt > now) this.endsAt(key, record.expiresAt);
+      else if (key.startsWith('session:')) this.endSession(record as SessionRecord);
+      else this.kv.delete(key);
+    }
+    return due.length === CLEANED_AT_ONCE;
+  }
+
+  override async alarm(): Promise<void> {
+    const hasMore = this.cleanUp();
+    const deletions = [...this.kv.list<string>({ prefix: 'deletion:', limit: 100 })];
+    // First, so that something that fails does not end the later ones.
+    if (hasMore) await this.wakeWithin(1000);
+    else if (deletions.length || [...this.kv.list({ prefix: 'due:', limit: 1 })].length) await this.wakeWithin(HOUR);
+    for (const [, userId] of deletions) await this.deleteGoals(userId);
+  }
+
+  // --- People and their sign-ins ---
+
+  private userOf(userId: string): UserRecord | undefined {
+    const user = this.kv.get<UserRecord>(`user:${userId}`);
+    return user?.deleting ? undefined : user;
+  }
+
+  private identitiesOf(userId: string): { key: string; identity: IdentityRecord }[] {
+    return [...this.kv.list<string>({ prefix: `userIdentity:${userId}:` })]
+      .flatMap(([, key]) => {
+        const identity = this.kv.get<IdentityRecord>(key);
+        return identity ? [{ key, identity }] : [];
+      })
+      .sort((a, b) => a.identity.linkedAt - b.identity.linkedAt);
   }
 
   private profileOf(user: UserRecord): UserProfile {
@@ -165,117 +262,292 @@ export class AuthStore extends DurableObject<Env> {
       emailVerified: user.emailVerified,
       displayName: user.displayName,
       createdAt: user.createdAt,
-      providers: this.linkedProvidersOf(user.id),
+      providers: this.identitiesOf(user.id).map(({ identity }): LinkedIdentityView => ({
+        id: identity.id,
+        providerKey: identity.providerKey,
+        kind: identity.kind,
+        email: identity.email,
+        linkedAt: identity.linkedAt,
+      })),
     };
   }
 
-  private async issueTokens(user: UserRecord, kind: GrantKind, grantId?: string): Promise<TokenBundle> {
+  private saveUser(user: UserRecord): void {
+    user.updatedAt = Date.now();
+    this.kv.put(`user:${user.id}`, user);
+  }
+
+  private saveIdentity(userId: string, said: ProviderIdentity, earlier?: IdentityRecord): IdentityRecord {
+    const key = identityStorageKey(said.providerKey, said.subject);
+    const identity: IdentityRecord = {
+      id: earlier?.id ?? randomId(IDENTITY_ID_PREFIX, 12),
+      userId,
+      providerKey: said.providerKey,
+      kind: said.kind,
+      subject: said.subject,
+      email: said.email ?? earlier?.email,
+      emailVerified: said.email ? Boolean(said.emailVerified) : earlier?.emailVerified ?? false,
+      linkedAt: earlier?.linkedAt ?? Date.now(),
+    };
+    if (earlier?.email && earlier.email !== identity.email) this.forgetEmail(earlier, key);
+    this.kv.put(key, identity);
+    this.kv.put(`userIdentity:${userId}:${identity.id}`, key);
+    if (identity.email) this.kv.put(emailStorageKey(identity.providerKey, identity.email), key);
+    return identity;
+  }
+
+  private forgetEmail({ providerKey, email }: IdentityRecord, key: string): void {
+    if (!email) return;
+    const emailKey = emailStorageKey(providerKey, email);
+    // Someone else may have this address at the same service by now.
+    if (this.kv.get<string>(emailKey) === key) this.kv.delete(emailKey);
+  }
+
+  private removeIdentity(key: string, identity: IdentityRecord): void {
+    this.kv.delete(key);
+    this.kv.delete(`userIdentity:${identity.userId}:${identity.id}`);
+    this.forgetEmail(identity, key);
+  }
+
+  private takeEmailFrom(user: UserRecord, key: string, { email, emailVerified }: IdentityRecord): void {
+    user.email = email;
+    user.emailVerified = Boolean(email) && emailVerified;
+    user.emailFrom = email ? key : undefined;
+  }
+
+  // `mayCreate`: false when the service is not the one that this Goaal uses for new accounts.
+  async signInWithIdentity(said: ProviderIdentity, mayCreate: boolean): Promise<StoreResult<TokenBundle>> {
+    if (!said.subject) return { status: 401, errors: 'sign-in was not finished' };
+    if (!isConfirmed(said)) return { status: 403, errors: 'confirm your email first' };
+    const key = identityStorageKey(said.providerKey, said.subject);
+    const earlier = this.kv.get<IdentityRecord>(key);
+    let user: UserRecord;
+
+    if (earlier) {
+      const found = this.userOf(earlier.userId);
+      if (!found) return { status: 403, errors: 'this account is being deleted' };
+      user = found;
+      const identity = this.saveIdentity(user.id, said, earlier);
+      if (!user.email || user.emailFrom === key) this.takeEmailFrom(user, key, identity);
+      if (said.displayName && !user.displayName) user.displayName = said.displayName;
+      // A password can also be changed on a page of the service itself, which tells nobody.
+      if (said.passwordChangedAt) this.endSessions(user, { before: said.passwordChangedAt - CLOCK_DIFFERENCE });
+      this.saveUser(user);
+    } else {
+      if (!mayCreate) return { status: 403, errors: 'new accounts can not start with this sign-in service' };
+      const now = Date.now();
+      user = { id: randomId(USER_ID_PREFIX, 16), emailVerified: false, displayName: said.displayName, createdAt: now, updatedAt: now };
+      this.takeEmailFrom(user, key, this.saveIdentity(user.id, said));
+      this.saveUser(user);
+    }
+
+    return this.tokensOf(user, this.addSession(user.id, GRANT_KIND.web, key));
+  }
+
+  async linkIdentity(userId: string, said: ProviderIdentity): Promise<StoreResult<{ user: UserProfile }>> {
+    const user = this.userOf(userId);
+    if (!user) return NO_ACCOUNT;
+    if (!said.subject) return { status: 401, errors: 'sign-in was not finished' };
+    // Or someone could link a sign-in with another person's address, and that person would land in this account later.
+    if (!isConfirmed(said)) return { status: 403, errors: 'confirm the email of that sign-in first' };
+
+    const key = identityStorageKey(said.providerKey, said.subject);
+    const earlier = this.kv.get<IdentityRecord>(key);
+    if (earlier && earlier.userId !== userId) {
+      return { status: 409, errors: 'this sign-in identity is already linked to another account' };
+    }
+    const identity = this.saveIdentity(userId, said, earlier);
+    if (!user.email || user.emailFrom === key) this.takeEmailFrom(user, key, identity);
+    this.saveUser(user);
+    return { status: 200, data: { user: this.profileOf(user) } };
+  }
+
+  // `asked`: the ID of the sign-in, or its service when only one of that service is linked. The session that asks stays.
+  async unlinkIdentity(userId: string, asked: string, sessionId?: string): Promise<StoreResult<{ user: UserProfile }>> {
+    const user = this.userOf(userId);
+    if (!user) return NO_ACCOUNT;
+    const all = this.identitiesOf(userId);
+    const found = all.filter(({ identity }) => identity.id === asked || identity.providerKey === asked);
+    if (!found.length) return { status: 404, errors: 'linked provider not found' };
+    if (found.length > 1) return { status: 409, errors: 'more than one sign-in of this service is linked; pass identityId' };
+    if (all.length === 1) return { status: 400, errors: 'cannot unlink the only sign-in method on this account' };
+
+    const { key, identity } = found[0]!;
+    this.removeIdentity(key, identity);
+    if (user.emailFrom === key) {
+      const rest = this.identitiesOf(userId);
+      const next = rest.find(other => other.identity.email) ?? rest[0]!;
+      this.takeEmailFrom(user, next.key, next.identity);
+    }
+    this.endSessions(user, { via: key, except: sessionId });
+    this.saveUser(user);
+    return { status: 200, data: { user: this.profileOf(user) } };
+  }
+
+  private identityBy(providerKey: string, email: string): { key: string; identity: IdentityRecord; user: UserRecord } | null {
+    const key = this.kv.get<string>(emailStorageKey(providerKey, email));
+    const identity = key ? this.kv.get<IdentityRecord>(key) : undefined;
+    const user = identity && this.userOf(identity.userId);
+    return user ? { key: key!, identity, user } : null;
+  }
+
+  // Someone has a new password, so nobody stays signed in with the old one.
+  async passwordChanged(providerKey: string, email?: string): Promise<void> {
+    if (!email) return;
+    // Who has the new password does not wait for the wrong ones.
+    this.kv.delete(await this.limitKey('password', email));
+    const found = this.identityBy(providerKey, email);
+    if (!found) return;
+    this.endSessions(found.user);
+    this.saveUser(found.user);
+  }
+
+  // --- Limits for one email address ---
+
+  // Also for an address without an account, so the limit does not show who has one. The address itself is not stored:
+  // its name here comes from a secret of this store.
+  private async limitKey(what: string, email: string): Promise<string> {
+    return `limit:${await hmacOf(this.refreshSecret(), `${what}:${email.trim().toLowerCase()}`)}`;
+  }
+
+  private limitOf(key: string): LimitRecord | undefined {
+    const record = this.kv.get<LimitRecord>(key);
+    return record && record.expiresAt > Date.now() ? record : undefined;
+  }
+
+  private saveLimit(key: string, record: LimitRecord, isNew: boolean): void {
+    this.kv.put(key, record);
+    if (isNew) this.endsAt(key, record.expiresAt);
+  }
+
+  // Counts before the password is checked. Or many tries at the same moment would all get through.
+  async startPasswordTry(email: string): Promise<StoreResult<{ retryAfterSeconds: number }>> {
+    const { maxPasswordTries, passwordWaitMs } = this.config();
+    const key = await this.limitKey('password', email);
+    const record = this.limitOf(key);
+    const now = Date.now();
+    if (record && record.count >= maxPasswordTries) {
+      return { status: 429, errors: 'too many wrong passwords; try again later', data: { retryAfterSeconds: Math.ceil((record.expiresAt - now) / 1000) } };
+    }
+    this.saveLimit(key, { count: (record?.count ?? 0) + 1, expiresAt: now + passwordWaitMs }, !record);
+    await this.wakeWithin(HOUR);
+    return { status: 200 };
+  }
+
+  // `wasRight` false: the service could not say, so this try does not count. A wrong password needs no call.
+  async endPasswordTry(email: string, wasRight: boolean): Promise<void> {
+    const key = await this.limitKey('password', email);
+    const record = this.limitOf(key);
+    if (wasRight || (record && record.count <= 1)) this.kv.delete(key);
+    else if (record) this.kv.put(key, { ...record, count: record.count - 1 } satisfies LimitRecord);
+  }
+
+  // False: this address got enough emails of this kind.
+  async mayEmail(kind: EmailKind, email: string): Promise<boolean> {
+    const key = await this.limitKey(kind, email);
+    const record = this.limitOf(key);
+    if (record && record.count >= this.config().maxEmailsPerHour) return false;
+    this.saveLimit(key, { count: (record?.count ?? 0) + 1, expiresAt: record?.expiresAt ?? Date.now() + HOUR }, !record);
+    await this.wakeWithin(HOUR);
+    return true;
+  }
+
+  // --- Sessions ---
+
+  private sessionOf(sessionId: string): SessionRecord | undefined {
+    const session = this.kv.get<SessionRecord>(sessionStorageKey(sessionId));
+    return session && session.expiresAt > Date.now() ? session : undefined;
+  }
+
+  private sessionsOf(userId: string): SessionRecord[] {
+    return [...this.kv.list<true>({ prefix: `userSession:${userId}:` })]
+      .flatMap(([key]) => this.kv.get<SessionRecord>(sessionStorageKey(key.slice(`userSession:${userId}:`.length))) ?? []);
+  }
+
+  private addSession(userId: string, kind: GrantKind, via: string, label?: string): SessionRecord {
+    const now = Date.now();
+    const session: SessionRecord = {
+      id: randomId(kind === GRANT_KIND.cli ? GRANT_ID_PREFIX : WEB_SESSION_PREFIX, 16),
+      userId,
+      kind,
+      via,
+      label,
+      signedInAt: now,
+      lastUsedAt: now,
+      count: 1,
+      rotatedAt: now,
+      expiresAt: now + this.config().refreshTokenMs,
+    };
+    this.kv.put(sessionStorageKey(session.id), session);
+    this.kv.put(`userSession:${userId}:${session.id}`, true);
+    this.endsAt(sessionStorageKey(session.id), session.expiresAt);
+    return session;
+  }
+
+  private endSession(session: SessionRecord): void {
+    this.kv.delete(sessionStorageKey(session.id));
+    this.kv.delete(`userSession:${session.userId}:${session.id}`);
+  }
+
+  // Without `via` it is about everyone who is signed in, so also about commands that were approved and did not start yet.
+  // The caller saves the user.
+  private endSessions(user: UserRecord, { before = Date.now(), via, except }: { before?: number; via?: string; except?: string } = {}): void {
+    if (!via) user.sessionsFrom = Math.max(user.sessionsFrom ?? 0, before);
+    for (const session of this.sessionsOf(user.id)) {
+      if (session.id !== except && session.signedInAt <= before && (!via || session.via === via)) this.endSession(session);
+    }
+  }
+
+  // The same token for the same session and number, each time.
+  private async refreshTokenOf(sessionId: string, count: number): Promise<string> {
+    return `${REFRESH_PREFIX}${sessionId}.${count}.${await hmacOf(this.refreshSecret(), `${sessionId}.${count}`)}`;
+  }
+
+  // Null: Goaal never made this one.
+  private async readRefreshToken(token: string): Promise<{ sessionId: string; count: number } | null> {
+    const match = REFRESH_PATTERN.exec(token);
+    if (!match) return null;
+    const [, sessionId, count, code] = match as unknown as [string, string, string, string];
+    return await hmacMatches(this.refreshSecret(), `${sessionId}.${count}`, code) ? { sessionId, count: Number(count) } : null;
+  }
+
+  private async accessTokenOf(userId: string, kind: GrantKind, sessionId: string): Promise<string> {
     const cfg = this.config();
     const key = await this.signingKey();
-    const nowSec = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Date.now() / 1000);
     const claims: AuthTokenClaims = {
       iss: cfg.issuer,
       aud: cfg.audience,
-      sub: user.id,
-      iat: nowSec,
-      exp: nowSec + cfg.accessTokenSeconds,
+      sub: userId,
+      iat: now,
+      exp: now + cfg.accessTokenSeconds,
       jti: randomToken(16),
+      sid: sessionId,
       kind,
-      ...(grantId ? { grantId } : {}),
     };
-    const accessToken = await signJwt(claims as unknown as Record<string, unknown>, key.privateJwk, key.kid);
+    return signJwt(claims as unknown as Record<string, unknown>, key.privateJwk, key.kid);
+  }
 
-    const refreshToken = `${REFRESH_PREFIX}${randomToken(32)}`;
-    const tokenHash = await hashToken(refreshToken);
-    const now = Date.now();
-    const record: RefreshRecord = {
-      tokenHash,
-      userId: user.id,
-      kind,
-      grantId,
-      createdAt: now,
-      expiresAt: now + cfg.refreshTokenMs,
-    };
-    this.kv.put(`refresh:${tokenHash}`, record);
-
+  private async tokensOf(user: UserRecord, { id, kind, count }: SessionRecord): Promise<StoreResult<TokenBundle>> {
+    const accessToken = await this.accessTokenOf(user.id, kind, id);
+    const refreshToken = await this.refreshTokenOf(id, count);
+    await this.wakeWithin(HOUR);
+    // It can end while the tokens are being made.
+    if (!this.sessionOf(id)) return { status: 401, errors: 'this session has ended' };
     return {
-      accessToken,
-      refreshToken,
-      expiresIn: cfg.accessTokenSeconds,
-      tokenType: 'Bearer',
-      user: this.profileOf(user),
-      ...(grantId ? { grantId } : {}),
+      status: 200,
+      data: {
+        accessToken,
+        refreshToken,
+        expiresIn: this.config().accessTokenSeconds,
+        tokenType: 'Bearer',
+        user: this.profileOf(user),
+        ...(kind === GRANT_KIND.cli ? { grantId: id } : {}),
+      },
     };
   }
 
-  async publicJwks(): Promise<PublicJwk[]> {
-    const key = await this.signingKey();
-    return [key.publicJwk];
-  }
-
-  async signInWithIdentity(identity: ProviderIdentity): Promise<StoreResult<TokenBundle>> {
-    const idKey = identityStorageKey(identity.providerKey, identity.subject);
-    const existing = this.kv.get<IdentityRecord>(idKey);
-    const now = Date.now();
-
-    let user: UserRecord | undefined;
-    if (existing) {
-      user = this.kv.get<UserRecord>(`user:${existing.userId}`);
-    }
-
-    if (!user) {
-      const userId = randomId(USER_ID_PREFIX, 16);
-      user = {
-        id: userId,
-        email: identity.email,
-        emailVerified: Boolean(identity.emailVerified),
-        displayName: identity.displayName,
-        createdAt: now,
-        updatedAt: now,
-      };
-      this.kv.put(`user:${userId}`, user);
-      const idRecord: IdentityRecord = {
-        userId,
-        providerKey: identity.providerKey,
-        kind: identity.kind,
-        subject: identity.subject,
-        email: identity.email,
-        linkedAt: now,
-      };
-      const linkRecord: UserIdentityLink = {
-        providerKey: identity.providerKey,
-        subject: identity.subject,
-        kind: identity.kind,
-        email: identity.email,
-        linkedAt: now,
-      };
-      this.kv.put(idKey, idRecord);
-      this.kv.put(userIdentityStorageKey(userId, identity.providerKey), linkRecord);
-    } else {
-      let changed = false;
-      if (identity.email && identity.email !== user.email) {
-        user.email = identity.email;
-        changed = true;
-      }
-      if (identity.emailVerified && !user.emailVerified) {
-        user.emailVerified = true;
-        changed = true;
-      }
-      if (identity.displayName && !user.displayName) {
-        user.displayName = identity.displayName;
-        changed = true;
-      }
-      if (changed) {
-        user.updatedAt = now;
-        this.kv.put(`user:${user.id}`, user);
-      }
-    }
-
-    const bundle = await this.issueTokens(user, GRANT_KIND.web);
-    return { status: 200, data: bundle };
-  }
-
-  async verifyAccessToken(token: string): Promise<StoreResult<{ user: UserProfile; claims: AuthTokenClaims }>> {
+  async verifyAccessToken(token: string): Promise<StoreResult<{ user: UserProfile; claims: AuthTokenClaims; signedInAt: number }>> {
     const cfg = this.config();
     const jwks = await this.publicJwks();
     let claims: AuthTokenClaims;
@@ -286,172 +558,134 @@ export class AuthStore extends DurableObject<Env> {
       return { status: 401, errors: 'invalid or expired token' };
     }
 
-    const user = this.kv.get<UserRecord>(`user:${claims.sub}`);
+    const user = this.userOf(claims.sub);
     if (!user) return { status: 401, errors: 'account not found' };
-
-    if (claims.kind === GRANT_KIND.cli && claims.grantId) {
-      const grant = this.kv.get<CliGrantRecord>(`grant:${user.id}:${claims.grantId}`);
-      if (!grant) return { status: 401, errors: 'cli access was revoked' };
-    }
-
-    return { status: 200, data: { user: this.profileOf(user), claims } };
+    const session = this.sessionOf(claims.sid);
+    if (session?.userId !== user.id) return { status: 401, errors: 'this session has ended' };
+    return { status: 200, data: { user: this.profileOf(user), claims, signedInAt: session.signedInAt } };
   }
 
   async refreshSession(refreshToken: string): Promise<StoreResult<TokenBundle>> {
-    if (!refreshToken || !refreshToken.startsWith(REFRESH_PREFIX)) {
-      return { status: 401, errors: 'invalid refresh token' };
+    const read = await this.readRefreshToken(refreshToken);
+    const session = read && this.sessionOf(read.sessionId);
+    const user = session && this.userOf(session.userId);
+    if (!read || !session || !user) return ENDED;
+
+    const now = Date.now();
+    if (read.count === session.count) {
+      session.count++;
+      session.rotatedAt = now;
+      session.lastUsedAt = now;
+      session.expiresAt = now + this.config().refreshTokenMs;
+      this.kv.put(sessionStorageKey(session.id), session);
+    } else if (read.count !== session.count - 1 || now - session.rotatedAt > this.config().refreshGraceMs) {
+      // Two have a token of this session, and one of them may have stolen it.
+      this.endSession(session);
+      return { status: 401, errors: 'an old refresh token was used again, so this session has ended' };
     }
-    const oldHash = await hashToken(refreshToken);
-    const record = this.kv.get<RefreshRecord>(`refresh:${oldHash}`);
-    if (!record) return { status: 401, errors: 'invalid refresh token' };
-
-    // Always consume the old refresh token (rotation).
-    this.kv.delete(`refresh:${oldHash}`);
-
-    if (record.expiresAt <= Date.now()) {
-      return { status: 401, errors: 'refresh token expired' };
-    }
-
-    const user = this.kv.get<UserRecord>(`user:${record.userId}`);
-    if (!user) return { status: 401, errors: 'account not found' };
-
-    let grant: CliGrantRecord | undefined;
-    if (record.kind === GRANT_KIND.cli && record.grantId) {
-      grant = this.kv.get<CliGrantRecord>(`grant:${user.id}:${record.grantId}`);
-      if (!grant) return { status: 401, errors: 'cli access was revoked' };
-    }
-
-    const bundle = await this.issueTokens(user, record.kind, record.grantId);
-    if (grant) {
-      grant.refreshTokenHash = await hashToken(bundle.refreshToken);
-      grant.lastUsedAt = Date.now();
-      this.kv.put(`grant:${user.id}:${grant.id}`, grant);
-    }
-
-    return { status: 200, data: bundle };
+    // The one before the last, a moment later: a second tab, or the answer got lost. It gets the same token.
+    return this.tokensOf(user, session);
   }
 
   async revokeRefreshToken(refreshToken: string): Promise<StoreResult<{ revoked: boolean }>> {
-    if (!refreshToken) return { status: 400, errors: 'refreshToken is required' };
-    const tokenHash = await hashToken(refreshToken);
-    const record = this.kv.get<RefreshRecord>(`refresh:${tokenHash}`);
-    if (record) {
-      this.kv.delete(`refresh:${tokenHash}`);
-      if (record.kind === GRANT_KIND.cli && record.grantId) {
-        this.kv.delete(`grant:${record.userId}:${record.grantId}`);
-      }
-    }
+    const read = await this.readRefreshToken(refreshToken);
+    const session = read && this.kv.get<SessionRecord>(sessionStorageKey(read.sessionId));
+    if (session) this.endSession(session);
     return { status: 200, data: { revoked: true } };
   }
 
-  async linkIdentity(userId: string, identity: ProviderIdentity): Promise<StoreResult<{ user: UserProfile }>> {
-    const user = this.kv.get<UserRecord>(`user:${userId}`);
-    if (!user) return { status: 404, errors: 'account not found' };
+  // --- Deleting an account ---
 
-    const idKey = identityStorageKey(identity.providerKey, identity.subject);
-    const existing = this.kv.get<IdentityRecord>(idKey);
-    if (existing && existing.userId !== userId) {
-      return { status: 409, errors: 'this sign-in identity is already linked to another account' };
-    }
+  // Which accounts at a sign-in service must be deleted there too.
+  subjectsOf(userId: string, kind: ProviderKind): string[] {
+    return this.userOf(userId) ? this.identitiesOf(userId).filter(({ identity }) => identity.kind === kind).map(({ identity }) => identity.subject) : [];
+  }
 
+  // The account at the service is gone, so this sign-in can't work anymore, also when it was the only one.
+  forgetIdentity(userId: string, providerKey: string, subject: string): void {
+    const key = identityStorageKey(providerKey, subject);
+    const identity = this.kv.get<IdentityRecord>(key);
+    if (identity?.userId === userId) this.removeIdentity(key, identity);
+  }
+
+  // `goalsDeleted` false: the Goaal server did not answer. Nobody can sign in anymore, and this is tried again each hour.
+  async deleteAccount(userId: string): Promise<StoreResult<{ deleted: boolean; goalsDeleted: boolean }>> {
+    const user = this.userOf(userId);
+    if (!user) return NO_ACCOUNT;
+    if (!this.config().serverUrl) return { status: 503, errors: 'SERVER_URL is not set, so the goals can not be deleted' };
+
+    for (const { key, identity } of this.identitiesOf(userId)) this.removeIdentity(key, identity);
+    for (const session of this.sessionsOf(userId)) this.endSession(session);
     const now = Date.now();
-    this.kv.put(idKey, {
-      userId,
-      providerKey: identity.providerKey,
-      kind: identity.kind,
-      subject: identity.subject,
-      email: identity.email,
-      linkedAt: existing?.linkedAt ?? now,
-    } satisfies IdentityRecord);
+    this.kv.put(`user:${userId}`, { id: userId, emailVerified: false, createdAt: user.createdAt, updatedAt: now, deleting: true } satisfies UserRecord);
+    this.kv.put(`deletion:${userId}`, userId);
 
-    this.kv.put(userIdentityStorageKey(userId, identity.providerKey), {
-      providerKey: identity.providerKey,
-      subject: identity.subject,
-      kind: identity.kind,
-      email: identity.email,
-      linkedAt: existing?.linkedAt ?? now,
-    } satisfies UserIdentityLink);
-
-    if (identity.email && !user.email) {
-      user.email = identity.email;
-      user.emailVerified = Boolean(identity.emailVerified);
-      user.updatedAt = now;
-      this.kv.put(`user:${userId}`, user);
-    }
-
-    return { status: 200, data: { user: this.profileOf(user) } };
+    await this.wakeWithin(HOUR);
+    return { status: 200, data: { deleted: true, goalsDeleted: await this.deleteGoals(userId) } };
   }
 
-  async unlinkIdentity(userId: string, providerKey: string): Promise<StoreResult<{ user: UserProfile }>> {
-    const user = this.kv.get<UserRecord>(`user:${userId}`);
-    if (!user) return { status: 404, errors: 'account not found' };
-
-    const links = [...this.kv.list<UserIdentityLink>({ prefix: `userIdentity:${userId}:` })];
-    const target = links.find(([, v]) => v.providerKey === providerKey);
-    if (!target) return { status: 404, errors: 'linked provider not found' };
-    if (links.length <= 1) {
-      return { status: 400, errors: 'cannot unlink the only sign-in method on this account' };
-    }
-
-    this.kv.delete(target[0]);
-    this.kv.delete(identityStorageKey(target[1].providerKey, target[1].subject));
-
-    return { status: 200, data: { user: this.profileOf(user) } };
-  }
-
-  async deleteAccount(userId: string): Promise<StoreResult<{ deleted: boolean }>> {
-    const user = this.kv.get<UserRecord>(`user:${userId}`);
-    if (!user) return { status: 404, errors: 'account not found' };
-
-    for (const [key, link] of this.kv.list<UserIdentityLink>({ prefix: `userIdentity:${userId}:` })) {
-      this.kv.delete(identityStorageKey(link.providerKey, link.subject));
-      this.kv.delete(key);
-    }
-    for (const [key, grant] of this.kv.list<CliGrantRecord>({ prefix: `grant:${userId}:` })) {
-      this.kv.delete(`refresh:${grant.refreshTokenHash}`);
-      this.kv.delete(key);
-    }
-    for (const [key, refresh] of this.kv.list<RefreshRecord>({ prefix: 'refresh:' })) {
-      if (refresh.userId === userId) this.kv.delete(key);
+  // Asks the Goaal server as this person. The user ID stays until it did it: it is the only name of these goals.
+  private async deleteGoals(userId: string): Promise<boolean> {
+    try {
+      const token = await this.accessTokenOf(userId, GRANT_KIND.web, 'deletion');
+      const response = await fetch(`${this.config().serverUrl}/api/account`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(SERVER_TIMEOUT),
+      });
+      if (!response.ok) throw new Error('refused');
+    } catch (error) {
+      logger.error({ route: 'account', error: `goals not deleted: ${(error as Error).name}` });
+      return false;
     }
     this.kv.delete(`user:${userId}`);
-
-    return { status: 200, data: { deleted: true } };
+    this.kv.delete(`deletion:${userId}`);
+    return true;
   }
 
   // --- OIDC PKCE state ---
 
-  async createOidcState(redirectUri: string, linkUserId?: string): Promise<{ state: string; codeVerifier: string; nonce: string }> {
-    const cfg = this.config();
+  // `browserSecret` stays in the browser that asked, and is not in the address of the service. So nobody can start
+  // a sign-in and let someone else finish it.
+  async createOidcState(redirectUri: string, linkUserId?: string): Promise<{ state: string; browserSecret: string; codeVerifier: string; nonce: string }> {
     const state = randomToken(24);
+    const browserSecret = randomToken(32);
     const codeVerifier = randomToken(32);
     const nonce = randomToken(16);
+    const browserSecretHash = await hashToken(browserSecret);
     const now = Date.now();
-    this.kv.put(`oidcState:${state}`, {
+    const key = `oidcState:${state}`;
+    this.kv.put(key, {
       state,
+      browserSecretHash,
       codeVerifier,
       nonce,
       redirectUri,
       linkUserId,
       createdAt: now,
-      expiresAt: now + cfg.oidcStateMs,
+      expiresAt: now + this.config().oidcStateMs,
     } satisfies OidcStateRecord);
-    return { state, codeVerifier, nonce };
+    this.endsAt(key, now + this.config().oidcStateMs);
+    await this.wakeWithin(HOUR);
+    return { state, browserSecret, codeVerifier, nonce };
   }
 
-  async consumeOidcState(state: string): Promise<StoreResult<OidcStateRecord>> {
+  // `userId`: who is signed in, if anyone. A state that is refused still works for the right browser.
+  async consumeOidcState(state: string, browserSecret: string, userId?: string): Promise<StoreResult<OidcStateRecord>> {
+    const invalid = { status: 400, errors: 'invalid or expired sign-in state' };
     const record = this.kv.get<OidcStateRecord>(`oidcState:${state}`);
-    if (!record) return { status: 400, errors: 'invalid or expired sign-in state' };
-    this.kv.delete(`oidcState:${state}`);
-    if (record.expiresAt <= Date.now()) {
-      return { status: 400, errors: 'sign-in state expired' };
+    if (!record || !(await tokenMatches(browserSecret, record.browserSecretHash))) return invalid;
+    if (record.linkUserId && record.linkUserId !== userId) {
+      return { status: 403, errors: 'sign in to the account that you are linking to' };
     }
+    if (!this.kv.delete(`oidcState:${state}`) || record.expiresAt <= Date.now()) return invalid;
     return { status: 200, data: record };
   }
 
-  // --- CLI browser sign-in & grants ---
+  // --- CLI browser sign-in ---
 
-  async startCliSession(label: string): Promise<StoreResult<{
+  // `place`: roughly where the command runs, for the person who approves it. It goes with this record.
+  async startCliSession(label: string, place?: string): Promise<StoreResult<{
     sessionId: string;
     userCode: string;
     pollSecret: string;
@@ -471,10 +705,14 @@ export class AuthStore extends DurableObject<Env> {
       userCode,
       pollSecretHash,
       label,
+      place,
       createdAt: now,
       expiresAt,
     } satisfies CliSessionRecord);
     this.kv.put(`cliCode:${userCode}`, { sessionId, expiresAt });
+    this.endsAt(`cliSession:${sessionId}`, expiresAt);
+    this.endsAt(`cliCode:${userCode}`, expiresAt);
+    await this.wakeWithin(HOUR);
 
     return {
       status: 200,
@@ -488,34 +726,46 @@ export class AuthStore extends DurableObject<Env> {
     };
   }
 
-  async approveCliSession(userId: string, userCode: string, label?: string): Promise<StoreResult<{ approved: boolean; label: string }>> {
-    const user = this.kv.get<UserRecord>(`user:${userId}`);
-    if (!user) return { status: 404, errors: 'account not found' };
+  // The command that waits with this code.
+  private waitingCli(userCode: string): StoreResult<CliSessionRecord> {
+    const code = this.kv.get<{ sessionId: string }>(`cliCode:${userCode}`);
+    if (!code) return { status: 404, errors: 'cli code not found' };
+    const session = this.kv.get<CliSessionRecord>(`cliSession:${code.sessionId}`);
+    if (!session || session.expiresAt <= Date.now()) return { status: 410, errors: 'cli code expired' };
+    return { status: 200, data: session };
+  }
 
-    const codeEntry = this.kv.get<{ sessionId: string; expiresAt: number }>(`cliCode:${userCode}`);
-    if (!codeEntry) return { status: 404, errors: 'cli code not found' };
+  // What the person sees before they approve it.
+  lookUpCliSession(userCode: string): StoreResult<CliRequestView> {
+    const { status, errors, data: session } = this.waitingCli(userCode);
+    if (!session) return { status, errors };
+    return { status: 200, data: { label: session.label, place: session.place, startedAt: session.createdAt, expiresAt: session.expiresAt } };
+  }
 
-    const session = this.kv.get<CliSessionRecord>(`cliSession:${codeEntry.sessionId}`);
-    if (!session || session.expiresAt <= Date.now()) {
-      this.kv.delete(`cliCode:${userCode}`);
-      if (session) this.kv.delete(`cliSession:${session.sessionId}`);
-      return { status: 410, errors: 'cli code expired' };
-    }
-    if (session.approvedUserId) {
-      return { status: 409, errors: 'cli code already approved' };
-    }
+  private activeGrantsOf(userId: string): SessionRecord[] {
+    const now = Date.now();
+    return this.sessionsOf(userId).filter(session => session.kind === GRANT_KIND.cli && session.expiresAt > now);
+  }
 
-    const existingGrants = [...this.kv.list<CliGrantRecord>({ prefix: `grant:${userId}:` })];
-    if (existingGrants.length >= MAX_CLI_GRANTS) {
+  async approveCliSession(userId: string, sessionId: string, userCode: string, label?: string): Promise<StoreResult<{ approved: boolean; label: string }>> {
+    const user = this.userOf(userId);
+    const approver = this.sessionOf(sessionId);
+    if (!user || !approver) return NO_ACCOUNT;
+    const { status, errors, data: session } = this.waitingCli(userCode);
+    if (!session) return { status, errors };
+    if (this.activeGrantsOf(userId).length >= this.config().maxCliGrants) {
       return { status: 409, errors: 'too many active cli sessions; revoke an old one first' };
     }
 
+    // Its own sign-in was removed from the account, so what it approves would end at once.
+    if (!this.kv.get(approver.via)) return { status: 403, errors: SIGN_IN_AGAIN, data: { signInAgain: true } as never };
+
     session.approvedUserId = userId;
+    session.approvedVia = approver.via;
     session.approvedAt = Date.now();
     if (label) session.label = label;
     this.kv.put(`cliSession:${session.sessionId}`, session);
     this.kv.delete(`cliCode:${userCode}`);
-
     return { status: 200, data: { approved: true, label: session.label } };
   }
 
@@ -523,70 +773,52 @@ export class AuthStore extends DurableObject<Env> {
     | { status: 'pending' }
     | ({ status: 'approved'; grantId: string; label: string } & TokenBundle)
   >> {
-    const session = this.kv.get<CliSessionRecord>(`cliSession:${sessionId}`);
-    if (!session) return { status: 404, errors: 'cli session not found' };
-    if (!(await tokenMatches(pollSecret, session.pollSecretHash))) {
+    const asked = this.kv.get<CliSessionRecord>(`cliSession:${sessionId}`);
+    if (!asked) return { status: 404, errors: 'cli session not found' };
+    if (!(await tokenMatches(pollSecret, asked.pollSecretHash))) {
       return { status: 403, errors: 'invalid poll secret' };
     }
-    if (session.expiresAt <= Date.now()) {
-      this.kv.delete(`cliSession:${sessionId}`);
-      this.kv.delete(`cliCode:${session.userCode}`);
-      return { status: 410, errors: 'cli session expired' };
+
+    const session = this.kv.get<CliSessionRecord>(`cliSession:${sessionId}`);
+    if (!session || session.expiresAt <= Date.now()) return { status: 410, errors: 'cli session expired' };
+    if (!session.approvedUserId || !session.approvedAt) return { status: 200, data: { status: 'pending' } };
+    const user = this.userOf(session.approvedUserId);
+    if (!user) return NO_ACCOUNT;
+
+    let grant: SessionRecord | undefined;
+    if (session.grantId) {
+      // The answer got lost, so the command asks again. Once it uses its tokens, this ends.
+      grant = this.sessionOf(session.grantId);
+      if (!grant || grant.count !== 1) return { status: 404, errors: 'cli session not found' };
+    } else {
+      if (session.approvedAt <= (user.sessionsFrom ?? 0)) return { status: 410, errors: 'cli session expired' };
+      // The sign-in that approved it was removed since, also when it was linked again.
+      const via = this.kv.get<IdentityRecord>(session.approvedVia ?? '');
+      if (via?.userId !== user.id || via.linkedAt > session.approvedAt) return { status: 410, errors: 'cli session expired' };
+      if (this.activeGrantsOf(user.id).length >= this.config().maxCliGrants) {
+        return { status: 409, errors: 'too many active cli sessions; revoke an old one first' };
+      }
+      grant = this.addSession(user.id, GRANT_KIND.cli, session.approvedVia ?? '', session.label);
+      session.grantId = grant.id;
+      this.kv.put(`cliSession:${sessionId}`, session);
     }
-    if (!session.approvedUserId) {
-      return { status: 200, data: { status: 'pending' } };
-    }
 
-    // Consume the session so it cannot be polled twice.
-    this.kv.delete(`cliSession:${sessionId}`);
-
-    const user = this.kv.get<UserRecord>(`user:${session.approvedUserId}`);
-    if (!user) return { status: 404, errors: 'account not found' };
-
-    const grantId = randomId(GRANT_ID_PREFIX, 12);
-    const bundle = await this.issueTokens(user, GRANT_KIND.cli, grantId);
-    const now = Date.now();
-    const grant: CliGrantRecord = {
-      id: grantId,
-      userId: user.id,
-      label: session.label,
-      refreshTokenHash: await hashToken(bundle.refreshToken),
-      createdAt: now,
-      lastUsedAt: now,
-    };
-    this.kv.put(`grant:${user.id}:${grantId}`, grant);
-
-    return {
-      status: 200,
-      data: {
-        status: 'approved',
-        grantId,
-        label: grant.label,
-        ...bundle,
-      },
-    };
+    const tokens = await this.tokensOf(user, grant);
+    if (!tokens.data) return { status: tokens.status, errors: tokens.errors };
+    return { status: 200, data: { status: 'approved', label: session.label, ...tokens.data, grantId: grant.id } };
   }
 
   async listCliGrants(userId: string): Promise<StoreResult<{ grants: CliGrantView[] }>> {
-    const grants: CliGrantView[] = [];
-    for (const [, grant] of this.kv.list<CliGrantRecord>({ prefix: `grant:${userId}:` })) {
-      grants.push({
-        id: grant.id,
-        label: grant.label,
-        createdAt: grant.createdAt,
-        lastUsedAt: grant.lastUsedAt,
-      });
-    }
-    grants.sort((a, b) => b.createdAt - a.createdAt);
+    const grants = this.activeGrantsOf(userId)
+      .sort((a, b) => b.signedInAt - a.signedInAt)
+      .map(({ id, label, signedInAt, lastUsedAt }) => ({ id, label: label ?? '', createdAt: signedInAt, lastUsedAt }));
     return { status: 200, data: { grants } };
   }
 
   async revokeCliGrant(userId: string, grantId: string): Promise<StoreResult<{ revoked: boolean }>> {
-    const key = `grant:${userId}:${grantId}`;
-    const grant = this.kv.get<CliGrantRecord>(key);
-    if (!grant) return { status: 404, errors: 'cli grant not found' };
-    this.kv.delete(key);
-    this.kv.delete(`refresh:${grant.refreshTokenHash}`);
+    const grant = this.kv.get<SessionRecord>(sessionStorageKey(grantId));
+    if (!grant || grant.userId !== userId || grant.kind !== GRANT_KIND.cli) return { status: 404, errors: 'cli grant not found' };
+    this.endSession(grant);
     return { status: 200, data: { revoked: true } };
   }
 }

@@ -26,14 +26,18 @@ The same commands work with your goals online, also when you are a guest at [goa
 
 | Command | What it does |
 | --- | --- |
-| `goaal auth login` | Asks for your key, then uses your goals online. |
-| `goaal auth status` | Show which goals are used, and whether the key works. |
-| `goaal auth logout` | Forget the key, and use the goals on this computer. |
-| `goaal use local` / `goaal use cloud` | Switch. The key is kept. |
+| `goaal auth login` | Connect this computer to your account, then use your goals online. |
+| `goaal auth login --key` | The same with a key, such as for a guest. |
+| `goaal auth status` | Show which goals are used, how this computer is connected, and whether that works. |
+| `goaal auth logout` | Sign this computer out or forget the key, and use the goals on this computer. |
+| `goaal use local` / `goaal use cloud` | Switch. This computer stays connected. |
 
-- Make the key in the web app, under **More > Settings > MCP / CLI**. Agents use the same key.
-- For a server that you host, use `goaal auth login --server https://goals.example.com`.
-- A script can give the key on stdin. It is saved in `~/.goaal/online.json`, which only you can read.
+- `goaal auth login` opens a page in your browser and prints a code. Check that the page shows the same code, then approve it. With `--no-open` it only prints the address, so you can open it on another device.
+- A computer that does not use your goals online for 7 days must connect again.
+- Make a key in the web app, under **More > Settings > MCP / CLI**. Agents use the same key.
+- For a server that you host, use `goaal auth login --server https://goals.example.com`. When it has no sign-in service, goaal asks for a key.
+- A script can give a key on stdin, with or without `--key`. Then no browser is needed. The key is never an option, because other programs could read it there.
+- The sign-in or the key is saved in `~/.goaal/online.json`, which only you can read. Do not copy that file to another computer: a sign-in works on one computer only.
 - Signing in and switching copy nothing. To copy goals, use `goaal export` or `goaal goal export`, and `goaal import`.
 - `goaal mcp` follows the same choice, after you restart the agent.
 - `--data-dir` always means the goals in that folder.

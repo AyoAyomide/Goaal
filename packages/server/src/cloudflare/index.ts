@@ -76,6 +76,11 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
   hasGuests(): boolean { return this.tables.hasGuests(); }
   closeGuest(tokenHash: string): { workspaceId: string; shardId: string }[] | 'ended' | 'user' { return this.tables.closeGuest(tokenHash); }
 
+  async closeUser(identity: Identity): Promise<{ workspaceId: string; shardId: string }[]> {
+    await wakeWithin(this.ctx.storage, DAY);
+    return this.tables.closeUser(identity);
+  }
+
   async startMove(workspaceId: string, toShardId: string): Promise<Move | { no: string } | null> {
     // To finish it if it stops halfway.
     await wakeWithin(this.ctx.storage, HOUR);
@@ -125,6 +130,8 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
 
   addWorkspace(workspaceId: string): void { this.shard.addWorkspace(workspaceId); }
   dropUnused(workspaceId: string): boolean { return this.shard.dropUnused(workspaceId); }
+  closeSample(workspaceId: string): boolean { return this.shard.closeSample(workspaceId); }
+  reopenSample(workspaceId: string): void { this.shard.reopenSample(workspaceId); }
   hasGoals(workspaceId: string): boolean { return this.shard.hasGoals(workspaceId); }
   disconnectAgents(workspaceId: string): void { this.shard.disconnectAgents(workspaceId); }
   deleteWorkspace(workspaceId: string): Promise<void> { return this.shard.deleteWorkspace(workspaceId); }

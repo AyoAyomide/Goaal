@@ -1,12 +1,8 @@
-import type { RouteContext } from '../../types/_interface.ts';
-import {
-  EMAIL_PATTERN,
-  MAX_EMAIL_LENGTH,
-  MAX_PASSWORD_LENGTH,
-  MIN_PASSWORD_LENGTH,
-} from '../../constants/index.ts';
+import type { Locals, RouteContext } from '../../types/_interface.ts';
 import Echo from '../../helpers/@response.ts';
+import { authStoreOf } from '../../models/account/index.ts';
 import { firebaseConfirmPasswordReset, firebaseSendPasswordReset } from '../../models/providers/index.ts';
+import { EMAIL_KIND, PROVIDER } from '../../types/_enums.ts';
 
 export default class ResetPassword {
   constructor(
@@ -15,23 +11,17 @@ export default class ResetPassword {
   ) {}
 
   async execute(): Promise<Response> {
+    const { config, email, oobCode, password } = this.c.locals as Required<Locals>;
+    const store = authStoreOf(this.c.env);
     if (this.mode === 'send') {
-      const { email } = this.c.body;
-      if (typeof email !== 'string' || email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email.trim())) {
-        return Echo.Error(400, 'valid email is required');
-      }
-      const result = await firebaseSendPasswordReset(this.c.locals.config, email.trim());
-      return Echo.Result(result);
+      // The same answer as always: the limit is nobody's business but the owner's.
+      if (!await store.mayEmail(EMAIL_KIND.reset, email)) return Echo.Passed({ sent: true });
+      return Echo.Result(await firebaseSendPasswordReset(config, email));
     }
 
-    const { oobCode, newPassword } = this.c.body;
-    if (typeof oobCode !== 'string' || !oobCode.trim()) {
-      return Echo.Error(400, 'oobCode is required');
-    }
-    if (typeof newPassword !== 'string' || newPassword.length < MIN_PASSWORD_LENGTH || newPassword.length > MAX_PASSWORD_LENGTH) {
-      return Echo.Error(400, `newPassword must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`);
-    }
-    const result = await firebaseConfirmPasswordReset(this.c.locals.config, oobCode.trim(), newPassword);
+    const result = await firebaseConfirmPasswordReset(config, oobCode, password);
+    if (result.status !== 200 || !result.data) return Echo.Result(result);
+    await store.passwordChanged(PROVIDER.firebase, result.data.email);
     return Echo.Result(result);
   }
 }

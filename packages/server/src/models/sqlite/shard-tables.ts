@@ -19,6 +19,7 @@ import type { WorkspaceDelta } from '../goal-rules.ts';
 import ChangedError from '../../errors/changedError.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import { taskStates } from '../../shared/task-state.ts';
+import { isSampleGoal } from '../../shared/templates.ts';
 import type { GoalNode, GoalVersion, Tab } from '../../shared/types.ts';
 import type { GoalLimits, Kept } from '../../config.ts';
 
@@ -191,6 +192,11 @@ export interface ShardTables {
   addWorkspace(workspaceId: string): void;
   // Removes a workspace that nothing was ever saved in. False: there is something in it.
   dropUnused(workspaceId: string): boolean;
+  // Closes a workspace with only the goal that everyone starts with, when nobody changed it or used it. Deleted goals count
+  // too. In one step, so that nothing can be saved in between. True: it is closed, maybe since an earlier try.
+  closeSample(workspaceId: string): boolean;
+  // Undoes that.
+  reopenSample(workspaceId: string): void;
   // Deleted ones do not count.
   hasGoals(workspaceId: string): boolean;
   // Nobody can use it from now on.
@@ -370,6 +376,16 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
       database.run('DELETE FROM shard_workspaces WHERE workspace_id = ? AND seq = 0 AND NOT EXISTS (SELECT 1 FROM files WHERE files.workspace_id = shard_workspaces.workspace_id)', workspaceId);
       return !database.all('SELECT 1 FROM shard_workspaces WHERE workspace_id = ?', workspaceId).length;
     }),
+    closeSample: workspaceId => database.transaction('write', () => {
+      const [found] = database.all<{ status: string }>('SELECT status FROM shard_workspaces WHERE workspace_id = ?', workspaceId);
+      if (found?.status !== 'active') return found?.status === 'deleting';
+      const [goal, ...more] = database.all<{ id: string; data: string; deleted: number }>('SELECT id, data, deleted_at IS NOT NULL AS deleted FROM goals WHERE workspace_id = ? LIMIT 2', workspaceId);
+      if (!goal || more.length || goal.deleted || !isSampleGoal(goal.id, JSON.parse(goal.data) as GoalNode)) return false;
+      if (['files', 'work', 'goal_chats', 'messages', 'shares'].some(table => database.all(`SELECT 1 FROM ${table} WHERE workspace_id = ? LIMIT 1`, workspaceId).length)) return false;
+      database.run("UPDATE shard_workspaces SET status = 'deleting' WHERE workspace_id = ?", workspaceId);
+      return true;
+    }),
+    reopenSample: workspaceId => database.run("UPDATE shard_workspaces SET status = 'active' WHERE workspace_id = ? AND status = 'deleting'", workspaceId),
     hasGoals: workspaceId => database.all('SELECT 1 FROM goals WHERE workspace_id = ? AND deleted_at IS NULL LIMIT 1', workspaceId).length > 0,
     closeWorkspace: workspaceId => database.run("UPDATE shard_workspaces SET status = 'deleting' WHERE workspace_id = ?", workspaceId),
     workspace,

@@ -56,8 +56,9 @@ const wrangler = readFileSync(join(SERVER, 'wrangler.jsonc'), 'utf8');
 const packed = wrangler.replace(/^ *"\$schema".*\n/m, '').replace('"src/cloudflare/index.ts"', '"server/cloudflare.js"')
   .replace(/^ *\/\/ These five are goaal\.app's own\..*\n/m, '    // Give the first four with every deploy. While they are empty, every request is refused.\n')
   .replace(/^ *\/\/ The relay for shared goals:.*\n.*"services".*\n/m, '')
-  .replace(/^( *"GOAAL_(?:AUTH_ISSUER|AUTH_AUDIENCE|AUTH_KEYS|ALLOWED_ORIGINS|MCP_URL|RELAY_URL)": )".*",$/gm, '$1"",');
-if (!packed.includes('"server/cloudflare.js"') || /\$schema|goaal\.app|"services"/.test(packed)) throw new Error('wrangler.jsonc has changed. Update scripts/build-server.ts.');
+  .replace(/^( *"GOAAL_(?:AUTH_NAME|AUTH_URL|AUTH_ISSUER|AUTH_AUDIENCE|AUTH_KEYS|ALLOWED_ORIGINS|MCP_URL|RELAY_URL)": )".*",$/gm, '$1"",');
+// With a name of ours, people on a server that ran without one would not find their goals.
+if (!packed.includes('"server/cloudflare.js"') || !packed.includes('"GOAAL_AUTH_NAME": ""') || /\$schema|goaal\.app|"services"/.test(packed)) throw new Error('wrangler.jsonc has changed. Update scripts/build-server.ts.');
 writeFileSync(join(OUT, 'wrangler.jsonc'), packed);
 writeFileSync(join(OUT, 'package.json'), JSON.stringify({
   name: 'goaal-server',

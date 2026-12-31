@@ -1,7 +1,7 @@
-<!-- Hosted site only (goaal.app): covers the app until someone starts online as a guest (src/app/guest.ts), and says how
-     to use Goaal on a computer (src/app/start-page.ts). Never shown on localhost. -->
+<!-- Hosted site only (goaal.app): covers the app until someone starts online as a guest (src/app/guest.ts) or signs in
+     (src/app/sign-in.ts), and says how to use Goaal on a computer (src/app/start-page.ts). Never shown on localhost. -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import Button from 'primevue/button';
 import { Check, Copy } from '@lucide/vue';
 import { agentPrompt, card, detectPlatform, goBack, installCommand, showComputer, showOnline, startPage } from '../../app/start-page.ts';
@@ -9,7 +9,12 @@ import { guest, startAgain, startOnline } from '../../app/guest.ts';
 import { exportWorkspaceFile } from '../../app/store.ts';
 import { inviteLink, localInviteLink, shownInvite } from '../../app/invite.ts';
 import { allowApp, askingApp, closeConnect, connecting, refuseApp } from '../../app/connect-app.ts';
-import { inCloud } from '../../local-api.ts';
+import { account } from '../../app/account.ts';
+import { canSignIn, openSignIn } from '../../app/sign-in.ts';
+import { inCloud, person } from '../../local-api.ts';
+import { t } from '../../i18n/index.ts';
+
+const SignInCard = defineAsyncComponent(() => import('./SignInCard.vue'));
 
 const platform = detectPlatform();
 const command = installCommand(platform);
@@ -44,7 +49,9 @@ async function copy(text: string): Promise<void> {
     <div class="m-auto w-full max-w-md rounded-2xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-5 sm:p-6 shadow-xl">
       <img :src="`${baseUrl}icons/icon.svg`" width="48" height="48" alt="" class="rounded-xl shadow-sm">
 
-      <template v-if="card === 'ended'">
+      <SignInCard v-if="card === 'sign-in'" />
+
+      <template v-else-if="card === 'ended'">
         <h2 id="start-page-title" class="mt-4 text-base font-semibold">These goals are not on our server anymore</h2>
         <p :class="paragraph">Guest goals are deleted {{ unused }}. Download your browser copy first to keep it, because starting again clears it.</p>
         <div class="mt-4 flex flex-wrap gap-2">
@@ -69,10 +76,12 @@ async function copy(text: string): Promise<void> {
           <p :class="paragraph">It can read and change your goals. You can remove it anytime in Settings &gt; MCP / CLI.</p>
           <p v-if="askingApp.app.host" id="connect-host" :class="paragraph">Asked by <strong class="break-all">{{ askingApp.app.host }}</strong>. Make sure you trust this site.</p>
           <p v-else id="connect-host" :class="paragraph">Asked by <strong>a program on this computer</strong>.</p>
+          <p v-if="person" id="connect-account" :class="paragraph">{{ t('connect.as', { email: person.email }) }} <template v-if="account.workspaces.length > 1">{{ t('connect.main') }}</template></p>
           <p v-if="!inCloud" :class="paragraph">Starts with a fresh online goal board in this browser.</p>
           <div class="mt-4 flex flex-wrap gap-2">
             <Button v-if="inCloud" id="connect-allow" type="button" size="small" label="Allow" :loading="connecting.busy" @click="allowApp()" />
             <Button v-else-if="guest.allowed" id="connect-start" type="button" size="small" label="Continue without an account" :loading="guest.starting" @click="startOnline()" />
+            <Button v-if="canSignIn && !inCloud" id="connect-sign-in" type="button" size="small" severity="secondary" :label="t('signIn.title')" :disabled="guest.starting" @click="openSignIn()" />
             <Button id="connect-refuse" type="button" size="small" severity="secondary" label="Don’t allow" :disabled="connecting.busy || guest.starting" @click="refuseApp(askingApp.app)" />
           </div>
           <p v-if="connecting.error || guest.error" role="alert" class="mt-2 text-[11px] text-red-600 dark:text-red-400">{{ connecting.error || guest.error }}</p>
@@ -152,6 +161,10 @@ async function copy(text: string): Promise<void> {
           <p :class="small">Already installed? Run <code class="font-mono whitespace-nowrap">goaal start</code>, or open <a id="open-local" :href="startPage.local" :class="link">{{ startPage.local }}</a>.</p>
         </template>
       </div>
+
+      <p v-if="canSignIn && (card === 'ended' || (!inCloud && ['online', 'join', 'computer', 'moved', 'invite'].includes(card)))" class="mt-5 text-xs text-slate-600 dark:text-neutral-300">
+        {{ t('signIn.haveAccount') }} <button id="start-sign-in" type="button" class="rounded font-medium text-indigo-600 dark:text-indigo-300 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="openSignIn()">{{ t('signIn.title') }}</button>
+      </p>
 
       <p v-if="inCloud && (card === 'invite' || card === 'computer')" class="mt-5 text-xs">
         <button id="go-back" type="button" class="rounded font-medium text-indigo-600 dark:text-indigo-300 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="goBack()">Back to my online goals</button>

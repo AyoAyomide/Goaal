@@ -118,8 +118,9 @@ const CONTROL_SCHEMA = `
   ) STRICT;
 `;
 
-// Who a sign-in service says someone is: the address of the service, and their ID there. Never an email.
-export interface Identity { provider: string; subject: string }
+// Who a sign-in service says someone is: the name of the service (GOAAL_AUTH_NAME, or its address), and their ID there.
+// Never an email. `isCommand`: it is their goaal command, which may use the goals, but not the account.
+export interface Identity { provider: string; subject: string; isCommand?: boolean }
 // Who a request is from: someone who signed in, or whoever has one of Goaal's own tokens, such as a guest and
 // their agents.
 export type Who = Identity | { tokenHash: string };
@@ -179,10 +180,13 @@ export interface ControlTables {
   // Closes one guest now, and ends the token. Answers with their workspaces to clear, as closeGuests does.
   // ended: the token does not work. user: someone who signed in, and not a guest.
   closeGuest(tokenHash: string): { workspaceId: string; shardId: string }[] | 'ended' | 'user';
+  // The same for someone who signed in, with all workspaces of their own. Fine to ask twice, and for someone who was never
+  // here. A sign-in token can't be ended here, so the account stays closed until every token from before is over.
+  closeUser(identity: Identity): { workspaceId: string; shardId: string }[];
   // Closes the guests whose time is over. Answers with workspaces to clear in their shard, at most `count`: also
   // those that an earlier try did not finish.
   closeGuests(count: number): { workspaceId: string; shardId: string }[];
-  // Once its shard has forgotten it. The last workspace of a closed person takes that person along.
+  // Once its shard has forgotten it. The last workspace of a closed guest takes that guest along.
   removeWorkspace(workspaceId: string): void;
   // One that nothing was ever saved in, once its shard has dropped it. Its owner stays.
   removeUnused(workspaceId: string): void;
@@ -232,6 +236,9 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
   }
   const personOf = (who: Who): User | undefined => 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
 
+  // Someone who signed in only has an end date after they deleted their account.
+  const isOver = ({ expiresAt }: User, now: number): boolean => expiresAt !== null && expiresAt <= now;
+
   // A day more than the setting, because the date moves only once a day: so the goals always stay at least that long.
   const endOf = (now: number): number => now + (guests.days + 1) * DAY;
 
@@ -248,12 +255,16 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       AND id IN (SELECT workspace_id FROM members JOIN users ON users.id = user_id WHERE role = 'owner' AND users.status = 'deleting')`);
   }
 
+  // What must be cleared of someone who is closed now.
+  const closedOf = (userId: string) => database.all<{ workspaceId: string; shardId: string }>(`SELECT workspaces.id AS workspaceId, shard_id AS shardId FROM workspaces JOIN members ON workspace_id = workspaces.id
+    WHERE user_id = ? AND role = 'owner' AND status = 'deleting' AND workspaces.id NOT IN (SELECT workspace_id FROM moves)`, userId);
+
   return {
     find(who, asked) {
       const now = Date.now();
       const user = 'tokenHash' in who ? holderOf(who.tokenHash, now) : userOf(who);
       if (!user) return { no: 'tokenHash' in who ? 'ended' : 'new' };
-      if (user.status !== 'active') return { no: 'gone' };
+      if (user.status !== 'active' || isOver(user, now)) return { no: 'gone' };
       if (user.expiresAt !== null && guests.days && user.expiresAt < endOf(now) - DAY) database.run('UPDATE users SET expires_at = ? WHERE id = ? AND is_guest = 1', endOf(now), user.id);
       if (user.workspaceId !== undefined && asked !== undefined && asked !== user.workspaceId) return { no: 'not-found' };
       const workspaceId = user.workspaceId ?? asked;
@@ -333,7 +344,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     keepGuest: (identity, tokenHash, isEmpty, first) => database.transaction('write', () => {
       const now = Date.now();
       const account = userOf(identity);
-      if (account && account.status !== 'active') return 'gone';
+      if (account && (account.status !== 'active' || isOver(account, now))) return 'gone';
       // An earlier try did it, and its answer got lost.
       if (account && database.all('SELECT 1 FROM access_tokens WHERE token_hash = ? AND user_id = ?', tokenHash, account.id).length) return null;
       const guest = holderOf(tokenHash, now);
@@ -370,13 +381,23 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       // From here the token does not work, also when the workspace is being moved and has to wait.
       database.run('UPDATE users SET expires_at = ? WHERE id = ?', now, guest.id);
       closeOld(now);
-      return database.all<{ workspaceId: string; shardId: string }>(`SELECT workspaces.id AS workspaceId, shard_id AS shardId FROM workspaces JOIN members ON workspace_id = workspaces.id
-        WHERE user_id = ? AND role = 'owner' AND status = 'deleting' AND workspaces.id NOT IN (SELECT workspace_id FROM moves)`, guest.id);
+      return closedOf(guest.id);
+    }),
+    closeUser: identity => database.transaction('write', () => {
+      const user = userOf(identity);
+      if (!user) return [];
+      const now = Date.now();
+      // From here they are like a guest whose time is over, so everything that removes those removes them too.
+      if (user.expiresAt === null) database.run('UPDATE users SET is_guest = 1, expires_at = ?, email = NULL WHERE id = ?', now, user.id);
+      closeOld(now);
+      return closedOf(user.id);
     }),
     closeGuests: count => database.transaction('write', () => {
       const now = Date.now();
       database.run('DELETE FROM guest_days WHERE day < ?', Math.floor(now / DAY));
       closeOld(now);
+      // Accounts that were deleted, once no token from before can work anymore.
+      database.run("DELETE FROM users WHERE status = 'deleting' AND expires_at <= ? AND id NOT IN (SELECT user_id FROM members WHERE role = 'owner')", now - DAY);
       // After a move, the old shard may still have to forget it. In any order, so that those that fail each time
       // do not keep the others waiting.
       return database.all<{ workspaceId: string; shardId: string }>(`SELECT id AS workspaceId, shard_id AS shardId FROM workspaces
@@ -385,7 +406,8 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     removeWorkspace: workspaceId => database.transaction('write', () => {
       const owners = database.all<{ id: string }>("SELECT user_id AS id FROM members WHERE workspace_id = ? AND role = 'owner'", workspaceId);
       database.run("DELETE FROM workspaces WHERE id = ? AND status = 'deleting'", workspaceId);
-      for (const { id } of owners) database.run("DELETE FROM users WHERE id = ? AND status = 'deleting' AND id NOT IN (SELECT user_id FROM members WHERE role = 'owner')", id);
+      // Someone who signed in stays a day, only as an ID: see closeUser.
+      for (const { id } of owners) database.run("DELETE FROM users WHERE id = ? AND status = 'deleting' AND id NOT IN (SELECT user_id FROM members WHERE role = 'owner') AND id NOT IN (SELECT user_id FROM sign_ins)", id);
     }),
     removeUnused: workspaceId => database.run("DELETE FROM workspaces WHERE id = ? AND status = 'active'", workspaceId),
     startMove: (workspaceId, to) => database.transaction('write', () => {

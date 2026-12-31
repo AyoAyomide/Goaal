@@ -27,6 +27,8 @@ export function serviceConfig(env: Env) {
     .map(origin => origin.trim())
     .filter(Boolean);
 
+  const serverUrl = trimmed(env.SERVER_URL);
+
   const firebaseProjectId = trimmed(env.FIREBASE_PROJECT_ID);
   const firebaseApiKey = trimmed(env.FIREBASE_API_KEY);
   const firebaseEmulatorHost = trimmed(env.FIREBASE_EMULATOR_HOST)
@@ -55,12 +57,14 @@ export function serviceConfig(env: Env) {
     audience,
     appUrl,
     allowedOrigins,
+    serverUrl: serverUrl && stripTrailingSlash(serverUrl),
     signingJwk: trimmed(env.AUTH_SIGNING_JWK),
     firebase: {
       configured: Boolean(firebaseApiKey && (firebaseProjectId || firebaseEmulatorHost)),
       projectId: firebaseProjectId,
       apiKey: firebaseApiKey,
       emulatorHost: firebaseEmulatorHost,
+      googleClientId: trimmed(env.GOOGLE_CLIENT_ID),
     },
     oidc: {
       configured: Boolean(oidcIssuer && oidcClientId),
@@ -72,9 +76,15 @@ export function serviceConfig(env: Env) {
     },
     smtp,
     accessTokenSeconds: positiveNumber(env.ACCESS_TOKEN_SECONDS, 900),
-    refreshTokenMs: positiveNumber(env.REFRESH_TOKEN_DAYS, 30) * 24 * 60 * 60 * 1000,
+    refreshTokenMs: positiveNumber(env.REFRESH_TOKEN_DAYS, 7) * 24 * 60 * 60 * 1000,
+    refreshGraceMs: positiveNumber(env.REFRESH_GRACE_SECONDS, 60) * 1000,
+    maxCliGrants: positiveNumber(env.MAX_CLI_GRANTS, 32),
     cliSessionMs: positiveNumber(env.CLI_SESSION_SECONDS, 300) * 1000,
     oidcStateMs: positiveNumber(env.OIDC_STATE_SECONDS, 600) * 1000,
+    maxPasswordTries: positiveNumber(env.MAX_PASSWORD_TRIES, 10),
+    passwordWaitMs: positiveNumber(env.PASSWORD_WAIT_MINUTES, 15) * 60 * 1000,
+    maxEmailsPerHour: positiveNumber(env.MAX_EMAILS_PER_HOUR, 3),
+    recentSignInMs: positiveNumber(env.RECENT_SIGN_IN_MINUTES, 10) * 60 * 1000,
     maxBodyBytes: positiveNumber(env.MAX_BODY_KB, 64) * 1024,
   };
 }

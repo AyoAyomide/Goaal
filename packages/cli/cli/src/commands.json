@@ -1787,17 +1787,18 @@
     },
     {
       "name": "auth",
-      "description": "Connect the goaal command to your goals online, with a key from the web app",
+      "description": "Connect the goaal command to your goals online",
       "summary": "Connect to your goals online",
       "group": "Goals online:",
       "group_of_commands": true,
       "usage": "[options] [command]",
-      "after": "\nExamples:\n  goaal auth login                                      Asks for your key\n  goaal auth login --server https://goals.example.com   Use a server that you host\n  goaal auth status                                     See if it works\n\nYou make the key in the web app, under More > Settings > MCP / CLI.\n",
+      "after": "\nExamples:\n  goaal auth login                                      Connect with your account, in the browser\n  goaal auth login --key                                Connect with a key, such as for a guest\n  goaal auth login --server https://goals.example.com   Use a server that you host\n  goaal auth status                                     See if it works\n\nYou make a key in the web app, under More > Settings > MCP / CLI.\n",
       "commands": [
         {
           "name": "login",
-          "description": "Save your key and use your goals online. Asks for the key, or reads it from stdin",
+          "description": "Connect this computer to your account and use your goals online. You approve it in the browser",
           "usage": "[options]",
+          "after": "\nWithout an account, such as for a guest, use --key.\nA script can give a key on stdin, with or without --key. Then no browser is needed.\nThe key is never an option, because other programs could read it there.\n",
           "options": [
             {
               "name": "server",
@@ -1805,17 +1806,30 @@
               "long": "--server",
               "description": "The server with your goals (default: https://api.goaal.app)",
               "value": true
+            },
+            {
+              "name": "key",
+              "flags": "--key",
+              "long": "--key",
+              "description": "Ask for a key from the web app instead"
+            },
+            {
+              "name": "open",
+              "flags": "--no-open",
+              "long": "--no-open",
+              "description": "Do not open a browser, only print the address",
+              "negate": true
             }
           ]
         },
         {
           "name": "logout",
-          "description": "Forget your key, and use the goals on this computer",
+          "description": "Sign this computer out or forget your key, and use the goals on this computer",
           "usage": "[options]"
         },
         {
           "name": "status",
-          "description": "Show which goals are used, and whether the key works",
+          "description": "Show which goals are used, how this computer is connected, and whether that works",
           "usage": "[options]"
         },
         {

@@ -31,6 +31,11 @@
     // Sign-in must be on. With an empty list of keys, only guests can use the server.
     "GOAAL_AUTH": "openid",
     "GOAAL_AUTH_KEYS_URL": "",
+    // People are saved under this name, so that the issuer can get another address. Empty, as in the npm package: under
+    // the issuer. Never change it after people signed in.
+    "GOAAL_AUTH_NAME": "goaal",
+    // Where people sign in. Empty until packages/auth is online: the goaal command asks for a key.
+    "GOAAL_AUTH_URL": "",
     // These five are goaal.app's own. In the npm package they are empty, and then every request is refused.
     "GOAAL_AUTH_ISSUER": "https://goaal.app",
     "GOAAL_AUTH_AUDIENCE": "goaal",

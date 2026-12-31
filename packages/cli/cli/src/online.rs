@@ -1,32 +1,54 @@
 //! Goals online: `goaal auth` and `goaal use`. After signing in, the same requests that go to the server on
-//! this computer go to Goaal's server online, with a key that the web app makes.
+//! this computer go to Goaal's server online. They have a key that the web app makes, or the tokens of a
+//! sign-in that someone approved in the browser (sign_in.rs).
 //!
-//! online.json in the home folder has the address and the key. Not in the data folder: that can come from
-//! someone else, who could then choose where the commands go.
+//! online.json in the home folder has the address, and the key or the sign-in. Not in the data folder: that can
+//! come from someone else, who could then choose where the commands go.
+//!
+//! A refresh token works once, and several of these programs run at the same time. So only the one that has
+//! online.lock asks for new tokens or changes the file, and all of them take the tokens from the file.
+use std::fs::TryLockError;
 use std::io::{ErrorKind, IsTerminal as _, Read as _, Write as _, stdin};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 use std::{fs, io};
 
 use goaal_base::{Json, object};
-use hyper::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, USER_AGENT};
+use hyper::body::Bytes;
+use hyper::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderName, USER_AGENT};
 use hyper::{Method, Uri};
 use tokio::time::timeout;
 
+use crate::app_commands::may_open;
 use crate::command_line::Call;
 use crate::http::CLIENT;
 use crate::output::{print, print_json, write};
 use crate::server::{COMMANDS, home_folder};
+use crate::sign_in::{self, Problem, Session, is_token, now};
 use crate::{App, Error, VERSION, http, runtime};
 
 /// Where goaal.app keeps goals. `--server` names another one.
 const SERVER: &str = "https://api.goaal.app";
 const LONGEST_ANSWER: Duration = Duration::from_secs(120);
+/// Longer than the slowest refresh.
+const LONGEST_LOCK: Duration = Duration::from_secs(60);
+/// New tokens are asked for this many milliseconds before the access token ends.
+const EARLY: i64 = 60_000;
+
+const NOT_CONNECTED: &str = "This computer is not connected anymore. Run: goaal auth login";
+
+/// What the server lets this program in with.
+#[derive(Clone)]
+enum Access {
+    Key(String),
+    Session(Session),
+}
 
 #[derive(Clone)]
 pub struct Online {
     server: Uri,
-    key: String,
+    access: Access,
 }
 
 struct Saved {
@@ -38,13 +60,15 @@ fn file() -> PathBuf {
     home_folder().join("online.json")
 }
 
-/// HTTPS only, because the key goes with every request. This computer needs none.
+/// HTTPS only, because the key or a token goes with every request. This computer needs none.
 fn address(text: &str) -> Result<Uri, Error> {
     let server: Uri = text.trim().trim_end_matches('/').parse().map_err(|_| "Enter an address such as https://api.goaal.app.")?;
-    let is_here = matches!(server.host(), Some("localhost" | "127.0.0.1" | "[::1]"));
-    let is_safe = server.scheme_str() == Some("https") || (is_here && server.scheme_str() == Some("http"));
     let is_plain = server.path_and_query().is_none_or(|path| path == "/") && server.authority().is_some_and(|name| !name.as_str().contains('@'));
-    if is_safe && is_plain { Ok(server) } else { Err("The address must look like https://api.goaal.app: with https, and nothing after the name.".into()) }
+    if http::is_safe(&server) && is_plain {
+        Ok(server)
+    } else {
+        Err("The address must look like https://api.goaal.app: with https, and nothing after the name.".into())
+    }
 }
 
 fn shown(server: &Uri) -> String {
@@ -58,36 +82,90 @@ fn read() -> Result<Option<Saved>, Error> {
         Err(error) => return Err(error.into()),
     };
     let saved: Json = text.parse().unwrap_or_default();
-    let online = || Some(Online { server: address(saved["server"].as_str()?).ok()?, key: saved["key"].as_str().filter(|key| !key.is_empty())?.to_owned() });
+    let text = |value: &Json| value.as_str().filter(|text| is_token(text)).map(str::to_owned);
+    let session = |saved: &Json| {
+        Some(Session {
+            service: address(saved["signInUrl"].as_str()?).ok()?,
+            user: text(&saved["user"])?,
+            access_token: text(&saved["accessToken"])?,
+            refresh_token: text(&saved["refreshToken"])?,
+            ends_at: saved["endsAt"].as_integer()?,
+        })
+    };
+    let online = || {
+        let access = match saved.get("session") {
+            Some(saved) => Access::Session(session(saved)?),
+            None => Access::Key(text(&saved["key"])?),
+        };
+        Some(Online { server: address(saved["server"].as_str()?).ok()?, access })
+    };
     // Never fall back to the goals on this computer without a word.
     let online = online().ok_or_else(|| format!("{} is damaged. Run goaal auth login again, or goaal auth logout.", file().display()))?;
     Ok(Some(Saved { online, is_used: saved["use"] == "cloud" }))
 }
 
-/// Only the user can read it. Complete or not there at all.
+/// Only the user can read it. Complete or not there at all. Call it with the lock.
 fn save(saved: &Saved) -> Result<(), Error> {
-    let text = object! { "use": if saved.is_used { "cloud" } else { "local" }, "server": shown(&saved.online.server), "key": &saved.online.key }.to_pretty();
+    let (key, session) = match &saved.online.access {
+        Access::Key(key) => (Some(key), None),
+        Access::Session(session) => (None, Some(session)),
+    };
+    let session = session.map(|session| {
+        object! {
+            "signInUrl": shown(&session.service), "user": &session.user,
+            "accessToken": &session.access_token, "refreshToken": &session.refresh_token, "endsAt": session.ends_at,
+        }
+    });
+    let place = if saved.is_used { "cloud" } else { "local" };
+    let text = object! { "use": place, "server": shown(&saved.online.server), "key"?: key, "session"?: session }.to_pretty();
     let file = file();
     fs::create_dir_all(home_folder())?;
     let new = file.with_extension(format!("{}.new", std::process::id()));
+    // Left by a program that was stopped, and had the same ID.
+    let _ = fs::remove_file(&new);
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let written = options.open(&new).and_then(|mut out| out.write_all(text.as_bytes())).and_then(|()| fs::rename(&new, &file));
+    // On the disk before it gets its name, or a power cut could leave an empty file.
+    let write = |mut out: fs::File| out.write_all(text.as_bytes()).and_then(|()| out.sync_all());
+    let written = options.open(&new).and_then(write).and_then(|()| fs::rename(&new, &file));
     if written.is_err() {
         let _ = fs::remove_file(&new);
     }
     Ok(written?)
 }
 
-/// Whether there was one.
-pub fn forget() -> io::Result<bool> {
-    match fs::remove_file(file()) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
+/// Only one program at a time asks for new tokens or changes online.json. The lock ends when the file that this
+/// returns is closed, also when the program is stopped.
+fn lock() -> Result<Option<fs::File>, Error> {
+    fs::create_dir_all(home_folder())?;
+    let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(home_folder().join("online.lock"))?;
+    let end = Instant::now() + LONGEST_LOCK;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::WouldBlock) if Instant::now() < end => sleep(Duration::from_millis(50)),
+            Err(TryLockError::WouldBlock) => return Err("Another goaal is still busy with your sign-in. Try again in a moment.".into()),
+            // Some network drives have no locks. A key needs none, and the sign-in service forgives two at the same time.
+            Err(TryLockError::Error(error)) if error.kind() == ErrorKind::Unsupported => return Ok(None),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
     }
+}
+
+fn remove() -> io::Result<()> {
+    fs::remove_file(file()).or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) })
+}
+
+/// Removes all that `goaal auth` made.
+pub fn forget() -> Result<(), Error> {
+    if file().exists() {
+        let _lock = lock()?;
+        remove()?;
+    }
+    let _ = fs::remove_file(home_folder().join("online.lock"));
+    Ok(())
 }
 
 /// Whether this command targets local goals, cloud goals, or the saved default in online.json.
@@ -141,42 +219,120 @@ pub fn for_call(cloud: bool, local: bool, has_data_dir: bool) -> Result<Option<O
     }
 }
 
+/// Sends a request once: its status code, and the answer.
+async fn send(server: &Uri, token: Option<&str>, method: Method, path: &str, body: Bytes, client: &str) -> Result<(u16, String), Error> {
+    let token = token.map(|token| format!("Bearer {token}"));
+    let agent = format!("goaal/{VERSION}");
+    let mut headers: Vec<(HeaderName, &str)> =
+        vec![(CONTENT_TYPE, "application/json"), (ACCEPT, "application/json, text/event-stream"), (USER_AGENT, &agent), (CLIENT, client)];
+    headers.extend(token.as_deref().map(|token| (AUTHORIZATION, token)));
+    let asked = async {
+        let answer = http::ask_online(server, method, path, &headers, body).await?;
+        Ok::<_, Error>((answer.status().as_u16(), http::text(answer).await?))
+    };
+    let server = shown(server);
+    let answer = timeout(LONGEST_ANSWER, asked).await.map_err(|_| format!("{server} did not answer in time."))?;
+    answer.map_err(|error| format!("Could not reach {server}: {error}").into())
+}
+
+/// The answer, or what to tell the user when there is none.
+fn read_answer(server: &Uri, (status, answer): (u16, String)) -> Result<String, Error> {
+    if (200..300).contains(&status) {
+        return Ok(answer);
+    }
+    let said: Json = answer.parse().unwrap_or_default();
+    Err(said["error"].as_str().map_or_else(|| format!("{} could not answer ({status}).", shown(server)), str::to_owned).into())
+}
+
+/// Refuses a server that this program can't work with.
+fn check_info(server: &Uri, info: &Json) -> Result<(), Error> {
+    if info["app"] != "goaal" || !info["signIn"].is_truthy() {
+        return Err(format!("{} is not a Goaal server for goals online.", shown(server)).into());
+    }
+    if info["commands"].as_integer().is_none_or(|commands| commands < COMMANDS) {
+        return Err(format!("{} is too old for this version of goaal.", shown(server)).into());
+    }
+    Ok(())
+}
+
+/// A command that shows whether the server lets this program in.
+fn small_command() -> String {
+    object! { "name": "list_goals", "input": object! {} }.to_string()
+}
+
 impl Online {
     pub fn server(&self) -> String {
         shown(&self.server)
     }
 
-    async fn ask(&self, method: Method, path: &str, body: String, client: &str) -> Result<String, Error> {
-        let key = format!("Bearer {}", self.key);
-        let agent = format!("goaal/{VERSION}");
-        let headers = [
-            (AUTHORIZATION, key.as_str()),
-            (CONTENT_TYPE, "application/json"),
-            (ACCEPT, "application/json, text/event-stream"),
-            (USER_AGENT, agent.as_str()),
-            (CLIENT, client),
-        ];
-        let asked = async {
-            let answer = http::ask_online(&self.server, method, path, &headers, body).await?;
-            Ok::<_, Error>((answer.status().as_u16(), http::text(answer).await?))
+    /// The sign-in as it is in the file now. This program can run for days, while others change the file.
+    fn saved_session(&self, mine: &Session) -> Result<(Session, bool), Error> {
+        let Some(Saved { online, is_used }) = read()? else { return Err(NOT_CONNECTED.into()) };
+        match online.access {
+            Access::Session(session) if session.user == mine.user && online.server == self.server => Ok((session, is_used)),
+            // Never go on with the goals of someone else without a word.
+            _ => Err("The goaal command is connected in another way now. Start this program again to use that.".into()),
+        }
+    }
+
+    /// What to send with a request. `refused`: the token that the server did not accept.
+    async fn token(&self, refused: Option<&str>) -> Result<String, Error> {
+        let mine = match &self.access {
+            Access::Key(key) => return Ok(key.clone()),
+            Access::Session(session) => session,
         };
+        let is_good = |session: &Session| Some(session.access_token.as_str()) != refused && now() + EARLY < session.ends_at;
+        let (session, _) = self.saved_session(mine)?;
+        if is_good(&session) {
+            return Ok(session.access_token);
+        }
+        let _lock = lock()?;
+        // Another program may have asked for new tokens just now.
+        let (old, _) = self.saved_session(mine)?;
+        if is_good(&old) {
+            return Ok(old.access_token);
+        }
+        let new = match sign_in::refresh(&old).await {
+            Ok(new) => new,
+            // The file stays. Without it, the commands would use the goals on this computer without a word.
+            Err(Problem::Refused(401, _)) => return Err(NOT_CONNECTED.into()),
+            // The old one still works for a moment.
+            Err(_) if refused.is_none() && now() < old.ends_at => return Ok(old.access_token),
+            Err(problem) => return Err(problem.to_string().into()),
+        };
+        // An older goaal doesn't know the lock. When it changed the file, that is what the user wants.
+        let (last, is_used) = self.saved_session(mine)?;
+        if last.refresh_token != old.refresh_token {
+            return Ok(last.access_token);
+        }
+        let token = new.access_token.clone();
+        save(&Saved { online: Self { server: self.server.clone(), access: Access::Session(new) }, is_used })?;
+        Ok(token)
+    }
+
+    async fn ask(&self, method: Method, path: &str, body: String, client: &str) -> Result<String, Error> {
+        let body = Bytes::from(body);
+        let token = self.token(None).await?;
+        let mut answer = send(&self.server, Some(&token), method.clone(), path, body.clone(), client).await?;
+        // The server did nothing yet, so it is safe to ask again.
+        if answer.0 == 401 && matches!(self.access, Access::Session(_)) {
+            let token = self.token(Some(&token)).await?;
+            answer = send(&self.server, Some(&token), method, path, body, client).await?;
+        }
+        if answer.0 == 401 {
+            return Err(self.refused().into());
+        }
+        read_answer(&self.server, answer)
+    }
+
+    fn refused(&self) -> String {
         let server = self.server();
-        let (status, answer) = timeout(LONGEST_ANSWER, asked)
-            .await
-            .map_err(|_| format!("{server} did not answer in time."))?
-            .map_err(|error| format!("Could not reach {server}: {error}"))?;
-        if (200..300).contains(&status) {
-            return Ok(answer);
-        }
-        let said: Json = answer.parse().unwrap_or_default();
-        Err(match (status, said["error"].as_str()) {
-            (401, _) => format!(
-                "Your key for {server} doesn't work anymore. Make a new one in the web app, under More > Settings > MCP / CLI. Then run: goaal auth login"
+        match self.access {
+            Access::Key(_) => format!(
+                "Your key for {server} doesn't work anymore. Make a new one in the web app, under More > Settings > MCP / CLI. Then run: goaal auth login --key"
             ),
-            (_, Some(error)) => error.to_owned(),
-            _ => format!("{server} could not answer ({status})."),
+            Access::Session(_) => format!("{server} does not accept the sign-in of this computer. Run: goaal auth login"),
         }
-        .into())
     }
 
     /// Runs a command: see `call` in server.rs.
@@ -189,56 +345,142 @@ impl Online {
     }
 
     async fn check(&self) -> Result<(), Error> {
-        let info: Json = self.ask(Method::GET, "/api/info", String::new(), "").await?.parse().unwrap_or_default();
-        if info["app"] != "goaal" || !info["signIn"].is_truthy() {
-            return Err(format!("{} is not a Goaal server for goals online.", self.server()).into());
-        }
-        if info["commands"].as_integer().is_none_or(|commands| commands < COMMANDS) {
-            return Err(format!("{} is too old for this version of goaal.", self.server()).into());
-        }
-        self.call(object! { "name": "list_goals", "input": object! {} }.to_string()).await.map(drop)
+        let info = self.ask(Method::GET, "/api/info", String::new(), "").await?;
+        check_info(&self.server, &info.parse().unwrap_or_default())?;
+        self.call(small_command()).await.map(drop)
     }
 }
 
-fn read_key() -> Result<String, Error> {
+fn read_key(text: &str) -> Result<Access, Error> {
+    let key = text.trim();
+    if is_token(key) { Ok(Access::Key(key.to_owned())) } else { Err("That is not a key. Copy the whole key, and try again.".into()) }
+}
+
+fn ask_for_key() -> Result<Access, Error> {
     let mut key = String::new();
     if stdin().is_terminal() {
         write("Paste your key. You make it in the web app, under More > Settings > MCP / CLI: ")?;
         stdin().read_line(&mut key)?;
-    } else {
-        stdin().take(10_000).read_to_string(&mut key)?;
     }
-    let key = key.trim();
-    if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
-        return Err("That is not a key. Copy the whole key, and try again.".into());
+    read_key(&key)
+}
+
+/// What a script gives on stdin. `None` when that is nothing at all, such as /dev/null. An empty line is
+/// something: a script whose key is missing must fail, and not wait for a person.
+fn piped() -> Result<Option<String>, Error> {
+    let mut text = String::new();
+    if !stdin().is_terminal() {
+        stdin().take(10_000).read_to_string(&mut text)?;
     }
-    Ok(key.to_owned())
+    Ok(Some(text).filter(|text| !text.is_empty()))
+}
+
+/// Where people sign in for this server. `None` when it only takes keys.
+async fn sign_in_service(server: &Uri) -> Result<Option<Uri>, Error> {
+    let answer = send(server, None, Method::GET, "/api/info", Bytes::new(), "").await?;
+    let info: Json = read_answer(server, answer)?.parse().unwrap_or_default();
+    check_info(server, &info)?;
+    if info["signInUrl"].is_null() {
+        return Ok(None);
+    }
+    match info["signInUrl"].as_str().map(address) {
+        Some(Ok(service)) => Ok(Some(service)),
+        _ => Err(format!("{} names a sign-in service with an address that is not safe, so goaal does not use it.", shown(server)).into()),
+    }
+}
+
+/// Uses this from now on. Gives back what was used before.
+async fn start_using(online: &Online) -> Result<Option<Access>, Error> {
+    // First a try: a sign-in that does not work must not take the place of one that does.
+    match &online.access {
+        Access::Key(_) => online.check().await?,
+        // Not with `check`, which takes the tokens from the file.
+        Access::Session(session) => {
+            let answer = send(&online.server, Some(&session.access_token), Method::POST, "/api/call", small_command().into(), "").await?;
+            if answer.0 == 401 {
+                return Err(online.refused().into());
+            }
+            read_answer(&online.server, answer)?;
+        }
+    }
+    let _lock = lock()?;
+    // A damaged file is replaced too.
+    let old = read().unwrap_or_default();
+    save(&Saved { online: online.clone(), is_used: true })?;
+    Ok(old.map(|old| old.online.access))
+}
+
+/// For tokens that nobody keeps. When the service can't be reached, the sign-in ends by itself some days later.
+async fn end(access: Access) {
+    if let Access::Session(session) = access {
+        let _ = sign_in::revoke(&session).await;
+    }
+}
+
+async fn use_or_end(online: Online) -> Result<(), Error> {
+    match start_using(&online).await {
+        Ok(Some(old)) => end(old).await,
+        Ok(None) => {}
+        Err(error) => {
+            end(online.access).await;
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+fn login(call: &Call) -> Result<(), Error> {
+    let server = address(call.options.get("server").and_then(Json::as_str).unwrap_or(SERVER))?;
+    let wants_key = call.options.get("key").is_some_and(Json::is_truthy);
+    let runtime = runtime()?;
+    let access = match piped()? {
+        Some(text) => read_key(&text)?,
+        None if wants_key => ask_for_key()?,
+        None => match runtime.block_on(sign_in_service(&server))? {
+            Some(service) => Access::Session(runtime.block_on(sign_in::connect(&service, may_open(call)))?),
+            None => ask_for_key()?,
+        },
+    };
+    let name = shown(&server);
+    runtime.block_on(use_or_end(Online { server, access }))?;
+    print(&format!("Connected to {name}. The goaal command now works with your goals online, and so do agents that use goaal mcp."))?;
+    Ok(print("Your goals on this computer stay as they are. To go back to them: goaal use local")?)
+}
+
+fn logout() -> Result<(), Error> {
+    if !file().exists() {
+        return Ok(print("This computer was not connected.")?);
+    }
+    let _lock = lock()?;
+    // A damaged file goes too.
+    let access = read().ok().flatten().map(|saved| saved.online.access);
+    let Some(Access::Session(session)) = access else {
+        remove()?;
+        print("Forgot your key. The goaal command works with the goals on this computer.")?;
+        return Ok(print("The key itself still works. To end it, use More > Settings > MCP / CLI in the web app.")?);
+    };
+    let ended = runtime()?.block_on(sign_in::revoke(&session));
+    remove()?;
+    print("This computer is not connected anymore. The goaal command works with the goals on this computer.")?;
+    if let Err(problem) = ended {
+        print(&format!("{problem}\nYour account may still list this computer. You can remove it in the web app."))?;
+    }
+    Ok(())
 }
 
 /// Runs the command if it is one of these. False when it is not.
 pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
     match call.path.as_str() {
-        "auth login" => {
-            let server = address(call.options.get("server").and_then(Json::as_str).unwrap_or(SERVER))?;
-            let online = Online { server, key: read_key()? };
-            runtime()?.block_on(online.check())?;
-            let server = online.server();
-            save(&Saved { online, is_used: true })?;
-            print(&format!("Connected to {server}. The goaal command now works with your goals online, and so do agents that use goaal mcp."))?;
-            print("Your goals on this computer stay as they are. To go back to them: goaal use local")?;
-        }
-        "auth logout" => {
-            let done = forget()?;
-            print(if done { "Forgot your key. The goaal command works with the goals on this computer." } else { "There was no key." })?;
-            if done {
-                print("The key itself still works. To end it, use More > Settings > MCP / CLI in the web app.")?;
-            }
-        }
+        "auth login" => login(call)?,
+        "auth logout" => logout()?,
         "auth status" => print_json(&match read()? {
             None => object! { "signedIn": false, "using": "local" },
             Some(Saved { online, is_used }) => {
                 let problem = runtime()?.block_on(online.check()).err().map(|error| error.to_string());
-                object! { "signedIn": problem.is_none(), "using": if is_used { "cloud" } else { "local" }, "server": online.server(), "problem"?: problem }
+                object! {
+                    "signedIn": problem.is_none(), "using": if is_used { "cloud" } else { "local" }, "server": online.server(),
+                    "connectedWith": if matches!(online.access, Access::Key(_)) { "key" } else { "browser" }, "problem"?: problem,
+                }
             }
         })?,
         "use" => {
@@ -247,10 +489,13 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
                 Some("local") => false,
                 _ => return Err("Use cloud or local, for example: goaal use cloud".into()),
             };
-            match read()? {
-                Some(saved) => save(&Saved { is_used, ..saved })?,
-                None if is_used => return Err("Connect first: goaal auth login".into()),
-                None => {}
+            if file().exists() {
+                let _lock = lock()?;
+                if let Some(saved) = read()? {
+                    save(&Saved { is_used, ..saved })?;
+                }
+            } else if is_used {
+                return Err("Connect first: goaal auth login".into());
             }
             print(if is_used {
                 "The goaal command now works with your goals online."

@@ -14,6 +14,7 @@ import { createControlTables } from '../../src/models/sqlite/control-tables.ts';
 import type { ControlTables } from '../../src/models/sqlite/control-tables.ts';
 import { openDatabase } from '../../src/models/sqlite/database.ts';
 import type { SqlDatabase } from '../../src/models/sqlite/database.ts';
+import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../../src/shared/templates.ts';
 
 const person = (subject: string, provider = 'https://sign-in.test') => ({ provider, subject });
 const [ann, ben] = [person('ann'), person('ben')];
@@ -101,6 +102,33 @@ test('only members reach a workspace, and a viewer can not change it', async t =
   // Out at once.
   open('control').run('DELETE FROM members WHERE user_id = ? AND workspace_id = ?', benId, team);
   await assert.rejects(read(ben, team), refused(404));
+});
+
+test('nothing can be saved in the sample goal of a guest while they sign in, and it opens again when that fails', async t => {
+  let during: () => Promise<unknown> = async () => {};
+  let fails = false;
+  const { gateway, save, read } = setUp(t, 1, control => ({
+    keepGuest: (async (...args: Parameters<ControlTables['keepGuest']>) => {
+      await during();
+      if (fails) throw new Error('No answer.');
+      return control.keepGuest(...args);
+    }) as never,
+  }), { GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'goaal-test', GOAAL_AUTH_KEYS_URL: 'https://sign-in.test/keys' });
+  await save(ann, 0, [tab('a')]);
+  const { token } = await gateway.addGuest('192.0.2.1');
+  const guest = { tokenHash: hashToken(token) } as never;
+  await save(guest, 0, [{ id: `${SAMPLE_TAB_PREFIX}x`, tree: structuredClone(TEMPLATES.webapp) as never }]);
+  const answers: number[] = [];
+  const saveMore = async () => { answers.push(await save(guest, 1, [tab('b')]).then(({ status }) => status, error => error.status)); };
+
+  during = saveMore;
+  fails = true;
+  await assert.rejects(gateway.keepGuest(ann, token), /No answer/);
+  fails = false;
+  assert.equal((await read(guest)).workspace.tabs.length, 1);
+  await gateway.keepGuest(ann, token);
+  assert.deepEqual(answers.map(status => status >= 400), [true, true]);
+  await assert.rejects(read(guest), refused(401));
 });
 
 test('a new key for agents works, also when their list can not be changed', async t => {

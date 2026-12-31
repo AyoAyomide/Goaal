@@ -22,19 +22,22 @@ const isOutage = (error: unknown): boolean =>
   !(error instanceof errors.JOSEError) || ['ERR_JOSE_GENERIC', 'ERR_JWKS_TIMEOUT', 'ERR_JWKS_INVALID'].includes(error.code);
 
 export async function identityOf(request: Request, signIn: SignIn): Promise<Who> {
-  const { issuer, audience } = signIn;
+  const { issuer, audience, name } = signIn;
   const token = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
   if (!token) throw new RefusedError(401, 'Sign in first.');
   if (isAccessToken(token)) return { tokenHash: hashToken(token) };
   let subject: string | undefined;
+  let isCommand = false;
   try {
     const { payload } = await jwtVerify(token, keysOf(signIn), { issuer, audience, algorithms: ['RS256', 'ES256'], requiredClaims: ['sub', 'exp', 'iat'], clockTolerance: 5 });
     subject = payload.sub;
+    // packages/auth says so in the tokens that it gives to the goaal command.
+    isCommand = payload.kind === 'cli';
   } catch (error) {
     if (!isOutage(error)) throw new RefusedError(401, 'Your sign-in has ended. Sign in again.');
     console.error('Could not check a sign-in:', (error as Error).name);
     throw new RefusedError(503, 'Could not check your sign-in. Try again soon.');
   }
   if (!subject || subject.length > 128) throw new RefusedError(401, 'Your sign-in has ended. Sign in again.');
-  return { provider: issuer, subject };
+  return { provider: name, subject, ...(isCommand ? { isCommand } : {}) };
 }
