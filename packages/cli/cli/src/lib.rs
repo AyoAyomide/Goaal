@@ -79,8 +79,8 @@ fn start(args: &[String]) -> Result<u8, Error> {
         return self_check::run().map(|()| 0);
     }
     if let Some(parsed) = hook::parse_args(args) {
-        let (_, data_dir) = parsed?;
-        return hook::run_stop(data_dir);
+        let (_, data_dir, client) = parsed?;
+        return hook::run_stop(data_dir, client);
     }
     if args.first().is_some_and(|name| name == "relay") {
         return Err(

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _, stdin, stdout};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
@@ -75,9 +76,9 @@ fn send(answer: &str) {
 
 type Claims = Mutex<BTreeMap<String, ActiveClaim>>;
 
-/// Tracks local task claims opened or closed through this stdio MCP session so the heartbeat thread
-/// keeps them alive and `goaal hook stop` knows if a task was left open.
-fn track_local_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, request_text: &str, answer_text: &str) {
+/// Tracks task claims opened, updated, or closed through this stdio MCP session so the local
+/// heartbeat keeps them alive, `goaal hook stop` sees open claims, and stdio EOF releases abandoned ones.
+fn track_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, is_local: bool, request_text: &str, answer_text: &str) {
     let Ok(req) = request_text.parse::<Json>() else { return };
     if req["method"].as_str() != Some("tools/call") {
         return;
@@ -99,9 +100,38 @@ fn track_local_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, req
         if let (Some(task_id), Some(agent_id), Some(claim_id)) = (task_id, agent_id, claim_id) {
             map.insert(
                 task_id.to_owned(),
-                ActiveClaim { task_id: task_id.to_owned(), short_id, title: title.to_owned(), agent_id: agent_id.to_owned(), claim_id: claim_id.to_owned() },
+                ActiveClaim {
+                    task_id: task_id.to_owned(),
+                    short_id,
+                    title: title.to_owned(),
+                    agent_id: agent_id.to_owned(),
+                    claim_id: claim_id.to_owned(),
+                    last_summary: None,
+                    last_next_step: None,
+                },
             );
             changed = true;
+        }
+    } else if matches!(tool, "save_progress" | "goaal_chat_save_checkpoint") {
+        let resolved = structured["task"]["taskId"].as_str().or_else(|| structured["task"]["node"]["id"].as_str());
+        let asked = req["params"]["arguments"]["taskId"].as_str();
+        let summary = structured["progress"]["summary"]
+            .as_str()
+            .or_else(|| req["params"]["arguments"]["summary"].as_str())
+            .or_else(|| req["params"]["arguments"]["checkpoint"]["summary"].as_str());
+        let next_step = structured["progress"]["nextStep"]
+            .as_str()
+            .or_else(|| req["params"]["arguments"]["nextStep"].as_str())
+            .or_else(|| req["params"]["arguments"]["checkpoint"]["nextStep"].as_str());
+        for (id, claim) in map.iter_mut() {
+            if resolved.is_some_and(|target| id == target) || asked.is_some_and(|target| id == target || claim.short_id.as_deref() == Some(target)) {
+                if let Some(summary) = summary {
+                    claim.last_summary = Some(summary.to_owned());
+                }
+                if let Some(next) = next_step {
+                    claim.last_next_step = Some(next.to_owned());
+                }
+            }
         }
     } else if matches!(
         tool,
@@ -123,9 +153,61 @@ fn track_local_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, req
         });
         changed = map.len() != before;
     }
-    if changed {
+    if changed && is_local {
         hook::write_session_claims(data_dir, pid, cwd, &map);
     }
+}
+
+/// Releases any claims still held by this stdio MCP session when the agent disconnects (stdin EOF
+/// or SIGTERM), preventing ghost `in_progress` tasks in clients without native stop hooks.
+async fn release_abandoned_claims_async(place: &Place, remaining: &[ActiveClaim]) {
+    for claim in remaining {
+        let summary = match &claim.last_summary {
+            Some(prev) if !prev.trim().is_empty() => format!("{prev} (Agent session ended before finishing.)"),
+            _ => "Agent session ended before finishing or handing off.".into(),
+        };
+        let next_step =
+            claim.last_next_step.as_deref().filter(|text| !text.trim().is_empty()).unwrap_or("Review current progress and continue or finish the task.");
+        let input = object! {
+            "taskId": &claim.task_id,
+            "agentId": &claim.agent_id,
+            "claimId": &claim.claim_id,
+            "status": "ready",
+            "summary": summary,
+            "nextStep": next_step,
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(3), server::call(place, "hand_off_task", &input, Json::List(Vec::new()))).await;
+    }
+}
+
+fn release_abandoned_claims(place: &Place, remaining: &[ActiveClaim]) {
+    if remaining.is_empty() {
+        return;
+    }
+    let Ok(rt) = runtime() else { return };
+    rt.block_on(release_abandoned_claims_async(place, remaining));
+}
+
+#[cfg(unix)]
+fn watch_terminate(place: &Place, claims: &Claims, pid: u32, done: &AtomicBool) {
+    let Ok(rt) = runtime() else { return };
+    rt.block_on(async {
+        use tokio::signal::unix::{SignalKind, signal};
+        let Ok(mut terminate) = signal(SignalKind::terminate()) else { return };
+        while !done.load(Ordering::Relaxed) {
+            tokio::select! {
+                _ = terminate.recv() => {
+                    let remaining: Vec<ActiveClaim> = std::mem::take(&mut *claims.lock().unwrap_or_else(PoisonError::into_inner)).into_values().collect();
+                    release_abandoned_claims_async(place, &remaining).await;
+                    if place.online.is_none() {
+                        hook::clear_session_claims(&place.directory, pid);
+                    }
+                    std::process::exit(0);
+                }
+                () = tokio::time::sleep(Duration::from_millis(50)) => {}
+            }
+        }
+    });
 }
 
 /// Refreshes active local claims on a quiet background timer (only when `place.online.is_none()` and
@@ -174,9 +256,7 @@ fn answer(place: &Place, requests: &Receiver<Request>, cancelled: &Cancelled, cl
             eprintln!("Goaal: {error}");
             object! { "jsonrpc": "2.0", "id": &id, "error": object! { "code": -32603, "message": error.to_string() } }.to_string()
         });
-        if place.online.is_none() {
-            track_local_claim(claims, &place.directory, cwd, pid, &message, &answer);
-        }
+        track_claim(claims, &place.directory, cwd, pid, place.online.is_none(), &message, &answer);
         if !is_cancelled(&key) {
             send(&answer);
         }
@@ -188,6 +268,7 @@ fn answer(place: &Place, requests: &Receiver<Request>, cancelled: &Cancelled, cl
 pub fn serve(place: &Place) -> Result<(), Error> {
     let cancelled = Cancelled::default();
     let claims = Claims::default();
+    let done = AtomicBool::new(false);
     let pid = std::process::id();
     let cwd = env::current_dir().unwrap_or_default();
     let result = thread::scope(|scope| {
@@ -195,6 +276,8 @@ pub fn serve(place: &Place) -> Result<(), Error> {
         let (stop_tx, stop_rx) = channel::<()>();
         let answers = scope.spawn(|| answer(place, &{ queue }, &cancelled, &claims, &cwd, pid));
         let heartbeat = place.online.is_none().then(|| scope.spawn(|| heartbeat_local(place, &claims, &cwd, pid, stop_rx)));
+        #[cfg(unix)]
+        let terminate = scope.spawn(|| watch_terminate(place, &claims, pid, &done));
         let mut input = BufReader::new(stdin().lock());
         loop {
             let mut line = Vec::new();
@@ -222,11 +305,16 @@ pub fn serve(place: &Place) -> Result<(), Error> {
         }
         drop(requests);
         let _ = stop_tx.send(());
+        done.store(true, Ordering::Relaxed);
         if let Some(handle) = heartbeat {
             let _ = handle.join();
         }
+        #[cfg(unix)]
+        let _ = terminate.join();
         Ok(answers.join().map_err(|_| "Goaal MCP stopped.")??)
     });
+    let remaining: Vec<ActiveClaim> = std::mem::take(&mut *claims.lock().unwrap_or_else(PoisonError::into_inner)).into_values().collect();
+    release_abandoned_claims(place, &remaining);
     if place.online.is_none() {
         hook::clear_session_claims(&place.directory, pid);
     }

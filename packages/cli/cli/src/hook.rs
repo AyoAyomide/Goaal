@@ -28,6 +28,8 @@ pub struct ActiveClaim {
     pub title: String,
     pub agent_id: String,
     pub claim_id: String,
+    pub last_summary: Option<String>,
+    pub last_next_step: Option<String>,
 }
 
 impl ActiveClaim {
@@ -54,7 +56,29 @@ impl ActiveClaim {
             title: value["title"].as_str().unwrap_or("Untitled").to_owned(),
             agent_id: value["agentId"].as_str()?.to_owned(),
             claim_id: value["claimId"].as_str()?.to_owned(),
+            last_summary: None,
+            last_next_step: None,
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookClient {
+    Claude,
+    Cursor,
+    Codex,
+    Gemini,
+}
+
+impl HookClient {
+    pub fn parse(raw: &str) -> Result<Self, Error> {
+        match raw.trim().to_lowercase().as_str() {
+            "claude" | "claude-code" => Ok(Self::Claude),
+            "cursor" => Ok(Self::Cursor),
+            "codex" => Ok(Self::Codex),
+            "gemini" | "gemini-cli" => Ok(Self::Gemini),
+            other => Err(format!("Unknown hook client \"{other}\". Use claude, cursor, codex, or gemini.").into()),
+        }
     }
 }
 
@@ -102,7 +126,15 @@ pub fn claim_from_result(result: &Json) -> Option<ActiveClaim> {
     let title = result["task"]["title"].as_str().or_else(|| result["task"]["node"]["title"].as_str()).unwrap_or("Untitled");
     let agent_id = result["agentId"].as_str()?;
     let claim_id = result["claim"]["id"].as_str().or_else(|| result["thread"]["lease"]["id"].as_str())?;
-    Some(ActiveClaim { task_id: task_id.to_owned(), short_id, title: title.to_owned(), agent_id: agent_id.to_owned(), claim_id: claim_id.to_owned() })
+    Some(ActiveClaim {
+        task_id: task_id.to_owned(),
+        short_id,
+        title: title.to_owned(),
+        agent_id: agent_id.to_owned(),
+        claim_id: claim_id.to_owned(),
+        last_summary: None,
+        last_next_step: None,
+    })
 }
 
 fn read_cli_entries(file: &Path) -> Vec<(String, ActiveClaim)> {
@@ -228,11 +260,11 @@ pub fn find_open_claims(data_dir: &Path, cwd: Option<&Path>, now: SystemTime) ->
     found
 }
 
-/// Builds a concise, single-sentence Stop hook block payload (or None when there are no open claims).
-pub fn stop_decision(claims: &[ActiveClaim]) -> Option<String> {
+/// Builds a concise, single-sentence reminder for any open claimed tasks.
+pub fn stop_reason(claims: &[ActiveClaim]) -> Option<String> {
     let first = claims.first()?;
     let label = format!("{} (\"{}\")", first.display_id(), first.title.trim());
-    let reason = if claims.len() == 1 {
+    Some(if claims.len() == 1 {
         format!("Goaal task {label} is still claimed. Call finish_task if done, save_progress if waiting on the user, or hand_off_task if blocked.")
     } else {
         format!(
@@ -240,13 +272,43 @@ pub fn stop_decision(claims: &[ActiveClaim]) -> Option<String> {
             label,
             claims.len() - 1
         )
-    };
-    Some(object! { "decision": "block", "reason": reason }.to_string())
+    })
 }
 
-/// Parses optional `--data-dir <dir>` around `hook stop`. Returns `None` if `args` is not a hook call.
-pub fn parse_args(args: &[String]) -> Option<Result<(&str, Option<&str>), Error>> {
+/// Formats the Stop hook response for the target client: `(exit_code, stdout, stderr)`.
+pub fn stop_output(client: HookClient, claims: &[ActiveClaim]) -> (u8, Option<String>, Option<String>) {
+    let Some(reason) = stop_reason(claims) else {
+        return match client {
+            HookClient::Cursor => (0, Some("{}".into()), None),
+            HookClient::Claude | HookClient::Codex | HookClient::Gemini => (0, None, None),
+        };
+    };
+    match client {
+        HookClient::Claude | HookClient::Codex => (0, Some(object! { "decision": "block", "reason": reason }.to_string()), None),
+        HookClient::Cursor => (0, Some(object! { "followup_message": reason }.to_string()), None),
+        HookClient::Gemini => (2, None, Some(reason)),
+    }
+}
+
+/// Auto-detects the hook client from stdin JSON when `--client` is omitted.
+pub fn detect_client(stdin_json: Option<&Json>) -> HookClient {
+    let Some(json) = stdin_json else { return HookClient::Claude };
+    if json["workspace_roots"].as_list().is_some() || json["loop_count"].as_integer().is_some() || json["conversation_id"].as_str().is_some() {
+        return HookClient::Cursor;
+    }
+    if json["hook_event_name"].as_str() == Some("AfterAgent") {
+        return HookClient::Gemini;
+    }
+    HookClient::Claude
+}
+
+pub type ParsedHook<'a> = (&'a str, Option<&'a str>, Option<HookClient>);
+
+/// Parses optional `--data-dir <dir>` and `--client <client>` around `hook stop`.
+/// Returns `None` if `args` is not a hook call.
+pub fn parse_args(args: &[String]) -> Option<Result<ParsedHook<'_>, Error>> {
     let mut data_dir: Option<&str> = None;
+    let mut client: Option<&str> = None;
     let mut rest: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -264,37 +326,73 @@ pub fn parse_args(args: &[String]) -> Option<Result<(&str, Option<&str>), Error>
             i += 1;
             continue;
         }
+        if arg == "--client" {
+            let Some(val) = args.get(i + 1) else {
+                return rest.first().is_some_and(|first| *first == "hook").then(|| Err("Missing value for --client.".into()));
+            };
+            client = Some(val.as_str());
+            i += 2;
+            continue;
+        }
+        if let Some(val) = arg.strip_prefix("--client=") {
+            client = Some(val);
+            i += 1;
+            continue;
+        }
         rest.push(arg);
         i += 1;
     }
     if rest.first().copied() != Some("hook") {
         return None;
     }
+    let parsed_client = match client.map(HookClient::parse).transpose() {
+        Ok(value) => value,
+        Err(err) => return Some(Err(err)),
+    };
     match rest.get(1).copied() {
-        Some("stop") if rest.len() == 2 => Some(Ok(("stop", data_dir))),
-        _ => Some(Err("Usage: goaal hook stop".into())),
+        Some("stop") if rest.len() == 2 => Some(Ok(("stop", data_dir, parsed_client))),
+        _ => Some(Err("Usage: goaal hook stop [--client claude|cursor|codex|gemini]".into())),
     }
 }
 
-/// Runs `goaal hook stop`. Always fails open (exit 0, 0 bytes) when Goaal has no claimed tasks,
-/// when `stop_hook_active` is true (prevents loops), or on any read error.
-pub fn run_stop(data_dir: Option<&str>) -> Result<u8, Error> {
+/// Runs `goaal hook stop`. Always fails open (exit 0) when Goaal has no claimed tasks,
+/// when loop protection flags are active, or on any read error.
+pub fn run_stop(data_dir: Option<&str>, explicit_client: Option<HookClient>) -> Result<u8, Error> {
     let mut input = String::new();
     if !io::IsTerminal::is_terminal(&io::stdin()) {
         let _ = io::stdin().take(MAX_STDIN).read_to_string(&mut input);
     }
     let stdin_json = input.trim().parse::<Json>().ok();
-    if stdin_json.as_ref().is_some_and(|json| json["stop_hook_active"].is_truthy()) {
+    let client = explicit_client.unwrap_or_else(|| detect_client(stdin_json.as_ref()));
+    let is_looping = stdin_json
+        .as_ref()
+        .is_some_and(|json| json["stop_hook_active"].is_truthy() || (client == HookClient::Cursor && json["loop_count"].as_integer().unwrap_or(0) > 0));
+    if is_looping {
+        if client == HookClient::Cursor {
+            print("{}")?;
+        }
         return Ok(0);
     }
-    let Ok(directory) = server::resolve_directory(data_dir.map(Path::new)) else { return Ok(0) };
-    let cwd =
-        stdin_json.as_ref().and_then(|json| json["cwd"].as_str()).filter(|value| !value.is_empty()).map(PathBuf::from).or_else(|| env::current_dir().ok());
+    let Ok(directory) = server::resolve_directory(data_dir.map(Path::new)) else {
+        if client == HookClient::Cursor {
+            print("{}")?;
+        }
+        return Ok(0);
+    };
+    let cwd = stdin_json
+        .as_ref()
+        .and_then(|json| json["cwd"].as_str().filter(|value| !value.is_empty()).or_else(|| json["workspace_roots"].items().first().and_then(Json::as_str)))
+        .map(PathBuf::from)
+        .or_else(|| env::current_dir().ok());
     let claims = find_open_claims(&directory, cwd.as_deref(), SystemTime::now());
-    if let Some(payload) = stop_decision(&claims) {
-        print(&payload)?;
+    let (code, stdout_line, stderr_line) = stop_output(client, &claims);
+    if let Some(line) = stdout_line {
+        print(&line)?;
     }
-    Ok(0)
+    if let Some(line) = stderr_line {
+        eprintln!("{line}");
+    }
+    Ok(code)
 }
 
 #[cfg(test)]
@@ -308,6 +406,8 @@ mod tests {
             title: title.into(),
             agent_id: "claude-code:Claude Code:1234".into(),
             claim_id: "lease_1".into(),
+            last_summary: None,
+            last_next_step: None,
         }
     }
 
@@ -323,17 +423,39 @@ mod tests {
         claims.insert("node_1".into(), sample("node_1", "gl_abc1", "Fix login"));
         write_session_claims(dir.path(), 4242, &proj_a, &claims);
 
-        assert_eq!(find_open_claims(dir.path(), Some(&proj_a), SystemTime::now()).len(), 1);
+        let open = find_open_claims(dir.path(), Some(&proj_a), SystemTime::now());
+        assert_eq!(open.len(), 1);
         assert_eq!(find_open_claims(dir.path(), Some(&proj_b), SystemTime::now()).len(), 0);
 
-        let decision = stop_decision(&find_open_claims(dir.path(), Some(&proj_a), SystemTime::now())).unwrap();
-        let parsed: Json = decision.parse().unwrap();
+        // Claude / Codex dialect
+        let (code, out, err) = stop_output(HookClient::Claude, &open);
+        assert_eq!((code, err), (0, None));
+        let parsed: Json = out.unwrap().parse().unwrap();
         assert_eq!(parsed["decision"], "block");
         assert!(parsed["reason"].as_str().unwrap().contains("gl_abc1"));
+        assert_eq!(stop_output(HookClient::Codex, &open), stop_output(HookClient::Claude, &open));
+
+        // Cursor dialect
+        let (code, out, err) = stop_output(HookClient::Cursor, &open);
+        assert_eq!((code, err), (0, None));
+        let parsed: Json = out.unwrap().parse().unwrap();
+        assert!(parsed["followup_message"].as_str().unwrap().contains("gl_abc1"));
+        assert_eq!(stop_output(HookClient::Cursor, &[]), (0, Some("{}".into()), None));
+
+        // Gemini CLI dialect (exit 2 + stderr reason)
+        let (code, out, err) = stop_output(HookClient::Gemini, &open);
+        assert_eq!((code, out), (2, None));
+        assert!(err.unwrap().contains("gl_abc1"));
+        assert_eq!(stop_output(HookClient::Gemini, &[]), (0, None, None));
+
+        // Auto-detect from stdin JSON
+        assert_eq!(detect_client(Some(&object! { "workspace_roots": vec!["/tmp/p"] })), HookClient::Cursor);
+        assert_eq!(detect_client(Some(&object! { "hook_event_name": "AfterAgent" })), HookClient::Gemini);
+        assert_eq!(detect_client(Some(&object! { "cwd": "/tmp/p" })), HookClient::Claude);
 
         clear_session_claims(dir.path(), 4242);
         assert!(find_open_claims(dir.path(), Some(&proj_a), SystemTime::now()).is_empty());
-        assert!(stop_decision(&[]).is_none());
+        assert_eq!(stop_output(HookClient::Claude, &[]), (0, None, None));
 
         // CLI-started claims are tracked and cleared by cwd too.
         record_cli_claim(dir.path(), &proj_a, sample("node_2", "gl_cli2", "Ship CLI"));
@@ -347,9 +469,14 @@ mod tests {
     fn parses_hook_stop_with_optional_data_dir() {
         let args = |parts: &[&str]| parts.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert!(parse_args(&args(&["list"])).is_none());
-        assert_eq!(parse_args(&args(&["hook", "stop"])).unwrap().unwrap(), ("stop", None));
-        assert_eq!(parse_args(&args(&["--data-dir", "/tmp/g", "hook", "stop"])).unwrap().unwrap(), ("stop", Some("/tmp/g")));
-        assert_eq!(parse_args(&args(&["hook", "stop", "--data-dir=/tmp/g"])).unwrap().unwrap(), ("stop", Some("/tmp/g")));
+        assert_eq!(parse_args(&args(&["hook", "stop"])).unwrap().unwrap(), ("stop", None, None));
+        assert_eq!(parse_args(&args(&["--data-dir", "/tmp/g", "hook", "stop"])).unwrap().unwrap(), ("stop", Some("/tmp/g"), None));
+        assert_eq!(
+            parse_args(&args(&["hook", "stop", "--data-dir=/tmp/g", "--client", "cursor"])).unwrap().unwrap(),
+            ("stop", Some("/tmp/g"), Some(HookClient::Cursor))
+        );
+        assert_eq!(parse_args(&args(&["hook", "stop", "--client=gemini"])).unwrap().unwrap(), ("stop", None, Some(HookClient::Gemini)));
+        assert!(parse_args(&args(&["hook", "stop", "--client", "unknown"])).unwrap().is_err());
         assert!(parse_args(&args(&["hook", "unknown"])).unwrap().is_err());
     }
 }
