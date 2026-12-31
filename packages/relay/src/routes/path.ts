@@ -3,9 +3,12 @@
 //   GET  status                 { status: "ok", sockets: true }
 //   GET  s/:shareId             a plain page for people who open an old share link
 //   POST share/create           { shareId, memberId, payload, verifier } -> { shareId, hostToken, version }
-//   POST share/read             { shareId, memberId, knownVersion, name? } -> { version, payload | null }
+//   POST share/read             { shareId, memberId, knownVersion, name?, follow? } -> { version, payload | null, follows }
 //                                 name: the member's encrypted display name ({ iv, data });
 //                                 missing keeps the stored one, null removes it
+//                                 follow: a code of the Goaal server (SERVER or SERVER_URL), which gets it back when
+//                                 others change the share. Say it again within LOOKING_MINUTES; null ends it.
+//                                 follows: whether this relay will do so
 //   POST share/update           { shareId, memberId, baseVersion, payload } -> { version } (409: someone saved first)
 //   POST share/members  (host)  { shareId } -> { joined, online, list: [{ memberId, joinedAt, online, name? }] }
 //   POST share/remove   (host)  { shareId, memberId } -> { removed }

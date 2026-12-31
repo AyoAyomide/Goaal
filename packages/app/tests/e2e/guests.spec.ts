@@ -23,7 +23,8 @@ const server = async (...args: string[]): Promise<string> => (await promisify(ex
   env: {
     PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: home, USERPROFILE: home,
     // Not the usual port: `site` blocks that one, as the port of Goaal on this computer.
-    GOAAL_APP_PORT: '4417',
+    // The relay of these tests tells this server about changes.
+    GOAAL_APP_PORT: process.env.GOAAL_TEST_SERVER_PORT ?? '4417',
     GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}',
     GOAAL_RELAY_URL: process.env.GOAAL_TEST_RELAY_URL, GOAAL_SHARE_SYNC_SECONDS: '0.1',
     GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_MCP_URL: MCP, GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUEST_MAX_FILES_MB: '8', GOAAL_GUESTS_PER_ADDRESS: '1000',
@@ -54,7 +55,7 @@ async function site(page: Page, baseURL: string, { online = true, system = '', a
     let body = Buffer.from(await response.arrayBuffer());
     // As vite.config.ts does with GOAAL_CLOUD_URL and GOAAL_WEBSITE_URL.
     if (online && response.headers.get('content-type')?.includes('text/html')) {
-      body = Buffer.from(body.toString().replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`).replace('connect-src', `connect-src ${cloud}`)
+      body = Buffer.from(body.toString().replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`).replace('connect-src', `connect-src ${cloud} ${cloud.replace('http', 'ws')}`)
         .replace('<meta name="goaal-website" content="">', `<meta name="goaal-website" content="${website}">`));
     }
     await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body });
@@ -97,6 +98,70 @@ test('a new visitor starts without an account, and finds the goals again', async
   await expect(goal(page, 'Run a marathon')).toBeVisible();
   expect(seen.sent.filter(line => line.startsWith('POST /api/guest'))).toHaveLength(1);
   expect(seen.local).toEqual([]);
+});
+
+// An agent of this guest, somewhere else.
+async function agent(page: Page): Promise<(tool: string, args: Record<string, string>) => Promise<string>> {
+  const ask = (path: string, token: string, body?: object) => fetch(`${cloud}/api/${path}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const { token } = await (await ask('agents', (await page.evaluate(() => localStorage.getItem('goaal.guest.token')))!)).json() as { token: string };
+  return async (name, args) => {
+    const answer = await fetch(`${cloud}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    const text = await answer.text();
+    expect(answer.status, text).toBe(200);
+    expect(text).not.toContain('"isError":true');
+    return text;
+  };
+}
+
+test('a quiet page asks nothing, and shows the change of an agent at once', async ({ page, baseURL }) => {
+  const seen = await site(page, baseURL!);
+  const socket = page.waitForEvent('websocket');
+  await start(page);
+  await command(page, 'goaal goal create "Move house"');
+  await expect.poll(() => online(page)).toContain('Move house');
+  // The token is not in the address.
+  expect((await socket).url()).toBe(`${cloud.replace('http', 'ws')}/api/news`);
+  const use = await agent(page);
+  await page.waitForTimeout(3000);
+  const before = seen.sent.length;
+  // Longer than each timer of a page without a socket.
+  await page.waitForTimeout(22_000);
+  expect(seen.sent.slice(before)).toEqual([]);
+
+  await use('add_task', { title: 'Call the movers' });
+  await expect(goal(page, 'Call the movers')).toBeVisible({ timeout: 1000 });
+  // One question for the goals, and one more at most.
+  expect(seen.sent.slice(before).filter(line => line.includes('/api/workspace'))).toHaveLength(1);
+  expect(seen.sent.slice(before).length).toBeLessThanOrEqual(2);
+
+  const taskId = (await page.locator('[data-node-card]', { hasText: 'Call the movers' }).getAttribute('data-node-card'))!;
+  await use('claim_task', { taskId, providerHandle: 'claude-code', agentName: 'Max' });
+  await expect(page.locator(`[data-node-work="${taskId}"]`)).toHaveText('Max is working', { timeout: 1000 });
+});
+
+test('a page connects again by itself, and works without a socket too', async ({ page, baseURL }) => {
+  let isBlocked = false;
+  let end = (): void => {};
+  await page.routeWebSocket(/\/api\/news$/, socket => {
+    if (isBlocked) { void socket.close(); return; }
+    socket.connectToServer();
+    end = () => { void socket.close(); };
+  });
+  await site(page, baseURL!);
+  await start(page);
+  await command(page, 'goaal goal create "Garden"');
+  await expect.poll(() => online(page)).toContain('Garden');
+  const use = await agent(page);
+  const add = (title: string) => use('add_task', { title });
+
+  // What happens while it is away is there after it is back.
+  end();
+  await add('Buy seeds');
+  await expect(goal(page, 'Buy seeds')).toBeVisible({ timeout: 4000 });
+  isBlocked = true;
+  end();
+  await add('Dig a pond');
+  await expect(goal(page, 'Dig a pond')).toBeVisible({ timeout: 15_000 });
 });
 
 test('goals of this computer never reach the server, and come back unchanged', async ({ page, baseURL }) => {

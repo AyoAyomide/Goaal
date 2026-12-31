@@ -49,6 +49,10 @@ export function forgetGuest(): void {
 
 export const apiUrl = (path: string): string => inCloud ? cloudUrl + path : path;
 
+// The socket that says when something changed: src/news.ts. A browser can't send headers with it, and a token in the
+// address would end up in logs, so the token is in the list of protocols.
+export const newsSocket = (): WebSocket => new WebSocket(new URL(apiUrl('/api/news'), location.href).href.replace(/^http/, 'ws'), ['goaal-v1', ...(inCloud ? [`goaal-auth.${openGuest}`] : [])]);
+
 let onGuestEnded: (() => void) | null = null;
 // src/app/guest.ts asks to hear when the server does not know this guest anymore.
 export function whenGuestEnded(handler: () => void): void { onGuestEnded = handler; }

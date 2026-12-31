@@ -29,9 +29,12 @@ import { createShardChats } from './shard-chats.ts';
 import { createShardShares } from './shard-shares.ts';
 import type { Shares } from './shares.ts';
 import { createHistory } from './history.ts';
+import { CLOSED, createNews } from './news.ts';
+import type { NewsState, Tab, TabInfo, Tabs } from './news.ts';
 import { createShardRepository } from './shard-repository.ts';
 import type { Hooks, ShardRepository } from './shard-repository.ts';
 import type { ChatTables } from './sqlite/chat-tables.ts';
+import { findShareCode } from './sqlite/share-tables.ts';
 import type { ShareTables } from './sqlite/share-tables.ts';
 import type { Access } from './sqlite/control-tables.ts';
 import type { SqlDatabase } from './sqlite/database.ts';
@@ -61,6 +64,12 @@ export interface Shard extends MoveTables {
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer>;
   // To run once a day. Removes goals that were deleted long ago, and then the files that nothing uses.
   cleanUp(now?: number): Promise<void>;
+  // Opens a socket that tells a page about changes (models/news.ts). `until`: when its sign-in ends.
+  listen(access: Access, shardId: string, until?: number): Response;
+  // Closes these sockets, because who may use the workspace changed. Whoever still may connects again.
+  closeTabs(workspaceId: string): void;
+  // The relay says that others changed shared goals, or that the members of some did. Unknown codes are left out.
+  sharesChanged(goals: string[], members: string[]): void;
   // Moves earlier versions to files, some time after they were made. True: there is more to do.
   storeHistory(): Promise<boolean>;
 }
@@ -68,6 +77,12 @@ export interface Shard extends MoveTables {
 // What only a server that has the database itself can use: a function can't travel to another one.
 export interface LocalShard extends Shard {
   use<T>(access: Access, action: (place: Place) => Promise<T>): Promise<T>;
+}
+
+// What the platform calls when a page sent something, or left.
+export interface SocketShard {
+  heard(tab: Tab, text: string): void;
+  closed(info: TabInfo): void;
 }
 
 // How long a request waits for news of shared goals, in milliseconds.
@@ -92,7 +107,7 @@ function readOnly({ repository, chats, shares, agents, changes }: Place): Place 
     shares: Object.fromEntries(Object.keys(shares).map(name => [name, refuse])) as unknown as Shares, agents, changes };
 }
 
-export function createShard(database: SqlDatabase, { limits, guests, kept, agents: agentLimits, maxBodyBytes, relay, shareSync, maxShareBytes }: Settings, contents: FileContents, copies: Hooks = {}): LocalShard {
+export function createShard(database: SqlDatabase, { limits, guests, kept, agents: agentLimits, maxBodyBytes, relay, shareSync, maxShareBytes, news: newsLimits }: Settings, contents: FileContents, copies: Hooks & { tabs?: Tabs } = {}): LocalShard & SocketShard {
   const tables = createShardTables(database, kept);
   const history = createHistory(tables.history, contents, copies.oldestBackup);
   const uploadTickets = createUploadTicketStore();
@@ -101,6 +116,9 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
   addFileRoutes(routes as unknown as Routes<GoalEnv>, { logger: privateLogger });
   addChatRoutes(routes as unknown as Routes<ChatEnv>, { logger: privateLogger });
   addShareRoutes(routes);
+
+  const { tabs } = copies;
+  const news = tabs && newsLimits && createNews(tabs, newsLimits);
 
   // Kept only while someone uses it. These do one change at a time, so everyone who uses a workspace at
   // the same moment must have the same ones.
@@ -113,7 +131,8 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     return {
       repository, chats, shareTables,
       agents: createAgents(agents, agentLimits),
-      shares: createShardShares(repository, chats, shareTables, { relay, maxBytes: maxShareBytes, fetch: copies.relayFetch?.(workspaceId) }),
+      shares: createShardShares(repository, chats, shareTables, { relay, maxBytes: maxShareBytes, fetch: copies.relayFetch?.(workspaceId),
+        ...(news ? { follow: shareId => { const [tab] = tabs.of(workspaceId); return tab ? shareTables.code(shareId, tab.info.shardId) : null; } } : {}) }),
       changes: () => ({ revision: goals.goals.revision(), chats: chatTables.changes() }),
     };
   }
@@ -128,8 +147,16 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     if (most) Object.assign(entry.limits, most);
     entry.users++;
     try { return await action(entry.place); }
-    finally { if (!--entry.users) inUse.delete(workspaceId); }
+    finally {
+      if (!--entry.users) inUse.delete(workspaceId);
+      // Everything that changes goals, chats or shares comes through here. Not telling it must not fail what was done.
+      try { news?.changed(workspaceId, () => stateOf(entry.place)); } catch { /* It moves or is deleted now. */ }
+    }
   }
+  const stateOf = ({ changes, shareTables }: ShardPlace): NewsState => {
+    const { revision, chats } = changes();
+    return { goals: revision, chats: Object.fromEntries(chats.map(({ goalId, saves }) => [goalId, saves])), sharing: relay ? shareTables.stamp() : '' };
+  };
   const use = <T>({ workspaceId, role, guest }: Access, action: (place: Place) => Promise<T>): Promise<T> =>
     hold(workspaceId, place => action(role === 'viewer' ? readOnly(place) : place), guest ? guests.limits : limits);
   const moves = createMoveTables(database);
@@ -157,6 +184,16 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
       try { return await action(place); }
       finally { if (relay && shareTables.any() && state() !== before) void syncInBackground(access, true); }
     });
+  }
+
+  // While someone looks: asks the relay for news, and says that they are here.
+  function followShares(access: Access): void {
+    if (!relay) return;
+    void hold(access.workspaceId, async ({ shareTables }) => {
+      if (!shareTables.any()) return;
+      synced.set(access.workspaceId, Date.now());
+      await syncInBackground(access, false);
+    }).catch(() => { /* The goals moved or were deleted. */ });
   }
 
   async function answerAgent(access: Access, request: Request): Promise<Response> {
@@ -195,8 +232,41 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     ...moves,
     use,
     addWorkspace: tables.addWorkspace,
-    dropUnused: tables.dropUnused,
+    dropUnused(workspaceId) {
+      const isDropped = tables.dropUnused(workspaceId);
+      if (isDropped) news?.close(workspaceId);
+      return isDropped;
+    },
+    // The page connects again, and then to the shard where the goals are.
+    holdWorkspace(workspaceId, run) {
+      const isHeld = moves.holdWorkspace(workspaceId, run);
+      if (isHeld) news?.close(workspaceId);
+      return isHeld;
+    },
     hasGoals: tables.hasGoals,
+    listen(access, shardId, until) {
+      const { workspaceId } = access;
+      if (!news) return Echo.Error(404, 'Not found.');
+      const place = inUse.get(workspaceId)?.place ?? open(workspaceId, { ...limits });
+      return news.listen({ workspaceId, shardId }, until, stateOf(place), () => followShares({ workspaceId, role: 'owner' }));
+    },
+    heard(tab, text) {
+      const { workspaceId } = tab.info;
+      if (text !== 'look') return tab.close(CLOSED.unexpected, 'unexpected message');
+      void hold(workspaceId, async place => { if (news?.look(tab, () => stateOf(place))) followShares({ workspaceId, role: 'owner' }); }).catch(() => tab.close(CLOSED.ended, 'connect again'));
+    },
+    // After the last one the relay hears that nobody looks anymore.
+    closed({ workspaceId }) { if (!tabs?.of(workspaceId).length) followShares({ workspaceId, role: 'owner' }); },
+    closeTabs: workspaceId => news?.close(workspaceId),
+    sharesChanged(goals, members) {
+      const found = (codes: string[], isMembers: boolean) => codes.flatMap(code => findShareCode(database, code, isMembers) ?? []);
+      for (const { workspaceId } of found(members, true)) void hold(workspaceId, async () => {}).catch(() => { /* The goals moved or were deleted. */ });
+      for (const { workspaceId, shareId } of found(goals, false)) {
+        // Without an open page, the next one that opens asks the relay itself.
+        if (!tabs?.of(workspaceId).length) { synced.delete(workspaceId); continue; }
+        void hold(workspaceId, ({ shares }) => shares.sync({ full: [shareId] })).catch(error => { privateLogger.error('Goaal could not sync shared goals', error); });
+      }
+    },
     disconnectAgents: workspaceId => tables.workspace(workspaceId).agents.disconnect(),
     async deleteWorkspace(workspaceId) {
       // The others keep their copy, and see that it is not shared anymore.
@@ -204,6 +274,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
       synced.delete(workspaceId);
       // After what is being saved now, so that no file is stored behind it.
       await hold(workspaceId, ({ repository }) => repository.inOrder(() => tables.closeWorkspace(workspaceId)));
+      news?.close(workspaceId);
       await history.settled();
       await contents.deleteAll(workspaceId);
       moves.dropWorkspace(workspaceId, Number.MAX_SAFE_INTEGER);

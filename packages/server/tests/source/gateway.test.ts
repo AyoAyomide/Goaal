@@ -38,7 +38,7 @@ function setUp(t: TestContext, shardCount = 1, change: (control: ControlTables) 
   const tables = createControlTables(open('control'), settings);
   const shards: Record<string, Shard> = {};
   const shard = (id: string) => shards[id] ??= createShard(open(id), settings, files);
-  const gateway = createGateway({ control: () => ({ ...tables, ...change(tables) }), shard });
+  const gateway = createGateway({ control: () => ({ ...tables, ...change(tables) }), shard, listen: (id, access) => shard(id).listen(access, id) });
   const call = async (who: typeof ann, method: string, body?: object, workspaceId?: string) => {
     const response = await gateway.answer(who, new Request('http://goaal.test/api/workspace', {
       method, ...(body ? { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } } : {}),

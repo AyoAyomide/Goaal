@@ -202,6 +202,7 @@ try {
   });
   state = { pid: process.pid, port: (server.address() as AddressInfo).port, directory, startedAt: new Date().toISOString() };
   handler = createAppHandler({ settings, users, goals, port: state.port, distDirectory, events });
+  handler.serveSockets(server);
   // Started with an IPC channel by startPreview.
   process.send!({ type: 'ready', state, notes } satisfies WorkerMessage);
   // Keep shared goals in sync with the relay while the app runs: over a WebSocket per share

@@ -16,7 +16,11 @@ type Remote<T> = { [K in keyof T]: T[K] extends (...args: infer A) => infer R ? 
 // Asked for each time: on Cloudflare, a connection made for one request can't be used in another.
 export interface Databases {
   control(): Remote<ControlTables>;
-  shard(shardId: string): Remote<Omit<Shard, 'cleanUp' | 'storeHistory'>>;
+  shard(shardId: string): Remote<Omit<Shard, 'cleanUp' | 'storeHistory' | 'listen'>>;
+  // Apart: on Cloudflare a socket can't be the answer of a method.
+  listen(shardId: string, access: Access, until?: number): Response | Promise<Response>;
+  // Whether this shard is there. For names that came from outside: a database must not be made for one.
+  hasShard?(shardId: string): boolean;
 }
 
 export interface AppAccess { access: string; renew: string }
@@ -28,6 +32,10 @@ export interface Gateway {
   // Without a workspace ID: the person's own workspace. `who` must come from access/token.ts.
   answer(who: Who, request: Request, workspaceId?: string): Promise<Response>;
   upload(token: string, request: Request): Promise<Response>;
+  // Opens a socket that tells a page about changes. `until`: when the sign-in ends.
+  listen(who: Who, until?: number, workspaceId?: string): Promise<Response>;
+  // What the relay says: see Shard.
+  sharesChanged(goals: string[], members: string[]): Promise<void>;
   callTool(who: Who, name: string, args?: Record<string, unknown>, workspaceId?: string): Promise<ToolAnswer>;
 
   account(who: Who): Promise<Account>;
@@ -72,6 +80,11 @@ const REFUSED: Record<Exclude<Place['no'], undefined>, [status: number, message:
 
 export function createGateway(databases: Databases): Gateway {
   const { control, shard } = databases;
+  // The shard in a code that came from outside.
+  const shardIn = (code: string): string | null => {
+    const shardId = /^(shard_\d{1,4})\./.exec(code)?.[1];
+    return shardId && (databases.hasShard?.(shardId) ?? true) ? shardId : null;
+  };
 
   // The workspace is in its shard before the control database names it. So a shard never has to guess
   // whether a workspace it does not know is new, or has moved away.
@@ -139,10 +152,26 @@ export function createGateway(databases: Databases): Gateway {
       return shard(shardId).answer(access, passed);
     },
     async upload(token, request) {
-      const dot = token.indexOf('.');
-      const shardId = dot > 0 ? token.slice(0, dot) : '';
-      if (!/^shard_\d+$/.test(shardId)) throw new RefusedError(404, 'This upload link has expired or was already used.');
+      const shardId = shardIn(token);
+      if (!shardId) throw new RefusedError(404, 'This upload link has expired or was already used.');
       return shard(shardId).upload(token, request);
+    },
+    async listen(who, until, workspaceId) {
+      const { access, shardId } = await findPerson(who, workspaceId);
+      return databases.listen(shardId, access, until);
+    },
+    async sharesChanged(goals, members) {
+      const known = new Map<string, string | null>();
+      const byShard = new Map<string, { goals: string[]; members: string[] }>();
+      for (const [kind, codes] of [['goals', goals], ['members', members]] as const) for (const code of new Set(codes)) {
+        const name = code.split('.', 1)[0]!;
+        if (!known.has(name)) known.set(name, shardIn(code));
+        const shardId = known.get(name);
+        if (!shardId) continue;
+        if (!byShard.has(shardId)) byShard.set(shardId, { goals: [], members: [] });
+        byShard.get(shardId)![kind].push(code);
+      }
+      await Promise.all([...byShard].map(([shardId, codes]) => shard(shardId).sharesChanged(codes.goals, codes.members)));
     },
     async callTool(who, name, args, workspaceId) {
       const { access, shardId } = await find(who, workspaceId);
@@ -207,7 +236,10 @@ export function createGateway(databases: Databases): Gateway {
       if (no === 'full') throw new RefusedError(413, 'This account has too many workspaces to add these goals. They are still here as long as you do not sign in.');
       if (no) throw new RefusedError(...REFUSED[no]);
       // The key that the guest made for agents ended too.
-      if (guest.no === undefined && !isEmpty) await disconnectAgents(guest.access.workspaceId, guest.shardId);
+      if (guest.no === undefined && !isEmpty) {
+        await disconnectAgents(guest.access.workspaceId, guest.shardId);
+        await shard(guest.shardId).closeTabs(guest.access.workspaceId);
+      }
       // Only now, so that the person always has a workspace, also when this stops halfway.
       if (own && await shard(own.shardId).dropUnused(own.access.workspaceId)) await control().removeUnused(own.access.workspaceId);
     },

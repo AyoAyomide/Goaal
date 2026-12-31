@@ -35,7 +35,7 @@ const addresses = (): Plugin => ({
 });
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud}`}`,
+  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud} ${cloud.replace(/^http/, 'ws')}`}`,
   "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 const contentSecurityPolicy = (): Plugin => ({

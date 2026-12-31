@@ -67,8 +67,8 @@ export interface ChatTables {
   removeGoal(goalId: string): void;
   // Changes whenever a goal's chats are saved.
   saves(goalId: string): number;
-  // How often the work and the messages of each saved goal changed.
-  changes(): { goalId: string; work: number; messages: number }[];
+  // How often the work and the messages of each saved goal changed. `saves` counts every change, also of the agents on call.
+  changes(): { goalId: string; work: number; messages: number; saves: number }[];
 }
 
 // Whose chats these are, and how their database keeps them.
@@ -320,7 +320,7 @@ export function createChatTables(database: SqlDatabase, { within, goals, toSaved
       for (const table of ['work', 'messages', 'goal_chats']) database.run(`DELETE FROM ${table} WHERE ${own}`, ...scope, goalId);
     },
     saves: goalId => goalRow(goalId)?.saves ?? 0,
-    changes: () => database.all<{ goalId: string; work: number; messages: number }>(`SELECT goal_id AS goalId, work_changes AS work, message_changes AS messages FROM goal_chats WHERE ${all} AND goal_id IN (${goals})`, ...scope, ...scope).map(row => ({ ...row })),
+    changes: () => database.all<{ goalId: string; work: number; messages: number; saves: number }>(`SELECT goal_id AS goalId, work_changes AS work, message_changes AS messages, saves FROM goal_chats WHERE ${all} AND goal_id IN (${goals})`, ...scope, ...scope).map(row => ({ ...row })),
   };
   return tables;
 }

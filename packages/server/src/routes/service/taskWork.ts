@@ -8,6 +8,6 @@ export default class TaskWork {
 
   async execute(): Promise<Response> {
     const { env: { chats }, var: { goalId } } = this.c;
-    return Echo.Passed({ work: goalId ? await goalWork(chats, goalId) : [] });
+    return Echo.Passed(goalId ? await goalWork(chats, goalId) : { work: [], lookAgainMs: null });
   }
 }

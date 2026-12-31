@@ -195,12 +195,31 @@ A new shard table needs nothing for this, if it has a `workspace_id` and all its
 table with one `INTEGER PRIMARY KEY` gets new numbers in the same order, so no other table may refer to them. The
 text search is made again from the goals.
 
+## News for open pages
+
+An open page has one WebSocket, `GET /api/news`, and does not ask on a timer. `src/models/news.ts` has the messages.
+
+- After a save, the shard sends the numbers of the goals, the chats and the sharing, and never any text. The page compares them with
+  what it has, and gets only the part that changed. So a missed message does no harm: the next one says it all.
+- The page of the change itself gets the message too, and asks nothing, because it knows that number already.
+- Changes that come quickly go out together (`GOAAL_NEWS_WAIT_MS`).
+- The token is in the `Sec-WebSocket-Protocol` header, because a browser can't send others, and an address ends up in logs.
+  Only pages of the server itself and of `GOAAL_ALLOWED_ORIGINS` get a socket.
+- A socket ends when the goals are deleted or move to another shard, when a guest signs in, and when the sign-in token does.
+  It never lasts longer than 12 hours (`GOAAL_SOCKET_HOURS`). The page connects again by itself.
+- On Cloudflare the sockets hibernate: the shard sleeps while nothing happens. So never keep a timer running in a shard.
+- Without a socket (`GOAAL_SOCKETS=0`, too many tabs, or a network that blocks them), the page asks every few seconds.
+- A proxy in front of Node.js must pass WebSockets on.
+
 ## Shared goals with sign-in
 
 - All shared goals go through one relay, `GOAAL_RELAY_URL`. The server never calls an address that someone gives it, so a
   code for another relay is refused. Without a relay, goals can't be shared.
 - The keys are in the shard, next to the goals. So people who run the server can read shared goals, as all others there.
-- A shared goal syncs while someone uses it: before they read, at most every 8 seconds (`GOAAL_SHARE_SYNC_SECONDS`), and
+- The relay tells the server when others change a shared goal that someone here has open. It sends a random code of this
+  server for that share (`share_codes`), with no names and no goal text, to `POST /api/shares/changed`. The server then asks
+  the relay for the change. A made-up code does nothing.
+- A relay that can't do that gets asked: before someone reads, at most every 8 seconds (`GOAAL_SHARE_SYNC_SECONDS`), and
   after a change. The relay keeps what others sent until then.
 - When a guest's goals are deleted, sharing them ends. The others keep their copy, and see why it doesn't sync anymore.
 - A shared goal can be 8 MB with its images (`GOAAL_MAX_SHARE_MB`).

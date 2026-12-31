@@ -2,13 +2,14 @@
 // its own SQLite database. Only this Worker can reach them, through models/gateway.ts.
 import { createHash } from 'node:crypto';
 import { DurableObject } from 'cloudflare:workers';
+import type { AppEnv } from '../access/this-computer.ts';
 import { createApp } from '../app.ts';
 import { readSettings } from '../config.ts';
 import type { SettingName, Settings } from '../config.ts';
 import Echo from '../helpers/@response.ts';
 import { createGateway } from '../models/gateway.ts';
 import { createShard } from '../models/shard.ts';
-import type { Shard, ToolAnswer } from '../models/shard.ts';
+import type { Shard, SocketShard, ToolAnswer } from '../models/shard.ts';
 import { createControlTables, keyOf } from '../models/sqlite/control-tables.ts';
 import type { Access, Account, ControlTables, Identity, Move, Place, Who } from '../models/sqlite/control-tables.ts';
 import type { AskingApp, ConnectedApp, TokenPair } from '../models/sqlite/app-tables.ts';
@@ -16,6 +17,7 @@ import type { PageCheck, PagePlace, RowPage } from '../models/sqlite/move-tables
 import type { FileContents } from '../models/workspace-files.ts';
 import { createBucket } from './bucket.ts';
 import { openDatabase } from './database.ts';
+import { createTabs, tabOf } from './tabs.ts';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -92,7 +94,7 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
     if (!isMoving && !hasGuests) return;
     // First, so that an error does not end the later ones.
     await this.ctx.storage.setAlarm(now + (isMoving ? HOUR : DAY));
-    const gateway = createGateway({ control: () => this, shard: shardOf(this.env) });
+    const gateway = createGateway({ control: () => this, shard: shardOf(this.env), listen: listenOn(this.env) });
     // A move that began less than an hour ago may still be running.
     if (isMoving) await gateway.finishMoves(now - HOUR);
     if (hasGuests && await gateway.removeGuests()) await this.ctx.storage.setAlarm(Date.now() + MINUTE);
@@ -107,7 +109,7 @@ const relayOf = (binding: Fetcher) => (workspaceId: string): typeof fetch => (ur
 };
 
 export class ShardDatabase extends DurableObject<WorkerEnv> {
-  private readonly shard: Shard;
+  private readonly shard: Shard & SocketShard;
   private readonly historyDelay: number;
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
@@ -115,6 +117,7 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
     const settings = readSettings(env);
     this.historyDelay = settings.historyDelay;
     this.shard = createShard(openDatabase(ctx.storage), settings, filesOf(env, settings), {
+      tabs: createTabs(ctx),
       historyWaits: () => ctx.waitUntil(wakeWithin(ctx.storage, this.historyDelay)),
       ...(env.RELAY ? { relayFetch: relayOf(env.RELAY) } : {}),
     });
@@ -131,6 +134,21 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
   answer(access: Access, request: Request): Promise<Response> { return this.shard.answer(access, request); }
   upload(token: string, request: Request): Promise<Response> { return this.shard.upload(token, request); }
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer> { return this.shard.callTool(access, name, args); }
+  closeTabs(workspaceId: string): void { this.shard.closeTabs(workspaceId); }
+  sharesChanged(goals: string[], members: string[]): void { this.shard.sharesChanged(goals, members); }
+
+  // Only for a socket: see listenOn() below.
+  override fetch(request: Request): Response {
+    const { access, shardId, until } = JSON.parse(decodeURIComponent(request.headers.get(LISTENER)!)) as Listener;
+    return this.shard.listen(access, shardId, until);
+  }
+  override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void { this.shard.heard(tabOf(socket), String(message)); }
+  override webSocketClose(socket: WebSocket, code: number): void {
+    // 1005 and 1006 only say that the page gave no reason, and can't be sent.
+    try { socket.close([1005, 1006].includes(code) ? 1000 : code); } catch { /* It is closed. */ }
+    this.shard.closed(tabOf(socket).info);
+  }
+  override webSocketError(socket: WebSocket): void { this.shard.closed(tabOf(socket).info); }
 
   // See models/sqlite/move-tables.ts.
   holdWorkspace(workspaceId: string, run: number): boolean { return this.shard.holdWorkspace(workspaceId, run); }
@@ -164,9 +182,18 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
 
 const shardOf = (env: WorkerEnv) => (shardId: string) => env.SHARDS.get(env.SHARDS.idFromName(shardId));
 
-const gatewayOf = (env: WorkerEnv) => createGateway({
+// Who asks for a socket, as this Worker found it. Nobody else can ask a shard anything.
+interface Listener { access: Access; shardId: string; until?: number }
+const LISTENER = 'goaal-listener';
+const listenOn = (env: WorkerEnv) => (shardId: string, access: Access, until?: number): Promise<Response> => shardOf(env)(shardId).fetch('https://shard/news', {
+  headers: { Upgrade: 'websocket', [LISTENER]: encodeURIComponent(JSON.stringify({ access, shardId, until } satisfies Listener)) },
+});
+
+const gatewayOf = (env: WorkerEnv, { shards }: Settings) => createGateway({
   control: () => env.CONTROL.get(env.CONTROL.idFromName('control')),
   shard: shardOf(env),
+  listen: listenOn(env),
+  hasShard: shardId => Number(shardId.replace('shard_', '')) < shards,
 });
 
 const passes = async (limiter: RateLimit | undefined, key: string): Promise<boolean> => !limiter || (await limiter.limit({ key })).success;
@@ -177,7 +204,7 @@ function start(env: WorkerEnv) {
   // Each shard opens the files itself. This says at once when they are not set up.
   filesOf(env, settings);
   return createApp(settings, { users: {
-    ...gatewayOf(env),
+    ...gatewayOf(env, settings),
     mayAsk: who => passes(env.USER_LIMITER, keyOf(who)),
     mayTry: (address, forApps) => passes(forApps ? env.APP_LIMITER : env.REQUEST_LIMITER, address),
   } });
@@ -187,13 +214,14 @@ function start(env: WorkerEnv) {
 let started: { env: WorkerEnv; app: ReturnType<typeof start> } | undefined;
 
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext<{ relay?: boolean }>): Promise<Response> {
     try {
       if (started?.env !== env) started = { env, app: start(env) };
     } catch (error) {
       console.error((error as Error).message);
       return Echo.Error(503, 'This server is not set up yet.');
     }
-    return started.app.fetch(request);
+    // Only the binding of the relay to this Worker can set these props.
+    return started.app.fetch(request, { fromRelay: ctx.props?.relay === true } as AppEnv['Bindings']);
   },
 };

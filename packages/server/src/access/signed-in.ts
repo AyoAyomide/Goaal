@@ -6,7 +6,7 @@ import { COMMANDS_VERSION, API_VERSION } from '../constants/index.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { privateLogger } from '../helpers/@logger.ts';
 import Echo from '../helpers/@response.ts';
-import { CALL_PATH, MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
+import { CALL_PATH, isSocket, MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
 import type { Gateway } from '../models/gateway.ts';
 import type { Who } from '../models/sqlite/control-tables.ts';
@@ -14,9 +14,9 @@ import { addressOf } from './address.ts';
 import { APP_PATHS, appRoutes, APPS_PATH, askForAccess, mcpAddress } from './apps.ts';
 import type { AppUsers } from './apps.ts';
 import type { AppEnv } from './this-computer.ts';
-import { identityOf } from './token.ts';
+import { endOf, identityOf } from './token.ts';
 
-export interface Users extends AppUsers, Pick<Gateway, 'answer' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest' | 'agentsSince' | 'addAgents' | 'endAgents'> {
+export interface Users extends AppUsers, Pick<Gateway, 'answer' | 'listen' | 'sharesChanged' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteGuest' | 'agentsSince' | 'addAgents' | 'endAgents'> {
   // False: too many requests.
   mayAsk(who: Who): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
@@ -31,13 +31,17 @@ const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH] = ['account', 'guest', 
 // Which of someone's workspaces a request is about, by its ID. Without it: their own.
 const WORKSPACE_HEADER = 'Goaal-Workspace';
 
+const NEWS_PATH = ROUTE_PREFIX + routePath.news;
+const SHARES_CHANGED_PATH = ROUTE_PREFIX + routePath.sharesChanged;
+// A relay allows some hundred members in one share, and each code is about 50 letters.
+const MAX_CODES_BYTES = 256 * 1024;
 const UPLOAD_PATH = ROUTE_PREFIX + routePath.attachmentUpload;
 // The route as the log shows it: `:sha256`, and not which file.
-const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, NEWS_PATH, SHARES_CHANGED_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, users: Users): void {
-  const { allowedOrigins, maxBodyBytes, maxFileBytes, logRequests, guests, addressHeader, relay, mcpUrl } = settings;
+  const { allowedOrigins, maxBodyBytes, maxFileBytes, logRequests, guests, addressHeader, relay, mcpUrl, news } = settings;
   const tooMany = () => new RefusedError(429, 'Too many requests. Wait a minute and try again.');
 
   // Lets the allowed web apps read the answers, also the refused ones, and writes one line to the log.
@@ -45,6 +49,9 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
     const started = Date.now();
     await next();
     const { method, path } = c.req;
+    const log = (): void => { if (logRequests) console.log(JSON.stringify({ route: loggedRoute(path), method, status: c.res.status, ms: Date.now() - started })); };
+    // An open socket: this answer can't be changed anymore.
+    if (c.res.status === 101) return log();
     const origin = c.req.header('origin');
     c.header('Vary', 'Origin', { append: true });
     if (origin && allowedOrigins.includes(origin)) {
@@ -56,7 +63,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
       }
     }
     if (mcpUrl && path === MCP_PATH && c.res.status === 401) c.header('WWW-Authenticate', askForAccess(mcpUrl));
-    if (logRequests) console.log(JSON.stringify({ route: loggedRoute(path), method, status: c.res.status, ms: Date.now() - started }));
+    log();
   };
 
   const originMD: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -67,12 +74,13 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   };
 
   const tryMD: MiddlewareHandler<AppEnv> = async (c, next) => {
-    if (users.mayTry && !await users.mayTry(addressOf(c, addressHeader), c.req.path === MCP_PATH || APP_PATHS.includes(c.req.path))) throw tooMany();
+    // The relay speaks for many people at once, and has limits of its own.
+    if (users.mayTry && !c.env?.fromRelay && !await users.mayTry(addressOf(c, addressHeader), c.req.path === MCP_PATH || APP_PATHS.includes(c.req.path))) throw tooMany();
     await next();
   };
 
   const signedInMD: MiddlewareHandler<AppEnv> = async (c, next) => {
-    const who = await identityOf(c.req.raw, signIn);
+    const who = await identityOf(c.req.raw, signIn, c.req.path === NEWS_PATH);
     if (!await users.mayAsk(who)) throw tooMany();
     c.set('who', who);
     await next();
@@ -126,6 +134,20 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   });
 
   if (mcpUrl) appRoutes(app, settings, mcpUrl, users, signedInMD);
+
+  if (news) {
+    const socketMD: MiddlewareHandler<AppEnv> = async (c, next) => isSocket(c.req.raw) ? next() : Echo.Error(426, 'This address is for a WebSocket.');
+    app.get(NEWS_PATH, socketMD, signedInMD, c => users.listen(c.get('who')!, endOf(c.req.raw, true), c.req.header(WORKSPACE_HEADER) || undefined));
+  }
+  // Needs no sign-in: whoever has a code can only make this server ask the relay again.
+  if (relay) app.post(SHARES_CHANGED_PATH, async c => {
+    const bytes = await readBytes(c.req.raw, MAX_CODES_BYTES);
+    let said: { goals?: unknown; members?: unknown } | null = null;
+    try { said = JSON.parse(new TextDecoder().decode(bytes ?? undefined)); } catch { /* Not JSON. */ }
+    const codes = (list: unknown): string[] => Array.isArray(list) ? list.filter(code => typeof code === 'string') : [];
+    await users.sharesChanged(codes(said?.goals), codes(said?.members));
+    return Echo.Passed({ heard: true });
+  });
 
   app.put(UPLOAD_PATH, sizeMD, c => users.upload(c.req.param('token') ?? '', c.req.raw));
 

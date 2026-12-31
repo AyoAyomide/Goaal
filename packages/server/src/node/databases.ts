@@ -7,7 +7,7 @@ import type { Settings } from '../config.ts';
 import { createGateway } from '../models/gateway.ts';
 import type { Gateway } from '../models/gateway.ts';
 import { createShard } from '../models/shard.ts';
-import type { LocalShard } from '../models/shard.ts';
+import type { LocalShard, SocketShard } from '../models/shard.ts';
 import { createControlTables, hasWorkspace, keyOf, usesShard } from '../models/sqlite/control-tables.ts';
 import type { ControlTables, Who } from '../models/sqlite/control-tables.ts';
 import { openDatabase } from '../models/sqlite/database.ts';
@@ -15,6 +15,7 @@ import type { SqlDatabase } from '../models/sqlite/database.ts';
 import type { FileContents } from '../models/workspace-files.ts';
 import { backupDatabase, backupGoals, oldestBackup } from './backups.ts';
 import { createFileFolder } from './file-folder.ts';
+import { createTabs } from './tabs.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 // The same as USER_LIMITER in wrangler.jsonc.
@@ -84,9 +85,15 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
     }
   }
 
+  // Kept when a database is opened again, and asked for its shard each time.
+  const tabs = createTabs({
+    heard: (tab, text) => { if (!closed) openShard(tab.info.shardId).tables.heard(tab, text); },
+    closed: info => { if (!closed) openShard(info.shardId).tables.closed(info); },
+  });
   const control = (): Open<ControlTables> => open('control', () => readdirSync(folder).some(name => /^shard_\d+\.db$/.test(name)), database => createControlTables(database, settings));
-  const openShard = (shardId: string): Open<LocalShard> => open(shardId, () => usesShard(control().database, shardId), database => {
+  const openShard = (shardId: string): Open<LocalShard & SocketShard> => open(shardId, () => usesShard(control().database, shardId), database => {
     const shard = createShard(database, settings, contents, {
+      tabs,
       // A full disk must not stop the save itself.
       beforeSave: () => Promise.all([['control', control().database] as const, [shardId, database] as const].map(([name, one]) => backupDatabase(folder, name, one, settings.backupDays)))
         .then(() => {}, error => console.error('Could not make the daily backup:', (error as Error).message)),
@@ -123,7 +130,11 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
   }
 
   const shard = (shardId: string): LocalShard => openShard(shardId).tables;
-  const gateway = createGateway({ control: () => control().tables, shard });
+  const gateway = createGateway({
+    control: () => control().tables, shard,
+    listen: (shardId, access, until) => shard(shardId).listen(access, shardId, until),
+    hasShard: shardId => usesShard(control().database, shardId),
+  });
   async function removeGuests(): Promise<void> {
     while (!closed && await gateway.removeGuests()) { /* There are more. */ }
   }
@@ -146,6 +157,7 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
     },
     close() {
       closed = true;
+      tabs.closeAll();
       clearInterval(daily);
       for (const timer of waiting.values()) clearTimeout(timer);
       for (const { database } of opened.values()) database.close();

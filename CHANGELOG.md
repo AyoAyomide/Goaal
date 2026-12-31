@@ -8,6 +8,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Changes show almost at once.** When an agent, another tab or someone in a shared goal changes something, an open page at goaal.app shows it within a second. Before, it could take 10 seconds, or 18 in a shared goal. A page where nothing happens also asks the server almost nothing now, which saves battery on a phone. This works in Goaal on your computer too.
+- For people who host Goaal themselves: open pages use a WebSocket at `/api/news`. Let your proxy pass it on, or turn it off with `GOAAL_SOCKETS=0`; pages then ask every few seconds, as before. A relay can tell your server about changes to shared goals: set `SERVER_URL` in the relay. `.env.example` explains the new settings.
 - **Guests can store 100 MB of files online**, instead of 10 MB. For people who host Goaal themselves: `GOAAL_GUEST_MAX_FILES_MB` is 100 by default now.
 - **When an import, an export or an attachment fails, a window says why, and stays until you close it.** Before, the message was gone after two seconds. It also names the file that could not be stored.
 

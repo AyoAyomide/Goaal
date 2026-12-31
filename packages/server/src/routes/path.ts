@@ -10,12 +10,14 @@
 //                                  the newest `limit`, with `post` and its replies, or those with all
 //                                  the words of `search`
 //   POST chats                   { goalId, sendBack } -> { reopened }: a task went back from Review
-//   GET  work                    ?goalId -> { work }: who works on the goal's tasks now
+//   GET  work                    ?goalId -> { work, lookAgainMs }: who works on the goal's tasks now
 //   GET  seen-agents             { agents }: the AI agents that used these goals, with the group of each
 //   POST attachments             image bytes -> { sha256, size }
 //   GET  attachments/:sha256     the image
 //   GET  shares                  the shared goals
 //   POST shares                  { action, ... }: see shareActions in shareRoutes.ts
+//   GET  news                    a WebSocket that says when something changed: see models/news.ts
+//   POST shares/changed          { goals: [codes], members: [codes] }, from the relay
 //
 // goaal.app and the server for goals online update at different times. Keep these addresses and answers
 // working, and raise API_VERSION (constants/index.ts) when goaal.app must know about a change.
@@ -26,6 +28,8 @@ export const ROUTE_PREFIX = '/api';
 export const MCP_PATH = '/mcp';
 // With sign-in: the goaal command, with the same access.
 export const CALL_PATH = `${ROUTE_PREFIX}/call`;
+// Whether a page asks for a socket.
+export const isSocket = (request: Request): boolean => request.headers.get('upgrade')?.toLowerCase() === 'websocket';
 export const isForAgents = (path: string): boolean => path === MCP_PATH || path === CALL_PATH;
 
 export const routePath = {
@@ -39,4 +43,6 @@ export const routePath = {
   attachment: '/attachments/:sha256',
   attachmentUpload: '/attachments/upload/:token',
   shares: '/shares',
+  news: '/news',
+  sharesChanged: '/shares/changed',
 };

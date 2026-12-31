@@ -42,7 +42,9 @@ async function listen(t: TestContext, options: AppHandlerOptions): Promise<strin
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;
-  server.on('request', createAppHandler({ ...options, port }));
+  const handler = createAppHandler({ ...options, port });
+  server.on('request', handler);
+  handler.serveSockets(server);
   t.after(() => { server.closeAllConnections(); server.close(); });
   return `http://127.0.0.1:${port}`;
 }
