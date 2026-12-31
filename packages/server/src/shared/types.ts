@@ -93,14 +93,22 @@ export interface Viewport {
   scale: number;
 }
 
+// See folders.ts.
+export interface Folder {
+  id: string;
+  name: string;
+}
+
 export interface Tab {
   id: string;
   tree: GoalNode;
+  folderId?: string;
   viewport?: Viewport;
 }
 
 export interface Workspace {
   tabs: Tab[];
+  folders?: Folder[];
   activeTabId?: string;
 }
 

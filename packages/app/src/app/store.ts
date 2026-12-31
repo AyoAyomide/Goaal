@@ -150,6 +150,7 @@ import { saveChoice, THEME } from '../choice.ts';
 import { apiFetch } from '../local-api.ts';
 import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../server/src/shared/attachments.ts';
+import { settleFolders, validFolders } from '../../../server/src/shared/folders.ts';
 import { goalFile, openGoalFile } from '../../../server/src/shared/goal-file.ts';
 import type { OpenedFile } from '../../../server/src/shared/goal-file.ts';
 import { sharedWorkspace } from '../workspace-sync.ts';
@@ -360,7 +361,7 @@ function refreshDerived(): void {
     for (const tab of state.workspace.tabs) computeProgress(tab.tree);
 }
 
-const history = createHistory(toRaw(state.workspace).tabs);
+const history = createHistory(toRaw(state.workspace));
 
 function refreshHistoryState(): void {
     state.ui.canUndo = history.canUndo();
@@ -371,7 +372,7 @@ function refreshHistoryState(): void {
 // `field` names the field being typed in, so a run of typing is undone in one step.
 export function saveWorkspace(field?: string): void {
     refreshDerived();
-    history.record(toRaw(state.workspace).tabs, field);
+    history.record(toRaw(state.workspace), field);
     refreshHistoryState();
     saveViewState(state.workspace);
     workspaceSync?.changed();
@@ -402,9 +403,9 @@ export function applySharedWorkspace(incoming: Workspace, restored = false): voi
     state.workspace = mergeSharedWorkspace(state.workspace, incoming);
     refreshDerived();
     if (restored) {
-        history.record(toRaw(state.workspace).tabs);
+        history.record(toRaw(state.workspace));
         refreshHistoryState();
-    } else history.follow(toRaw(state.workspace).tabs);
+    } else history.follow(toRaw(state.workspace));
     saveViewState(state.workspace);
 }
 
@@ -425,6 +426,10 @@ export async function restoreGoal(id: string, preview: GoalPreview): Promise<voi
 }
 
 export function replaceWorkspace(workspace: AppWorkspace): void {
+    // Drafts have no folders: there the goals of a backup come without them.
+    if (!state.workspace.folders) delete workspace.folders;
+    else workspace.folders ??= [];
+    settleFolders(workspace);
     state.workspace = workspace;
     saveWorkspace();
 }
@@ -441,7 +446,7 @@ export async function startSync(): Promise<void> {
     });
     // Assigning short IDs to synced goals may have changed them.
     refreshDerived();
-    history.follow(toRaw(state.workspace).tabs);
+    history.follow(toRaw(state.workspace));
     state.ui.ready = true;
     // Live 1-second countdown tick for deadlines
     setInterval(() => { state.ui.now = Date.now(); }, 1000);
@@ -1210,6 +1215,7 @@ export async function importWorkspaceFile(file: File): Promise<void> {
             return;
         }
         const workspace = opened.workspace as unknown as AppWorkspace;
+        if (workspace.folders !== undefined && !validFolders(workspace.folders)) throw new Error('Backup contains an invalid folder.');
         for (const tab of workspace.tabs) {
             validateTreeIds(tab);
             validateTreeAttachments(tab.tree);

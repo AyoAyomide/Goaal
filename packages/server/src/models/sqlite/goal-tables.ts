@@ -1,10 +1,10 @@
 // What a database of goals gives and takes: see shard-tables.ts, and old-data/ for older ones.
-import type { GoalVersion, Tab } from '../../shared/types.ts';
+import type { Folder, GoalVersion, Tab } from '../../shared/types.ts';
 
 // The revisions that last changed and created a goal, and when it was last saved.
 export interface GoalEntry { id: string; changed: number; created: number; savedAt: string }
 
-// The order of the goals, and the revisions used to merge saves made at the same time.
+// The order of the goals, their folders, and the revisions used to merge saves made at the same time.
 export interface GoalIndex {
   revision: number;
   orderChanged: number;
@@ -13,6 +13,9 @@ export interface GoalIndex {
   deleted: Record<string, number>;
   // Deletions up to this revision may be missing from `deleted`.
   oldest?: number;
+  // The folders, and goal ID -> its folder. Both or none: goals from an older Goaal have none.
+  folders?: Folder[];
+  places?: Map<string, string>;
 }
 
 export interface GoalTables {

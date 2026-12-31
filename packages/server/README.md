@@ -235,8 +235,8 @@ another.
 | `POST /api/apps` | `{ request }`, what the app asked for -> `{ url }`: allows the app. The page then goes to that address |
 | `DELETE /api/apps/<id>` | Removes an app: `{ ended: true }`. Without an ID: all of them |
 | `POST /mcp` | MCP for AI agents, over Streamable HTTP, with the token from `POST /api/agents`, or that of a connected app |
-| `GET /api/workspace` | `{ revision, workspace }` |
-| `GET /api/workspace?since=<revision>` | Only what changed after it: `{ revision, since, order, changed }`. `order` has the ID of every goal, so one that is missing was deleted. The full answer when the server can't tell |
+| `GET /api/workspace` | `{ revision, workspace }`. `workspace` is `{ tabs, folders? }`: see [Folders](#folders) |
+| `GET /api/workspace?since=<revision>` | Only what changed after it: `{ revision, since, order, changed, folders? }`. `order` has the ID of every goal, so one that is missing was deleted. The full answer when the server can't tell |
 | `PUT /api/workspace` | The saved goals. 409: someone saved first, with what is saved |
 | `GET /api/goal-history?goalId&version?` | The earlier versions of a goal, or one of them |
 | `POST /api/attachments` | Stores an image, sent as `application/octet-stream`: `{ sha256, size }` |
@@ -253,6 +253,23 @@ has an image that is not stored. 429: too many requests. 503: the sign-in could 
 A goal can be 1.5 MB, and so can the saved progress of one task, because Cloudflare stores at most 2 MB in one value.
 A goal can hold 64 MB of chat messages. A user can make 300 requests a minute.
 Goals are not end-to-end encrypted: whoever runs the server can read them.
+
+## Folders
+
+A workspace can have folders, and a goal can be in one of them. Drafts, the goals that belong to no workspace, have none.
+
+- `workspace.folders` is `[{ id, name }]`, in order. `folderId` of a goal in `workspace.tabs` says where it is. Without it, the
+  goal is in no folder. `folders` is missing in Drafts, so that is how a page knows.
+- A save without `folders` comes from an older Goaal. It leaves the folders, and the goals in them, as they are.
+- With `changes`, `folders: true` says that the list of folders changed: a name, the order, a new or a deleted one. Only
+  another `folderId` is a change of that goal.
+- To delete a folder, a page leaves out the folder and its goals in one save. The goals stay for 30 days, like any deleted
+  goal. A goal that someone else put in the folder in the meantime stays in the workspace, without a folder.
+- The folder is not part of the goal itself, so whoever you share a goal with does not see it.
+- A workspace can have 100 folders (`GOAAL_MAX_FOLDERS`).
+- They are in the tables `folders` and `goal_folders` of the shard. A database from before gets these when it is opened.
+
+Nothing makes a workspace of its own yet, so everything is in Drafts for now.
 
 ## Run it
 

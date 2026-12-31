@@ -118,6 +118,7 @@ export function mergeSharedWorkspace(current: AppWorkspace, incoming: Workspace)
             ...tab,
             viewport: existing.get(tab.id)?.viewport || storedView.viewports?.[tab.id] || { x: 0, y: 0, scale: 1, initialized: false },
         })),
+        ...(shared.folders ? { folders: shared.folders } : {}),
         activeTabId: [current.activeTabId, storedView.activeTabId].find(id => shared.tabs.some(tab => tab.id === id)) || shared.tabs[0].id,
     };
 }

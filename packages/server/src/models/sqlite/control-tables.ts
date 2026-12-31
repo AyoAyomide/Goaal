@@ -129,7 +129,8 @@ export type Role = 'owner' | 'admin' | 'member' | 'viewer';
 // Checked here, and only then given to a shard. A guest can keep less.
 // `agent`: the token was made for AI agents, which may use the goals, but not the account.
 // `app`: it is an app that the person allowed, such as ChatGPT.
-export interface Access { workspaceId: string; role: Role; guest?: true; agent?: true; app?: Pick<ConnectedApp, 'name' | 'host'> }
+// `folders`: there can be folders. Not in Drafts, which are the goals that belong to no workspace: kind 'personal'.
+export interface Access { workspaceId: string; role: Role; guest?: true; agent?: true; app?: Pick<ConnectedApp, 'name' | 'host'>; folders?: true }
 // What the control database says about a request. It says no with a word and not an error, because
 // Cloudflare logs an error that is thrown from one database to the other.
 export type Place =
@@ -268,14 +269,14 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       if (user.expiresAt !== null && guests.days && user.expiresAt < endOf(now) - DAY) database.run('UPDATE users SET expires_at = ? WHERE id = ? AND is_guest = 1', endOf(now), user.id);
       if (user.workspaceId !== undefined && asked !== undefined && asked !== user.workspaceId) return { no: 'not-found' };
       const workspaceId = user.workspaceId ?? asked;
-      const [workspace] = database.all<{ id: string; status: string; shardId: string; role: Role }>(`
-        SELECT workspaces.id, workspaces.status, workspaces.shard_id AS shardId, members.role
+      const [workspace] = database.all<{ id: string; kind: string; status: string; shardId: string; role: Role }>(`
+        SELECT workspaces.id, kind, workspaces.status, workspaces.shard_id AS shardId, members.role
         FROM members JOIN workspaces ON workspaces.id = members.workspace_id
         WHERE members.user_id = ? AND ${workspaceId === undefined ? "kind = 'personal' AND role = 'owner'" : 'workspaces.id = ?'}
         ORDER BY joined_at, workspaces.id LIMIT 1`, user.id, ...(workspaceId === undefined ? [] : [workspaceId]));
       if (!workspace) return { no: 'not-found' };
       if (workspace.status !== 'active') return { no: workspace.status === 'moving' ? 'moving' : 'gone' };
-      return { access: { workspaceId: workspace.id, role: workspace.role, ...(user.expiresAt === null ? {} : { guest: true }), ...(user.scopes === AGENT_SCOPES ? { agent: true } : {}), ...(user.app ? { app: user.app } : {}) }, shardId: workspace.shardId };
+      return { access: { workspaceId: workspace.id, role: workspace.role, ...(workspace.kind === 'team' ? { folders: true } : {}), ...(user.expiresAt === null ? {} : { guest: true }), ...(user.scopes === AGENT_SCOPES ? { agent: true } : {}), ...(user.app ? { app: user.app } : {}) }, shardId: workspace.shardId };
     },
     account(who) {
       const user = personOf(who);

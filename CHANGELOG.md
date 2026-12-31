@@ -20,6 +20,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   - See your connected computers and remove them, sign out, and delete your account.
   - On a small phone, the search button no longer covers the guest button.
   - Connect ChatGPT, Claude and other apps to the goals of your account.
+- The server can store folders of goals. Nothing shows them yet: they come with workspaces.
+- For your own server: `GOAAL_MAX_FOLDERS` limits the folders in a workspace. The default is 100.
 - **Someone who signed in can delete everything on the server**, with `DELETE /api/account`, as a guest already can.
 
 ### Changed

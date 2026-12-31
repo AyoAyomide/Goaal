@@ -13,6 +13,7 @@ import { addRules, agreeToRule, changeRule, hasRules, importedRules, MAX_RULE_LE
 import { markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
 import type { TaskStanding, TaskState } from '../shared/task-state.ts';
 import { SEARCH_LIMIT, searchTasks } from '../shared/search.ts';
+import { validFolders } from '../shared/folders.ts';
 import { goalFile, openGoalFile } from '../shared/goal-file.ts';
 import type { GoalFile } from '../shared/goal-file.ts';
 
@@ -221,9 +222,23 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     if (!file || (file.kind === 'workspace' && file.workspace.tabs.length > 500)) throw new Error('Expected a nonempty workspace or goal tree.');
     const originals = file.kind === 'goal' ? [file.tree] : file.workspace.tabs.map(tab => isRecord(tab) ? tab.tree : undefined);
     const imported: Tab[] = originals.map(tree => ({ id: `tab_${randomUUID()}`, tree: freshTree(tree) }));
+    // Drafts have no folders: there the goals of a backup come without them.
+    const folders = (file.kind === 'workspace' ? file.workspace.folders : undefined) ?? [];
+    if (!validFolders(folders)) throw new Error('The folders in this file are damaged.');
+    const newIds = new Map(folders.map(({ id }) => [id, `folder_${randomUUID()}`]));
+    if (workspace.folders) {
+      if (file.kind === 'workspace') {
+        file.workspace.tabs.forEach((tab, index) => {
+          const folderId = isRecord(tab) && newIds.get(tab.folderId as string);
+          if (folderId) imported[index]!.folderId = folderId;
+        });
+      }
+      const added = folders.map(({ id, name }) => ({ id: newIds.get(id)!, name }));
+      workspace.folders = args.mode === 'replace' ? added : [...workspace.folders, ...added];
+    }
     workspace.tabs = args.mode === 'replace' ? imported : [...workspace.tabs, ...imported];
     relinkCopies(workspace, originals, imported.map(tab => tab.tree));
-    return { tabCount: workspace.tabs.length, importedTabIds: imported.map(tab => tab.id) };
+    return { tabCount: workspace.tabs.length, importedTabIds: imported.map(tab => tab.id), ...(folders.length && !workspace.folders ? { foldersLeftOut: folders.length } : {}) };
   }
 
   const tab = selectGoal(workspace, args);

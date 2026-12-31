@@ -2,17 +2,17 @@
 // difference into the current goals, so changes made meanwhile by an AI assistant or another
 // device stay. The store (store.ts) owns the workspace and applies what this module returns.
 import { mergeWorkspace } from '../../../server/src/shared/merge.ts';
-import type { Tab, Workspace } from '../../../server/src/shared/types.ts';
+import type { Workspace } from '../../../server/src/shared/types.ts';
 
 const MAX_STEPS = 100;
 // Typing in one field without a pause this long is a single step.
 const TYPING_PAUSE_MS = 1000;
 
-type SavedTab = Pick<Tab, 'id' | 'tree'>;
+type SavedGoals = Pick<Workspace, 'tabs' | 'folders'>;
 
 interface Step {
-    before: SavedTab[];
-    after: SavedTab[];
+    before: SavedGoals;
+    after: SavedGoals;
     // The field being typed in, while more typing can still join this step.
     field?: string;
     at: number;
@@ -37,31 +37,31 @@ export function same(a: unknown, b: unknown): boolean {
     return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && same(left[key], right[key]));
 }
 
-export function createHistory(tabs: readonly SavedTab[]) {
-    const snapshot = (from: readonly SavedTab[]): SavedTab[] => from.map(({ id, tree }) => copy({ id, tree }));
-    let current = snapshot(tabs);
+export function createHistory(goals: SavedGoals) {
+    const snapshot = ({ tabs, folders }: SavedGoals): SavedGoals => copy({ tabs: tabs.map(({ id, tree, folderId }) => ({ id, tree, folderId })), folders });
+    let current = snapshot(goals);
     let undoSteps: Step[] = [];
     let redoSteps: Step[] = [];
 
     function step(from: Step[], to: Step[], undoing: boolean): { workspace: Workspace; changedTabIds: string[] } | null {
         for (let entry = from.pop(); entry; entry = from.pop()) {
             const [base, target] = undoing ? [entry.after, entry.before] : [entry.before, entry.after];
-            const merged = mergeWorkspace<Workspace>({ tabs: base }, { tabs: current }, { tabs: target });
-            const result = snapshot(merged.tabs);
+            const merged = mergeWorkspace<SavedGoals>(base, current, target);
+            const result = snapshot(merged);
             // Skip a step with nothing left to change, or that would leave no goal at all.
-            if (!result.length || same(result, current)) continue;
+            if (!result.tabs.length || same(result, current)) continue;
             to.push(undoing ? { before: result, after: current, at: 0 } : { before: current, after: result, at: 0 });
-            const old = new Map(current.map(tab => [tab.id, tab]));
-            const changedTabIds = result.filter(tab => !same(tab, old.get(tab.id))).map(tab => tab.id);
+            const old = new Map(current.tabs.map(tab => [tab.id, tab]));
+            const changedTabIds = result.tabs.filter(tab => !same(tab, old.get(tab.id))).map(tab => tab.id);
             current = result;
-            return { workspace: { tabs: copy(result) }, changedTabIds };
+            return { workspace: copy(result), changedTabIds };
         }
         return null;
     }
 
     return {
         // After a change made here. `field` names the field being typed in, if any.
-        record(next: readonly SavedTab[], field?: string): void {
+        record(next: SavedGoals, field?: string): void {
             const after = snapshot(next);
             if (same(after, current)) return;
             const last = undoSteps.at(-1);
@@ -76,7 +76,7 @@ export function createHistory(tabs: readonly SavedTab[]) {
             current = after;
         },
         // After a change that arrived from elsewhere: it is not undone from here.
-        follow(next: readonly SavedTab[]): void {
+        follow(next: SavedGoals): void {
             current = snapshot(next);
             const last = undoSteps.at(-1);
             if (last) last.field = undefined;

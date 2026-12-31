@@ -7,6 +7,7 @@ const MAX_TICKETS = 500;
 export interface UploadTicket {
   workspaceId: string;
   guest?: true;
+  folders?: true;
   targetId: string;
   name: string;
   addedBy?: string;

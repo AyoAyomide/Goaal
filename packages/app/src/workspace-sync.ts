@@ -10,20 +10,20 @@ const SAVED = inCloud ? 'Saved' : 'Saved to file';
 const HEARD_WAIT_MS = 5000;
 const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-// Which goals differ from the last saved copy, and whether goals were reordered, so the
+// Which goals differ from the last saved copy, and whether goals were reordered or the list of folders changed, so the
 // server can accept a save from an older revision when nobody else touched those goals.
-export function goalChanges(base: Workspace | null | undefined, local: Workspace | null | undefined): { goals: string[]; order: boolean } {
+export function goalChanges(base: Workspace | null | undefined, local: Workspace | null | undefined): { goals: string[]; order: boolean; folders?: true } {
   const before = new Map((base?.tabs || []).map(tab => [tab.id, tab]));
   const after = new Map((local?.tabs || []).map(tab => [tab.id, tab]));
   const goals = [...new Set([...before.keys(), ...after.keys()])].filter(id => !equal(before.get(id), after.get(id)));
   const kept = (id: string) => before.has(id) && after.has(id);
   const order = !equal((base?.tabs || []).map(tab => tab.id).filter(kept), (local?.tabs || []).map(tab => tab.id).filter(kept));
-  return { goals, order };
+  return { goals, order, ...(equal(base?.folders, local?.folders) ? {} : { folders: true as const }) };
 }
 
 export function sharedWorkspace(workspace: Workspace): Workspace {
   // Camera position, selected goal, and calculated progress remain local to each device.
-  return JSON.parse(JSON.stringify({ tabs: workspace.tabs.map(({ id, tree }) => ({ id, tree })) },
+  return JSON.parse(JSON.stringify({ tabs: workspace.tabs.map(({ id, tree, folderId }) => ({ id, tree, folderId })), folders: workspace.folders },
     (key: string, value: unknown) => key.startsWith('_') ? undefined : value));
 }
 
@@ -101,6 +101,7 @@ interface WorkspaceDelta {
   since: number;
   order: string[];
   changed: Workspace['tabs'];
+  folders?: Workspace['folders'];
 }
 
 // What the server had at some revision, exactly as it sent it.
@@ -111,12 +112,12 @@ interface ServerCopy {
 
 // The server's goals now, from what it had before and what changed since. Null: these two do not fit
 // together, so ask for everything.
-export function applyDelta(known: ServerCopy, { revision, since, order, changed }: WorkspaceDelta): ServerCopy | null {
+export function applyDelta(known: ServerCopy, { revision, since, order, changed, folders }: WorkspaceDelta): ServerCopy | null {
   if (since !== known.revision || !Array.isArray(order) || !Array.isArray(changed)) return null;
   const goals = new Map([...known.workspace.tabs, ...changed].map(tab => [tab.id, tab]));
   const tabs = order.map(id => goals.get(id));
   if (!tabs.length || !tabs.every(tab => tab !== undefined)) return null;
-  return { revision, workspace: { tabs } };
+  return { revision, workspace: { tabs, ...(folders ? { folders } : {}) } };
 }
 
 export function readSyncCache(text = localStorage.getItem(SYNC_KEY)): SyncCache | null {
@@ -220,7 +221,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         ? (!migrateLocal && !base ? remote.workspace : mergeWorkspace(heard, current, settled!))
         : current;
       // If concurrent deletions remove every goal, keep one valid goal.
-      if (!merged.tabs.length) merged = { tabs: [remote.workspace?.tabs[0] || current.tabs[0]] };
+      if (!merged.tabs.length) merged = { ...merged, tabs: [remote.workspace?.tabs[0] || current.tabs[0]] };
       if (remote.workspace) merged = withSavedContent(merged, remote.workspace);
       if (remote.workspace && base && !equal(current, base)) settleSavedIds(merged, remote.workspace, current);
       if (isEditing()) return;

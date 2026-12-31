@@ -123,7 +123,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
   async function hold<T>(workspaceId: string, action: (place: ShardPlace) => Promise<T>, most?: GoalLimits): Promise<T> {
     let entry = inUse.get(workspaceId);
     if (!entry) {
-      const own = { ...limits };
+      const own = { ...limits, folders: 0 };
       inUse.set(workspaceId, entry = { place: open(workspaceId, own), users: 0, limits: own });
     }
     // Of the last request: the clean-up does not know whose workspace it is, and a guest can sign in.
@@ -132,8 +132,8 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     try { return await action(entry.place); }
     finally { if (!--entry.users) inUse.delete(workspaceId); }
   }
-  const use = <T>({ workspaceId, role, guest }: Access, action: (place: Place) => Promise<T>): Promise<T> =>
-    hold(workspaceId, place => action(role === 'viewer' ? readOnly(place) : place), guest ? guests.limits : limits);
+  const use = <T>({ workspaceId, role, guest, folders }: Access, action: (place: Place) => Promise<T>): Promise<T> =>
+    hold(workspaceId, place => action(role === 'viewer' ? readOnly(place) : place), { ...(guest ? guests.limits : limits), ...(folders ? {} : { folders: 0 }) });
   const moves = createMoveTables(database);
 
   // Shared goals are synced while someone uses the workspace: before they read, at most every `shareSync`, and after they
@@ -167,7 +167,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     const url = new URL(request.url);
     const shardId = request.headers.get('goaal-shard') || undefined;
     const createUpload = ({ targetId, name, addedBy, maxFileBytes }: { targetId: string; name: string; addedBy?: string; maxFileBytes: number }) => {
-      const { token, expiresAt } = uploadTickets.create({ workspaceId: access.workspaceId, ...(access.guest ? { guest: true } : {}), targetId, name, addedBy, maxFileBytes }, shardId);
+      const { token, expiresAt } = uploadTickets.create({ workspaceId: access.workspaceId, ...(access.guest ? { guest: true } : {}), ...(access.folders ? { folders: true } : {}), targetId, name, addedBy, maxFileBytes }, shardId);
       return { uploadUrl: `${url.origin}/api/attachments/upload/${token}`, expiresAt: new Date(expiresAt).toISOString(), maxBytes: maxFileBytes };
     };
     const callLimit = Math.max(maxBodyBytes, Math.ceil(limits.maxFileBytes * 4 / 3) + 64 * 1024);
@@ -184,7 +184,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     const bytes = await readBytes(request, ticket.maxFileBytes);
     if (!bytes) return Echo.Error(413, `File is too large (${formatBytes(ticket.maxFileBytes)} maximum).`);
     try {
-      const result = await withShares({ workspaceId: ticket.workspaceId, role: 'owner', ...(ticket.guest ? { guest: true } : {}) }, false, ({ repository }) =>
+      const result = await withShares({ workspaceId: ticket.workspaceId, role: 'owner', ...(ticket.guest ? { guest: true } : {}), ...(ticket.folders ? { folders: true } : {}) }, false, ({ repository }) =>
         attachBytesToTask(repository, { targetId: ticket.targetId, name: ticket.name, bytes, addedBy: ticket.addedBy, maxFileBytes: ticket.maxFileBytes }));
       return Echo.Passed(result);
     } catch (error) {

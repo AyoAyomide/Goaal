@@ -7,7 +7,8 @@ import { openVersion } from './goal-versions.ts';
 import type { WorkspaceTables } from './sqlite/shard-tables.ts';
 import type { WorkspaceFiles } from './workspace-files.ts';
 import { MAX_GOAL_BYTES } from '../shared/attachments.ts';
-import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
+import { settleFolders } from '../shared/folders.ts';
+import type { Folder, GoalNode, Tab, Workspace } from '../shared/types.ts';
 import { RESERVE } from '../config.ts';
 import type { GoalLimits, Kept } from '../config.ts';
 
@@ -39,10 +40,13 @@ const MAX_TRIES = 20;
 const MB = 1024 * 1024;
 
 export function createShardRepository({ goals, versions }: Pick<WorkspaceTables, 'goals' | 'versions'>, files: WorkspaceFiles, { limits, kept: { versions: keptVersions } }: { limits: GoalLimits; kept: Kept }, copies: Hooks = {}): ShardRepository {
+  // Only where there can be folders, so that whoever reads the goals knows that.
+  const foldersHere = (folders: Folder[] = []): { folders?: Folder[] } => limits.folders || folders.length ? { folders } : {};
+
   function readState(): GoalState {
     const { tabs, ...index } = goals.read();
     if (!index.revision) return { revision: 0, workspace: null, index: null };
-    const workspace: Workspace = { tabs };
+    const workspace: Workspace = { tabs, ...foldersHere(index.folders) };
     if (!validWorkspace(workspace)) throw new Error('The saved goals are damaged.');
     return { revision: index.revision, workspace, index };
   }
@@ -68,6 +72,10 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     const goalCount = workspace.tabs.length;
     if (goalCount > limits.goals && goalCount > before.order.length) throw new RefusedError(413, `You can have ${limits.goals} goals here. Delete one to add another.`);
     const taskCount = nodeIds(workspace).size - goalCount;
+    const folderCount = workspace.folders?.length ?? 0;
+    if (folderCount > limits.folders && folderCount > (JSON.parse(before.folders) as unknown[]).length) {
+      throw new RefusedError(413, limits.folders ? `You can have ${limits.folders} folders here. Delete one to add another.` : 'Drafts have no folders. Folders are for workspaces.');
+    }
     if (taskCount > limits.tasks && taskCount > before.ids.size - before.order.length) throw new RefusedError(413, `You can have ${limits.tasks} tasks here. Delete some to add more.`);
   }
 
@@ -81,12 +89,16 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
   }
 
   async function write(saved: SavedWorkspace, before: Before, history = true): Promise<void> {
-    if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, and task trees.');
+    if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, folders, and task trees.');
+    settleFolders(saved.workspace);
+    const { folders } = saved.workspace;
+    delete saved.workspace.folders;
+    Object.assign(saved.workspace, foldersHere(folders));
     checkLimits(saved.workspace, before);
     await files.externalize(saved.workspace);
     files.checkNew(saved.workspace, before);
     const plan = planSave(saved.workspace, before, MAX_GOAL_BYTES);
-    if (plan.sameOrder && !plan.changed.length) {
+    if (plan.sameOrder && !plan.changed.length && !plan.moved.size) {
       saved.revision = before.revision;
       return;
     }
@@ -131,10 +143,10 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     readSince: since => inOrder(() => {
       const found = goals.readSince(since);
       if (found?.changed.length && !validWorkspace({ tabs: found.changed })) throw new Error('The saved goals are damaged.');
-      return found;
+      return found && { ...found, folders: undefined, ...foldersHere(found.folders) };
     }),
     update: (mutator, { history } = {}) => change(async (current, before) => {
-      const workspace: Workspace = current.workspace ?? { tabs: [] };
+      const workspace: Workspace = current.workspace ?? { tabs: [], ...foldersHere() };
       const result = await mutator(workspace);
       await write({ revision: current.revision + 1, workspace }, before, history);
       return result;

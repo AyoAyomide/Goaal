@@ -5,6 +5,7 @@ import { AGENT_SCHEMA, createAgentTables } from './agent-tables.ts';
 import type { AgentTables } from './agent-tables.ts';
 import type { ChatTables } from './chat-tables.ts';
 import type { SqlDatabase } from './database.ts';
+import { createFolderTables, FOLDER_SCHEMA } from './folder-tables.ts';
 import { createFileTables } from './file-tables.ts';
 import type { FileTables } from './file-tables.ts';
 import type { GoalIndex, GoalTables, VersionTables } from './goal-tables.ts';
@@ -27,13 +28,13 @@ const SCHEMA_VERSION = 1;
 const DAY = 24 * 60 * 60 * 1000;
 
 // goals: a goal with its tasks is one JSON value. `revision` is when its content last changed, and `seq`
-// when anything did, also its place or that it was deleted. Both count the saves of the workspace
+// when anything did, also its place or that it was deleted. Another folder is a new `revision` too. Both count the saves of the workspace
 // (shard_workspaces.seq), so "what changed since save 41" is one question. `order_seq` is the last save that
-// moved, added or deleted a goal. A browser from before `oldest_seq` may have missed a deletion.
+// moved, added or deleted a goal, or changed the list of folders. A browser from before `oldest_seq` may have missed a deletion.
 // `data_bytes` is how much it stores: see size-tables.ts.
 // `move_run` is the last try to move the workspace: see move-tables.ts.
 // tasks, task_search and attachments are made from the goal, for lists and lookups.
-// files: see file-tables.ts. shares: see share-tables.ts. agents: see agent-tables.ts. versions and history_files: see history-tables.ts.
+// files: see file-tables.ts. shares: see share-tables.ts. agents: see agent-tables.ts. folders and goal_folders: see folder-tables.ts. versions and history_files: see history-tables.ts.
 const SHARD_SCHEMA = `
   CREATE TABLE shard_workspaces (
     workspace_id TEXT PRIMARY KEY,
@@ -239,6 +240,7 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
   prepareSchema(database, SCHEMA_VERSION, SHARD_SCHEMA);
   database.exec(SHARE_SCHEMA);
   database.exec(AGENT_SCHEMA);
+  database.exec(FOLDER_SCHEMA);
 
   // Only inside a transaction. The rows of tasks, chats and versions go with the goal.
   function forget(goals: { workspaceId: string; id: string; seq: number }[]): void {
@@ -284,17 +286,21 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
 
     const { saveGoal: saveFiles, ...files } = createFileTables(database, workspaceId, () => { current(); }, room);
 
+    const folderTables = createFolderTables(database, workspaceId);
+    const tabOf = (id: string, data: string, folderId: string | undefined): Tab => ({ id, tree: JSON.parse(data) as GoalNode, ...(folderId === undefined ? {} : { folderId }) });
+
     const goals: WorkspaceTables['goals'] = {
       read: () => database.transaction('read', () => {
         const { seq, order_seq: orderChanged, oldest_seq: oldest } = current();
         const rows = database.all<{ id: string; data: string; revision: number; savedAt: number }>('SELECT id, data, revision, saved_at AS savedAt FROM goals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY position', workspaceId);
         const deleted = database.all<{ id: string; seq: number }>('SELECT id, seq FROM goals WHERE workspace_id = ? AND deleted_at IS NOT NULL', workspaceId);
+        const { folders, places } = folderTables.read();
         return {
-          revision: seq, orderChanged, oldest,
+          revision: seq, orderChanged, oldest, folders, places,
           // Nothing uses the save that created a goal, so it is not kept here.
           goals: rows.map(({ id, revision, savedAt }) => ({ id, changed: revision, created: 0, savedAt: time(savedAt) })),
           deleted: Object.fromEntries(deleted.map(row => [row.id, row.seq])),
-          tabs: rows.map(({ id, data }) => ({ id, tree: JSON.parse(data) as GoalNode })),
+          tabs: rows.map(({ id, data }) => tabOf(id, data, places.get(id))),
         };
       }),
       revision: () => current().seq,
@@ -304,12 +310,13 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
         const order = database.all<{ id: string }>('SELECT id FROM goals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY position', workspaceId).map(row => row.id);
         // A goal that only moved has a new `seq`, but `order` says enough about it.
         const changed = since === revision ? [] : database.all<{ id: string; data: string }>('SELECT id, data FROM goals WHERE workspace_id = ? AND seq > ? AND revision > ? AND deleted_at IS NULL ORDER BY position', workspaceId, since, since);
-        return { revision, since, order, changed: changed.map(({ id, data }) => ({ id, tree: JSON.parse(data) as GoalNode })) };
+        const { folders, places } = folderTables.read();
+        return { revision, since, order, folders, changed: changed.map(({ id, data }) => tabOf(id, data, places.get(id))) };
       }),
       save: (expected, index: GoalIndex, changed: Tab[], also) => database.transaction('write', () => {
         if (current().seq !== expected) throw new ChangedError();
         if (!(index.revision > expected)) throw new Error('A save needs a higher revision than the one before.');
-        const saved = new Map(database.all<{ id: string; position: number; deleted: number }>('SELECT id, position, deleted_at IS NOT NULL AS deleted FROM goals WHERE workspace_id = ?', workspaceId).map(row => [row.id, row]));
+        const saved = new Map(database.all<{ id: string; position: number; revision: number; deleted: number }>('SELECT id, position, revision, deleted_at IS NOT NULL AS deleted FROM goals WHERE workspace_id = ?', workspaceId).map(row => [row.id, row]));
         const trees = new Map(changed.map(({ id, tree }) => [id, tree]));
         let growth = -room.used();
         let adds = false;
@@ -327,7 +334,7 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
             if (saveTasks(id, oldTree, tree)) adds = true;
             saveFiles(id, oldTree, tree);
           } else if (!old || old.deleted) throw new Error(`Goal ${id} is new, but its tasks were not given.`);
-          else if (old.position !== position) database.run('UPDATE goals SET position = ?, seq = ? WHERE workspace_id = ? AND id = ?', position, index.revision, workspaceId, id);
+          else if (old.position !== position || old.revision !== revision) database.run('UPDATE goals SET position = ?, revision = ?, seq = ? WHERE workspace_id = ? AND id = ?', position, revision, index.revision, workspaceId, id);
         });
 
         for (const { id, deleted } of saved.values()) {
@@ -337,6 +344,7 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
           database.run('UPDATE goals SET deleted_at = ?, seq = ? WHERE workspace_id = ? AND id = ?', Date.now(), index.revision, workspaceId, id);
           database.run('DELETE FROM tasks WHERE workspace_id = ? AND goal_id = ?', workspaceId, id);
         }
+        if (index.folders) folderTables.save(index.folders, index.places!);
         growth += room.used();
         forget(database.all<{ workspaceId: string; id: string; seq: number }>('SELECT workspace_id AS workspaceId, id, seq FROM goals WHERE workspace_id = ? AND deleted_at IS NOT NULL ORDER BY seq DESC, id LIMIT -1 OFFSET ?', workspaceId, deletedGoals));
         database.run('UPDATE shard_workspaces SET seq = ?, order_seq = ? WHERE workspace_id = ?', index.revision, index.orderChanged, workspaceId);
