@@ -26,7 +26,7 @@ const server = async (...args: string[]): Promise<string> => (await promisify(ex
     GOAAL_APP_PORT: '4417',
     GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: 'https://sign-in.test', GOAAL_AUTH_AUDIENCE: 'test', GOAAL_AUTH_KEYS: '{"keys":[]}',
     GOAAL_RELAY_URL: process.env.GOAAL_TEST_RELAY_URL, GOAAL_SHARE_SYNC_SECONDS: '0.1',
-    GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_MCP_URL: MCP, GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUESTS_PER_ADDRESS: '1000',
+    GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_MCP_URL: MCP, GOAAL_GUEST_MAX_GOALS: '3', GOAAL_GUEST_MAX_FILES_MB: '8', GOAAL_GUESTS_PER_ADDRESS: '1000',
   },
 })).stdout;
 
@@ -231,15 +231,33 @@ test('a guest exports one goal, and another guest imports it with its image', as
   await context.close();
 });
 
-test('a guest imports a goal with more images than fit in one save', async ({ page, baseURL }) => {
-  await site(page, baseURL!);
-  await start(page);
-  const attachments = Array.from({ length: 7 }, (_, index) => {
+// A goal with images of 1 MB each.
+const album = (count: number) => {
+  const attachments = Array.from({ length: count }, (_, index) => {
     const bytes = Buffer.alloc(1_000_000, index);
     Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC', 'base64').copy(bytes);
     return { id: `attachment_${index}`, name: `${index}.png`, kind: 'image', mime: 'image/png', language: null, encoding: 'base64', content: bytes.toString('base64'), size: bytes.length, createdAt: '2026-01-01T00:00:00.000Z' };
   });
-  await page.locator('#input-import').setInputFiles({ name: 'Album.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ title: 'Album', attachments })) });
+  return { name: 'Album.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ title: 'Album', attachments })) };
+};
+
+test('a guest without room for the images reads why the import failed, until they close it', async ({ page, baseURL }) => {
+  await site(page, baseURL!);
+  await start(page);
+  await page.locator('#input-import').setInputFiles(album(9));
+  const problem = page.getByRole('dialog', { name: 'Import failed' });
+  await expect(problem).toContainText(/Your goals have not changed\. \d\.png could not be stored\. You can store 8 MB of files here/);
+  await page.waitForTimeout(3000);
+  await expect(problem).toBeVisible();
+  await problem.getByRole('button', { name: 'OK' }).click();
+  await expect(problem).toBeHidden();
+  await expect(goal(page, 'Album')).toHaveCount(0);
+});
+
+test('a guest imports a goal with more images than fit in one save', async ({ page, baseURL }) => {
+  await site(page, baseURL!);
+  await start(page);
+  await page.locator('#input-import').setInputFiles(album(7));
   await expect(goal(page, 'Album')).toBeVisible();
   await expect.poll(() => online(page)).toContain('6.png');
   await expect(page.locator('#save-status')).toHaveText('Saved');

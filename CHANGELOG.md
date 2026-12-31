@@ -6,6 +6,11 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Guests can store 100 MB of files online**, instead of 10 MB. For people who host Goaal themselves: `GOAAL_GUEST_MAX_FILES_MB` is 100 by default now.
+- **When an import, an export or an attachment fails, a window says why, and stays until you close it.** Before, the message was gone after two seconds. It also names the file that could not be stored.
+
 ## [2.3.1] - 2026-12-31
 
 ### Added

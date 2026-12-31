@@ -166,7 +166,7 @@ export function readSettings(values: object): Settings {
       tasks: Math.min(limits.tasks, number('GOAAL_GUEST_MAX_TASKS', 1000)),
       dataBytes: Math.min(limits.dataBytes, number('GOAAL_GUEST_MAX_DATA_MB', 2) * MB),
       historyBytes: Math.min(limits.historyBytes, number('GOAAL_GUEST_MAX_HISTORY_MB', 5) * MB),
-      fileBytes: Math.min(limits.fileBytes, number('GOAAL_GUEST_MAX_FILES_MB', 10) * MB),
+      fileBytes: Math.min(limits.fileBytes, number('GOAAL_GUEST_MAX_FILES_MB', 100) * MB),
       maxFileBytes,
     },
   };

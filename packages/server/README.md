@@ -108,8 +108,8 @@ everyone else.
   time for 30 days.
 - A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS`, `GOAAL_GUEST_MAX_DATA_MB`,
   `GOAAL_GUEST_MAX_HISTORY_MB` and `GOAAL_GUEST_MAX_FILES_MB`. Goals and chats together can be 2 MB, history 5 MB and
-  images 10 MB. One address can have about 400 guests at once, so all of them full take about 7 GB at most, and less
-  than 1 GB of that is in the databases.
+  files 100 MB. One address can have about 400 guests at once, so all of them full take about 43 GB at most, and less
+  than 1 GB of that is in the databases. With a longer `GOAAL_GUEST_DAYS` there can be more guests at once.
 - One address can start 50 guests a day (`GOAAL_GUESTS_PER_ADDRESS`). The database keeps a hash of the address
   until the day is over, and never the address itself.
 - When a guest signs in, the web app sends the guest's token to `POST /api/guest/keep`, before anything else:
@@ -134,7 +134,7 @@ Small text files (up to 256 KB) are inside their goal. Binary files and larger t
 - `GOAAL_FILES` says where files are: a folder on Node.js, `r2` on Cloudflare. Each is at
   `<workspace ID>/<SHA-256>`. So workspaces never share one, and a workspace that moves to another shard keeps them.
 - The shard knows which files a workspace has (`files`), and which tasks show them (`attachments`).
-- With sign-in, a workspace can store 100 MB of files (`GOAAL_MAX_FILES_MB`; 10 MB for guests via `GOAAL_GUEST_MAX_FILES_MB`). One file can be 10 MB (`GOAAL_MAX_FILE_MB`).
+- With sign-in, a workspace can store 100 MB of files (`GOAAL_MAX_FILES_MB`), and so can a guest (`GOAAL_GUEST_MAX_FILES_MB`). One file can be 10 MB (`GOAAL_MAX_FILE_MB`).
 - A goal can only get a file that its workspace has stored.
 - Once a day, files are removed that nothing used for 24 hours. Earlier versions and deleted goals that are still
   kept count as use.

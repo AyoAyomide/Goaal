@@ -109,6 +109,7 @@ test('settings that are unsafe or can not be right are refused, without showing 
   // Guests never get more than someone who signed in, and there are none without sign-in.
   assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_GOALS: '2', GOAAL_GUEST_MAX_GOALS: '9' }).guests.limits.goals, 2);
   assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_DATA_MB: '0.25' }).guests.limits.dataBytes, 256 * 1024);
+  assert.equal(readSettings({ ...SIGN_IN, GOAAL_MAX_FILES_MB: undefined, GOAAL_GUEST_MAX_FILES_MB: undefined }).guests.limits.fileBytes, 100 * 1024 * 1024);
   assert.deepEqual([readSettings({}).limits.dataBytes, readSettings({}).limits.goalBytes], [Infinity, Infinity]);
   for (const value of ['0', '1.5', '1441']) refused({ GOAAL_HISTORY_DELAY_MINUTES: value }, /GOAAL_HISTORY_DELAY_MINUTES/);
   refused({ GOAAL_MAX_WORKSPACES: '0' }, /GOAAL_MAX_WORKSPACES must be a/);

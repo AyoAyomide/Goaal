@@ -38,8 +38,8 @@
  *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' |
  *                                           'history' | 'settings' | 'guest'.
  *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
- *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel, danger } — show a confirm dialog;
- *                                           call confirmAccept() / confirmCancel().
+ *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel, danger, notice } — show a confirm dialog;
+ *                                           call confirmAccept() / confirmCancel(). `notice`: only an OK button.
  *   state.ui.toast: Toast | null            { id, message } — the single toast (#toast); auto-clears after
  *                                           2200 ms, a new message replaces the old one. Also onNotify().
  *   state.ui.saveStatus: { message, state } #save-status text; state 'connecting' | 'saved' | 'pending' | 'offline' | 'error'.
@@ -79,6 +79,7 @@
  *   onNotify(listener) -> unsubscribe         listen to every toast message (e.g. to mirror into PrimeVue Toast).
  *   copyText(text, label = 'Copied')          clipboard with execCommand fallback; toasts label or failure text.
  *   requestConfirm(title, message, onConfirm, confirmLabel?, danger?)   ask before a destructive action.
+ *   showProblem(title, message)               say what went wrong, in a dialog that stays until it is closed.
  *   confirmAccept() / confirmCancel()         answer the pending confirm.
  *   openDialog(name) / closeDialog()          show/hide a dialog (only one at a time).
  *   toggleTheme()                             flip light/dark, persisted in localStorage 'goal_organogram_theme'.
@@ -179,6 +180,8 @@ export interface ConfirmRequest {
     confirmLabel: string;
     // A red button, for an action that removes something.
     danger: boolean;
+    // Nothing to choose: the dialog only says something, and stays until it is closed.
+    notice: boolean;
 }
 
 export interface Toast {
@@ -496,7 +499,13 @@ let pendingConfirm: (() => void) | null = null;
 
 export function requestConfirm(title: string, message: string, onConfirm: () => void, confirmLabel = 'Confirm', danger = true): void {
     pendingConfirm = onConfirm;
-    state.ui.confirm = { id: ++confirmId, title, message, confirmLabel, danger };
+    state.ui.confirm = { id: ++confirmId, title, message, confirmLabel, danger, notice: false };
+}
+
+// For a problem that the user must be able to read in full. A toast is gone after a moment.
+export function showProblem(title: string, message: string): void {
+    pendingConfirm = null;
+    state.ui.confirm = { id: ++confirmId, title, message, confirmLabel: 'OK', danger: false, notice: true };
 }
 
 export function confirmAccept(): void {
@@ -1079,7 +1088,7 @@ export async function attachFiles(nodeId: string, files: File[]): Promise<void> 
         commitAttachments(nodeId, [...(current.attachments || []), ...attachments]);
         showToast(`${files.length === 1 ? 'File' : 'Files'} attached`);
     } catch (error) {
-        showToast((error as Error).message);
+        showProblem(files.length === 1 ? 'File not attached' : 'Files not attached', (error as Error).message);
     } finally {
         const index = state.ui.attachingNodeIds.indexOf(nodeId);
         if (index >= 0) state.ui.attachingNodeIds.splice(index, 1);
@@ -1113,7 +1122,7 @@ export async function exportWorkspaceFile(): Promise<void> {
     try {
         payload = { version: 2, exportedAt: new Date().toISOString(), workspace: await inlineImages(state.workspace) };
     } catch (error) {
-        showToast((error as Error).message);
+        showProblem('Workspace not exported', (error as Error).message);
         return;
     }
     saveJson('goaal-workspace.json', payload);
@@ -1140,7 +1149,7 @@ export async function exportGoalFile(): Promise<void> {
         saveJson(`${fileName(tree.title)}.json`, file);
         showToast(file.missingImages ? `Goal exported, but without missing files: ${file.missingImages.join(', ')}` : 'Goal exported as JSON');
     } catch (error) {
-        showToast((error as Error).message);
+        showProblem('Goal not exported', (error as Error).message);
     }
 }
 
@@ -1184,8 +1193,9 @@ async function openWorkspaceBackup(workspace: AppWorkspace): Promise<void> {
     showToast(`Workspace imported${withoutImages(missing)}`);
 }
 
-const orToast = (action: () => Promise<void>): void => {
-    action().catch((error: Error) => showToast(error.message));
+const importProblem = (error: unknown): void => showProblem('Import failed', `Your goals have not changed. ${(error as Error).message}`);
+const orProblem = (action: () => Promise<void>): void => {
+    action().catch(importProblem);
 };
 
 // Adds the goal in a file next to the others. A backup of the whole workspace belongs in Settings.
@@ -1195,7 +1205,7 @@ export async function importGoalFile(file: File): Promise<void> {
         if (opened.kind === 'goal') return await addImportedGoal(opened.tree);
         requestConfirm('This is a whole workspace', 'This file is a backup of a whole workspace, not one goal. To import it, choose Import workspace in Settings.', () => openDialog('settings'), 'Open Settings', false);
     } catch (error) {
-        showToast((error as Error).message);
+        importProblem(error);
     }
 }
 
@@ -1206,7 +1216,7 @@ export async function importWorkspaceFile(file: File): Promise<void> {
     try {
         const opened = await openImport(file);
         if (opened.kind === 'goal') {
-            requestConfirm('This is one goal', 'This file has one goal, not a whole workspace. Add it next to your other goals?', () => orToast(async () => { await addImportedGoal(opened.tree); closeDialog(); }), 'Add goal', false);
+            requestConfirm('This is one goal', 'This file has one goal, not a whole workspace. Add it next to your other goals?', () => orProblem(async () => { await addImportedGoal(opened.tree); closeDialog(); }), 'Add goal', false);
             return;
         }
         const workspace = opened.workspace as unknown as AppWorkspace;
@@ -1218,9 +1228,9 @@ export async function importWorkspaceFile(file: File): Promise<void> {
             // A backup from the goaal command or an agent has none.
             tab.viewport ??= { x: 0, y: 0, scale: 1, initialized: false };
         }
-        requestConfirm('Replace all your goals?', `This removes what you have now (${goalCount(state.workspace.tabs.length)}) and opens what is in the file (${goalCount(workspace.tabs.length)}).`, () => orToast(() => openWorkspaceBackup(workspace)), 'Replace all goals');
+        requestConfirm('Replace all your goals?', `This removes what you have now (${goalCount(state.workspace.tabs.length)}) and opens what is in the file (${goalCount(workspace.tabs.length)}).`, () => orProblem(() => openWorkspaceBackup(workspace)), 'Replace all goals');
     } catch (error) {
-        showToast((error as Error).message);
+        importProblem(error);
     }
 }
 
