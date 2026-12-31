@@ -197,6 +197,8 @@ test('Members lists you and the agents on the goal before it is shared, with the
   await expect(dialog.locator('[data-goal-agent]')).toHaveCount(0);
   const tabs = dialog.getByRole('tab');
   await expect(tabs).toHaveText([/People\s*1/, /Chat\s*2/, /Code\s*2/, /Bots\s*1/]);
+  // The window takes the focus once it is fully open. Before that, it would take it away from a tab.
+  await expect(dialog.locator(':focus')).toHaveCount(1);
   const agents = dialog.locator('[data-goal-agent]');
   await tabs.nth(0).press('ArrowRight');
   await expect(tabs.nth(1)).toBeFocused();
@@ -211,10 +213,12 @@ test('Members lists you and the agents on the goal before it is shared, with the
   await tabs.nth(3).press('ArrowRight');
   await expect(tabs.nth(0)).toBeFocused();
   await page.setViewportSize({ width: 320, height: 640 });
-  const boxes = await Promise.all([0, 1, 2, 3].map(async index => (await tabs.nth(index).boundingBox())!));
+  // All measured at once, because the window can still move after the change of size.
+  const boxes = await tabs.evaluateAll(all => all.map(tab => { const { top, right } = tab.getBoundingClientRect(); return { top, right }; }));
+  expect(boxes).toHaveLength(4);
   for (const box of boxes) {
-    expect(box.y).toBe(boxes[0].y);
-    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(box.top).toBe(boxes[0].top);
+    expect(box.right).toBeLessThanOrEqual(320);
   }
   expect(await tabs.evaluateAll(all => all.every(tab => tab.scrollWidth <= tab.clientWidth))).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });

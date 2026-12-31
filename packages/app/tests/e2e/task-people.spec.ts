@@ -39,7 +39,9 @@ test('assign an agent and a person from the small menu, find the task, and unass
   await expect(menu).toBeHidden();
   await expect(details).toBeVisible();
   await button.click();
-  await details.locator('[data-node-title-input]').click();
+  await expect(field).toBeFocused();
+  // At its left edge: the open menu covers the rest.
+  await details.locator('[data-node-title-input]').click({ position: { x: 10, y: 10 } });
   await expect(menu).toBeHidden();
 
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
