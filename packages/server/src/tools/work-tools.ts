@@ -4,6 +4,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AGENT_NAME_PATTERN, MEMBER_PREFIX, parseAgentId, parseMemberAuthor, PROVIDER_PATTERN } from '../shared/agent-identity.ts';
+import { mayHaveHandle } from '../shared/known-agents.ts';
+import type { GroupedAgent } from '../shared/known-agents.ts';
 import { resolveNodeId } from '../shared/short-ids.ts';
 import { measure, usesReview } from '../shared/task-state.ts';
 import { personLabel } from '../shared/task-people.ts';
@@ -26,8 +28,8 @@ type FoundTask = Extract<TaskLookup, { exists: true }>;
 const TOOLS: ToolNames = { read: 'get_task_work', claim: 'claim_task', resume: 'set_work_status with status ready' };
 const taskId = { taskId: identifier.describe('Task ID: the short ID shown in the app (gl_kfm12) or the internal node ID.') };
 const claim = {
-  ...taskId, agentId: identifier.describe('Your agent ID, returned by claim_task.'),
-  claimId: identifier.describe('Your claim ID, returned by claim_task.'),
+  ...taskId, agentId: identifier.optional().describe('Your agent ID from claim_task (optional when Goaal can match your active claim).'),
+  claimId: identifier.optional().describe('Your claim ID from claim_task (optional when Goaal can match your active claim).'),
 };
 const context = contextSchema.omit({ dataDirectory: true }).partial().optional().describe('The project folder, branch and files you work on. Only for agents that continue this task: it is never sent to other members of a shared goal.');
 const progress = {
@@ -45,7 +47,7 @@ const definition = <Shape extends z.ZodRawShape>(description: string, shape: Sha
 
 export const WORK_TOOLS = {
   get_task_work: definition('See the work on one task: who it is assigned to, who is working on it now, its rules, status, last progress and next step. Works with or without a chat.', taskId, true),
-  claim_task: definition(`Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, the rules you must follow, the last progress and the next step. The claim ends by itself after ${CLAIM_SECONDS} seconds: call renew_claim about every 30 seconds. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.`, {
+  claim_task: definition(`Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, the rules you must follow, the last progress and the next step. Stays active for ${Math.round(CLAIM_SECONDS / 60)} minutes and extends as you update the task. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.`, {
     ...taskId,
     providerHandle: z.string().regex(PROVIDER_PATTERN, 'Use lowercase letters, digits and dashes, such as claude-code.').describe('The app you run in, in lowercase: claude-code, codex, chatgpt. If Goaal knows your app from the connection, it uses that handle.'),
     agentName: z.string().regex(AGENT_NAME_PATTERN, 'Use up to 40 letters, digits, spaces, dots, dashes or underscores, such as max.').describe('Your own name, if your user gave you one, such as max. Otherwise the name of your app, such as Claude Code.'),
@@ -64,6 +66,7 @@ export const WORK_TOOLS = {
   }),
   finish_task: definition('Finish the task and end your claim. In a goal with a review step it moves to Review for your user; in other goals it is completed. Tick its checkboxes and complete its subtasks first. Every acceptance criterion of its chat, if it has one, needs a passed check with that exact name. If the task has rules, answer every one in rules; it is refused otherwise.', {
     ...claim, ...progress, rules: ruleAnswersInput.optional(), brokenRulesAccepted,
+    userAgreed: z.boolean().optional().describe('Shared goals only: set to true after your own user said yes to finishing an unclaimed task.'),
   }),
   set_work_status: definition('Pause, cancel or reopen work because the user asked. This ends any claim. paused: stop for now. cancelled: stop for good. ready: unpause, unblock or reopen it, so an agent can claim it again. Also use ready to record that your user agrees to work another member of a shared goal asked for.', {
     ...taskId, status: z.enum(['ready', 'paused', 'cancelled']), userId: identifier.default('user').describe('ID of the user who asked.'), reason: text.describe("Why, in the user's words."),
@@ -140,7 +143,7 @@ function openParts({ node, root }: FoundTask): string[] {
   ];
 }
 
-export async function callWorkTool(repository: ChatRepository, name: string, input: unknown = {}): Promise<Record<string, unknown>> {
+export async function callWorkTool(repository: ChatRepository, name: string, input: unknown = {}, agent?: GroupedAgent): Promise<Record<string, unknown>> {
   if (!isWorkToolName(name)) throw new Error(`Unknown task tool: ${name}`);
   const args = WORK_TOOLS[name].schema.parse(input) as unknown as Args;
   if ([args.userId, args.agentId].some(id => id?.startsWith(MEMBER_PREFIX))) throw new Error(`IDs that start with ${MEMBER_PREFIX} belong to other members of a shared goal. Use your own.`);
@@ -159,12 +162,13 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
 
   const action = name === 'set_work_status' ? STATUS_ACTIONS[args.status!] : ACTIONS[name];
   const state = measure(node, usesReview(root)).state;
-  if (action === 'claim') {
+  const checkSharedStart = async (): Promise<void> => {
     if (state !== 'open') throw new Error(state === 'review' ? 'This task is in Review and waits for the user.' : 'This task is already complete. If your user wants more work on it, they need to reopen it first.');
     const isShared = await repository.mayHoldOthersTasks({ id: goalId, tree: root });
     const known = (await repository.readGoal(goalId)).some(item => item.taskId === node.id);
     if (isShared && !known && !args.userAgreed) throw new Error('This goal is or was shared, and another member may have added this task. Ask your own user first. If they agree, call claim_task again with userAgreed true.');
-  }
+  };
+  if (action === 'claim') await checkSharedStart();
   if (action === 'resume' && state === 'complete') throw new Error('This task is complete. Reopen the task itself first, if your user asks: set_task_state, or toggle_task in goals without a review step.');
   const left = openParts(task);
   if (action === 'finish' && !usesReview(root) && left.length) throw new Error(`Not finished yet: ${left.join('; ')}. Do or tick them first, or hand the task off with hand_off_task.`);
@@ -173,15 +177,39 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
   const result = await repository.change(goalId, async (threads, _earlier, team, shared): Promise<Record<string, unknown>> => {
     const time = new Date(repository.now()).toISOString();
     let thread = threads.find(item => item.taskId === node.id);
-    if (!thread) {
+    const canFinishDirectly = action === 'finish' && !args.claimId && (!thread || (thread.status === 'ready' && !thread.lease));
+    if (canFinishDirectly) {
+      await checkSharedStart();
+      if (!thread) {
+        thread = newWork(goalId, node, repository.directory, time);
+        threads.push(thread);
+      }
+      const given = args.agentId ? parseAgentId(args.agentId) : null;
+      const providerHandle = given?.provider ?? agent?.provider ?? 'agent';
+      const agentName = given?.name ?? agent?.name ?? 'agent';
+      const claimed = await changeWork(repository, { thread, team, shared }, 'claim', {
+        providerHandle, agentName, ...(args.agentId && thread.agents.some(item => item.id === args.agentId) ? { agentId: args.agentId } : {}),
+      }, TOOLS);
+      args.agentId = claimed.agentId;
+      args.claimId = thread.lease?.id;
+    } else if (!thread) {
       if (action !== 'claim' && name !== 'set_work_status') throw new Error('Nobody has started this task yet. Call claim_task first.');
       if (action === 'resume') throw new Error('Nobody has started this task yet, so there is nothing to reopen. Call claim_task to start it.');
       thread = newWork(goalId, node, repository.directory, time);
       threads.push(thread);
     }
+    // Fill omitted agentId/claimId from the task's active claim when compatible with the caller.
+    if (thread.status === 'in_progress' && thread.lease && (name === 'renew_claim' || action === 'save' || action === 'handoff' || action === 'finish')) {
+      const owner = parseAgentId(thread.lease.agentId);
+      const agentMatches = !agent || (owner !== null && mayHaveHandle(owner.provider, agent));
+      if (agentMatches && (!args.agentId || args.agentId === thread.lease.agentId) && (!args.claimId || args.claimId === thread.lease.id)) {
+        args.agentId ??= thread.lease.agentId;
+        args.claimId ??= thread.lease.id;
+      }
+    }
     const leaseId = args.claimId;
     if (name === 'renew_claim') {
-      const lease = requireOwner(repository, thread, { agentId: args.agentId, leaseId }, TOOLS);
+      const lease = requireOwner(repository, thread, { agentId: args.agentId, leaseId }, TOOLS, { allowExpired: true });
       lease.heartbeatAt = time;
       lease.expiresAt = new Date(repository.now() + CLAIM_SECONDS * 1000).toISOString();
       return { taskId: node.id, claim: { id: lease.id, expiresAt: lease.expiresAt }, chat: chatView(thread) };

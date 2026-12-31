@@ -79,6 +79,34 @@ export const chatTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     assert.equal((await sam.tool('get_task_work', { taskId })).workingNow, 'zoe');
   },
 
+  async 'task mutations refresh active claims, and an agent finishes cleanly after expiry or without IDs'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    const claimed = await sam.tool('claim_task', { taskId, ...max });
+    await expire(sam, claimed.claim.id);
+    assert.equal((await work(sam, goalId))[0].active, false);
+    // Piggyback renewal on an existing task mutation revives the claim with zero extra renew_claim calls.
+    await sam.tool('set_notes', { nodeId: taskId, notes: '- [ ] Step 1' });
+    assert.equal((await work(sam, goalId))[0].active, true);
+    await sam.tool('check_note', { nodeId: taskId, item: 1, done: true });
+    // Even after idle expiry (when nobody else took the task), the same agent can finish without repeating IDs.
+    await expire(sam, claimed.claim.id);
+    const saved = await sam.tool('save_progress', { taskId, summary: 'Halfway', nextStep: 'Wrap up' });
+    assert.equal(saved.workingNow, 'max');
+    const finished = await sam.tool('finish_task', { taskId, summary: 'Done' });
+    assert.equal(finished.task.state, 'complete');
+
+    // Finishing an unclaimed task directly still works and enforces open subtasks/rules.
+    const { added: second } = await sam.tool('add_task', { tabId: goalId, title: 'Direct finish' });
+    await sam.tool('add_rules', { nodeId: second.id, rules: ['Run tests'], by: 'person:user' });
+    await assert.rejects(sam.tool('finish_task', { taskId: second.id, summary: 'Tried without rules' }), /rule/i);
+    const direct = await sam.tool('finish_task', {
+      taskId: second.id, summary: 'Verified',
+      rules: [{ ruleId: (await sam.tool('get_task_work', { taskId: second.id })).rules[0].ruleId, followed: true, note: 'Tests passed' }],
+    });
+    assert.equal(direct.task.state, 'complete');
+  },
+
   async 'an agent on call finds its work, its mentions and nothing twice'(newPerson) {
     const sam = await newPerson();
     const { goalId, taskId } = await withTask(sam);

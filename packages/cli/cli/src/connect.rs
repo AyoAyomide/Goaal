@@ -69,6 +69,19 @@ impl McpCommand {
         object! { "command": &self.command, "args": self.args.clone() }
     }
 
+    /// Command string for Claude Code's Stop hook: `"<goaal>" [--data-dir "<dir>"] hook stop`.
+    fn stop_hook_command(&self) -> String {
+        let quote = |value: &str| format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""));
+        let mut parts = vec![quote(&self.command)];
+        if self.args.len() >= 3 && self.args[0] == "--data-dir" {
+            parts.push("--data-dir".into());
+            parts.push(quote(&self.args[1]));
+        }
+        parts.push("hook".into());
+        parts.push("stop".into());
+        parts.join(" ")
+    }
+
     /// What to paste into the settings of any other agent.
     pub fn snippet(&self) -> String {
         object! { "mcpServers": object! { "goaal": self.json() } }.to_pretty()
@@ -167,6 +180,76 @@ fn settings_file(agent: Agent) -> PathBuf {
     }
 }
 
+fn claude_hooks_file() -> PathBuf {
+    env::home_dir().unwrap_or_default().join(".claude").join("settings.json")
+}
+
+fn is_goaal_stop_hook(entry: &Json, only: Option<&McpCommand>) -> bool {
+    entry["hooks"].items().iter().any(|hook| {
+        let Some(cmd) = hook["command"].as_str() else { return false };
+        let is_ours = cmd.ends_with(" hook stop") && cmd.to_lowercase().contains("goaal");
+        match only {
+            Some(command) => cmd == command.stop_hook_command(),
+            None => is_ours,
+        }
+    })
+}
+
+/// Adds or removes Goaal's lightweight local Stop hook in `~/.claude/settings.json` without
+/// touching any other user hooks or settings.
+fn change_claude_stop_hook(file: &Path, change: &Change<'_>) -> Result<bool, Error> {
+    let Some(text) = read(file)? else {
+        let Change::Add(command) = change else { return Ok(false) };
+        let entry = object! { "hooks": vec![object! { "type": "command", "command": command.stop_hook_command() }] };
+        let config = object! { "hooks": object! { "Stop": vec![entry] } };
+        write(file, &(config.to_pretty() + "\n"))?;
+        return Ok(true);
+    };
+    let mut config = if text.trim().is_empty() {
+        Object::new()
+    } else {
+        match text.parse() {
+            Ok(Json::Object(config)) => config,
+            // Never overwrite malformed user settings.
+            _ => return Ok(false),
+        }
+    };
+    let mut hooks = config.get("hooks").and_then(Json::as_object).cloned().unwrap_or_default();
+    let existing = hooks.get("Stop").map(Json::items).unwrap_or(&[]);
+    let only = match change {
+        Change::RemoveOnly(command) => Some(*command),
+        _ => None,
+    };
+    let mut kept: Vec<Json> = existing.iter().filter(|entry| !is_goaal_stop_hook(entry, only)).cloned().collect();
+    let removed = kept.len() != existing.len();
+    match change {
+        Change::Add(command) => {
+            kept.push(object! { "hooks": vec![object! { "type": "command", "command": command.stop_hook_command() }] });
+            hooks.set("Stop", Json::List(kept));
+            config.set("hooks", Json::Object(hooks));
+            write(file, &(Json::Object(config).to_pretty() + "\n"))?;
+            Ok(true)
+        }
+        Change::Remove | Change::RemoveOnly(_) => {
+            if !removed {
+                return Ok(false);
+            }
+            if kept.is_empty() {
+                hooks.remove("Stop");
+            } else {
+                hooks.set("Stop", Json::List(kept));
+            }
+            if hooks.is_empty() {
+                config.remove("hooks");
+            } else {
+                config.set("hooks", Json::Object(hooks));
+            }
+            write(file, &(Json::Object(config).to_pretty() + "\n"))?;
+            Ok(true)
+        }
+    }
+}
+
 fn apply(agent: Agent, change: &Change<'_>) -> Result<Outcome, Error> {
     let file = settings_file(agent);
     let outcome = |status, place: Option<String>, note| Ok(Outcome { agent, status, place, note });
@@ -177,12 +260,16 @@ fn apply(agent: Agent, change: &Change<'_>) -> Result<Outcome, Error> {
     {
         let place = Some("claude mcp (user scope)".to_owned());
         run_claude(&claude, &["mcp", "remove", SERVER, "--scope", "user"]);
-        let Change::Add(command) = change else { return outcome(Status::Removed, place, "") };
+        let Change::Add(command) = change else {
+            let _ = change_claude_stop_hook(&claude_hooks_file(), change);
+            return outcome(Status::Removed, place, "");
+        };
         let mut args = vec!["mcp", "add", "--scope", "user", SERVER, "--", &command.command];
         args.extend(command.args.iter().map(String::as_str));
         if !run_claude(&claude, &args) {
             return Err("claude mcp add failed. Run goaal connect --print and add Goaal to Claude Code by hand.".into());
         }
+        let _ = change_claude_stop_hook(&claude_hooks_file(), change);
         return outcome(Status::Connected, place, "Restart Claude Code sessions to load it.");
     }
     let sign = if agent == Agent::ClaudeCode { &file } else { file.parent().unwrap_or(&file) };
@@ -190,6 +277,9 @@ fn apply(agent: Agent, change: &Change<'_>) -> Result<Outcome, Error> {
         return outcome(Status::NotFound, None, "");
     }
     let changed = if agent == Agent::Codex { change_codex(&file, change)? } else { change_json(&file, change)? };
+    if agent == Agent::ClaudeCode {
+        let _ = change_claude_stop_hook(&claude_hooks_file(), change);
+    }
     let is_added = matches!(change, Change::Add(_));
     let note = if is_added && agent == Agent::ClaudeDesktop { "Quit and reopen Claude Desktop to load it." } else { "" };
     let status = match (is_added, changed) {
@@ -366,5 +456,25 @@ mod tests {
         fs::write(&file, "{ not json").unwrap();
         assert!(change_json(&file, &Change::Add(&command())).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "{ not json");
+    }
+
+    #[test]
+    fn claude_stop_hook_preserves_other_hooks_and_cleans_up() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        fs::write(&file, r#"{"theme":"dark","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo custom"}]}]}}"#).unwrap();
+        assert!(change_claude_stop_hook(&file, &Change::Add(&command())).unwrap());
+        // Adding again replaces our hook without duplicating it.
+        assert!(change_claude_stop_hook(&file, &Change::Add(&command())).unwrap());
+        let saved: Json = fs::read_to_string(&file).unwrap().parse().unwrap();
+        assert_eq!(saved["theme"], "dark");
+        assert_eq!(saved["hooks"]["Stop"].items().len(), 2);
+        // RemoveOnly skips another binary's hook and removes ours cleanly.
+        let other = McpCommand { command: "/other/goaal".into(), args: vec!["mcp".into()] };
+        assert!(!change_claude_stop_hook(&file, &Change::RemoveOnly(&other)).unwrap());
+        assert!(change_claude_stop_hook(&file, &Change::RemoveOnly(&command())).unwrap());
+        let after: Json = fs::read_to_string(&file).unwrap().parse().unwrap();
+        assert_eq!(after["hooks"]["Stop"].items().len(), 1);
+        assert_eq!(after["hooks"]["Stop"].items()[0]["hooks"].items()[0]["command"], "echo custom");
     }
 }

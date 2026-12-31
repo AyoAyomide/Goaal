@@ -1,14 +1,19 @@
 //! `goaal mcp`: passes what an AI agent says on stdin to the server, and its answers back to stdout.
 //! Two threads: one reads, and answers a ping at once. The other asks the server, one request after the
-//! other, in the order in which the agent sent them.
-use std::collections::HashSet;
+//! other, in the order in which the agent sent them. In local mode, a lightweight heartbeat keeps active
+//! claims alive while the stdio pipe stays open (zero online/Cloudflare traffic).
+use std::collections::{BTreeMap, HashSet};
+use std::env;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _, stdin, stdout};
-use std::sync::mpsc::{Receiver, channel};
+use std::path::Path;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 use goaal_base::{Json, object};
 
+use crate::hook::{self, ActiveClaim};
 use crate::server::{self, Place};
 use crate::{Error, runtime};
 
@@ -17,6 +22,9 @@ const LONGEST: u64 = 10 * 1024 * 1024;
 
 /// The longest name of an agent that is passed on.
 const LONGEST_NAME: usize = 100;
+
+/// How often local `goaal mcp` refreshes active local claims while the stdio pipe is open.
+const LOCAL_HEARTBEAT: Duration = Duration::from_secs(60);
 
 /// Requests that the agent took back, by their ID as JSON: 1 and "1" are two IDs.
 type Cancelled = Mutex<HashSet<String>>;
@@ -65,7 +73,92 @@ fn send(answer: &str) {
     let _ = writeln!(out, "{}", answer.trim_end()).and_then(|()| out.flush());
 }
 
-fn answer(place: &Place, requests: &Receiver<Request>, cancelled: &Cancelled) -> io::Result<()> {
+type Claims = Mutex<BTreeMap<String, ActiveClaim>>;
+
+/// Tracks local task claims opened or closed through this stdio MCP session so the heartbeat thread
+/// keeps them alive and `goaal hook stop` knows if a task was left open.
+fn track_local_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, request_text: &str, answer_text: &str) {
+    let Ok(req) = request_text.parse::<Json>() else { return };
+    if req["method"].as_str() != Some("tools/call") {
+        return;
+    }
+    let Some(tool) = req["params"]["name"].as_str() else { return };
+    let Ok(ans) = answer_text.parse::<Json>() else { return };
+    if ans["error"].as_object().is_some() || ans["result"]["isError"].is_truthy() {
+        return;
+    }
+    let structured = &ans["result"]["structuredContent"];
+    let mut map = claims.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut changed = false;
+    if matches!(tool, "claim_task" | "goaal_chat_claim_task") {
+        let task_id = structured["task"]["taskId"].as_str().or_else(|| structured["task"]["node"]["id"].as_str());
+        let short_id = structured["task"]["shortId"].as_str().map(str::to_owned);
+        let title = structured["task"]["title"].as_str().or_else(|| structured["task"]["node"]["title"].as_str()).unwrap_or("Untitled");
+        let agent_id = structured["agentId"].as_str();
+        let claim_id = structured["claim"]["id"].as_str().or_else(|| structured["thread"]["lease"]["id"].as_str());
+        if let (Some(task_id), Some(agent_id), Some(claim_id)) = (task_id, agent_id, claim_id) {
+            map.insert(
+                task_id.to_owned(),
+                ActiveClaim { task_id: task_id.to_owned(), short_id, title: title.to_owned(), agent_id: agent_id.to_owned(), claim_id: claim_id.to_owned() },
+            );
+            changed = true;
+        }
+    } else if matches!(
+        tool,
+        "finish_task"
+            | "hand_off_task"
+            | "set_work_status"
+            | "goaal_chat_complete_task"
+            | "goaal_chat_release_task"
+            | "goaal_chat_pause_task"
+            | "goaal_chat_cancel_task"
+    ) {
+        let resolved = structured["task"]["taskId"].as_str().or_else(|| structured["task"]["node"]["id"].as_str());
+        let asked = req["params"]["arguments"]["taskId"].as_str();
+        let before = map.len();
+        map.retain(|id, claim| {
+            let matches_resolved = resolved.is_some_and(|target| id == target);
+            let matches_asked = asked.is_some_and(|target| id == target || claim.short_id.as_deref() == Some(target));
+            !(matches_resolved || matches_asked)
+        });
+        changed = map.len() != before;
+    }
+    if changed {
+        hook::write_session_claims(data_dir, pid, cwd, &map);
+    }
+}
+
+/// Refreshes active local claims on a quiet background timer (only when `place.online.is_none()` and
+/// at least one claim is held). Never sends any request to online/Cloudflare servers.
+fn heartbeat_local(place: &Place, claims: &Claims, cwd: &Path, pid: u32, stop: Receiver<()>) {
+    let Ok(rt) = runtime() else { return };
+    loop {
+        match stop.recv_timeout(LOCAL_HEARTBEAT) {
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        let active: Vec<ActiveClaim> = claims.lock().unwrap_or_else(PoisonError::into_inner).values().cloned().collect();
+        if active.is_empty() {
+            continue;
+        }
+        let mut stale = Vec::new();
+        for claim in &active {
+            let input = object! { "taskId": &claim.task_id, "agentId": &claim.agent_id, "claimId": &claim.claim_id };
+            match rt.block_on(server::call(place, "renew_claim", &input, Json::List(Vec::new()))) {
+                Ok((Err(_), _)) => stale.push(claim.task_id.clone()),
+                Ok((Ok(_), _)) | Err(_) => {}
+            }
+        }
+        let mut map = claims.lock().unwrap_or_else(PoisonError::into_inner);
+        for id in stale {
+            map.remove(&id);
+        }
+        // Touch mtime even when nothing changed so `goaal hook stop` sees this session is alive.
+        hook::write_session_claims(&place.directory, pid, cwd, &map);
+    }
+}
+
+fn answer(place: &Place, requests: &Receiver<Request>, cancelled: &Cancelled, claims: &Claims, cwd: &Path, pid: u32) -> io::Result<()> {
     let runtime = runtime()?;
     let is_cancelled = |id: &str| cancelled.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     // Goaal shows in Members who is connected, and the server keeps nothing between two requests. So each one has the name.
@@ -77,10 +170,13 @@ fn answer(place: &Place, requests: &Receiver<Request>, cancelled: &Cancelled) ->
         if is_cancelled(&key) {
             continue;
         }
-        let answer = runtime.block_on(server::mcp(place, message, &name)).unwrap_or_else(|error| {
+        let answer = runtime.block_on(server::mcp(place, message.clone(), &name)).unwrap_or_else(|error| {
             eprintln!("Goaal: {error}");
             object! { "jsonrpc": "2.0", "id": &id, "error": object! { "code": -32603, "message": error.to_string() } }.to_string()
         });
+        if place.online.is_none() {
+            track_local_claim(claims, &place.directory, cwd, pid, &message, &answer);
+        }
         if !is_cancelled(&key) {
             send(&answer);
         }
@@ -91,9 +187,14 @@ fn answer(place: &Place, requests: &Receiver<Request>, cancelled: &Cancelled) ->
 /// Runs until stdin ends, and answers what was asked before that.
 pub fn serve(place: &Place) -> Result<(), Error> {
     let cancelled = Cancelled::default();
-    thread::scope(|scope| {
+    let claims = Claims::default();
+    let pid = std::process::id();
+    let cwd = env::current_dir().unwrap_or_default();
+    let result = thread::scope(|scope| {
         let (requests, queue) = channel::<Request>();
-        let answers = scope.spawn(|| answer(place, &{ queue }, &cancelled));
+        let (stop_tx, stop_rx) = channel::<()>();
+        let answers = scope.spawn(|| answer(place, &{ queue }, &cancelled, &claims, &cwd, pid));
+        let heartbeat = place.online.is_none().then(|| scope.spawn(|| heartbeat_local(place, &claims, &cwd, pid, stop_rx)));
         let mut input = BufReader::new(stdin().lock());
         loop {
             let mut line = Vec::new();
@@ -120,8 +221,16 @@ pub fn serve(place: &Place) -> Result<(), Error> {
             }
         }
         drop(requests);
+        let _ = stop_tx.send(());
+        if let Some(handle) = heartbeat {
+            let _ = handle.join();
+        }
         Ok(answers.join().map_err(|_| "Goaal MCP stopped.")??)
-    })
+    });
+    if place.online.is_none() {
+        hook::clear_session_claims(&place.directory, pid);
+    }
+    result
 }
 
 #[cfg(test)]

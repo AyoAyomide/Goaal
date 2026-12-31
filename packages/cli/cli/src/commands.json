@@ -1025,7 +1025,7 @@
         },
         {
           "name": "renew",
-          "description": "Keep your claim for 120 more seconds; call about every 30 seconds",
+          "description": "Keep your claim for 15 more minutes",
           "usage": "[options] <taskId>",
           "arguments": [
             {
@@ -1039,16 +1039,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             }
           ]
         },
@@ -1068,16 +1066,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "summary",
@@ -1143,16 +1139,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "summary",
@@ -1241,16 +1235,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "summary",

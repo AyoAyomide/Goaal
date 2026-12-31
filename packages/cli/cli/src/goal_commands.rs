@@ -9,6 +9,7 @@ use base64::prelude::BASE64_STANDARD;
 use goaal_base::{Json, Object, Text, object, random_uuid};
 
 use crate::command_line::Call;
+use crate::hook;
 use crate::output::{plain, print_json, write};
 use crate::{App, Error};
 
@@ -428,7 +429,18 @@ fn work(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         }
         _ => return Ok(false),
     };
-    print_json(&app.call(tool, &input)?)?;
+    let result = app.call(tool, &input)?;
+    if app.place.online.is_none() {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        if tool == "claim_task" {
+            if let Some(claim) = hook::claim_from_result(&result) {
+                hook::record_cli_claim(app.directory(), &cwd, claim);
+            }
+        } else if matches!(tool, "finish_task" | "hand_off_task" | "set_work_status") {
+            hook::clear_cli_claim(app.directory(), result["task"]["taskId"].as_str(), input["taskId"].as_str());
+        }
+    }
+    print_json(&result)?;
     Ok(true)
 }
 
@@ -537,7 +549,20 @@ fn chat(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         "on-call list" => ("on_call", object! { "action": "list", "goalId"?: get("goal") }),
         _ => return Ok(false),
     };
-    print_json(&app.call(&format!("goaal_chat_{tool}"), &input)?)?;
+    let full = format!("goaal_chat_{tool}");
+    let result = app.call(&full, &input)?;
+    if app.place.online.is_none() {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        if tool == "claim_task" {
+            if let Some(claim) = hook::claim_from_result(&result) {
+                hook::record_cli_claim(app.directory(), &cwd, claim);
+            }
+        } else if matches!(tool, "complete_task" | "release_task" | "pause_task" | "cancel_task") {
+            let resolved = result["task"]["node"]["id"].as_str().or_else(|| result["task"]["taskId"].as_str());
+            hook::clear_cli_claim(app.directory(), resolved, input["taskId"].as_str());
+        }
+    }
+    print_json(&result)?;
     Ok(true)
 }
 

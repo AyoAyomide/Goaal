@@ -22,11 +22,10 @@ Goaal is a goal board that the user and their AI agents share. Use the Goaal con
 
 ## Work on a task
 
-1. Call `claim_task` before you start, so that others see it. Follow the rules it returns. Goaal names you after the app
-   you run in. If the user gave you a name of your own, use that one. Set `bot` only if you are always on and work by yourself.
-2. Call `save_progress` after each real step.
-3. Call `finish_task` with proof that it is done. If you find more work, add it as a subtask and say why.
-4. When you create a file for a task (image, Markdown, PDF, ZIP, video, audio, code, etc.), attach it to that task and pass your name in `addedBy`. From a terminal, use `create_attachment_upload` (or `goaal attachment add`) to upload in one step; in chat apps, use `add_attachment`.
+1. Call `claim_task` before you start, so that others see it. Follow the rules it returns. Goaal names you after your app unless the user gave you a name. Set `bot` only if you are always on and work by yourself.
+2. Call `save_progress` after real milestones. Never end your reply with a claimed task still open: call `finish_task` with proof when done, or `hand_off_task` if blocked or paused.
+3. If you find more work, add it as a subtask with `add_task` and say why.
+4. When you create a deliverable file for a task, attach it with `addedBy` (`create_attachment_upload` from a terminal, or `add_attachment` in chat apps).
 
 ## Take care
 
