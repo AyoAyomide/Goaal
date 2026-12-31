@@ -14,7 +14,7 @@ test('the home page has a title, description, canonical link, social tags and JS
   const errors: string[] = [];
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.goto('/');
-  await expect(page).toHaveTitle(/goal planner for you and your AI agents/);
+  await expect(page).toHaveTitle('Goaal | Every goal starts with a task.');
   const content = (selector: string) => page.locator(selector).getAttribute('content');
   expect(await content('meta[name="description"]')).toContain(PITCH);
   expect(await page.locator('link[rel="canonical"]').getAttribute('href')).toBe('https://goaal.app/');
