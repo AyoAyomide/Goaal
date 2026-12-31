@@ -4,16 +4,17 @@
 //
 //   on a computer   node/share-file.ts, in the background: node/share-watcher.ts
 //   with sign-in    models/shard-shares.ts
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { memberProfile } from '../shared/member-profile.ts';
 import type { MemberProfile } from '../shared/member-profile.ts';
 import { mergeWorkspace } from '../shared/merge.ts';
 import { validWorkspace } from './goal-rules.ts';
 import { adoptIds, assignShortIds, cleanWireIds, rememberIds } from '../shared/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
-import { cleanWirePeople, peopleFromWire, peopleToWire } from '../shared/task-people.ts';
+import { isPersonId, MEMBER_PREFIX, parseMemberAuthor } from '../shared/agent-identity.ts';
+import { cleanWirePeople, eachPerson, peopleFromWire, peopleToWire } from '../shared/task-people.ts';
 import { checkArrivedRules, cleanWireRules } from '../shared/task-rules.ts';
-import type { GoalNode, Workspace } from '../shared/types.ts';
+import type { GoalNode, TaskWorker, Workspace } from '../shared/types.ts';
 import type { EncryptedPayload } from './share-crypto.ts';
 import { createImageRecords } from './stored-images.ts';
 import type { ChatRepository } from './chat-repository.ts';
@@ -199,10 +200,51 @@ function strip<T>(tree: T): T {
 }
 
 // Keep the wire format compatible with older clients.
-const outgoing = (tree: GoalNode, workspace: Workspace, me: string): GoalNode => peopleToWire(cleanWireIds(linksToInternalIds(strip(tree), workspace)), me);
+type Sender = Pick<ShareEntry, 'shareId' | 'memberId'>;
+const outgoing = (tree: GoalNode, workspace: Workspace, { shareId, memberId }: Sender): GoalNode =>
+  changeAll(peopleToWire(cleanWireIds(linksToInternalIds(strip(tree), workspace)), memberId), ref => withId(ref, wireId(shareId)));
+
+// The goal of a workspace can be shared by code too. The people of the workspace then get another ID for the others, which
+// leads nowhere. So nobody outside learns who they are, or can write in their name.
+const wireId = (shareId: string) => (id: string): string => isPersonId(id) ? `p${createHash('sha256').update(`${shareId}/${id}`).digest('hex').slice(0, 32)}` : id;
+function withId(ref: string, change: (id: string) => string): string {
+  const from = parseMemberAuthor(ref);
+  return from ? `${MEMBER_PREFIX}${change(from.memberId)}/${from.agentId}` : ref;
+}
+function eachNode(tree: GoalNode, visit: (node: GoalNode) => void): void {
+  visit(tree);
+  for (const child of tree.children ?? []) eachNode(child, visit);
+}
+// Everyone who is named in a goal, also who added a file.
+function changeAll(tree: GoalNode, change: (ref: string) => string): GoalNode {
+  eachPerson(tree, change);
+  eachNode(tree, node => node.attachments?.forEach(file => { if (file.addedBy) file.addedBy = change(file.addedBy); }));
+  return tree;
+}
+// Back again, for the people who were in the goal here. What the others say about the work of one of them does not count.
+function insiders(tree: GoalNode, shareId: string, before?: GoalNode): void {
+  const known = new Map<string, string>();
+  const workers = new Map<string, TaskWorker[]>();
+  const files = new Map<string, string | undefined>();
+  if (before) {
+    changeAll(structuredClone(before), ref => { const id = parseMemberAuthor(ref)?.memberId; if (id && isPersonId(id)) known.set(wireId(shareId)(id), id); return ref; });
+    eachNode(before, node => { if (node.workers) workers.set(node.id, node.workers); node.attachments?.forEach(file => files.set(`${file.id}/${file.sha256}/${file.content}`, file.addedBy)); });
+  }
+  const isInside = (ref: string): boolean => isPersonId(parseMemberAuthor(ref)?.memberId ?? '');
+  // An ID of a person is never sent, so one that comes in is made up.
+  changeAll(tree, ref => withId(ref, id => isPersonId(id) ? 'unknown' : known.get(id) ?? id));
+  eachNode(tree, node => {
+    if (node.workers?.some(({ id }) => isInside(id))) {
+      node.workers = node.workers.flatMap(worker => isInside(worker.id) ? (workers.get(node.id) ?? []).filter(({ id }) => id === worker.id) : [worker]);
+      if (!node.workers.length) delete node.workers;
+    }
+    node.attachments?.forEach(file => { if (file.addedBy && isInside(file.addedBy) && files.get(`${file.id}/${file.sha256}/${file.content}`) !== file.addedBy) delete file.addedBy; });
+  });
+}
 
 function localize(tree: GoalNode, workspace: Workspace, entry: ShareEntry, before?: GoalNode): void {
   peopleFromWire(tree, entry.memberId, entry.pastIds);
+  insiders(tree, entry.shareId, before);
   checkArrivedRules(tree, before);
   tree.sharedIds = true;
   assignShortIds(workspace);
@@ -311,7 +353,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     if (cached?.stamp === stamp) return cached;
     const threads = await chatStore.readGoal(entry.tabId);
     const shared = await chatStore.readGoalShared(entry.tabId);
-    const wire = toWire(threads, shared, self, entry.role === 'member' ? entry.chatsSince ?? null : null);
+    const wire = toWire(threads, shared, self, entry.role === 'member' ? entry.chatsSince ?? null : null, wireId(entry.shareId));
     const result = { stamp, wire, digest: wireDigest(wire, self.id), rebuild: needsRebuild(shared, threads) };
     chatCache.set(entry.shareId, result);
     return result;
@@ -361,7 +403,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
   }
 
   // A goal, and the workspace it is in (task links are looked up across all goals).
-  async function findTab(tabId: string, me: string) {
+  async function findTab(tabId: string, me: Sender) {
     const { workspace } = await repository.read();
     const tab = workspace?.tabs.find(item => item.id === tabId);
     return tab && workspace ? { tab, sent: () => outgoing(tab.tree, workspace, me) } : undefined;
@@ -374,7 +416,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
       await repository.update(workspace => {
         const tab = workspace.tabs.find(item => item.id === entry.tabId);
         if (!tab) throw NO_CHANGE;
-        const local = outgoing(tab.tree, workspace, entry.memberId);
+        const local = outgoing(tab.tree, workspace, entry);
         // A copy: a merge can return parts of `local` and `remote` themselves, which are read again below.
         merged = structuredClone(mergeWorkspace(entry.base, local, remote) as GoalNode);
         // IDs the others already have stay. A task added here with a number that is taken gets another.
@@ -385,7 +427,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
         tab.tree = structuredClone(merged);
         localize(tab.tree, workspace, entry, before);
         // With the numbers that tasks just got here, so they are sent.
-        merged = outgoing(tab.tree, workspace, entry.memberId);
+        merged = outgoing(tab.tree, workspace, entry);
       });
     } catch (error) {
       if (error !== NO_CHANGE) throw error;
@@ -408,7 +450,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
 
   // ifChanged: contact the relay only when the goal changed here since the last sync.
   async function syncEntry(state: ShareState, entry: ShareEntry, ifChanged = false, tries = 1): Promise<boolean> {
-    const found = await findTab(entry.tabId, entry.memberId);
+    const found = await findTab(entry.tabId, entry);
     // A new name counts as a change, so it reaches the host soon.
     const name = entry.role === 'member' ? entry.profile?.name ?? await myName() : '';
     // Chat files that can't be read must not stop the goal from syncing.
@@ -505,7 +547,8 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     async share(tabId: string, relayAddress?: string, { chats = true }: { chats?: boolean } = {}) {
       const shared = await withState(async state => {
         const memberId = generateMemberId();
-        const found = await findTab(tabId, memberId);
+        const shareId = generateMemberId() + generateMemberId().slice(0, 6);
+        const found = await findTab(tabId, { shareId, memberId });
         if (!found) throw new Error(`Goal not found: ${tabId}`);
         const { tab } = found;
         const existing = state.shares.find(item => item.tabId === tabId);
@@ -516,7 +559,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
         const chosen = (!onlyRelay && relayAddress) || currentRelay(state);
         if (!chosen) throw new Error(words.none);
         const address = ownRelay(chosen);
-        const entry: ShareEntry = { tabId, role: 'host', relay: address, shareId: generateMemberId() + generateMemberId().slice(0, 6), key: generateKey(), memberId, version: 0, base: found.sent(), chats };
+        const entry: ShareEntry = { tabId, role: 'host', relay: address, shareId, key: generateKey(), memberId, version: 0, base: found.sent(), chats };
         const verifier = await roomVerifier(await proofFor(entry));
         const local = await localChats(entry);
         const created = await relay(entry, 'create', { shareId: entry.shareId, memberId: entry.memberId, verifier, payload: await toPayload(entry, entry.base!, local.wire) });
@@ -599,7 +642,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
         const entry = state.shares.find(item => item.tabId === tabId);
         if (!entry) throw new Error('This goal is not shared.');
         await switchChats(state, entry, on);
-        return summary(entry, (await findTab(tabId, entry.memberId))?.tab.tree.title ?? null);
+        return summary(entry, (await findTab(tabId, entry))?.tab.tree.title ?? null);
       });
     },
 

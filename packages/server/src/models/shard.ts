@@ -33,7 +33,7 @@ import type { Shares } from './shares.ts';
 import { answering, createGoalMoves } from './goal-move.ts';
 import type { RemoteMoves } from './goal-move.ts';
 import { createHistory } from './history.ts';
-import { viewChats, viewGoals } from './person-view.ts';
+import { ALONE, viewChats, viewGoals } from './person-view.ts';
 import type { PersonTeams } from './person-view.ts';
 import { createShardRepository } from './shard-repository.ts';
 import type { Hooks, ShardRepository } from './shard-repository.ts';
@@ -109,7 +109,11 @@ function placeOf(place: ShardPlace, access: Access): Place {
   const { everyone } = access;
   const { owner, read, write } = rightsOf(access);
   if (!owner && (!everyone || !(read || write))) throw noRead();
-  if (!everyone) return place;
+  // Also alone, or someone could prepare what looks like the words of a person who comes later.
+  if (!everyone) {
+    const repository = viewGoals(place.repository, ALONE);
+    return { ...place, repository, chats: { ...place.chats, workspace: repository } };
+  }
   const repository = viewGoals(place.repository, everyone);
   const seen: Place = { repository, chats: viewChats(place.chats, repository, everyone, place.teams), shares: place.shares, agents: place.agents, changes: place.changes };
   if (owner) return seen;

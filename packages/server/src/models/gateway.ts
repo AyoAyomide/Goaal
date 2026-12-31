@@ -2,6 +2,7 @@
 // this is, which workspace they may use and in which role, and where that workspace is. Only then does it
 // ask that shard. Nothing else may use a shard.
 import RefusedError from '../errors/refusedError.ts';
+import readBytes from '../routes/middleware/body/readBytes.ts';
 import { noWrite, ownerOnly } from '../tools/rights.ts';
 import { hashToken, newAccessToken } from '../helpers/@accessToken.ts';
 import { isForAgents } from '../routes/path.ts';
@@ -39,8 +40,9 @@ export interface Gateway {
   // Where someone's goals are. Someone new who signed in gets a workspace.
   find(who: Who, workspaceId?: string): Promise<FoundPlace>;
   // Without a workspace ID: the person's own workspace. `who` must come from access/token.ts.
-  answer(who: Who, request: Request, workspaceId?: string): Promise<Response>;
-  upload(token: string, request: Request): Promise<Response>;
+  // `maxBytes`: the largest body.
+  answer(who: Who, request: Request, workspaceId?: string, maxBytes?: number): Promise<Response>;
+  upload(token: string, request: Request, maxBytes?: number): Promise<Response>;
   callTool(who: Who, name: string, args?: Record<string, unknown>, workspaceId?: string): Promise<ToolAnswer>;
 
   account(who: Who): Promise<Account>;
@@ -246,9 +248,19 @@ export function createGateway(databases: Databases): Gateway {
 
   return {
     find,
-    async answer(who, request, workspaceId) {
-      const { access, shardId } = await (isForAgents(new URL(request.url).pathname) ? find : findPerson)(who, workspaceId);
-      const passed = new Request(request);
+    async answer(who, request, workspaceId, maxBytes = Infinity) {
+      const look = () => (isForAgents(new URL(request.url).pathname) ? find : findPerson)(who, workspaceId);
+      let place = await look();
+      const { method, headers } = request;
+      let body: Uint8Array<ArrayBuffer> | null = null;
+      if (request.body) {
+        body = await readBytes(request, maxBytes);
+        if (!body) throw new RefusedError(413, `This is larger than ${maxBytes / 1024 / 1024} MB.`);
+        // Someone can send it slowly, and what they may do can change in the meantime.
+        place = await look();
+      }
+      const { access, shardId } = place;
+      const passed = new Request(request.url, { method, headers, body });
       passed.headers.set('goaal-shard', shardId);
       const response = await shard(shardId).answer(access, passed, who);
       // The headers of an answer from another database can't be changed.
@@ -256,17 +268,21 @@ export function createGateway(databases: Databases): Gateway {
       answer.headers.set(ACCESS_HEADER, accessText(access));
       return answer;
     },
-    async upload(token, request) {
+    async upload(token, request, maxBytes = Infinity) {
       const dot = token.indexOf('.');
       const shardId = dot > 0 ? token.slice(0, dot) : '';
       const ended = new RefusedError(404, 'This upload link has expired or was already used.');
       if (!/^shard_\d+$/.test(shardId)) throw ended;
       const asked = await shard(shardId).askedBy(token);
       if (!asked?.who) throw ended;
-      // Asked again: the owner can have changed what they may do.
+      // Asked again, also after the file came: the owner can have changed what they may do.
+      await find(asked.who, asked.workspaceId);
+      const body = await readBytes(request, maxBytes);
+      if (!body) throw new RefusedError(413, `File is too large (${maxBytes / 1024 / 1024} MB maximum).`);
       const place = await find(asked.who, asked.workspaceId);
       if (place.shardId !== shardId) throw ended;
-      return shard(shardId).upload(token, request, place.access);
+      const { url, method, headers } = request;
+      return shard(shardId).upload(token, new Request(url, { method, headers, ...(method === 'PUT' ? { body } : {}) }), place.access);
     },
     async callTool(who, name, args, workspaceId) {
       const { access, shardId } = await find(who, workspaceId);
@@ -412,6 +428,8 @@ export function createGateway(databases: Databases): Gateway {
       // Another request, such as from a second tab, did this in between: these goals are theirs already.
       if (guest.no === undefined && account.no === undefined && guest.access.workspaceId === account.access.workspaceId) return;
       if (guest.no === 'moving' || account.no === 'moving' || account.no === 'gone') throw new RefusedError(...REFUSED[account.no === 'gone' ? 'gone' : 'moving']);
+      // The key of an agent, an app or another person must not give anyone their goals.
+      if (guest.no === undefined && (!guest.access.guest || guest.access.agent || guest.access.app)) throw new RefusedError(...REFUSED.ended);
       let how: KeepGuest = 'empty';
       let isClosed = false;
       if (guest.no === undefined) {

@@ -283,8 +283,13 @@ to them. Guests have only drafts.
 - An invite is a code that works once, for 7 days (`GOAAL_INVITE_DAYS`), and only for someone who signed in. The control
   database keeps its hash. A workspace can have 50 people, with the owner and open invites (`GOAAL_MAX_PEOPLE`).
 - Goals are saved as the owner sees them. Everyone else is `member/<ID>/...` in them, and the server turns that around for
-  each person who looks (`src/models/person-view.ts`). Nobody can write in the name of someone else. A rule of another person
-  counts for your agents only after you agree to it.
+  each person who looks (`src/models/person-view.ts`). A rule of another person counts for your agents only after you agree
+  to it, and so does a task that someone else began.
+- Nobody can write in the name of someone else: not in chats and rules, not as the one who did a task or added a file. When
+  someone brings back a deleted task, the names of others who worked on it are not there anymore. The same check runs in Drafts
+  and while someone is alone, because other people can come later.
+- A goal of a workspace can also be shared by code. People outside then see other IDs for the people inside, and what they
+  send in the name of one of them does not count.
 - Someone who leaves loses their access at once. Their name stays on what they wrote. When they delete their account, the
   name goes too.
 - A deleted workspace is closed at once, and then cleared with its files, chats and history. What can't be cleared right then
@@ -293,7 +298,8 @@ to them. Guests have only drafts.
 
 **Moving goals** (`src/models/goal-move.ts`): the goal is copied first, with its files, chats, work and history, and nobody sees
 the copy. Then it becomes a normal goal there, and only after that it is removed where it came from. When someone changes the
-goal in the meantime, the copy goes and it starts again. So a move can stop anywhere, and asking again finishes it.
+goal in the meantime, the copy goes and it starts again. So a move can stop anywhere, and asking again finishes it. Someone who is not the owner replaces nothing
+there: with the ID of a goal that is there, or was deleted, the answer is 409.
 
 ## Folders
 

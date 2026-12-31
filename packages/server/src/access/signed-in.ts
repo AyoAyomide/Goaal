@@ -84,6 +84,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
     const isUpload = c.req.path === ROUTE_PREFIX + routePath.attachments || c.req.path.startsWith(`${ROUTE_PREFIX}/attachments/upload/`);
     const isCall = c.req.path === CALL_PATH;
     const limit = isUpload ? Math.max(maxBodyBytes, maxFileBytes) : isCall ? Math.max(maxBodyBytes, Math.ceil(maxFileBytes * 4 / 3) + 64 * 1024) : maxBodyBytes;
+    c.set('maxBytes', limit);
     if (Number(c.req.header('content-length')) > limit) {
       return Echo.Error(413, isUpload ? `File is too large (${maxFileBytes / 1024 / 1024} MB maximum).` : `Your goals exceed ${limit / 1024 / 1024} MB.`);
     }
@@ -130,14 +131,14 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   workspaceRoutes(app, settings, users, signedInMD);
   if (mcpUrl) appRoutes(app, settings, mcpUrl, users, signedInMD);
 
-  app.put(UPLOAD_PATH, sizeMD, c => users.upload(c.req.param('token') ?? '', c.req.raw));
+  app.put(UPLOAD_PATH, sizeMD, c => users.upload(c.req.param('token') ?? '', c.req.raw, c.get('maxBytes')));
 
   for (const path of [...GOAL_PATHS, MCP_PATH, CALL_PATH]) {
     app.all(path, signedInMD, sizeMD, c => {
       const passed = new Request(c.req.raw);
       // The token stays here: the goals do not need it.
       passed.headers.delete('authorization');
-      return users.answer(c.get('who')!, passed, c.req.header(WORKSPACE_HEADER) || undefined);
+      return users.answer(c.get('who')!, passed, c.req.header(WORKSPACE_HEADER) || undefined, c.get('maxBytes'));
     });
   }
 

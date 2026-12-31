@@ -320,7 +320,7 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
   if (name === 'goaal_chat_set_skills') return setSkills(repository, args);
 
   // Only shared goals bring in these IDs.
-  if ([args.userId, args.authorId].some(id => id?.startsWith(MEMBER_PREFIX))) throw new Error(`IDs that start with ${MEMBER_PREFIX} belong to other members of a shared goal. Use your own user or agent ID.`);
+  if ([args.userId, args.authorId, args.agentId].some(id => id?.startsWith(MEMBER_PREFIX))) throw new Error(`IDs that start with ${MEMBER_PREFIX} belong to other members of a shared goal. Use your own user or agent ID.`);
   const now = repository.now();
   if (name === 'goaal_chat_create_thread') {
     const { workspace } = await repository.workspace.read();

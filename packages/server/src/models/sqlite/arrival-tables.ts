@@ -43,13 +43,14 @@ export interface ArrivalTables {
   checkUnchanged(goalId: string, stamp: string): void;
 
   // Where it goes to. there: an earlier try brought it, as it is now. old: the same, but it changed where it came from since,
-  // and nobody changed it here. taken: another goal has this ID.
-  begin(goalId: string, stamp: string): number | 'there' | 'taken' | { old: number };
+  // and nobody changed it here. taken: another goal has this ID. Someone who does not own the workspace replaces nothing in it,
+  // also not a goal that was deleted and can still come back.
+  begin(goalId: string, stamp: string, isOwner: boolean): number | 'there' | 'taken' | { old: number };
   add(goalId: string, run: number, table: GoalTable, rows: GoalRow[]): void;
   // Only in the step that makes it a normal goal.
   finish(goalId: string, run: number): void;
   // Only in the step that takes it back. Throws when someone changed it already.
-  checkNew(goalId: string, run: number): void;
+  takeBack(goalId: string, run: number): void;
   cancel(goalId: string, run: number): void;
 }
 
@@ -93,17 +94,22 @@ export function createArrivalTables(database: SqlDatabase, workspaceId: string, 
       if (stampOf(goalId) !== stamp) throw stopped();
     },
 
-    begin: (goalId, stamp) => database.transaction('write', () => {
+    begin: (goalId, stamp, isOwner) => database.transaction('write', () => {
       const { seq } = current();
       const [goal] = database.all<{ seq: number; deleted: number }>('SELECT seq, deleted_at IS NOT NULL AS deleted FROM goals WHERE workspace_id = ? AND id = ?', workspaceId, goalId);
       const earlier = arrivalOf(goalId);
       if (goal && !goal.deleted) {
         if (!earlier?.arrived) return 'taken';
-        if (earlier.stamp === stamp) return 'there';
+        if (earlier.stamp === stamp) {
+          // The move that brought it may still be running. It must not take it back anymore, because this one relies on it.
+          database.run('UPDATE arrivals SET run = ? WHERE workspace_id = ? AND goal_id = ?', randomInt(2 ** 47), workspaceId, goalId);
+          return 'there';
+        }
         const isSamePlace = earlier.stamp.split('/')[0] === stamp.split('/')[0];
-        return isSamePlace && earlier.arrived === stampOf(goalId) ? { old: earlier.run } : 'taken';
+        return isOwner && isSamePlace && earlier.arrived === stampOf(goalId) ? { old: earlier.run } : 'taken';
       }
       if (goal) {
+        if (!isOwner && (!earlier || earlier.arrived)) return 'taken';
         // It was here before, or an earlier try stopped. A browser from before may not know that it was deleted.
         database.run('UPDATE shard_workspaces SET oldest_seq = MAX(oldest_seq, ?) WHERE workspace_id = ?', goal.seq, workspaceId);
         database.run('DELETE FROM goals WHERE workspace_id = ? AND id = ?', workspaceId, goalId);
@@ -129,9 +135,11 @@ export function createArrivalTables(database: SqlDatabase, workspaceId: string, 
       if (arrivalOf(goalId)?.run !== run) throw stopped();
       database.run('UPDATE arrivals SET arrived = ? WHERE workspace_id = ? AND goal_id = ?', stampOf(goalId)!, workspaceId, goalId);
     },
-    checkNew(goalId, run) {
+    takeBack(goalId, run) {
       const arrival = arrivalOf(goalId);
       if (arrival?.run !== run || arrival.arrived !== stampOf(goalId)) throw stopped();
+      // From now on it is as if it never arrived.
+      database.run('UPDATE arrivals SET arrived = NULL WHERE workspace_id = ? AND goal_id = ?', workspaceId, goalId);
     },
     cancel: (goalId, run) => database.transaction('write', () => {
       const arrival = arrivalOf(goalId);

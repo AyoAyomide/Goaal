@@ -103,7 +103,10 @@ export const statusChangeId = (): string => STATUS_CHANGE + randomUUID();
 // Goaal 1.4 saved no time for a change of status, but posted a message with every one. Undefined: no
 // change here yet.
 // Whether the person here paused, resumed or cancelled the task.
-export const isOwnStatusChange = (message: ChatMessage): boolean => message.author.kind === 'user' && !parseMemberAuthor(message.author.id) && message.clientRequestId.startsWith(STATUS_CHANGE);
+const isOwnStatusChange = (message: ChatMessage): boolean => message.author.kind === 'user' && !parseMemberAuthor(message.author.id) && message.clientRequestId.startsWith(STATUS_CHANGE);
+
+// Whether the last thing that they did with it was to let it go on.
+export const saidToStart = (messages: ChatMessage[]): boolean => messages.findLast(isOwnStatusChange)?.body.startsWith('ready: ') === true;
 
 export const oldStatusAt = (messages: ChatMessage[]): string | undefined => messages.findLast(message => !parseMemberAuthor(message.author.id) && (
   message.type === 'handoff' || message.type === 'completion' || isClaimNote(message)
@@ -143,7 +146,8 @@ export const memberOf = (shared: SharedChats, id: string): ChatMember => shared.
 
 // The chats of one goal as they are sent. `since`: leave out this computer's messages from before
 // then, except the request of a chat that has newer ones.
-export function toWire(threads: ChatThread[], shared: SharedChats, me: ChatMember, since: string | null): WireChats {
+// `sentId`: the ID by which the others know someone.
+export function toWire(threads: ChatThread[], shared: SharedChats, me: ChatMember, since: string | null, sentId = (id: string): string => id): WireChats {
   const used = new Set<string>();
   const list = threads.flatMap((thread): WireChat[] => {
     const known = shared.tasks.find(task => task.taskId === thread.taskId);
@@ -155,7 +159,7 @@ export function toWire(threads: ChatThread[], shared: SharedChats, me: ChatMembe
     const messages = kept.map((message): WireMessage => {
       const from = parseMemberAuthor(message.author.id);
       const agent = from ? from.agentId : message.author.id;
-      const member = from?.memberId ?? me.id;
+      const member = from ? sentId(from.memberId) : me.id;
       used.add(member);
       return {
         id: message.id, member, kind: message.author.kind,
@@ -238,7 +242,8 @@ export interface MergeOptions {
 // Adds what other members said to the local chats. Nothing that is already here changes.
 export function mergeWire(threads: ChatThread[], shared: SharedChats, wire: WireChats, { goalId, dataDirectory, me, now, otherTasks, earlier }: MergeOptions): void {
   for (const member of wire.members) {
-    if (member.id === me) continue;
+    // Their names come from the workspace itself.
+    if (member.id === me || isPersonId(member.id)) continue;
     const at = shared.members.findIndex(item => item.id === member.id);
     if (at < 0) shared.members.push(member);
     else shared.members[at] = member;
@@ -294,7 +299,7 @@ export function mergeWire(threads: ChatThread[], shared: SharedChats, wire: Wire
     if (chat.status.member === me) continue;
     const task = shared.tasks.find(item => item.taskId === chat.taskId);
     // A clock that runs ahead must not win over every later change.
-    const status = { ...chat.status, at: time(chat.status.at) > now ? new Date(now).toISOString() : chat.status.at };
+    const status = { ...chat.status, ...(isPersonId(chat.status.member) ? { member: 'unknown' } : {}), at: time(chat.status.at) > now ? new Date(now).toISOString() : chat.status.at };
     if (!task) shared.tasks.push({ taskId: chat.taskId, trimmed: chat.trimmed ?? false, status });
     else {
       if (time(status.at) > time(task.status.at)) task.status = status;

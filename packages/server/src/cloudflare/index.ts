@@ -163,6 +163,7 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
 
   // See models/goal-move.ts.
   hasGoal(...args: Parameters<RemoteMoves['hasGoal']>): ReturnType<RemoteMoves['hasGoal']> { return this.shard.hasGoal(...args); }
+  checkFolder(...args: Parameters<RemoteMoves['checkFolder']>): ReturnType<RemoteMoves['checkFolder']> { return this.shard.checkFolder(...args); }
   leaveGoal(...args: Parameters<RemoteMoves['leaveGoal']>): ReturnType<RemoteMoves['leaveGoal']> { return this.shard.leaveGoal(...args); }
   goalRows(...args: Parameters<RemoteMoves['goalRows']>): ReturnType<RemoteMoves['goalRows']> { return this.shard.goalRows(...args); }
   removeMoved(...args: Parameters<RemoteMoves['removeMoved']>): ReturnType<RemoteMoves['removeMoved']> { return this.shard.removeMoved(...args); }

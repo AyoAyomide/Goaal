@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Who } from '../models/sqlite/control-tables.ts';
 
 // Node's own request and answer, and who asks (with sign-in).
-export interface AppEnv { Bindings: { req: IncomingMessage; res: ServerResponse }; Variables: { who?: Who } }
+export interface AppEnv { Bindings: { req: IncomingMessage; res: ServerResponse }; Variables: { who?: Who; maxBytes?: number } }
 type AppMiddleware = MiddlewareHandler<AppEnv>;
 
 export interface Computer {

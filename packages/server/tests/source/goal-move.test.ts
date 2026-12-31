@@ -178,6 +178,71 @@ test('what someone changes while a goal moves goes along', async t => {
   assert.deepEqual([(await server.tabs(server.from)).map((tab: any) => tab.tree.title), await server.tabs(server.to)], [['Again 3'], []]);
 });
 
+test('several moves of one goal at once never lose or copy it', async t => {
+  t.mock.method(console, 'error', () => {});
+  // Every order in which the steps of two or three moves can follow each other, as the numbers of a seed.
+  for (let seed = 0; seed < 150; seed++) {
+    const server = await setUp(t);
+    await fill(server, server.from);
+    const { id: other } = await server.gateway.makeWorkspace(ann, 'Other');
+    let random = seed * 7919 + 1;
+    const next = (): number => { random = (random * 48271) % 2147483647; return random / 2147483647; };
+    // Each step waits its turn, in an order of its own for each seed.
+    server.set(async (_, run) => {
+      for (let turns = Math.floor(next() * 6); turns > 0; turns--) await new Promise(setImmediate);
+      const answer = await run();
+      for (let turns = Math.floor(next() * 6); turns > 0; turns--) await new Promise(setImmediate);
+      return answer;
+    });
+    const places = seed % 3 === 0 ? [server.to, server.to] : seed % 3 === 1 ? [server.to, other] : [server.to, other, server.to];
+    const results = await Promise.allSettled(places.map(to => server.gateway.moveGoals(ann, { from: server.from, to, goals: ['tab_m'] })));
+    server.set((_, run) => run());
+    const found = (await Promise.all([server.from, server.to, other].map(server.tabs))).flat();
+    const label = `seed ${seed}: ${results.map(result => result.status === 'fulfilled' ? 'moved' : (result.reason as Error).message).join(', ')}`;
+    assert.equal(found.length, 1, label);
+    assert.equal(found[0].tree.title, 'Moves on', label);
+  }
+});
+
+test('the same move twice: the slow one does not take back what the other one finished', async t => {
+  const server = await setUp(t);
+  const sha256 = await fill(server, server.from);
+  let isFirst = true;
+  let second: string[] = [];
+  // The first one stops right before it removes the goal from where it was. The second one does that.
+  server.set(async (name, run) => {
+    if (name === 'removeMoved' && isFirst) {
+      isFirst = false;
+      second = await server.move(['tab_m']);
+    }
+    return run();
+  });
+  assert.deepEqual(await server.move(['tab_m']), ['tab_m']);
+  assert.deepEqual(second, ['tab_m']);
+  server.set((_, run) => run());
+  assert.deepEqual([(await server.tabs(server.from)).length, (await server.tabs(server.to)).length], [0, 1]);
+  await whole(server, server.to, sha256);
+});
+
+test('what someone may do is asked again when their request came in slowly', async t => {
+  const { gateway, ask, to } = await setUp(t);
+  await ask(ann, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a', 'Secret')], folders: [] } }, to);
+  const ben = { provider: ann.provider, subject: 'ben' };
+  await gateway.acceptInvite(ben, (await gateway.invite(ann, to, { read: true, write: true, name: 'Ann' })).code, 'Ben');
+  const { me } = await gateway.people(ben, to);
+  const text = new TextEncoder().encode(JSON.stringify({ name: 'list_goals', input: {} }));
+  let finish = (): void => {};
+  const body = new ReadableStream({ start(stream) { stream.enqueue(text.slice(0, 5)); finish = () => { stream.enqueue(text.slice(5)); stream.close(); }; } });
+  const answer = gateway.answer(ben, new Request('http://goaal.test/api/call', { method: 'POST', body, duplex: 'half' } as RequestInit), to);
+  answer.catch(() => {});
+  await new Promise(setImmediate);
+  await gateway.removePerson(ann, to, me);
+  finish();
+  await assert.rejects(answer, (error: any) => error.status === 404);
+  const large = new Request('http://goaal.test/api/call', { method: 'POST', body: 'x'.repeat(2000) });
+  await assert.rejects(gateway.answer(ann, large, to, 1000), (error: any) => error.status === 413);
+});
+
 test('limits of the place where goals go, and a large history in files', async t => {
   const server = await setUp(t, { GOAAL_MAX_GOALS: '2', GOAAL_HISTORY_HOURS: '0' });
   await server.ask(ann, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a'), goal('b')], folders: [] } }, server.to);

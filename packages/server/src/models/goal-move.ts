@@ -15,7 +15,7 @@ import { changeGoalCode } from '../shared/task-links.ts';
 import type { GoalNode, Tab } from '../shared/types.ts';
 import type { FoundPlace, ShardOf } from './gateway.ts';
 import { nodeIds } from './goal-rules.ts';
-import { idsOf, treeSaved } from './person-view.ts';
+import { ALONE, idsOf, treeSaved } from './person-view.ts';
 import type { Viewer } from './person-view.ts';
 import type { ShardRepository } from './shard-repository.ts';
 import { emptyTeam } from './chat-team.ts';
@@ -49,8 +49,8 @@ export const answering = (moves: GoalMoves, logger: Logger): RemoteMoves => Obje
 export interface GoalMoves {
   leaveGoal(access: Access, goalId: string): Promise<Leaving | 'shared' | null>;
   goalRows(access: Access, goalId: string, from: GoalPlace | null): GoalRows;
-  // False: it changed since. True also when it is gone already.
-  removeMoved(access: Access, goalId: string, stamp: string): Promise<boolean>;
+  // gone: someone deleted it, or moved it to another place.
+  removeMoved(access: Access, goalId: string, stamp: string): Promise<'removed' | 'changed' | 'gone'>;
 
   beginArrival(access: Access, goalId: string, stamp: string): number | 'there' | 'taken' | { old: number };
   // `from`: the workspace that the files are copied from. The answer: those that nobody has anymore.
@@ -61,6 +61,8 @@ export interface GoalMoves {
   // Takes it back, also when it is a normal goal already. False: someone changed it there.
   cancelArrival(access: Access, arrival: Arrival): Promise<boolean>;
   hasGoal(access: Access, goalId: string): boolean;
+  // Throws when there is no such folder.
+  checkFolder(access: Access, folder: string): Promise<void>;
 }
 
 export interface MovePlace { repository: ShardRepository; shareTables: ShareTables; arrivals: ArrivalTables; teams: PersonTeams }
@@ -78,6 +80,7 @@ export function createGoalMoves(hold: <T>(access: Access, action: (place: MovePl
   }
 
   return {
+    checkFolder: (access, folder) => hold(access, async ({ repository }) => { folderNamed((await repository.read()).workspace?.folders, folder); }),
     hasGoal: ({ workspaceId }, goalId) => now(workspaceId).has(goalId),
     leaveGoal: (access, goalId) => hold(access, ({ shareTables, arrivals }) => {
       if (shareTables.any() && shareTables.read().shares.some(share => share.tabId === goalId)) return 'shared';
@@ -85,20 +88,22 @@ export function createGoalMoves(hold: <T>(access: Access, action: (place: MovePl
     }),
     goalRows: ({ workspaceId }, goalId, from) => now(workspaceId).rows(goalId, from),
     removeMoved: (access, goalId, stamp) => hold(access, async ({ repository, arrivals }) => {
+      let isGone = false;
       try {
         await repository.update(workspace => {
-          if (!workspace.tabs.some(tab => tab.id === goalId)) return;
+          isGone = !workspace.tabs.some(tab => tab.id === goalId);
+          if (isGone) return;
           arrivals.checkUnchanged(goalId, stamp);
           workspace.tabs = workspace.tabs.filter(tab => tab.id !== goalId);
         }, { history: false, also: () => arrivals.checkUnchanged(goalId, stamp) });
-        return true;
+        return isGone ? 'gone' : 'removed';
       } catch (error) {
-        if (error instanceof RefusedError && error.code === 'changed') return false;
+        if (error instanceof RefusedError && error.code === 'changed') return 'changed';
         throw error;
       }
     }),
 
-    beginArrival: ({ workspaceId }, goalId, stamp) => now(workspaceId).begin(goalId, stamp),
+    beginArrival: ({ workspaceId, role }, goalId, stamp) => now(workspaceId).begin(goalId, stamp, role === 'owner'),
     copyFiles: (access, from, images) => hold(access, async ({ repository }) => {
       const lost: string[] = [];
       for (const sha256 of images) {
@@ -117,7 +122,7 @@ export function createGoalMoves(hold: <T>(access: Access, action: (place: MovePl
           // One that nobody has anymore.
           if (!goal) continue;
           const tab = viewer ? JSON.parse(gunzipSync(goal).toString('utf8')) as Tab : null;
-          if (tab) treeSaved(tab.tree, viewer!, new Map());
+          if (tab) treeSaved(tab.tree, viewer!, null);
           converted.push({ ...version, goal: tab ? gzipSync(JSON.stringify(tab), { level: 1 }) : goal });
         } else converted.push(viewer ? convertRow(table, row, viewer) : row);
       }
@@ -128,10 +133,9 @@ export function createGoalMoves(hold: <T>(access: Access, action: (place: MovePl
       if (typeof team === 'string') teams.save(goalId, viewer!.me, JSON.parse(team));
     }),
     finishArrival: (access, { goalId, run }, { data, lostFiles, folder }) => hold(access, async ({ repository, arrivals }) => {
-      const viewer = viewerOf(access);
       await repository.update(workspace => {
         const tree = JSON.parse(data) as GoalNode;
-        const tab: Tab = { id: goalId, tree: viewer ? treeSaved(tree, viewer, new Map()) : tree };
+        const tab: Tab = { id: goalId, tree: treeSaved(tree, access.everyone ?? ALONE, null) };
         if (folder !== undefined) tab.folderId = folderNamed(workspace.folders, folder).id;
         const taken = nodeIds(workspace);
         if ([...nodeIds({ tabs: [tab] })].some(id => taken.has(id)) || workspace.tabs.some(other => other.id === goalId)) {
@@ -149,7 +153,7 @@ export function createGoalMoves(hold: <T>(access: Access, action: (place: MovePl
         return true;
       }
       try {
-        await repository.update(goals => { goals.tabs = goals.tabs.filter(tab => tab.id !== goalId); }, { history: false, also: () => arrivals.checkNew(goalId, run) });
+        await repository.update(goals => { goals.tabs = goals.tabs.filter(tab => tab.id !== goalId); }, { history: false, also: () => arrivals.takeBack(goalId, run) });
         return true;
       } catch (error) {
         if (error instanceof RefusedError && error.code === 'changed') return false;
@@ -172,6 +176,8 @@ export async function moveGoals(shard: ShardOf, from: FoundPlace, to: FoundPlace
   const [source, target] = [at(from), at(to)];
   const both = (): RefusedError => new RefusedError(409, 'This goal changed while it was being moved, and is in both places now. Delete the one that you do not need.', 'changed');
 
+  const missing = (): RefusedError => new RefusedError(404, 'This goal does not exist (anymore).', 'goal');
+
   // False: it changed in the meantime.
   async function moveGoal(goalId: string): Promise<boolean> {
     const goal = await source.leaveGoal(from.access, goalId);
@@ -179,13 +185,15 @@ export async function moveGoals(shard: ShardOf, from: FoundPlace, to: FoundPlace
     // An earlier try moved it, and its answer got lost.
     if (!goal) {
       if (await target.hasGoal(to.access, goalId)) return true;
-      throw new RefusedError(404, 'This goal does not exist (anymore).', 'goal');
+      throw missing();
     }
+    // Before anything there changes.
+    if (folder !== undefined) await target.checkFolder(to.access, folder);
     let run = await target.beginArrival(to.access, goalId, goal.stamp);
     if (typeof run === 'object') run = await target.cancelArrival(to.access, { goalId, run: run.old }) ? await target.beginArrival(to.access, goalId, goal.stamp) : 'taken';
     if (run === 'taken' || typeof run === 'object') throw new RefusedError(409, 'A goal with the same ID is there already.', 'taken');
     if (run === 'there') {
-      if (await source.removeMoved(from.access, goalId, goal.stamp)) return true;
+      if (await source.removeMoved(from.access, goalId, goal.stamp) !== 'changed') return true;
       throw both();
     }
     const arrival: Arrival = { goalId, run };
@@ -203,7 +211,13 @@ export async function moveGoals(shard: ShardOf, from: FoundPlace, to: FoundPlace
       try { await target.cancelArrival(to.access, arrival); } catch { /* Nobody sees it, and it goes away by itself. */ }
       throw error;
     }
-    if (await source.removeMoved(from.access, goalId, goal.stamp)) return true;
+    const result = await source.removeMoved(from.access, goalId, goal.stamp);
+    if (result === 'removed') return true;
+    // Another move took it elsewhere, or someone deleted it. So it must not stay here, unless someone changed it here already.
+    if (result === 'gone') {
+      if (await target.cancelArrival(to.access, arrival)) throw missing();
+      return true;
+    }
     if (!await target.cancelArrival(to.access, arrival)) throw both();
     return false;
   }

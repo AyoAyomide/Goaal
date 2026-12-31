@@ -375,6 +375,7 @@ export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'up
   if (!isGoalToolName(name)) throw new Error(`Unknown tool: ${name}`);
   const tool = GOAL_TOOLS[name];
   const args: GoalArgs = tool.schema.parse(input);
+  if (args.by !== undefined && parsePerson(args.by)?.memberId) throw new Error('Pass yourself in by, without a member ID.');
   // Backups carry image bytes inline so they can be imported on another machine.
   if (name === 'export_workspace') return { version: 2, exportedAt: new Date().toISOString(), workspace: await repository.attachments.inlineWorkspace((await repository.read()).workspace || { tabs: [] }) };
   if (name === 'export_goal') {
