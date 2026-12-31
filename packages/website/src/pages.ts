@@ -4,7 +4,7 @@ import { AGENT_LOGOS } from './agent-icons.ts';
 // The website, and the app that it opens.
 export const SITE = 'https://www.goaal.app';
 export const APP = 'https://goaal.app';
-const VERSION = '2.3.0';
+const VERSION = '2.3.1';
 const REPO = 'https://github.com/AyoAyomide/Goaal';
 
 const LOGO_SVG = `<svg width="28" height="28" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="116" fill="#059669"/><path d="M256 196 L256 226 C256 268 156 260 156 322 M256 226 C256 268 356 260 356 322" fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/><circle cx="256" cy="150" r="46" fill="#ffffff"/><circle cx="156" cy="360" r="42" fill="#fcd34d"/><circle cx="356" cy="360" r="42" fill="#6ee7b7"/></svg>`;
