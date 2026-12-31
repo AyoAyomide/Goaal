@@ -12,6 +12,7 @@ import {
     setViewportSize, setZoom, startPan, state, worldTransform, zoomIn, zoomLabel, zoomOut,
 } from '../../app/store.ts';
 import { chat, toggleChat } from '../../app/chat.ts';
+import { looseWire, startWire } from '../../app/wires.ts';
 import NodeCard from './NodeCard.vue';
 
 const viewport = ref<HTMLElement | null>(null);
@@ -52,7 +53,7 @@ function resetNavigation(): void {
 
 function onMouseDown(e: MouseEvent): void {
     if (closestIn(e.target, '[data-map-controls], [data-node-details]')) return;
-    if (e.button !== 1 && (e.button !== 0 || closestIn(e.target, '[data-node-card]'))) return;
+    if (e.button !== 1 && (e.button !== 0 || closestIn(e.target, '[data-node-card], [data-wire]'))) return;
     if (e.button === 1 || spaceHeld.value) e.preventDefault();
     startPan(e.clientX, e.clientY);
 }
@@ -135,7 +136,7 @@ function touchDistance(touches: TouchList): number {
 }
 
 function onTouchStart(e: TouchEvent): void {
-    if (closestIn(e.target, '[data-node-card], [data-map-controls]')) return;
+    if (closestIn(e.target, '[data-node-card], [data-wire], [data-map-controls]')) return;
     if (e.touches.length === 1) {
         startPan(e.touches[0].clientX, e.touches[0].clientY);
         lastTouchDist = null;
@@ -216,7 +217,7 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-muted hover:text-ink';
 <template>
   <main
     id="viewport" ref="viewport" class="fixed inset-0 w-full h-full overflow-hidden"
-    :class="{ 'pan-mode': spaceHeld || state.ui.panning, 'is-panning': state.ui.panning, 'no-grid-dots': state.ui.hideGridDots }"
+    :class="{ 'is-wiring': state.ui.wire?.moved, 'pan-mode': spaceHeld || state.ui.panning, 'is-panning': state.ui.panning, 'no-grid-dots': state.ui.hideGridDots }"
     @mousedown="onMouseDown" @scroll="onScroll"
   >
     <div id="world" class="relative w-0 h-0" :style="{ transform: worldTransform }">
@@ -228,15 +229,16 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-muted hover:text-ink';
         aria-hidden="true"
       >
         <template v-if="state.ui.ready">
-          <path
+          <!-- The wide clear line under each wire makes it easy to grab. -->
+          <g
             v-for="connector in activeLayout.connectors"
             :key="connector.key"
-            :d="connector.d"
-            fill="none"
-            :stroke="connector.stroke"
-            stroke-width="2"
-            stroke-linecap="round"
-          />
+            class="wire"
+            :class="{ 'wire-loose': state.ui.wire?.moved && state.ui.wire.from === connector.childId }"
+          >
+            <path :data-wire="connector.childId" class="wire-grip" :d="connector.d" @mousedown.left.prevent @pointerdown="startWire($event, connector.childId)" />
+            <path class="wire-line" :d="connector.d" :stroke="connector.stroke" />
+          </g>
         </template>
       </svg>
       <div id="nodes-layer" class="absolute top-0 left-0 pointer-events-none">
@@ -244,6 +246,10 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-muted hover:text-ink';
           <NodeCard v-for="item in activeLayout.nodes" :key="item.node.id" :node-id="item.node.id" />
         </template>
       </div>
+      <!-- Above the cards, so the end in your hand is always in sight. -->
+      <svg v-if="looseWire" class="absolute top-0 left-0 z-[1000] w-px h-px pointer-events-none overflow-visible" aria-hidden="true">
+        <path data-loose-wire class="wire-line wire-dragged" :d="looseWire" />
+      </svg>
     </div>
 
     <!-- Zoom controls and the chat (bottom right) -->

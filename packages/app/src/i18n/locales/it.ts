@@ -70,6 +70,10 @@ const it: Messages = {
   'search.foundOne': '1 attività trovata.',
   'search.foundMany': '{count} attività trovate.',
   'search.noMatch': 'Nessuna attività trovata.',
+  'move.title': 'Sposta attività',
+  'move.label': 'Cerca l’attività in cui metterla',
+  'move.now': 'Ora è qui',
+  'move.close': 'Chiudi',
 
   'share.title': 'Membri',
   'share.permissionsTitle': 'Permessi',
@@ -101,6 +105,7 @@ const it: Messages = {
   'manual.tasks.1': 'Clicca + per una sotto-attività, la spunta per completare o la scheda per modificare titolo e note (`- [ ]` aggiunge una casella).',
   'manual.tasks.2': 'Usa il pulsante persona per assegnare (nome o agente come `claude-code:max`) e la graffetta per allegare file.',
   'manual.tasks.3': 'Collega attività nelle note con `[Etichetta](#gl_kfm12)` per saltare a qualsiasi attività.',
+  'manual.tasks.4': 'Trascina il punto in cima a un’attività, o la sua linea, su un’altra scheda per spostarla lì con le sue sotto-attività. Clicca sul punto per scegliere da un elenco.',
   'manual.goals.title': 'Obiettivi',
   'manual.goals.1': 'Clicca + per un nuovo obiettivo, doppio clic su una scheda per rinominarla e trascina o premi Alt+Shift+Sinistra/Destra per riordinare.',
   'manual.goals.2': 'Attiva “Attiva revisione” nelle Impostazioni per controllare le attività finite prima di chiuderle.',

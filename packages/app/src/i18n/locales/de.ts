@@ -70,6 +70,10 @@ const de: Messages = {
   'search.foundOne': '1 Aufgabe gefunden.',
   'search.foundMany': '{count} Aufgaben gefunden.',
   'search.noMatch': 'Keine passenden Aufgaben.',
+  'move.title': 'Aufgabe verschieben',
+  'move.label': 'Aufgabe suchen, unter die sie soll',
+  'move.now': 'Ist jetzt hier',
+  'move.close': 'Schließen',
 
   'share.title': 'Mitglieder',
   'share.permissionsTitle': 'Berechtigungen',
@@ -101,6 +105,7 @@ const de: Messages = {
   'manual.tasks.1': 'Klicke +, um eine Unteraufgabe hinzuzufügen, das Häkchen zum Abschließen oder die Karte zum Bearbeiten (`- [ ]` erstellt eine Checkliste).',
   'manual.tasks.2': 'Nutze das Personensymbol zum Zuweisen (Name oder Agent wie `claude-code:max`) und die Büroklammer für Dateien.',
   'manual.tasks.3': 'Verlinke Aufgaben in Notizen mit `[Name](#gl_kfm12)`, um direkt dorthin zu springen.',
+  'manual.tasks.4': 'Ziehe den Punkt oben an einer Aufgabe oder ihre Linie auf eine andere Karte, um sie samt Unteraufgaben dorthin zu verschieben. Klicke auf den Punkt, um aus einer Liste zu wählen.',
   'manual.goals.title': 'Ziele',
   'manual.goals.1': 'Klicke + für ein neues Ziel, doppelklicke einen Tab zum Umbenennen und ziehe oder drücke Alt+Shift+Links/Rechts zum Sortieren.',
   'manual.goals.2': 'Aktiviere „Prüfschritt aktivieren“ in den Einstellungen, damit fertige Aufgaben zuerst geprüft werden.',

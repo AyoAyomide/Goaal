@@ -70,6 +70,10 @@ const ptBR: Messages = {
   'search.foundOne': '1 tarefa encontrada.',
   'search.foundMany': '{count} tarefas encontradas.',
   'search.noMatch': 'Nenhuma tarefa encontrada.',
+  'move.title': 'Mover tarefa',
+  'move.label': 'Busque a tarefa em que ela vai ficar',
+  'move.now': 'Está aqui agora',
+  'move.close': 'Fechar',
 
   'share.title': 'Membros',
   'share.permissionsTitle': 'Permissões',
@@ -101,6 +105,7 @@ const ptBR: Messages = {
   'manual.tasks.1': 'Clique em + para adicionar subtarefa, no visto para concluir ou no cartão para editar título e notas (`- [ ]` cria checklist).',
   'manual.tasks.2': 'Use o botão de pessoa para atribuir (nome ou agente como `claude-code:max`) e o clipe para anexar arquivos.',
   'manual.tasks.3': 'Crie links entre tarefas nas notas com `[Rótulo](#gl_kfm12)` para pular para qualquer tarefa.',
+  'manual.tasks.4': 'Arraste o ponto no topo de uma tarefa, ou a linha dela, até outro cartão para movê-la com suas subtarefas. Clique no ponto para escolher em uma lista.',
   'manual.goals.title': 'Metas',
   'manual.goals.1': 'Clique em + para criar uma meta, clique duas vezes na aba para renomear e arraste ou use Alt+Shift+Esquerda/Direita para ordenar.',
   'manual.goals.2': 'Ative “Ativar revisão” em Configurações para revisar tarefas concluídas antes de finalizá-las.',

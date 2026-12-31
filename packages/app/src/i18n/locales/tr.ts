@@ -70,6 +70,10 @@ const tr: Messages = {
   'search.foundOne': '1 görev bulundu.',
   'search.foundMany': '{count} görev bulundu.',
   'search.noMatch': 'Eşleşen görev yok.',
+  'move.title': 'Görevi taşı',
+  'move.label': 'Altına konacağı görevi bul',
+  'move.now': 'Şu an burada',
+  'move.close': 'Kapat',
 
   'share.title': 'Üyeler',
   'share.permissionsTitle': 'İzinler',
@@ -101,6 +105,7 @@ const tr: Messages = {
   'manual.tasks.1': 'Alt görev için +, tamamlamak için onay işaretine, başlık ve notları düzenlemek için karta tıklayın (`- [ ]` onay kutusu ekler).',
   'manual.tasks.2': 'Görev atamak için kişi düğmesini (isim veya `claude-code:max` gibi ajan) ve dosya eklemek için ataş düğmesini kullanın.',
   'manual.tasks.3': 'Herhangi bir göreve atlamak için notlarda `[Etiket](#gl_kfm12)` bağlantısı ekleyin.',
+  'manual.tasks.4': 'Bir görevi alt görevleriyle taşımak için üstündeki noktayı veya çizgisini başka bir karta sürükleyin. Listeden seçmek için noktaya tıklayın.',
   'manual.goals.title': 'Hedefler',
   'manual.goals.1': 'Yeni hedef için +, yeniden adlandırmak için sekmeye çift tıklayın; sıralamak için sürükleyin veya Alt+Shift+Sol/Sağ tuşlarına basın.',
   'manual.goals.2': 'Tamamlanan görevlerin onayınızı beklemesi için Ayarlar’dan “İnceleme adımını aç”ı etkinleştirin.',

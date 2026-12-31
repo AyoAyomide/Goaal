@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
 import { dropSampleGoal, TEMPLATES } from '../shared/templates.ts';
+import { moveTask } from '../shared/move-task.ts';
 import { relinkCopies } from '../shared/task-links.ts';
 import { resolveIdArgs } from '../shared/short-ids.ts';
 import { editNotes, MAX_NOTES_LENGTH, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../shared/task-notes.ts';
@@ -10,7 +11,7 @@ import type { NoteCheck } from '../shared/task-notes.ts';
 import { cloneAttachments } from '../shared/attachments.ts';
 import { keptWorkers, parsePerson, PERSON_FORMAT, readPerson, recordWorker } from '../shared/task-people.ts';
 import { addRules, agreeToRule, changeRule, hasRules, importedRules, MAX_RULE_LENGTH, MAX_RULES, removeRule, ruleApplies, ruleAuthor, RULES_FORMAT } from '../shared/task-rules.ts';
-import { markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
+import { keepOwnWork, markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleEmptied, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
 import type { TaskStanding, TaskState } from '../shared/task-state.ts';
 import { SEARCH_LIMIT, searchTasks } from '../shared/search.ts';
 import { goalFile, openGoalFile } from '../shared/goal-file.ts';
@@ -82,6 +83,10 @@ export const GOAL_TOOLS = {
     tabId, nodeId: nodeRef, item: z.number().int().min(1), done: z.boolean().optional(),
   }),
   rename_node: definition('Rename a task by ID.', { tabId, nodeId: nodeRef, title }),
+  move_task: definition('Put a task, with everything under it, under another task of the same goal, or in another place in its list. It keeps its ID, notes, files, chats and rules, so never delete a task and add it again to move it.', {
+    tabId, nodeId: nodeRef, parentId: nodeRef.describe('The task to put it under, or the goal itself (gl_kfm) for the top level.'),
+    position: z.number().int().min(1).optional().describe('Its place among the tasks there: 1 is first. Leave out to put it last.'),
+  }),
   set_collapsed: definition('Collapse or expand a branch. Omitting collapsed toggles it.', { tabId, nodeId: nodeRef, collapsed: z.boolean().optional() }),
   toggle_task: definition('Complete or reopen a task and all its children. Omitting completed toggles it. If the goal has a review step (reviewStep in get_goal_map), send finished work to Review with set_task_state instead, and complete a task only when your user asks.', { tabId, nodeId: nodeRef, completed: z.boolean().optional(), by: person.optional().describe('Who finished it: you, as agent:<provider>:<name>, such as agent:claude-code:max. Shown on the task. Not needed after goaal_chat_complete_task. On a task with rules, pass person:<name> when your user finished it or wants it complete anyway.') }),
   set_task_state: definition('Move a task to open, review or complete. In a goal with a review step (reviewStep in get_goal_map), set review when you finish, and complete only when your user asks. open sends a task in Review back: its assignee, notes and checkboxes stay, and its finished chat can be claimed again. review and open are refused in goals without the step.', {
@@ -105,7 +110,7 @@ type MergedArgs<U> = { [K in AllKeys<U>]?: U extends unknown ? (K extends keyof 
 // Every field any goal tool accepts; each tool's schema decides which are present.
 type GoalArgs = MergedArgs<Exclude<GoalToolInput<GoalToolName>, Record<string, never>>>;
 
-export type GoalSummary = Omit<GoalNode, 'children' | 'review' | 'rules'> & TaskStanding & {
+export type GoalSummary = Omit<GoalNode, 'children' | 'review' | 'rules' | 'ownWorkDone'> & TaskStanding & {
   // needsAgreement: from another member or a file, so not a rule until the user agrees.
   rules?: { ruleId: string; text: string; addedBy: string; needsAgreement?: true }[];
   // The checkboxes in its notes.
@@ -156,7 +161,7 @@ function freshTree(node: unknown, depth = 0): GoalNode {
   if (!isRecord(node) || depth > 100 || typeof node.title !== 'string' || !node.title.trim() ||
       (node.children !== undefined && !Array.isArray(node.children))) throw new Error('Invalid imported task tree.');
   return {
-    id: `node_${randomUUID()}`, title: title.parse(node.title), completed: Boolean(node.completed),
+    id: `node_${randomUUID()}`, title: title.parse(node.title), completed: Boolean(node.completed), ...(typeof node.ownWorkDone === 'boolean' ? { ownWorkDone: node.ownWorkDone } : {}),
     ...(node.notes ? { notes: notes.parse(String(node.notes)) } : {}),
     ...(parsePerson(node.assignee) ? { assignee: String(node.assignee) } : {}),
     ...keptWorkers(node.workers),
@@ -170,7 +175,7 @@ function freshTree(node: unknown, depth = 0): GoalNode {
 
 function summary(node: GoalNode, standings: Map<string, TaskStanding>): GoalSummary {
   const items = noteChecks(node.notes);
-  const { localId, formerIds, code, number, lastNumber, sharedIds, review, rules, ...task } = node;
+  const { localId, formerIds, code, number, lastNumber, sharedIds, review, rules, ownWorkDone, ...task } = node;
   const standing = standings.get(node.id)!;
   return { ...task, ...(standing.state === 'review' ? { completed: false } : {}), ...standing, ...(items.length ? { items } : {}),
     ...(rules?.length ? { rules: rules.map(rule => ({ ruleId: rule.id, text: rule.text, addedBy: ruleAuthor(rule), ...(ruleApplies(rule) ? {} : { needsAgreement: true as const }) })) } : {}),
@@ -256,6 +261,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     if (!found) throw new Error(`Parent task not found: ${args.parentId}. ${FIND_TASK_HINT}`);
     const node = freshTree({ title: args.title, completed: args.completed, notes: args.notes, assignee: args.assignee });
     if (args.rules) addRules(node, args.rules, ruleWriter(args.by));
+    keepOwnWork(found.node);
     found.node.children ??= [];
     found.node.children.push(node);
     found.node.collapsed = false;
@@ -314,10 +320,24 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
       ...(wanted === 'open' ? { sentBack: true } : {}), taskProgress, goalProgress: progress(tab.tree).progress,
     };
   }
+  if (name === 'move_task') {
+    // The schema requires parentId.
+    const to = find(tab.tree, args.parentId)?.node;
+    if (!to) throw new Error(`The new parent is not in the same goal: ${args.parentId}. ${FIND_TASK_HINT}`);
+    if (!found.parent) throw new Error('A goal cannot be moved, only the tasks in it.');
+    const parents = [...new Set([found.parent, to])].map(node => ({ node, before: workLeft(tab.tree, node) }));
+    moveTask(tab.tree, found.node, to, args.position);
+    for (const { node, before } of parents) reviewAfterEdit(tab.tree, node, before);
+    return {
+      tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, fromParentId: found.parent.id,
+      parentId: to.id, parentShortId: to.shortId, position: to.children!.indexOf(found.node) + 1, goalProgress: progress(tab.tree).progress,
+    };
+  }
   if (name === 'delete_node') {
     if (!found.parent) throw new Error('Cannot delete a goal root; use close_goal.');
     const before = workLeft(tab.tree, found.parent);
     found.parent.children = (found.parent.children || []).filter(child => child.id !== args.nodeId);
+    settleEmptied(found.parent);
     reviewAfterEdit(tab.tree, found.parent, before);
     return { tabId: tab.id, deletedNodeId: args.nodeId, deletedShortId: found.node.shortId, parentId: found.parent.id };
   }

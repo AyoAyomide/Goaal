@@ -70,6 +70,10 @@ const ko: Messages = {
   'search.foundOne': '작업 1개를 찾았습니다.',
   'search.foundMany': '작업 {count}개를 찾았습니다.',
   'search.noMatch': '일치하는 작업이 없습니다.',
+  'move.title': '작업 이동',
+  'move.label': '새 상위 작업 찾기',
+  'move.now': '현재 위치',
+  'move.close': '닫기',
 
   'share.title': '멤버',
   'share.permissionsTitle': '권한',
@@ -101,6 +105,7 @@ const ko: Messages = {
   'manual.tasks.1': '+로 하위 작업을 추가하고, 체크 표시로 완료하며, 카드를 클릭해 제목과 메모를 편집합니다(`- [ ]`로 체크리스트 추가).',
   'manual.tasks.2': '사람 버튼으로 담당자(이름 또는 `claude-code:max` 같은 에이전트)를 지정하고 클립 버튼으로 파일을 첨부합니다.',
   'manual.tasks.3': '메모에 `[라벨](#gl_kfm12)`을 적어 다른 작업으로 바로 이동할 수 있습니다.',
+  'manual.tasks.4': '작업 위의 점이나 선을 다른 카드로 끌면 하위 작업과 함께 옮겨집니다. 점을 클릭하면 목록에서 고를 수 있습니다.',
   'manual.goals.title': '목표',
   'manual.goals.1': '+로 목표를 추가하고 탭을 더블클릭해 이름을 바꾸며, 드래그하거나 Alt+Shift+왼쪽/오른쪽으로 순서를 바꿉니다.',
   'manual.goals.2': '설정에서 검토 단계를 켜면 완료된 작업이 승인 전까지 검토 상태로 대기합니다.',

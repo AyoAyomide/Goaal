@@ -70,6 +70,10 @@ const es: Messages = {
   'search.foundOne': '1 tarea encontrada.',
   'search.foundMany': '{count} tareas encontradas.',
   'search.noMatch': 'No hay tareas que coincidan.',
+  'move.title': 'Mover tarea',
+  'move.label': 'Busca la tarea en la que ponerla',
+  'move.now': 'Está aquí ahora',
+  'move.close': 'Cerrar',
 
   'share.title': 'Miembros',
   'share.permissionsTitle': 'Permisos',
@@ -101,6 +105,7 @@ const es: Messages = {
   'manual.tasks.1': 'Haz clic en + para añadir una subtarea, en la marca para completarla o en la tarjeta para editar el título y notas (`- [ ]` añade una casilla).',
   'manual.tasks.2': 'Usa el botón de persona para asignar una tarea (nombre o agente como `claude-code:max`) y el clip para adjuntar archivos.',
   'manual.tasks.3': 'Enlaza tareas en notas con `[Etiqueta](#gl_kfm12)` para saltar a cualquier tarea.',
+  'manual.tasks.4': 'Arrastra el punto superior de una tarea, o su línea, a otra tarjeta para moverla allí con sus subtareas. Haz clic en el punto para elegir de una lista.',
   'manual.goals.title': 'Objetivos',
   'manual.goals.1': 'Haz clic en + para añadir un objetivo, doble clic en una pestaña para renombrarla y arrastra o pulsa Alt+Shift+Izquierda o Derecha para reordenar.',
   'manual.goals.2': 'Activa «Activar revisión» en Ajustes para revisar las tareas terminadas antes de marcarlas como hechas.',

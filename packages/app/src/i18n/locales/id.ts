@@ -70,6 +70,10 @@ const id: Messages = {
   'search.foundOne': '1 tugas ditemukan.',
   'search.foundMany': '{count} tugas ditemukan.',
   'search.noMatch': 'Tidak ada tugas yang cocok.',
+  'move.title': 'Pindahkan tugas',
+  'move.label': 'Cari tugas induk yang baru',
+  'move.now': 'Sekarang di sini',
+  'move.close': 'Tutup',
 
   'share.title': 'Anggota',
   'share.permissionsTitle': 'Izin',
@@ -101,6 +105,7 @@ const id: Messages = {
   'manual.tasks.1': 'Klik + untuk menambah subtugas, tanda centang untuk menyelesaikan, atau kartu untuk mengedit judul dan catatan (`- [ ]` menambah daftar periksa).',
   'manual.tasks.2': 'Gunakan tombol orang untuk menugaskan (nama atau agen seperti `claude-code:max`) dan klip untuk melampirkan file.',
   'manual.tasks.3': 'Tautkan tugas di catatan dengan `[Label](#gl_kfm12)` untuk langsung melompat ke tugas tersebut.',
+  'manual.tasks.4': 'Seret titik di atas tugas, atau garisnya, ke kartu lain untuk memindahkannya beserta subtugasnya. Klik titik itu untuk memilih dari daftar.',
   'manual.goals.title': 'Tujuan',
   'manual.goals.1': 'Klik + untuk tujuan baru, klik dua kali tab untuk mengganti nama, lalu seret atau tekan Alt+Shift+Kiri/Kanan untuk mengurutkan.',
   'manual.goals.2': 'Aktifkan “Aktifkan tinjauan” di Pengaturan agar tugas selesai menunggu persetujuan Anda.',

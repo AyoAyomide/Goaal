@@ -6,12 +6,21 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Move a task under another task**, with everything under it. In the app, drag the dot on top of the task, or its wire, to another card. Click the dot on top to choose from a list. Agents use `move_task`, and in a terminal it is `goaal task move`. The task keeps its ID, notes, files, chats and rules.
+
 ### Changed
 
 - **Changes show almost at once.** When an agent, another tab or someone in a shared goal changes something, an open page at goaal.app shows it within a second. Before, it could take 10 seconds, or 18 in a shared goal. A page where nothing happens also asks the server almost nothing now, which saves battery on a phone. This works in Goaal on your computer too.
 - For people who host Goaal themselves: open pages use a WebSocket at `/api/news`. Let your proxy pass it on, or turn it off with `GOAAL_SOCKETS=0`; pages then ask every few seconds, as before. A relay can tell your server about changes to shared goals: set `SERVER_URL` in the relay. `.env.example` explains the new settings.
 - **Guests can store 100 MB of files online**, instead of 10 MB. For people who host Goaal themselves: `GOAAL_GUEST_MAX_FILES_MB` is 100 by default now.
 - **When an import, an export or an attachment fails, a window says why, and stays until you close it.** Before, the message was gone after two seconds. It also names the file that could not be stored.
+
+### Fixed
+
+- **A finished task keeps its progress when it gets a subtask**, by a move or a new one. Its own work counts as one finished part: with one open subtask it goes from 100% to 50%, and not to 0%. Take the subtask away, and it is done again.
+- **In a shared goal, a task that one person moves keeps the changes of the others.** It is never there twice, and it is not lost when someone deletes its new parent. Everyone in the goal needs this version.
 
 ## [2.3.1] - 2026-12-31
 

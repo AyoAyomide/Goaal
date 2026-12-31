@@ -46,6 +46,59 @@ body {
     pointer-events: none;
 }
 
+/* Wires between the cards, and the dot on top of a task where its wire ends. Both can be dragged to another card. */
+.wire-line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+
+.wire-grip {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 20;
+    pointer-events: stroke;
+    cursor: grab;
+    touch-action: none;
+}
+
+.wire:hover .wire-line { stroke: #10B981; stroke-width: 4; }
+.wire.wire-loose .wire-line { stroke: var(--connector-color); stroke-width: 2; stroke-dasharray: 2 8; }
+.wire-line.wire-dragged { stroke: #10B981; stroke-width: 4; }
+
+/* 28px to grab, 12px to see. */
+.wire-dot {
+    position: absolute;
+    left: calc(50% - 14px);
+    width: 28px;
+    height: 28px;
+    border-radius: 9999px;
+    cursor: grab;
+    touch-action: none;
+}
+
+.wire-dot::after {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border-radius: inherit;
+    background: var(--connector-color);
+    border: 2px solid var(--surface-card);
+    transition: transform 0.12s, background-color 0.12s;
+}
+
+.wire-dot:hover::after, .wire-dot:focus-visible::after {
+    background: #10B981;
+    transform: scale(1.5);
+}
+
+#viewport.pan-mode .wire-grip { pointer-events: none; }
+#viewport.is-wiring, #viewport.is-wiring * { cursor: grabbing; user-select: none; }
+#viewport.is-wiring .wire-grip { pointer-events: none; }
+#viewport .node-card.wire-blocked { opacity: 0.4; }
+#viewport .node-card.wire-target { box-shadow: 0 0 0 3px #10B981, 0 12px 32px -8px rgba(5, 150, 105, 0.45); }
+
 /* Transform origin at top-left for exact screen-to-world math */
 #world {
     transform-origin: 0 0;

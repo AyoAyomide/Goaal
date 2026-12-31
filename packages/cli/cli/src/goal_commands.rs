@@ -236,6 +236,13 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
             object! { "nodeId": arg(0), "tabId"?: tab, "assignee": assignee }
         }
         "task rename" => object! { "nodeId": arg(0), "title": arg(1), "tabId"?: tab },
+        "task move" => {
+            let position = given
+                .filled("position")
+                .map(|position| whole_number(position, 9_007_199_254_740_991.0, "--position must be a whole number, 1 or more."))
+                .transpose()?;
+            object! { "nodeId": arg(0), "parentId": arg(1), "position"?: position, "tabId"?: tab }
+        }
         "task toggle" => object! { "nodeId": arg(0), "tabId"?: tab, "completed"?: given.completion()?, "by"?: given.person()? },
         "task review" => {
             if given.get("reason").is_some() && !given.is_on("back") {
@@ -282,6 +289,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "task add" => "add_task",
         "task assign" => "assign_task",
         "task rename" => "rename_node",
+        "task move" => "move_task",
         "task toggle" => "toggle_task",
         "task review" => "set_task_state",
         "task collapse" => "set_collapsed",

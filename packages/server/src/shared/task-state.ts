@@ -5,6 +5,9 @@
 // `review` is stored beside it:
 //   waiting    finished, and waiting for the user to approve it or send it back
 //   sent-back  sent back with every checkbox and subtask done, which would complete it again
+//
+// A task counts its subtasks and checkboxes. One that was done before it got its first subtask keeps that:
+// `ownWorkDone` counts as one finished part beside them. So 100% becomes 50% with one open subtask, and not 0%.
 import { checklistStats, combinedProgress, setAllChecks } from './task-notes.ts';
 import type { GoalNode } from './types.ts';
 
@@ -21,9 +24,29 @@ export interface TaskStanding {
 
 export const usesReview = (root: GoalNode | null | undefined): boolean => root?.reviewStep === true;
 
-export function validReview(node: { review?: unknown; reviewStep?: unknown }): boolean {
+export function validReview(node: { review?: unknown; reviewStep?: unknown; ownWorkDone?: unknown }): boolean {
   return (node.review === undefined || node.review === 'waiting' || node.review === 'sent-back')
-    && (node.reviewStep === undefined || typeof node.reviewStep === 'boolean');
+    && (node.reviewStep === undefined || typeof node.reviewStep === 'boolean')
+    && (node.ownWorkDone === undefined || typeof node.ownWorkDone === 'boolean');
+}
+
+export const hasOwnParts = (node: GoalNode): boolean => Boolean(node.children?.length) || checklistStats(node.notes).total > 0;
+
+// Call it before a task gets a subtask, so that finished work still counts. `addsDone`: that subtask is done
+// already, which makes an open task look finished. `ownWorkDone: false` remembers that nobody finished it.
+export function keepOwnWork(node: GoalNode, addsDone = false): void {
+  if (hasOwnParts(node)) return;
+  if (node.completed) node.ownWorkDone = true;
+  else if (addsDone && !node.ownWorkDone && node.review !== 'waiting') node.ownWorkDone = false;
+}
+
+// Call it after a task lost a subtask. Without any left, a task that only looked finished is open again.
+export function settleEmptied(node: GoalNode): void {
+  if (node.children?.length || node.ownWorkDone !== false) return;
+  delete node.ownWorkDone;
+  if (hasOwnParts(node)) return;
+  node.completed = false;
+  if (node.review === 'waiting') delete node.review;
 }
 
 // Works out a task and everything under it. `visit` gets every task, children first; `finished` says
@@ -32,12 +55,12 @@ export function measure(node: GoalNode, reviewOn: boolean, visit?: (node: GoalNo
   const below = (node.children || []).map(child => measure(child, reviewOn, visit));
   const { done, total } = checklistStats(node.notes);
   const hasParts = below.length + total > 0;
-  const finished = hasParts ? done === total && below.every(item => item.state === 'complete') : Boolean(node.completed);
+  const finished = hasParts ? done === total && below.every(item => item.state === 'complete') : Boolean(node.completed || (node.ownWorkDone && !node.review));
   let state: TaskState = finished ? 'complete' : 'open';
   // Without parts, `completed` was set on purpose, perhaps by an older version or another member.
   if (reviewOn && node.review === 'waiting' && (hasParts || !finished)) state = 'review';
   else if (reviewOn && node.review === 'sent-back' && hasParts) state = 'open';
-  const value = combinedProgress(node, below.map(item => item.progress)) ?? (node.completed ? 100 : 0);
+  const value = combinedProgress(node, [...below.map(item => item.progress), ...(hasParts && node.ownWorkDone ? [100] : [])]) ?? (finished ? 100 : 0);
   const standing: TaskStanding = {
     state,
     // 199 of 200 rounds to 100, but only a complete task may show it.
@@ -57,9 +80,13 @@ export function taskStates(root: GoalNode): Map<string, TaskState> {
 }
 
 // Drops review marks that no longer mean anything, so they cannot come back later: on a completed
-// task, and "sent back" once there is something left to do.
+// task, and "sent back" once there is something left to do. A done task without parts needs only `completed`.
 export function settleMark(node: GoalNode, state: TaskState, finished: boolean): void {
   if (node.review && (state === 'complete' || (node.review === 'sent-back' && !finished))) delete node.review;
+  if (node.ownWorkDone && finished && !hasOwnParts(node)) {
+    node.completed = true;
+    delete node.ownWorkDone;
+  }
 }
 
 export function settleReview(root: GoalNode): void {
@@ -70,6 +97,7 @@ export function settleReview(root: GoalNode): void {
 export function markSubtree(node: GoalNode, completed: boolean): void {
   node.completed = completed;
   delete node.review;
+  if (!completed || node.ownWorkDone === false) delete node.ownWorkDone;
   if (node.notes) node.notes = setAllChecks(node.notes, completed);
   for (const child of node.children || []) markSubtree(child, completed);
 }
@@ -80,6 +108,8 @@ export function setTaskState(root: GoalNode, node: GoalNode, state: TaskState): 
   if (state !== 'complete' && usesReview(root)) {
     node.completed = false;
     node.review = state === 'review' ? 'waiting' : 'sent-back';
+    // Sent back: its own work is not done after all.
+    if (state === 'open' || !hasOwnParts(node)) delete node.ownWorkDone;
     settleReview(root);
   } else if (state === 'review') {
     throw new Error('Review is off for this goal. Complete the task instead, or ask your user to turn on the review step.');
