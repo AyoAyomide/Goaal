@@ -43,12 +43,48 @@ The same commands work with your goals online, also when you are a guest at [goa
 - `--data-dir` always means the goals in that folder.
 - `start`, `stop`, `config` and `events` are only for Goaal on your computer.
 
+## Workspaces
+
+A workspace holds goals online that belong together, directly or in folders. Goals that belong to no workspace are in **Drafts**.
+Everyone has Drafts, and the commands use them until you choose a workspace. Workspaces need a sign-in: `goaal auth login`.
+
+```sh
+goaal workspace                                   # show the place in use
+goaal workspace list                              # all your workspaces, with their IDs and what you may do there
+goaal workspace create "Team"                     # make one; you are its owner
+goaal workspace rename "Team" "Crew"
+goaal workspace use "Crew"                        # work there from now on
+goaal workspace use drafts                        # go back to Drafts
+goaal list --workspace "Crew"                     # use it for one command only
+goaal workspace delete "Crew"                     # delete it with all its goals; it asks for the name first
+goaal folder create "Clients"                     # make a folder in the workspace in use
+goaal folder list
+goaal folder put gl_kfm "Clients"                 # put a goal in a folder
+goaal folder out gl_kfm                           # take it out again
+goaal folder rename "Clients" "Customers"
+goaal folder delete "Customers"                   # delete the folder and the goals in it (--yes to skip the question)
+goaal move gl_kfm --to "Crew"                     # move a goal from the place in use to a workspace
+goaal move gl_kfm gl_abc --to "Crew" --folder "Clients"
+goaal move gl_kfm --workspace "Crew" --to drafts  # move it back
+```
+
+- Name a workspace or a folder by its ID or its exact name. When two have the same name, use the ID.
+- `--workspace` works with every command for goals online, and wins over `goaal workspace use`.
+- Nothing brings a deleted workspace back. A script must give its exact name: `goaal workspace delete ws_1 --confirm "Crew"`.
+- People in a workspace can have the read permission, the write permission or both. Write does not include read. Only the owner can
+  delete goals, folders and the workspace, and move goals out.
+- `goaal mcp` takes the workspace in use when it starts, and stays there. Restart the agent after you choose another one. To keep an
+  agent in one workspace, let it start `goaal --workspace <ID> mcp`.
+- When you can't use the chosen workspace anymore, the commands stop with an error. They never go to Drafts by themselves.
+- The choice is saved in `~/.goaal/online.json`. `goaal auth logout`, or a sign-in with another account, forgets it.
+- Stop sharing a goal before you move it.
+
 ## Goals and tasks
 
 ```sh
 goaal goal create "Move to a new home"            # start a goal (--template blank, webapp, skill or fitness)
 goaal goal rename "Move to Leeds" --tab gl_kfm    # rename a goal
-goaal list                                        # goals and their IDs
+goaal list                                        # goals and their IDs, and for goals online their place and folders
 goaal tree gl_kfm                                 # the tasks in a goal, with their IDs
 goaal search passport                             # find tasks in any goal by words or ID
 goaal search passport --limit 5                   # show at most 5 results (default 50)

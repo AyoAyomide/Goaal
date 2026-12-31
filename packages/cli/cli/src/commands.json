@@ -15,7 +15,7 @@
       "name": "dataDir",
       "flags": "--data-dir <directory>",
       "long": "--data-dir",
-      "description": "Use another workspace folder (or set GOAAL_DATA_DIR)",
+      "description": "Use another data folder (or set GOAAL_DATA_DIR)",
       "value": true
     },
     {
@@ -44,6 +44,13 @@
       "flags": "--local",
       "long": "--local",
       "description": "Use the goals on this computer for this command (or set GOAAL_MODE=local)"
+    },
+    {
+      "name": "workspace",
+      "flags": "--workspace <workspace>",
+      "long": "--workspace",
+      "description": "Work in this workspace for this command: its name, its ID, or drafts",
+      "value": true
     }
   ],
   "commands": [
@@ -174,7 +181,7 @@
     },
     {
       "name": "list",
-      "description": "List saved goals and their IDs",
+      "description": "List goals and their IDs, and for goals online their place and folders",
       "group": "Goals and tasks:",
       "usage": "[options]"
     },
@@ -1857,6 +1864,228 @@
         {
           "name": "where",
           "required": true
+        }
+      ]
+    },
+    {
+      "name": "workspace",
+      "description": "Show the workspace in use, or list, create, rename, delete and choose workspaces",
+      "summary": "See, make and choose workspaces for your goals online",
+      "group": "Goals online:",
+      "group_of_commands": true,
+      "runs_alone": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal workspace                            Show the workspace in use\n  goaal workspace list                       Show all of them, with their IDs\n  goaal workspace create \"Team\"              Make one\n  goaal workspace use \"Team\"                 Work in it from now on\n  goaal workspace use drafts                 Go back to Drafts\n  goaal list --workspace \"Team\"              Use it for one command only\n\nDrafts has the goals that belong to no workspace. It is used until you choose a workspace.\nName a workspace by its ID or its exact name. Workspaces need a sign-in: goaal auth login\n",
+      "commands": [
+        {
+          "name": "list",
+          "description": "List your workspaces, with their IDs and what you may do in them",
+          "usage": "[options]"
+        },
+        {
+          "name": "create",
+          "description": "Make a workspace. You are its owner",
+          "usage": "[options] <name>",
+          "arguments": [
+            {
+              "name": "name",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "rename",
+          "description": "Rename a workspace. Only its owner can",
+          "usage": "[options] <workspace> <name>",
+          "arguments": [
+            {
+              "name": "workspace",
+              "required": true
+            },
+            {
+              "name": "name",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "delete",
+          "description": "Delete a workspace and everything in it. Only its owner can. Nothing brings it back",
+          "after": "\nIt says how many goals go, and asks you to type the name of the workspace.\nA script must give the exact name with --confirm.\n",
+          "usage": "[options] <workspace>",
+          "arguments": [
+            {
+              "name": "workspace",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "confirm",
+              "flags": "--confirm <name>",
+              "long": "--confirm",
+              "description": "The exact name of the workspace, to delete it without a question",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "use",
+          "description": "Work in this workspace from now on, or in drafts",
+          "after": "\nThis stays until you choose another one. For one command, use --workspace instead.\nA goaal mcp that runs already stays in its place. Restart the agent to change that.\n",
+          "usage": "[options] <workspace>",
+          "arguments": [
+            {
+              "name": "workspace",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "folder",
+      "description": "Sort the goals of a workspace into folders. Drafts have none",
+      "summary": "Sort the goals of a workspace into folders",
+      "group": "Goals online:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal folder create \"Clients\"              Make a folder in the workspace in use\n  goaal folder put gl_kfm \"Clients\"          Put a goal in it\n  goaal folder out gl_kfm                    Take the goal out again\n  goaal folder list --workspace \"Team\"       Show the folders of another workspace\n\nName a folder by its ID or its exact name.\n",
+      "commands": [
+        {
+          "name": "list",
+          "description": "List the folders, with their IDs and how many goals they have",
+          "usage": "[options]"
+        },
+        {
+          "name": "create",
+          "description": "Make a folder",
+          "usage": "[options] <name>",
+          "arguments": [
+            {
+              "name": "name",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "rename",
+          "description": "Rename a folder",
+          "usage": "[options] <folder> <name>",
+          "arguments": [
+            {
+              "name": "folder",
+              "required": true
+            },
+            {
+              "name": "name",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "delete",
+          "description": "Delete a folder and the goals in it. Only the owner of the workspace can",
+          "usage": "[options] <folder>",
+          "arguments": [
+            {
+              "name": "folder",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "yes",
+              "flags": "-y, --yes",
+              "short": "-y",
+              "long": "--yes",
+              "description": "Do not ask for confirmation"
+            }
+          ]
+        },
+        {
+          "name": "put",
+          "description": "Put a goal in a folder",
+          "usage": "[options] <goal> <folder>",
+          "arguments": [
+            {
+              "name": "goal",
+              "required": true
+            },
+            {
+              "name": "folder",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "out",
+          "description": "Take a goal out of its folder. It stays in the workspace",
+          "usage": "[options] <goal>",
+          "arguments": [
+            {
+              "name": "goal",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "move",
+      "description": "Move goals to a workspace or to Drafts, with their tasks, files and chats",
+      "summary": "Move goals to another workspace",
+      "group": "Goals online:",
+      "usage": "[options] <goal...>",
+      "after": "\nThe goals must be in the place in use, or in the one of --workspace. Only its owner can move goals out.\nStop sharing a goal before you move it.\n\nExamples:\n  goaal move gl_kfm --to \"Team\"                            From the place in use to Team\n  goaal move gl_kfm gl_abc --to \"Team\" --folder \"Clients\"  Two goals, into a folder\n  goaal move gl_kfm --workspace \"Team\" --to drafts         Back to Drafts\n",
+      "arguments": [
+        {
+          "name": "goal",
+          "required": true,
+          "variadic": true
+        }
+      ],
+      "options": [
+        {
+          "name": "to",
+          "flags": "--to <workspace>",
+          "long": "--to",
+          "description": "Where they go: the name or ID of a workspace, or drafts",
+          "value": true,
+          "mandatory": true
+        },
+        {
+          "name": "folder",
+          "flags": "--folder <folder>",
+          "long": "--folder",
+          "description": "Put them in this folder there: its name or ID",
+          "value": true
         }
       ]
     },

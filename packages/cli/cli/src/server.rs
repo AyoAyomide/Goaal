@@ -18,7 +18,7 @@ use tokio::time::{sleep, timeout};
 use crate::Error;
 use crate::connect::find_program;
 use crate::http::{self, CLIENT};
-use crate::online::Online;
+use crate::online::{Online, refusal};
 
 /// What this program needs from the server: COMMANDS_VERSION in packages/server/src/constants.
 pub const COMMANDS: i64 = 2;
@@ -247,7 +247,10 @@ pub async fn call(place: &Place, name: &str, input: &Json, ids: Json) -> Result<
     let mut answer: Json = answer.parse().ok().filter(|_| status == 200).ok_or_else(|| format!("Goaal's server could not answer ({status})."))?;
     let notes = answer.remove("notes").unwrap_or_default();
     let result = match answer["error"].as_text() {
-        Some(error) => Err(error.to_string().into()),
+        Some(error) => {
+            let refusal = place.online.as_ref().and_then(|online| refusal(answer["code"].as_str()?, online.workspace.as_ref()));
+            Err(refusal.unwrap_or_else(|| error.to_string()).into())
+        }
         None => Ok(answer.remove("result").unwrap_or_default()),
     };
     Ok((result, notes))

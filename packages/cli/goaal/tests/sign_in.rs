@@ -1,16 +1,18 @@
 //! `goaal auth` and the tokens of a sign-in, with the built program. One small fake on 127.0.0.1 is both Goaal's
 //! server and its sign-in service. Each test has its own home folder, never the real one.
+mod support;
+
 use std::collections::HashMap;
 use std::fs;
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, sleep};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-const GOAAL: &str = env!("CARGO_BIN_EXE_goaal");
+use support::{Home, Request, Said, field, milliseconds, read_request, write_answer};
+
 const NOT_CONNECTED: &str = "This computer is not connected anymore. Run: goaal auth login";
 
 /// What the fake does, and what it was asked.
@@ -39,11 +41,6 @@ struct Fake {
     url: String,
 }
 
-fn field(json: &str, name: &str) -> String {
-    let start = json.find(&format!("\"{name}\":\"")).unwrap_or_else(|| panic!("no {name} in {json}")) + name.len() + 4;
-    json[start..].split('"').next().unwrap().to_owned()
-}
-
 fn tokens(number: u32) -> String {
     format!(
         r#""accessToken":"access-{number}","refreshToken":"refresh-{number}","expiresIn":900,"tokenType":"Bearer","user":{{"id":"usr_sam","email":"sam@example.com"}}"#
@@ -64,7 +61,7 @@ impl State {
         match asked {
             "GET /api/info" => {
                 let sign_in = self.sign_in_url.as_ref().map_or("null".to_owned(), |url| format!("\"{url}\""));
-                (200, format!(r#"{{"app":"goaal","commands":99,"signIn":true,"signInUrl":{sign_in}}}"#))
+                (200, format!(r#"{{"app":"goaal","commands":99,"signIn":true,"workspaces":true,"signInUrl":{sign_in}}}"#))
             }
             "POST /api/call" | "POST /mcp" => {
                 if token != "goaal_key" && (self.is_ended || token != format!("access-{}", self.number)) {
@@ -111,28 +108,8 @@ impl State {
     }
 }
 
-fn milliseconds() -> u128 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis()
-}
-
 fn handle(stream: TcpStream, url: &str, state: &Mutex<State>) {
-    let mut input = BufReader::new(stream);
-    let (mut first, mut token, mut length) = (String::new(), String::new(), 0);
-    input.read_line(&mut first).unwrap();
-    loop {
-        let mut line = String::new();
-        input.read_line(&mut line).unwrap();
-        let Some((name, value)) = line.split_once(':') else { break };
-        let value = value.trim();
-        match name.to_lowercase().as_str() {
-            "authorization" => token = value.trim_start_matches("Bearer ").to_owned(),
-            "content-length" => length = value.parse().unwrap(),
-            _ => {}
-        }
-    }
-    let mut body = vec![0; length];
-    input.read_exact(&mut body).unwrap();
-    let asked = first.rsplit_once(' ').map(|(asked, _)| asked.to_owned()).unwrap_or_default();
+    let (Request { asked, token, body, .. }, mut stream) = read_request(stream);
     let is_service = asked.contains("/v1/");
     let mut now = state.lock().unwrap();
     if is_service && now.is_down {
@@ -140,13 +117,12 @@ fn handle(stream: TcpStream, url: &str, state: &Mutex<State>) {
     }
     let (status, answer) = match now.proxy {
         Some(status) if is_service => (status, "<h1>Not now</h1>".into()),
-        _ => now.answer(url, &asked, &token, &String::from_utf8(body).unwrap()),
+        _ => now.answer(url, &asked, &token, &body),
     };
     let wait = if asked.ends_with("/refresh") { now.slow_refresh } else { Duration::ZERO };
     drop(now);
     sleep(wait);
-    let mut stream = input.into_inner();
-    let _ = write!(stream, "HTTP/1.1 {status} x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+    write_answer(&mut stream, status, &answer);
 }
 
 impl Fake {
@@ -180,95 +156,6 @@ impl Fake {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
-    }
-}
-
-struct Home(PathBuf);
-
-impl Home {
-    fn new(name: &str) -> Self {
-        let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("sign-in-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join(".goaal")).unwrap();
-        Self(folder)
-    }
-
-    fn file(&self) -> PathBuf {
-        self.0.join(".goaal").join("online.json")
-    }
-
-    fn saved(&self) -> String {
-        fs::read_to_string(self.file()).unwrap()
-    }
-
-    /// A sign-in with the tokens `access-<number>` and `refresh-<number>`, which ends after `seconds`.
-    fn save(&self, url: &str, user: &str, number: u32, seconds: i128) {
-        let ends_at = milliseconds() as i128 + seconds * 1000;
-        let text = format!(
-            r#"{{"use":"cloud","server":"{url}","session":{{"signInUrl":"{url}","user":"{user}","accessToken":"access-{number}","refreshToken":"refresh-{number}","endsAt":{ends_at}}}}}"#
-        );
-        // As the program does it: another one can be reading.
-        let new = self.file().with_extension("test");
-        fs::write(&new, text).unwrap();
-        fs::rename(new, self.file()).unwrap();
-    }
-
-    fn start(&self, args: &[&str], stdin: Stdio) -> Child {
-        let mut command = Command::new(GOAAL);
-        command.args(args).env("HOME", &self.0).env("USERPROFILE", &self.0);
-        for name in ["GOAAL_MODE", "GOAAL_DATA_DIR", "GOAAL_SERVER"] {
-            command.env_remove(name);
-        }
-        command.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
-    }
-
-    fn run(&self, args: &[&str]) -> Said {
-        Said::from(self.start(args, Stdio::null()).wait_with_output().unwrap())
-    }
-
-    fn run_with(&self, args: &[&str], stdin: &str) -> Said {
-        let mut child = self.start(args, Stdio::piped());
-        child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
-        Said::from(child.wait_with_output().unwrap())
-    }
-
-    fn login(&self, url: &str) -> Said {
-        self.run(&["auth", "login", "--no-open", "--server", url])
-    }
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-#[derive(Debug)]
-struct Said {
-    is_ok: bool,
-    out: String,
-    error: String,
-}
-
-impl Said {
-    /// Also checks that no token was printed.
-    fn from(output: Output) -> Self {
-        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
-        let said = Self { is_ok: output.status.success(), out: text(output.stdout), error: text(output.stderr) };
-        for secret in ["access-", "refresh-", "poll-secret", "goaal_key"] {
-            assert!(!said.out.contains(secret) && !said.error.contains(secret), "{said:?}");
-        }
-        said
-    }
-
-    fn works(self) -> String {
-        assert!(self.is_ok, "{self:?}");
-        self.out
-    }
-
-    fn fails(self) -> String {
-        assert!(!self.is_ok, "{self:?}");
-        self.error
     }
 }
 
@@ -508,4 +395,39 @@ fn a_running_mcp_follows_the_file() {
     assert!(ask().contains("connected in another way"));
     drop(stdin);
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn keeps_the_workspace_for_the_same_person_only() {
+    let (fake, home) = (Fake::new(), Home::new("login-workspace"));
+    let save = |user: &str, seconds: i128| {
+        home.save(&fake.url, user, 1, seconds);
+        let text = home.saved().replace(r#"{"use":"#, r#"{"workspace":{"id":"ws_1","name":"Team"},"use":"#);
+        fs::write(home.file(), text).unwrap();
+    };
+    save("usr_sam", 900);
+    assert!(home.login(&fake.url).works().contains(r#"It works in the workspace "Team""#));
+    assert!(home.saved().contains("ws_1"));
+    // New tokens change nothing else.
+    save("usr_sam", 30);
+    home.run(&["list"]).works();
+    assert!(home.saved().contains("refresh-2") && home.saved().contains("ws_1"), "{}", home.saved());
+    assert!(home.run(&["use", "local"]).works().contains("on this computer"));
+    assert!(home.run(&["use", "cloud"]).works().contains(r#"the workspace "Team""#));
+    assert!(home.run(&["auth", "status"]).works().contains(r#""name": "Team""#));
+
+    // Another person, and another way to connect.
+    fake.state().number = 1;
+    save("usr_kim", 900);
+    assert!(!home.login(&fake.url).works().contains("Team"));
+    assert!(!home.saved().contains("ws_1"));
+    save("usr_sam", 900);
+    home.run_with(&["auth", "login", "--server", &fake.url], "goaal_key").works();
+    assert!(!home.saved().contains("ws_1"));
+    assert!(home.run(&["auth", "status"]).works().contains(r#""name": "Drafts""#));
+
+    save("usr_sam", 900);
+    home.run(&["auth", "logout"]).works();
+    home.login(&fake.url).works();
+    assert!(!home.saved().contains("ws_1"));
 }

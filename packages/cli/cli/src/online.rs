@@ -2,14 +2,15 @@
 //! this computer go to Goaal's server online. They have a key that the web app makes, or the tokens of a
 //! sign-in that someone approved in the browser (sign_in.rs).
 //!
-//! online.json in the home folder has the address, and the key or the sign-in. Not in the data folder: that can
-//! come from someone else, who could then choose where the commands go.
+//! online.json in the home folder has the address, the key or the sign-in, and the workspace in use. Not in the
+//! data folder: that can come from someone else, who could then choose where the commands go.
 //!
 //! A refresh token works once, and several of these programs run at the same time. So only the one that has
 //! online.lock asks for new tokens or changes the file, and all of them take the tokens from the file.
 use std::fs::TryLockError;
 use std::io::{ErrorKind, IsTerminal as _, Read as _, Write as _, stdin};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use std::{fs, io};
@@ -23,7 +24,7 @@ use tokio::time::timeout;
 use crate::app_commands::may_open;
 use crate::command_line::Call;
 use crate::http::CLIENT;
-use crate::output::{print, print_json, write};
+use crate::output::{plain, print, print_json, write};
 use crate::server::{COMMANDS, home_folder};
 use crate::sign_in::{self, Problem, Session, is_token, now};
 use crate::{App, Error, VERSION, http, runtime};
@@ -36,6 +37,9 @@ const LONGEST_LOCK: Duration = Duration::from_secs(60);
 /// New tokens are asked for this many milliseconds before the access token ends.
 const EARLY: i64 = 60_000;
 
+/// Says which place a request is about. Without it, that is Drafts.
+const WORKSPACE: HeaderName = HeaderName::from_static("goaal-workspace");
+
 const NOT_CONNECTED: &str = "This computer is not connected anymore. Run: goaal auth login";
 
 /// What the server lets this program in with.
@@ -45,10 +49,40 @@ enum Access {
     Session(Session),
 }
 
+/// A workspace that the commands work in.
+#[derive(Clone, PartialEq)]
+pub struct Workspace {
+    pub id: String,
+    /// Only for what this program says. It can have changed.
+    pub name: String,
+}
+
+impl Workspace {
+    /// `None` when the ID can't be sent: it goes in a header and in addresses.
+    pub fn new(id: &str, name: &str) -> Option<Self> {
+        let is_id = id.starts_with(|first: char| first.is_ascii_alphanumeric())
+            && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b':' | b'.'));
+        is_id.then(|| Self { id: id.to_owned(), name: name.to_owned() })
+    }
+
+    fn shown(&self) -> String {
+        format!("the workspace \"{}\"", plain(&self.name))
+    }
+}
+
+/// Such as `the workspace "Team"`, or `Drafts`.
+pub fn place_name(workspace: Option<&Workspace>) -> String {
+    workspace.map_or_else(|| "Drafts".to_owned(), Workspace::shown)
+}
+
 #[derive(Clone)]
 pub struct Online {
     server: Uri,
     access: Access,
+    /// Where the commands work. `None` is Drafts, the goals that belong to no workspace.
+    pub workspace: Option<Workspace>,
+    /// Set when the server showed that it knows workspaces.
+    knows_workspaces: OnceLock<()>,
 }
 
 struct Saved {
@@ -92,14 +126,19 @@ fn read() -> Result<Option<Saved>, Error> {
             ends_at: saved["endsAt"].as_integer()?,
         })
     };
+    let workspace = |saved: &Json| Workspace::new(saved["id"].as_str()?, saved["name"].as_str()?);
     let online = || {
         let access = match saved.get("session") {
             Some(saved) => Access::Session(session(saved)?),
             None => Access::Key(text(&saved["key"])?),
         };
-        Some(Online { server: address(saved["server"].as_str()?).ok()?, access })
+        let workspace = match saved.get("workspace") {
+            Some(saved) => Some(workspace(saved)?),
+            None => None,
+        };
+        Some(Online { workspace, ..Online::new(address(saved["server"].as_str()?).ok()?, access) })
     };
-    // Never fall back to the goals on this computer without a word.
+    // Never fall back to the goals on this computer, or to Drafts, without a word.
     let online = online().ok_or_else(|| format!("{} is damaged. Run goaal auth login again, or goaal auth logout.", file().display()))?;
     Ok(Some(Saved { online, is_used: saved["use"] == "cloud" }))
 }
@@ -117,7 +156,8 @@ fn save(saved: &Saved) -> Result<(), Error> {
         }
     });
     let place = if saved.is_used { "cloud" } else { "local" };
-    let text = object! { "use": place, "server": shown(&saved.online.server), "key"?: key, "session"?: session }.to_pretty();
+    let workspace = saved.online.workspace.as_ref().map(|workspace| object! { "id": &workspace.id, "name": &workspace.name });
+    let text = object! { "use": place, "server": shown(&saved.online.server), "key"?: key, "session"?: session, "workspace"?: workspace }.to_pretty();
     let file = file();
     fs::create_dir_all(home_folder())?;
     let new = file.with_extension(format!("{}.new", std::process::id()));
@@ -219,13 +259,32 @@ pub fn for_call(cloud: bool, local: bool, has_data_dir: bool) -> Result<Option<O
     }
 }
 
+/// For a command about workspaces, while the commands work with the goals on this computer.
+pub fn not_online() -> Error {
+    let how = if file().exists() {
+        "This computer is connected. To work with your goals online, run: goaal use cloud. Or add --cloud to one command."
+    } else {
+        "Sign in with: goaal auth login"
+    };
+    format!("Workspaces need a sign-in, and this command works with the goals on this computer. {how}").into()
+}
+
 /// Sends a request once: its status code, and the answer.
-async fn send(server: &Uri, token: Option<&str>, method: Method, path: &str, body: Bytes, client: &str) -> Result<(u16, String), Error> {
+async fn send(
+    server: &Uri,
+    token: Option<&str>,
+    method: Method,
+    path: &str,
+    body: Bytes,
+    client: &str,
+    workspace: Option<&Workspace>,
+) -> Result<(u16, String), Error> {
     let token = token.map(|token| format!("Bearer {token}"));
     let agent = format!("goaal/{VERSION}");
     let mut headers: Vec<(HeaderName, &str)> =
         vec![(CONTENT_TYPE, "application/json"), (ACCEPT, "application/json, text/event-stream"), (USER_AGENT, &agent), (CLIENT, client)];
     headers.extend(token.as_deref().map(|token| (AUTHORIZATION, token)));
+    headers.extend(workspace.map(|workspace| (WORKSPACE, workspace.id.as_str())));
     let asked = async {
         let answer = http::ask_online(server, method, path, &headers, body).await?;
         Ok::<_, Error>((answer.status().as_u16(), http::text(answer).await?))
@@ -242,6 +301,21 @@ fn read_answer(server: &Uri, (status, answer): (u16, String)) -> Result<String, 
     }
     let said: Json = answer.parse().unwrap_or_default();
     Err(said["error"].as_str().map_or_else(|| format!("{} could not answer ({status}).", shown(server)), str::to_owned).into())
+}
+
+/// What a code of the server means, for the person who typed the command. `None` when its own text says it best.
+pub fn refusal(code: &str, workspace: Option<&Workspace>) -> Option<String> {
+    let place = place_name(workspace);
+    Some(match code {
+        "no-read" => format!("You don't have the read permission in {place}. Its owner can give it to you."),
+        "no-write" => format!("You don't have the write permission in {place}. Its owner can give it to you."),
+        "owner-only" => format!("Only the owner of {place} may do this. The read and write permissions are not enough."),
+        "sign-in" => "This needs a sign-in with your account. A key for a guest is not enough. Run: goaal auth login".into(),
+        "no-workspace" => format!(
+            "You can't use {place} anymore. It was deleted, or you are not in it now. Goaal did not use Drafts instead. To work in Drafts from now on, run: goaal workspace use drafts"
+        ),
+        _ => return None,
+    })
 }
 
 /// Refuses a server that this program can't work with.
@@ -261,15 +335,44 @@ fn small_command() -> String {
 }
 
 impl Online {
+    fn new(server: Uri, access: Access) -> Self {
+        Self { server, access, workspace: None, knows_workspaces: OnceLock::new() }
+    }
+
     pub fn server(&self) -> String {
         shown(&self.server)
     }
 
+    /// The same account in another place.
+    pub fn at(&self, workspace: Option<Workspace>) -> Self {
+        Self { workspace, ..self.clone() }
+    }
+
+    /// Nobody can see here whose key a key is, so another key counts as another person.
+    fn is_same_account(&self, other: &Self) -> bool {
+        let is_same_person = match (&self.access, &other.access) {
+            (Access::Key(mine), Access::Key(other)) => mine == other,
+            (Access::Session(mine), Access::Session(other)) => mine.user == other.user,
+            _ => false,
+        };
+        is_same_person && self.server == other.server
+    }
+
+    /// Works in this place from now on. True when the commands use the goals online without --cloud.
+    /// A `goaal mcp` that runs keeps its own place: `saved_session` takes only the tokens from the file.
+    pub fn save_workspace(&self, workspace: Option<Workspace>) -> Result<bool, Error> {
+        let _lock = lock()?;
+        let saved = read()?.filter(|saved| saved.online.is_same_account(self));
+        let Saved { online, is_used } = saved.ok_or("The goaal command is connected in another way now. Try again.")?;
+        save(&Saved { online: online.at(workspace), is_used })?;
+        Ok(is_used)
+    }
+
     /// The sign-in as it is in the file now. This program can run for days, while others change the file.
-    fn saved_session(&self, mine: &Session) -> Result<(Session, bool), Error> {
-        let Some(Saved { online, is_used }) = read()? else { return Err(NOT_CONNECTED.into()) };
-        match online.access {
-            Access::Session(session) if session.user == mine.user && online.server == self.server => Ok((session, is_used)),
+    fn saved_session(&self, mine: &Session) -> Result<(Session, Saved), Error> {
+        let Some(saved) = read()? else { return Err(NOT_CONNECTED.into()) };
+        match &saved.online.access {
+            Access::Session(session) if session.user == mine.user && saved.online.server == self.server => Ok((session.clone(), saved)),
             // Never go on with the goals of someone else without a word.
             _ => Err("The goaal command is connected in another way now. Start this program again to use that.".into()),
         }
@@ -301,28 +404,125 @@ impl Online {
             Err(problem) => return Err(problem.to_string().into()),
         };
         // An older goaal doesn't know the lock. When it changed the file, that is what the user wants.
-        let (last, is_used) = self.saved_session(mine)?;
+        let (last, saved) = self.saved_session(mine)?;
         if last.refresh_token != old.refresh_token {
             return Ok(last.access_token);
         }
         let token = new.access_token.clone();
-        save(&Saved { online: Self { server: self.server.clone(), access: Access::Session(new) }, is_used })?;
+        // Not the workspace of this program: the one in the file can be a newer choice.
+        save(&Saved { online: Self { access: Access::Session(new), ..saved.online }, is_used: saved.is_used })?;
         Ok(token)
     }
 
-    async fn ask(&self, method: Method, path: &str, body: String, client: &str) -> Result<String, Error> {
+    /// The status code, and the answer. `workspace`: what the request is about.
+    async fn request(&self, method: Method, path: &str, body: String, client: &str, workspace: Option<&Workspace>) -> Result<(u16, String), Error> {
         let body = Bytes::from(body);
         let token = self.token(None).await?;
-        let mut answer = send(&self.server, Some(&token), method.clone(), path, body.clone(), client).await?;
+        let mut answer = send(&self.server, Some(&token), method.clone(), path, body.clone(), client, workspace).await?;
         // The server did nothing yet, so it is safe to ask again.
         if answer.0 == 401 && matches!(self.access, Access::Session(_)) {
             let token = self.token(Some(&token)).await?;
-            answer = send(&self.server, Some(&token), method, path, body, client).await?;
+            answer = send(&self.server, Some(&token), method, path, body, client, workspace).await?;
         }
         if answer.0 == 401 {
             return Err(self.refused().into());
         }
+        Ok(answer)
+    }
+
+    /// Asks about the goals in the place of this program.
+    async fn ask(&self, method: Method, path: &str, body: String, client: &str) -> Result<String, Error> {
+        // An older server would not look at the workspace, and change Drafts.
+        if self.workspace.is_some() {
+            self.check_workspaces().await?;
+        }
+        let answer = self.request(method, path, body, client, self.workspace.as_ref()).await?;
+        self.read(answer, self.workspace.as_ref())
+    }
+
+    fn read(&self, answer: (u16, String), workspace: Option<&Workspace>) -> Result<String, Error> {
+        if !(200..300).contains(&answer.0) {
+            let said: Json = answer.1.parse().unwrap_or_default();
+            if let Some(refusal) = said["code"].as_str().and_then(|code| refusal(code, workspace)) {
+                return Err(refusal.into());
+            }
+        }
         read_answer(&self.server, answer)
+    }
+
+    /// Refuses a server that has only one place.
+    pub async fn check_workspaces(&self) -> Result<(), Error> {
+        if self.knows_workspaces.get().is_some() {
+            return Ok(());
+        }
+        let info = send(&self.server, None, Method::GET, "/api/info", Bytes::new(), "", None).await?;
+        let info: Json = read_answer(&self.server, info)?.parse().unwrap_or_default();
+        if !info["workspaces"].is_truthy() {
+            let more =
+                if self.workspace.is_some() { " Goaal did not use Drafts instead. To work in Drafts from now on, run: goaal workspace use drafts" } else { "" };
+            return Err(format!("{} is too old for workspaces. It needs a newer version of Goaal's server.{more}", self.server()).into());
+        }
+        let _ = self.knows_workspaces.set(());
+        Ok(())
+    }
+
+    /// Asks about workspaces themselves. The place in use is not sent, so this also works when that one is gone.
+    /// `about`: the workspace that a refusal is about.
+    async fn ask_workspaces(&self, method: Method, path: &str, body: Option<&Json>, about: Option<&Workspace>) -> Result<Json, Error> {
+        let body = body.map(Json::to_string).unwrap_or_default();
+        let answer = self.request(method, path, body, "", None).await?;
+        self.read_workspaces(answer, about).await
+    }
+
+    async fn read_workspaces(&self, answer: (u16, String), about: Option<&Workspace>) -> Result<Json, Error> {
+        let said: Json = answer.1.parse().unwrap_or_default();
+        let is_understood = if (200..300).contains(&answer.0) { said.as_object().is_some() } else { said["code"].as_str().is_some() };
+        // An older server knows nothing about this address.
+        if !is_understood {
+            self.check_workspaces().await?;
+        }
+        self.read(answer, about)?;
+        if said.as_object().is_none() {
+            return Err(format!("{} gave an answer that this version of goaal can't read.", self.server()).into());
+        }
+        Ok(said)
+    }
+
+    /// `{ workspaces, max }`, with Drafts first.
+    pub async fn workspaces(&self) -> Result<Json, Error> {
+        let answer = self.ask_workspaces(Method::GET, "/api/workspaces", None, None).await?;
+        if answer["workspaces"].as_list().is_none() {
+            self.check_workspaces().await?;
+            return Err(format!("{} gave an answer that this version of goaal can't read.", self.server()).into());
+        }
+        let _ = self.knows_workspaces.set(());
+        Ok(answer)
+    }
+
+    pub async fn create_workspace(&self, name: &str) -> Result<Json, Error> {
+        self.ask_workspaces(Method::POST, "/api/workspaces", Some(&object! { "name": name }), None).await
+    }
+
+    pub async fn rename_workspace(&self, workspace: &Workspace, name: &str) -> Result<Json, Error> {
+        self.ask_workspaces(Method::PUT, &format!("/api/workspaces/{}", workspace.id), Some(&object! { "name": name }), Some(workspace)).await
+    }
+
+    /// The server deletes it only when `name` is its name.
+    pub async fn delete_workspace(&self, workspace: &Workspace, name: &str) -> Result<Json, Error> {
+        self.ask_workspaces(Method::DELETE, &format!("/api/workspaces/{}", workspace.id), Some(&object! { "name": name }), Some(workspace)).await
+    }
+
+    /// Moves goals from the place of this program to another one. When there is no answer, it asks once more,
+    /// which is safe for this request.
+    pub async fn move_goals(&self, input: &Json, to: Option<&Workspace>) -> Result<Json, Error> {
+        let ask = || self.request(Method::POST, "/api/goals/move", input.to_string(), "", None);
+        let answer = match ask().await {
+            Ok(answer) if answer.0 < 500 => answer,
+            _ => ask().await?,
+        };
+        // Moving needs the owner of the first place, and the write permission in the other one.
+        let is_about_first = answer.1.parse::<Json>().is_ok_and(|said| said["code"] == "owner-only");
+        self.read_workspaces(answer, if is_about_first { self.workspace.as_ref() } else { to }).await
     }
 
     fn refused(&self) -> String {
@@ -344,10 +544,12 @@ impl Online {
         self.ask(Method::POST, "/mcp", message, client).await
     }
 
+    /// Whether the server lets this program in. Everyone has Drafts, so it asks for those.
     async fn check(&self) -> Result<(), Error> {
-        let info = self.ask(Method::GET, "/api/info", String::new(), "").await?;
+        let drafts = self.at(None);
+        let info = drafts.ask(Method::GET, "/api/info", String::new(), "").await?;
         check_info(&self.server, &info.parse().unwrap_or_default())?;
-        self.call(small_command()).await.map(drop)
+        drafts.call(small_command()).await.map(drop)
     }
 }
 
@@ -377,7 +579,7 @@ fn piped() -> Result<Option<String>, Error> {
 
 /// Where people sign in for this server. `None` when it only takes keys.
 async fn sign_in_service(server: &Uri) -> Result<Option<Uri>, Error> {
-    let answer = send(server, None, Method::GET, "/api/info", Bytes::new(), "").await?;
+    let answer = send(server, None, Method::GET, "/api/info", Bytes::new(), "", None).await?;
     let info: Json = read_answer(server, answer)?.parse().unwrap_or_default();
     check_info(server, &info)?;
     if info["signInUrl"].is_null() {
@@ -396,7 +598,7 @@ async fn start_using(online: &Online) -> Result<Option<Access>, Error> {
         Access::Key(_) => online.check().await?,
         // Not with `check`, which takes the tokens from the file.
         Access::Session(session) => {
-            let answer = send(&online.server, Some(&session.access_token), Method::POST, "/api/call", small_command().into(), "").await?;
+            let answer = send(&online.server, Some(&session.access_token), Method::POST, "/api/call", small_command().into(), "", None).await?;
             if answer.0 == 401 {
                 return Err(online.refused().into());
             }
@@ -406,7 +608,9 @@ async fn start_using(online: &Online) -> Result<Option<Access>, Error> {
     let _lock = lock()?;
     // A damaged file is replaced too.
     let old = read().unwrap_or_default();
-    save(&Saved { online: online.clone(), is_used: true })?;
+    // Another person can be in other workspaces, so they start in Drafts.
+    let workspace = old.as_ref().filter(|old| old.online.is_same_account(online)).and_then(|old| old.online.workspace.clone());
+    save(&Saved { online: online.at(workspace), is_used: true })?;
     Ok(old.map(|old| old.online.access))
 }
 
@@ -442,9 +646,18 @@ fn login(call: &Call) -> Result<(), Error> {
         },
     };
     let name = shown(&server);
-    runtime.block_on(use_or_end(Online { server, access }))?;
+    runtime.block_on(use_or_end(Online::new(server, access)))?;
     print(&format!("Connected to {name}. The goaal command now works with your goals online, and so do agents that use goaal mcp."))?;
+    print_workspace()?;
     Ok(print("Your goals on this computer stay as they are. To go back to them: goaal use local")?)
+}
+
+/// Says which workspace is in use. Nothing for Drafts, where everyone starts.
+fn print_workspace() -> Result<(), Error> {
+    if let Some(workspace) = read()?.and_then(|saved| saved.online.workspace) {
+        print(&format!("It works in {}. To change that: goaal workspace use drafts", workspace.shown()))?;
+    }
+    Ok(())
 }
 
 fn logout() -> Result<(), Error> {
@@ -479,7 +692,12 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
                 let problem = runtime()?.block_on(online.check()).err().map(|error| error.to_string());
                 object! {
                     "signedIn": problem.is_none(), "using": if is_used { "cloud" } else { "local" }, "server": online.server(),
-                    "connectedWith": if matches!(online.access, Access::Key(_)) { "key" } else { "browser" }, "problem"?: problem,
+                    "connectedWith": if matches!(online.access, Access::Key(_)) { "key" } else { "browser" },
+                    "workspace": match &online.workspace {
+                        Some(workspace) => object! { "id": &workspace.id, "name": &workspace.name },
+                        None => object! { "name": "Drafts" },
+                    },
+                    "problem"?: problem,
                 }
             }
         })?,
@@ -502,6 +720,9 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
             } else {
                 "The goaal command now works with the goals on this computer."
             })?;
+            if is_used {
+                print_workspace()?;
+            }
             print("Agents that use goaal mcp follow after you restart them.")?;
         }
         "events" if app.place.online.is_some() => return Err("goaal events only works with the goals on this computer. For those: goaal use local".into()),
