@@ -5,6 +5,7 @@ import Button from 'primevue/button';
 import { agentAccess, agentAddress, agentSettings, claudeCommand, endAccess, loginCommand, makeAccess, readAccess, removeApps } from '../../app/agent-access.ts';
 import type { ConnectedApp } from '../../app/agent-access.ts';
 import { guest } from '../../app/guest.ts';
+import { hasPlaces, placeNameOf } from '../../app/places.ts';
 import { copyInvite } from '../../app/sharing.ts';
 import { requestConfirm } from '../../app/store.ts';
 import { person } from '../../local-api.ts';
@@ -53,6 +54,7 @@ onMounted(() => void readAccess());
           <div class="min-w-0">
             <p class="font-medium text-ink break-words">{{ app.name }} <span class="font-normal text-muted break-all">{{ app.host || 'on a computer' }}</span></p>
             <p class="text-[11px]">Connected {{ date(app.since) }}, last used {{ date(app.usedAt) }}</p>
+            <p v-if="hasPlaces && app.workspace" class="break-words text-[11px]">{{ t('connect.appPlace', { name: placeNameOf(app.workspace) ?? t('places.unknown') }) }}</p>
           </div>
           <Button type="button" size="small" severity="danger" text label="Remove" :aria-label="`Remove ${app.name}`" :disabled="agentAccess.busy" @click="remove(app)" />
         </li>

@@ -5,7 +5,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { Check, TriangleAlert, X } from '@lucide/vue';
-import { addRules, agreeToRule, changeRule, MAX_RULE_LENGTH, removeRule, RULE_USER, ruleApplies, ruleAuthor, rulesFor } from '../../../../server/src/shared/task-rules.ts';
+import { addRules, agreeToRule, changeRule, MAX_RULE_LENGTH, removeRule, RULE_USER, ruleApplies, rulesFor } from '../../../../server/src/shared/task-rules.ts';
+import { canEdit } from '../../app/access.ts';
+import { ruleWriter } from '../../app/people-names.ts';
 import { ruleAnswer } from '../../app/task-work.ts';
 import { editRules, findNode, findTabOf } from '../../app/store.ts';
 
@@ -19,8 +21,8 @@ const draft = ref('');
 const root = computed(() => findTabOf(props.nodeId)?.tree);
 const isGoal = computed(() => root.value?.id === props.nodeId);
 const rows = computed(() => (root.value ? rulesFor(root.value, props.nodeId) : []).map(({ rule, node }) => ({
-    rule, own: node.id === props.nodeId, ownerId: node.id, applies: ruleApplies(rule), answer: ruleAnswer(props.nodeId, rule.id),
-    source: node.id === props.nodeId ? `Added by ${ruleAuthor(rule)}` : `From ${node.title}`,
+    rule, own: node.id === props.nodeId && canEdit.value, ownerId: node.id, applies: ruleApplies(rule), answer: ruleAnswer(props.nodeId, rule.id),
+    source: node.id === props.nodeId ? `Added by ${ruleWriter(rule)}` : `From ${node.title}`,
 })));
 
 function add(): void {
@@ -90,6 +92,7 @@ function save(): void {
         <div v-if="!row.applies" class="mt-1 flex items-center gap-2 text-[11px] text-amber-800 dark:text-amber-300">
           <span>Agents do not follow this yet.</span>
           <button
+            v-if="canEdit"
             type="button"
             data-rule-agree
             class="ml-auto shrink-0 h-6 px-2 rounded-md font-semibold bg-amber-100 dark:bg-amber-900/60 hover:bg-amber-200 dark:hover:bg-amber-900 transition-colors"
@@ -107,7 +110,7 @@ function save(): void {
         </p>
       </li>
     </ul>
-    <form @submit.prevent="add">
+    <form v-if="canEdit" @submit.prevent="add">
       <input
         v-model="text"
         data-rule-input

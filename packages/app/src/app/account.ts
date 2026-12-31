@@ -1,24 +1,26 @@
-// The account of someone who signed in: their workspaces and connected computers, signing out, and deleting it all.
+// The account of someone who signed in: their connected computers, signing out, and deleting it all.
 // AccountDialog.vue shows it, and SignInCard.vue the cards about deleting.
 import { reactive, watch } from 'vue';
 import { apiFetch, person } from '../local-api.ts';
+import { saveWaiting } from './copies.ts';
+import { guest } from './guest.ts';
 import { t } from '../i18n/index.ts';
 import type { AccountWorkspace } from './open-account.ts';
+import { refused } from './refused.ts';
 import { askService, copiesOf, readSession, removeSession, revoke, updateSession } from './session.ts';
 import type { Tokens } from './session.ts';
 import { busy, FAILED, OFFLINE, reopen, show, signIn } from './sign-in.ts';
 import type { Problem } from './sign-in.ts';
 import { card } from './start-page.ts';
-import { closeDialog, flushGoalChanges, openDialog, requestConfirm, state } from './store.ts';
+import { closeDialog, flushGoalChanges, state } from './store.ts';
 
 export interface Computer { id: string; label: string; createdAt: number; lastUsedAt: number }
 
 export const account = reactive({
+  // Only from an older server, which has no menu of workspaces: see places.ts.
   workspaces: [] as AccountWorkspace[],
   computers: null as Computer[] | null,
-  // Said once after a sign-in: the goals of the guest are in a workspace of their own.
-  tellGuest: false,
-  // They wait in this browser, because there was no room.
+  // The goals of the guest wait in this browser, because there was no room.
   guestLater: false,
   working: false,
   // Signing out would lose changes.
@@ -39,13 +41,14 @@ export function workspaceName({ id, name }: AccountWorkspace): string {
 }
 
 export async function readAccount(): Promise<void> {
+  if (guest.workspaces !== false) return;
   try {
     const response = await apiFetch('/api/account', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (!response.ok) return;
     const { workspaces } = await response.json() as { workspaces: AccountWorkspace[] };
     account.workspaces = workspaces;
-    // The open one is gone, such as an empty one after a guest signed in on another device.
-    if (workspaces.length && !workspaces.some(({ id }) => id === person!.workspace) && await updateSession(person!.id, { workspace: workspaces[0]!.id })) reopen();
+    // The first one is gone, such as an empty one after a guest signed in on another device.
+    if (workspaces.length && !workspaces.some(({ id }) => id === person!.drafts) && await updateSession(person!.id, { workspace: workspaces[0]!.id })) reopen();
   } catch { /* The list from before still shows. */ }
 }
 
@@ -72,17 +75,16 @@ export function followAccount(): void {
   if (!person) return;
   // The card is on top of everything, so nothing may wait behind it with the focus.
   watch(() => signIn.view, view => { if (view === 'again') closeDialog(); });
-  void readAccount();
+  watch(() => guest.workspaces, () => void readAccount(), { immediate: true });
   setInterval(() => { if (!document.hidden) void readAccount(); }, HOUR);
   const session = readSession();
   account.guestLater = Boolean(session?.guestLater);
   if (!session?.tellGuest) return;
   // Not on top of a card, such as the request of an app.
   const stop = watch([card, () => state.ui.dialog], ([shown, dialog]) => {
-    if (shown || dialog) return;
+    if (shown || dialog || state.ui.notice) return;
     queueMicrotask(() => stop());
-    account.tellGuest = true;
-    openDialog('account');
+    state.ui.notice = t(session.tellGuest === 'beside' ? 'account.guestBeside' : 'account.guestNote');
     void updateSession(person!.id, { tellGuest: false });
   }, { immediate: true });
 }
@@ -91,20 +93,9 @@ async function saveAll(): Promise<boolean> {
   try { await flushGoalChanges(); return true; } catch { return false; }
 }
 
-export async function openWorkspace({ id }: AccountWorkspace): Promise<void> {
-  if (account.working) return;
-  account.working = true;
-  const open = async (): Promise<void> => { if (await updateSession(person!.id, { workspace: id })) reopen(); };
-  try {
-    if (await saveAll()) await open();
-    // The copy keeps the name of its own workspace, so nothing gets in the other one.
-    else requestConfirm(t('account.leaveTitle'), t('account.leaveBody'), () => void open(), t('account.open'), false);
-  } catch { account.problem = FAILED; } finally { account.working = false; }
-}
-
 // Whether this browser has changes of this person that the server did not get, in any workspace.
 function hasUnsaved(): boolean {
-  return Object.keys(localStorage).some(key => {
+  return refused.list.length > 0 || Object.keys(localStorage).some(key => {
     if (!key.startsWith(copiesOf(person!.id)) || !key.endsWith('goal_organogram_file_sync_v1')) return false;
     try { return !(JSON.parse(localStorage.getItem(key)!) as { baseIsLocal?: boolean }).baseIsLocal; } catch { return false; }
   });
@@ -123,6 +114,7 @@ export async function signOut({ anyway = false } = {}): Promise<void> {
   try {
     if (!anyway) {
       await saveAll();
+      await saveWaiting();
       if (hasUnsaved()) { account.unsaved = true; return; }
     }
     await revoke(await clear());

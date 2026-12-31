@@ -65,6 +65,8 @@ export function startTaskWork(): void {
         let isCurrent = true;
         onCleanup(() => { isCurrent = false; });
         current.clear();
+        // No goals.
+        if (!goalId) return;
         void follow(goalId, () => isCurrent);
     }, { immediate: true });
 }

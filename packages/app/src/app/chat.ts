@@ -13,7 +13,7 @@ import { APP_OFFLINE } from './connection-problem.ts';
 import { reactive, watch } from 'vue';
 import { apiFetch, pollEvery } from '../local-api.ts';
 import type { ChatHistory, ChatHistoryThread, ChatOnCall } from '../../../server/src/shared/types.ts';
-import { activeTab } from './store.ts';
+import { activeTab, whenGoalsHidden } from './store.ts';
 
 // /api/events does not serve the hosted site, so the open panel polls, like the goals do.
 const POLL_MS = 3000;
@@ -85,6 +85,8 @@ async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
     if (asked === query()) await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, pollEvery(POLL_MS)); });
   }
 }
+
+whenGoalsHidden(() => Object.assign(chat, { open: false, goalId: null, ...empty() }));
 
 watch(() => chat.open ? activeTab.value.id : null, (goalId, _previous, onCleanup) => {
   if (!goalId) return;

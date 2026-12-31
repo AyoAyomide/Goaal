@@ -14,12 +14,21 @@ function stored(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
-// Whose goals this page shows. Decided once: starting, signing in, signing out and opening another workspace reload
-// the page.
-export const person: { id: string; email: string; workspace: string } | null = (() => {
+// The open workspace is in the address: https://goaal.app/?w=<its ID>. So a link or a reload opens the same one, and two
+// tabs can have two of them. Without it, the page shows Drafts.
+export const PLACE_PARAM = 'w';
+export const isPlaceId = (id: string): boolean => /^[A-Za-z0-9_-]{1,100}$/.test(id);
+export const askedPlace: string = new URLSearchParams(location.search).get(PLACE_PARAM) ?? '';
+
+// Whose goals this page shows, and of which place. Decided once: starting, signing in, signing out and opening another
+// workspace reload the page. Only `drafts` can change, once the server says which place that is.
+export const person: { id: string; email: string; workspace: string; drafts: string } | null = (() => {
   const session = cloudUrl ? readSession() : null;
-  return session?.workspace ? { id: session.user.id, email: session.user.email, workspace: session.workspace } : null;
+  if (!session?.workspace) return null;
+  return { id: session.user.id, email: session.user.email, workspace: isPlaceId(askedPlace) ? askedPlace : session.workspace, drafts: session.workspace };
 })();
+export const inDrafts = (): boolean => !person || person.workspace === person.drafts;
+export const placeUrl = (id: string): string => import.meta.env.BASE_URL + (id && id !== person?.drafts ? `?${PLACE_PARAM}=${encodeURIComponent(id)}` : '');
 const openGuest = person ? '' : stored(GUEST_KEY) ?? '';
 export const isGuest: boolean = Boolean(cloudUrl) && Boolean(openGuest);
 export const inCloud: boolean = isGuest || person !== null;
@@ -53,17 +62,37 @@ export function forgetGuest(): void {
 
 export const apiUrl = (path: string): string => inCloud ? cloudUrl + path : path;
 
+export const ACCESS_HEADER = 'Goaal-Access';
+export const PLACE_HEADER = 'Goaal-Workspace';
+
+let onAnswer: ((access: string | null, code: string, ok: boolean) => void) | null = null;
+// src/app/access.ts asks to hear what each answer about the goals of this page says about the access of this person.
+export function whenAnswered(handler: NonNullable<typeof onAnswer>): void { onAnswer = handler; }
+// These are about the account, or about more than one place.
+const NOT_GOALS = /^\/api\/(workspaces|invites|account|apps|agents|guest|info|goals)\b/;
+
+// The code of a refusal, without using up the answer.
+export async function refusalCode(response: Response): Promise<string> {
+  if (response.status !== 403 && response.status !== 404) return '';
+  return (await response.clone().json().catch(() => null) as { code?: string } | null)?.code ?? '';
+}
+
 let onGuestEnded: (() => void) | null = null;
 // src/app/guest.ts asks to hear when the server does not know this guest anymore.
 export function whenGuestEnded(handler: () => void): void { onGuestEnded = handler; }
 
 // fetch() for the API: the right address, and online the token of the guest or the person, and their workspace.
+// A request about another place has the header already.
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   if (!inCloud) return fetch(path, init);
   const headers = new Headers(init.headers);
   if (person) {
-    headers.set('Goaal-Workspace', person.workspace);
-    return personFetch(person.id, apiUrl(path), { ...init, headers });
+    const isHere = !headers.has(PLACE_HEADER) && !NOT_GOALS.test(path);
+    if (!headers.has(PLACE_HEADER)) headers.set(PLACE_HEADER, person.workspace);
+    const response = await personFetch(person.id, apiUrl(path), { ...init, headers });
+    // Before anyone reads the answer, so that nothing uses it after the access ended.
+    if (isHere) onAnswer?.(response.headers.get(ACCESS_HEADER), await refusalCode(response), response.ok);
+    return response;
   }
   headers.set('Authorization', `Bearer ${openGuest}`);
   const response = await fetch(apiUrl(path), { ...init, headers, credentials: 'omit' });

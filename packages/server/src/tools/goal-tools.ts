@@ -224,7 +224,8 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     // Only Drafts start with a sample.
     if (!workspace.folders) dropSampleGoal(workspace);
     workspace.tabs.push(tab);
-    return { tabId: tab.id, rootId: tree.id, title: tree.title, deadline: tree.deadline, ...(tab.folderId ? { folderId: tab.folderId } : {}) };
+    // The short ID comes with saving, which is after this.
+    return { tabId: tab.id, rootId: tree.id, get shortId() { return tree.shortId; }, title: tree.title, deadline: tree.deadline, ...(tab.folderId ? { folderId: tab.folderId } : {}) };
   }
   if (name === 'create_folder') {
     // The schemas of these tools require name and folderId.

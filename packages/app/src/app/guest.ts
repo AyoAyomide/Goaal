@@ -23,6 +23,8 @@ export const guest = reactive({
   relay: '',
   // Where apps and agents connect to it, when it lets apps ask for access.
   mcp: '',
+  // Whether the server has workspaces. An older one does not. Null: it did not answer yet.
+  workspaces: null as boolean | null,
   // When the goals are deleted, as the server said last.
   expiresAt: '',
   // The server does not know this guest anymore.
@@ -36,11 +38,12 @@ export async function askCloud(): Promise<void> {
   if (!cloudUrl) return;
   try {
     const response = await fetch(`${cloudUrl}/api/info`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(4000) });
-    const info = await response.json() as { app?: string; guests?: boolean; guestDays?: number; relay?: string | null; mcp?: string | null };
+    const info = await response.json() as { app?: string; guests?: boolean; guestDays?: number; relay?: string | null; mcp?: string | null; workspaces?: boolean };
     guest.allowed = response.ok && info.app === 'goaal' && info.guests === true;
     guest.days = info.guestDays ?? 0;
     guest.relay = info.relay ?? '';
     guest.mcp = info.mcp ?? '';
+    if (response.ok && info.app === 'goaal') guest.workspaces = info.workspaces === true;
   } catch { /* It can't be reached: the page only says how to install Goaal. */ }
 }
 

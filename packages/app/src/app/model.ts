@@ -3,9 +3,10 @@
 // API (agent.ts) and Vue components all build on these. Moved unchanged from the legacy
 // src/main.ts, except that the layout no longer writes `_subtreeWidth` onto nodes (it keeps
 // the widths in a local map so it can run inside a Vue `computed`).
+import { personText } from './people-names.ts';
 import { MAX_NOTES_LENGTH } from '../../../server/src/shared/task-notes.ts';
 import type { NoteCheck } from '../../../server/src/shared/task-notes.ts';
-import { keptWorkers, parsePerson, personLabel, validPeople } from '../../../server/src/shared/task-people.ts';
+import { keptWorkers, parsePerson, validPeople } from '../../../server/src/shared/task-people.ts';
 import { importedRules, ruleApplies, validRules } from '../../../server/src/shared/task-rules.ts';
 import { STATE_LABELS, measure, settleMark, usesReview, validReview } from '../../../server/src/shared/task-state.ts';
 import type { TaskState } from '../../../server/src/shared/task-state.ts';
@@ -303,8 +304,8 @@ export function describeNode(tab: AppTab, nodeId: string): string {
         `Goal: ${tab.tree.title} (${tab.tree.shortId})`,
     ];
     if (parent) lines.push(`Parent: ${parent.title} (${parent.shortId})`);
-    if (node.assignee) lines.push(`Assigned to: ${personLabel(node.assignee)}`);
-    if (node.workers?.length) lines.push(`Worked on by: ${node.workers.map(worker => personLabel(worker.id)).join(', ')}`);
+    if (node.assignee) lines.push(`Assigned to: ${personText(node.assignee)}`);
+    if (node.workers?.length) lines.push(`Worked on by: ${node.workers.map(worker => personText(worker.id)).join(', ')}`);
     if (node.rules?.length) lines.push('Rules:', ...node.rules.map(rule => `  - ${rule.text}${ruleApplies(rule) ? '' : ' (not agreed yet)'}`));
     if (node.notes) {
         lines.push('Notes:');
@@ -316,6 +317,19 @@ export function describeNode(tab: AppTab, nodeId: string): string {
             lines.push(`  - [${child._state === 'complete' ? 'x' : child._state === 'review' ? 'r' : ' '}] ${child.title} (${child.shortId})`);
         }
     }
+    return lines.join('\n');
+}
+
+// A goal with all its tasks and notes, as text to paste somewhere.
+export function describeGoal({ tree }: { tree: GoalNode }): string {
+    const lines: string[] = [];
+    const walk = (node: GoalNode, depth: number): void => {
+        const indent = '  '.repeat(depth);
+        lines.push(`${indent}- [${node.completed ? 'x' : ' '}] ${node.title}`);
+        for (const line of node.notes?.trimEnd().split('\n') ?? []) lines.push(line.trim() ? `${indent}  ${line}` : '');
+        node.children?.forEach(child => walk(child, depth + 1));
+    };
+    walk(tree, 0);
     return lines.join('\n');
 }
 

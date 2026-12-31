@@ -17,6 +17,9 @@
  *   agent.ts            MCP tools / CLI / window.GoalOrganogramAgent + agent-console helpers.
  *   agent-api.ts        the stand-in window.GoalOrganogramAgent that loads agent.ts on first use.
  *   pwa.ts              service worker and online status (`pwaStatusText`, `pwaBadge`).
+ *   access.ts           what this person may do in the open workspace (`canEdit`, `isOwner` …). Every action here that
+ *                       changes goals asks it first (mayChange).
+ *   places.ts           Drafts and the workspaces: the list, switching, moving goals.
  *   sharing.ts          /api/shares client (`sharing` state, create/stop/leave/join, indicator text).
  *   attachments-view.ts reading files, previews (renderMarkdown / highlightCode: SAFE for v-html),
  *                       downloads, labels.
@@ -26,7 +29,8 @@
  * STATE  (`state`, reactive)
  * ----------------------------------------------------------------------------
  *   state.workspace: AppWorkspace
- *       .tabs: AppTab[]            each { id, tree: AppNode, viewport: { x, y, scale, initialized } }
+ *       .tabs: AppTab[]            each { id, tree: AppNode, folderId?, viewport: { x, y, scale, initialized } }; can be empty
+ *       .folders?: Folder[]        { id, name }; only where there can be folders, so not in Drafts
  *       .activeTabId?: string
  *     AppNode = GoalNode (id, title, completed, collapsed, children, notes, deadline, attachments,
  *     shortId) + computed figures _progress (0-100), _completedLeaves, _totalLeaves.
@@ -36,7 +40,7 @@
  *                                           newest sits on top: z-index 30 + index). Many can be open.
  *   state.ui.editingTabId: string | null    tab whose title is being renamed inline.
  *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' |
- *                                           'history' | 'settings' | 'guest'.
+ *                                           'history' | 'settings' | 'guest' | 'account' | 'workspace' | 'people' | 'move'.
  *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
  *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel, danger } — show a confirm dialog;
  *                                           call confirmAccept() / confirmCancel().
@@ -54,17 +58,26 @@
  *   state.ui.theme: 'light' | 'dark'        current theme (class "dark" on <html>).
  *   state.ui.canUndo / canRedo: boolean     whether undo() / redo() have a step to take.
  *   state.ui.highlightNodeId: string | null the card revealNode() just showed; cleared after a moment.
+ *   state.ui.closedFolders: string[]        folders whose goals are hidden, on this device.
+ *   state.ui.folderDialog                   what the folder dialog asks for: a new folder (for a goal), or a new name.
+ *   state.ui.movingTabId: string | null     the goal that the "Move to…" dialog moves.
+ *   state.ui.notice: string | null          a message that stays until it is closed (Notice.vue).
  *   state.pwa: { online, offlineState, updateReady } — see pwa.ts for derived text.
  *
  * ----------------------------------------------------------------------------
  * GETTERS  (Vue computed refs; use `.value` in script, auto-unwrapped in templates if exposed)
  * ----------------------------------------------------------------------------
- *   activeTab            ComputedRef<AppTab>          active goal tab (falls back to the first tab).
+ *   activeTab            ComputedRef<AppTab>          active goal tab (falls back to the first tab). Without goals it is
+ *                                                     an empty stand-in that is never saved: see hasGoal.
+ *   hasGoal              ComputedRef<boolean>         whether there is any goal.
+ *   goalGroups           ComputedRef<GoalGroup[]>     the goals as the list shows them: each folder with its goals, then
+ *                                                     the goals in no folder.
  *   activeLayout         ComputedRef<TreeLayout>      card positions {node,x,y,depth} + connectors {key,d,stroke}
  *                                                     + svg width/height, for the active tree.
  *   activeStats          ComputedRef<ProgressStats>   root progress; header shows `${progress}% complete`.
  *   rootCountdown        ComputedRef<Countdown|null>  active goal deadline countdown (label, badgeClass), live.
- *   canCloseTabs         ComputedRef<boolean>         more than one tab (close buttons are hidden otherwise).
+ *   canCloseTabs         ComputedRef<boolean>         whether goals can be deleted: by the owner, and with an
+ *                                                     older server not the last one (no close buttons otherwise).
  *   zoomLabel            ComputedRef<string>          e.g. '100%'.
  *   worldTransform       ComputedRef<string>          CSS transform for the world layer.
  *   isDark               ComputedRef<boolean>
@@ -89,14 +102,20 @@
  *   selectTab(tabId)                          activate a tab (centers it if never fitted).
  *   moveTab(tabId, toIndex) -> boolean        reorder; false if nothing moved.
  *   moveTabBy(tabId, delta) -> boolean        Alt+Shift+ArrowLeft/Right (delta -1/+1). Re-focus the tab after.
- *   dropTab(draggedId, targetId, after)       drag & drop onto target (after = dropped on its right half);
- *                                             toasts 'Goal tab moved'.
+ *   dropTab(draggedId, targetId, after)       drag & drop onto target (after = dropped on its right half), and into
+ *                                             the folder of the target; toasts 'Goal tab moved'.
  *   startRenameTab(tabId) / commitRenameTab(tabId, value) / cancelRenameTab()
  *                                             inline rename (dblclick; Enter/blur commits, Escape cancels).
  *   closeTab(tabId)                           confirm 'Close Goal Tab', then remove; toast 'Goal tab closed'.
  *   createGoal({ template?, title?, deadline? }) -> CreateGoalResult   (agent create_goal)
  *   createGoalFromTemplate(templateKey, deadlineInput)   template dialog choice (deadlineInput = the
  *                                             datetime-local value or ''); closes dialog, toast 'New goal tab created'.
+ * Folders
+ *   createFolder(name, tabId?) -> id | null   make a folder, and put a goal in it.
+ *   renameFolder(id, name) / moveFolderBy(id, delta) / dropFolder(draggedId, targetId, after)
+ *   removeFolder(id)                          after a question: delete the folder with its goals (owner only).
+ *   putInFolder(tabId, folderId | null)       into a folder, or out of it.
+ *   toggleFolder(id)                          show or hide its goals on this device.
  * Deadline dialog
  *   openDeadlineDialog()                      open for the active goal (card calendar button / menu).
  *   saveDeadline(inputValue) / clearDeadline()   save from the datetime-local value or clear; closes + toasts.
@@ -141,21 +160,26 @@
  *   startSync() -> Promise<void>              begin file sync (called by boot.ts).
  * ============================================================================
  */
-import { computed, reactive, toRaw } from 'vue';
+import { computed, reactive, toRaw, watch } from 'vue';
 import { changeGoalCode, relinkCopies } from '../../../server/src/shared/task-links.ts';
 import { assignShortIds, keepLastNumber, lastNumberOf } from '../../../server/src/shared/short-ids.ts';
 import { MAX_NOTES_LENGTH, setCheck } from '../../../server/src/shared/task-notes.ts';
 import { recordWorker } from '../../../server/src/shared/task-people.ts';
 import { saveChoice, THEME } from '../choice.ts';
-import { apiFetch } from '../local-api.ts';
+import { apiFetch, inCloud } from '../local-api.ts';
 import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../server/src/shared/attachments.ts';
-import { settleFolders, validFolders } from '../../../server/src/shared/folders.ts';
+import { deleteFolder, MAX_FOLDER_NAME, settleFolders, validFolders } from '../../../server/src/shared/folders.ts';
 import { goalFile, openGoalFile } from '../../../server/src/shared/goal-file.ts';
 import type { OpenedFile } from '../../../server/src/shared/goal-file.ts';
 import { sharedWorkspace } from '../workspace-sync.ts';
 import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
-import type { Attachment, GoalNode, GoalPreview, Workspace } from '../../../server/src/shared/types.ts';
+import type { Attachment, Folder, GoalNode, GoalPreview, Workspace } from '../../../server/src/shared/types.ts';
+import { t } from '../i18n/index.ts';
+import { access, canEdit, isOwner } from './access.ts';
+import { guest } from './guest.ts';
+import { keepRefused } from './refused.ts';
+import { removeOpenCopy } from './copies.ts';
 import {
     TEMPLATE_TREES, NODE_HEIGHT, NODE_WIDTH, TOP_OFFSET, MIN_SCALE, MAX_SCALE, ZOOM_STEP,
     cloneWithFreshIds, computeProgress, countDescendants, createTabObject, describeNode, findNodeAndParent,
@@ -163,7 +187,7 @@ import {
     markImportedRules, validateTreeIds, validateTreeTitles,
 } from './model.ts';
 import type { AppNode, AppTab, AppWorkspace, CloneSource, Countdown, FoundNode, ProgressStats, TreeLayout } from './model.ts';
-import { cachedWorkspace, loadInitialWorkspace, mergeSharedWorkspace, saveViewState, startWorkspaceSync } from './sync.ts';
+import { cachedWorkspace, loadInitialWorkspace, mergeSharedWorkspace, saveViewState, startWorkspaceSync, storedView } from './sync.ts';
 import { createHistory } from './history.ts';
 import { inlineImages, readAttachment, storeImages } from './attachments-view.ts';
 
@@ -171,7 +195,7 @@ import { inlineImages, readAttachment, storeImages } from './attachments-view.ts
 // Types
 // ---------------------------------------------------------------------------
 
-export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest' | 'account';
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest' | 'account' | 'workspace' | 'people' | 'move';
 
 export interface ConfirmRequest {
     id: number;
@@ -217,7 +241,13 @@ export interface UiState {
     canUndo: boolean;
     canRedo: boolean;
     highlightNodeId: string | null;
+    closedFolders: string[];
+    folderDialog: { id?: string; tabId?: string } | null;
+    movingTabId: string | null;
+    notice: string | null;
 }
+
+export interface GoalGroup { folder: Folder | null; tabs: AppTab[] }
 
 export interface AppState {
     workspace: AppWorkspace;
@@ -284,6 +314,10 @@ export const state: AppState = reactive<AppState>({
         canUndo: false,
         canRedo: false,
         highlightNodeId: null,
+        closedFolders: storedView.closedFolders ?? [],
+        folderDialog: null,
+        movingTabId: null,
+        notice: null,
     },
     pwa: {
         online: navigator.onLine,
@@ -298,8 +332,22 @@ let workspaceSync: WorkspaceSync | undefined;
 // Getters
 // ---------------------------------------------------------------------------
 
+// Stands in for the open goal where there is none. It is in no list, so nothing done to it is ever saved.
+const NO_GOAL: AppTab = reactive({ id: '', tree: { id: '', title: '', completed: false, collapsed: false, children: [] }, viewport: { x: 0, y: 0, scale: 1, initialized: true } });
+
+export const hasGoal = computed(() => state.workspace.tabs.length > 0);
+
 export const activeTab = computed<AppTab>(() =>
-    state.workspace.tabs.find((t) => t.id === state.workspace.activeTabId) || state.workspace.tabs[0]);
+    state.workspace.tabs.find((tab) => tab.id === state.workspace.activeTabId) || state.workspace.tabs[0] || NO_GOAL);
+
+export const goalGroups = computed<GoalGroup[]>(() => {
+    const { tabs, folders = [] } = state.workspace;
+    const ids = new Set(folders.map(({ id }) => id));
+    return [
+        ...folders.map(folder => ({ folder, tabs: tabs.filter(tab => tab.folderId === folder.id) })),
+        { folder: null, tabs: tabs.filter(tab => !tab.folderId || !ids.has(tab.folderId)) },
+    ];
+});
 
 export const activeLayout = computed<TreeLayout>(() => layoutTree(activeTab.value.tree));
 
@@ -310,7 +358,9 @@ export const activeStats = computed<ProgressStats>(() => {
 
 export const rootCountdown = computed<Countdown | null>(() => formatCountdown(activeTab.value.tree.deadline, state.ui.now));
 
-export const canCloseTabs = computed(() => state.workspace.tabs.length > 1);
+// Goaal on a computer comes with its own page. Only an older server online refuses to save no goals at all.
+const mayBeEmpty = (): boolean => !inCloud || guest.workspaces !== false;
+export const canCloseTabs = computed(() => canEdit.value && isOwner.value && (state.workspace.tabs.length > 1 || mayBeEmpty()));
 
 export const zoomLabel = computed(() => `${Math.round(activeTab.value.viewport.scale * 100)}%`);
 
@@ -345,10 +395,10 @@ export function detailsLayer(nodeId: string): number {
 
 // The active tab, repairing activeTabId if it points nowhere (legacy getActiveTab).
 export function getActiveTab(): AppTab {
-    const found = state.workspace.tabs.find((t) => t.id === state.workspace.activeTabId);
+    const found = state.workspace.tabs.find((tab) => tab.id === state.workspace.activeTabId);
     if (found) return found;
-    state.workspace.activeTabId = state.workspace.tabs[0].id;
-    return state.workspace.tabs[0];
+    state.workspace.activeTabId = state.workspace.tabs[0]?.id;
+    return state.workspace.tabs[0] ?? NO_GOAL;
 }
 
 // ---------------------------------------------------------------------------
@@ -368,13 +418,70 @@ function refreshHistoryState(): void {
     state.ui.canRedo = history.canRedo();
 }
 
+// Whether goals can be changed here. Says why not when someone tries.
+export function mayChange(): boolean {
+    if (!canEdit.value) showToast(t('access.look'));
+    return canEdit.value;
+}
+
+// Someone who may only look can still open and close branches. That stays on this page: here is how the goals have it.
+const folds = new Map<string, boolean | undefined>();
+
+function eachNode(tabs: Workspace['tabs'], visit: (node: GoalNode) => void): void {
+    const walk = (node: GoalNode): void => { visit(node); node.children?.forEach(walk); };
+    for (const { tree } of tabs) walk(tree);
+}
+
+function setCollapsed(node: GoalNode, collapsed: boolean): void {
+    if (!canEdit.value && !folds.has(node.id)) folds.set(node.id, node.collapsed);
+    node.collapsed = collapsed;
+}
+
+// The goals without what this page only shows.
+function goalsAsKept(): Workspace {
+    const workspace = sharedWorkspace(state.workspace);
+    if (folds.size) eachNode(workspace.tabs, node => {
+        if (!folds.has(node.id)) return;
+        const collapsed = folds.get(node.id);
+        if (collapsed === undefined) delete (node as Partial<GoalNode>).collapsed;
+        else node.collapsed = collapsed;
+    });
+    return workspace;
+}
+
+// Puts goals from elsewhere on the page, with the branches as they are shown here.
+function showGoals(incoming: Workspace): void {
+    const shown = new Map<string, boolean>();
+    if (folds.size) eachNode(state.workspace.tabs, node => { if (folds.has(node.id)) shown.set(node.id, node.collapsed === true); });
+    state.workspace = mergeSharedWorkspace(state.workspace, incoming);
+    folds.clear();
+    if (shown.size && !canEdit.value) eachNode(state.workspace.tabs, node => { if (shown.has(node.id)) setCollapsed(node, shown.get(node.id)!); });
+}
+
+function keepView(): void {
+    if (!access.read) return;
+    const ids = new Set(state.workspace.folders?.map(({ id }) => id));
+    saveViewState(state.workspace, state.ui.closedFolders.filter(id => ids.has(id)));
+}
+
 // After every change: derived figures, undo history, view state, and the file sync.
 // `field` names the field being typed in, so a run of typing is undone in one step.
 export function saveWorkspace(field?: string): void {
+    if (!canEdit.value) {
+        // Every action asks first. This is for one that forgot: the goals go back to how they were.
+        const saved = history.before(goalsAsKept());
+        if (saved) {
+            showGoals(saved);
+            refreshDerived();
+            showToast(t('access.look'));
+        }
+        keepView();
+        return;
+    }
     refreshDerived();
     history.record(toRaw(state.workspace), field);
     refreshHistoryState();
-    saveViewState(state.workspace);
+    keepView();
     workspaceSync?.changed();
 }
 
@@ -383,31 +490,75 @@ function applyHistory(result: ReturnType<typeof history.undo>): void {
         const { workspace, changedTabIds } = result;
         const last = new Map(state.workspace.tabs.map(tab => [tab.id, lastNumberOf(tab.tree)]));
         for (const { id, tree } of workspace.tabs) keepLastNumber(tree, last.get(id) ?? 0);
-        state.workspace = mergeSharedWorkspace(state.workspace, workspace);
+        showGoals(workspace);
         // Show the goal that changed.
         if (changedTabIds.length && !changedTabIds.includes(state.workspace.activeTabId ?? '')) {
             state.workspace.activeTabId = changedTabIds[0];
         }
         refreshDerived();
-        saveViewState(state.workspace);
+        keepView();
         workspaceSync?.changed();
         ensureViewInitialized();
     }
     refreshHistoryState();
 }
 
-export function undo(): void { applyHistory(history.undo()); }
-export function redo(): void { applyHistory(history.redo()); }
+export function undo(): void { if (mayChange()) applyHistory(history.undo(isOwner.value)); }
+export function redo(): void { if (mayChange()) applyHistory(history.redo(isOwner.value)); }
 
 export function applySharedWorkspace(incoming: Workspace, restored = false): void {
-    state.workspace = mergeSharedWorkspace(state.workspace, incoming);
+    showGoals(incoming);
     refreshDerived();
     if (restored) {
         history.record(toRaw(state.workspace));
         refreshHistoryState();
-    } else history.follow(toRaw(state.workspace));
-    saveViewState(state.workspace);
+    } else history.follow(folds.size ? goalsAsKept() : toRaw(state.workspace));
+    keepView();
 }
+
+// This person may not read the goals anymore: they go from the page and from this browser at once. What was not saved is
+// kept apart, so that they can still take it with them (refused.ts).
+const hiddenListeners = new Set<() => void>();
+export function whenGoalsHidden(listener: () => void): void { hiddenListeners.add(listener); }
+
+let isHidden = false;
+function hideGoals(): void {
+    if (isHidden) return;
+    isHidden = true;
+    const unsaved = workspaceSync?.forget();
+    if (unsaved) keepRefused(unsaved, access.gone ? 'no-workspace' : 'no-read');
+    folds.clear();
+    state.workspace = { tabs: [], ...(state.workspace.folders ? { folders: [] } : {}) };
+    history.follow(toRaw(state.workspace));
+    history.clear();
+    refreshHistoryState();
+    Object.assign(state.ui, { openDetailIds: [], editingTabId: null, attachRequestNodeId: null, highlightNodeId: null, folderDialog: null, movingTabId: null, panning: false });
+    closeDialog();
+    confirmCancel();
+    void removeOpenCopy();
+    hiddenListeners.forEach(listener => listener());
+}
+
+function followAccess(): void {
+    watch(() => access.read && !access.gone, canRead => { if (canRead) isHidden = false; else hideGoals(); }, { flush: 'sync' });
+    watch(canEdit, can => {
+        if (can) {
+            // What was open only here is as the goals have it again, or it would be saved as a change.
+            if (folds.size) { applySharedWorkspace(goalsAsKept()); }
+            return;
+        }
+        Object.assign(state.ui, { editingTabId: null, folderDialog: null, movingTabId: null });
+        if (state.ui.dialog && ['templates', 'deadline', 'move', 'join'].includes(state.ui.dialog)) closeDialog();
+        confirmCancel();
+        // Finds what was not saved yet: see onRefused.
+        workspaceSync?.changed();
+    }, { flush: 'sync' });
+}
+
+// Whether these goals were ever read. Without that, an empty page does not mean that there are none.
+export const areGoalsLoaded = (): boolean => workspaceSync?.isLoaded() ?? false;
+// Whether this browser has everything that is not saved yet, so that the page can close.
+export const areChangesKept = (): boolean => workspaceSync?.isKept() ?? true;
 
 export async function flushGoalChanges(): Promise<void> {
     if (!workspaceSync) throw new Error('Wait for your goals to load.');
@@ -416,6 +567,7 @@ export async function flushGoalChanges(): Promise<void> {
 
 export async function restoreGoal(id: string, preview: GoalPreview): Promise<void> {
     if (!workspaceSync || activeTab.value.id !== id) throw new Error('Open history again for the current goal.');
+    if (!canEdit.value) throw new Error(t('access.look'));
     await workspaceSync.restoreGoal(id, preview);
     if (activeTab.value.id === id) {
         closeAllNodeDetails();
@@ -426,6 +578,8 @@ export async function restoreGoal(id: string, preview: GoalPreview): Promise<voi
 }
 
 export function replaceWorkspace(workspace: AppWorkspace): void {
+    // It removes all goals that are here.
+    if (!mayChange() || !isOwner.value) return;
     // Drafts have no folders: there the goals of a backup come without them.
     if (!state.workspace.folders) delete workspace.folders;
     else workspace.folders ??= [];
@@ -435,18 +589,24 @@ export function replaceWorkspace(workspace: AppWorkspace): void {
 }
 
 export async function startSync(): Promise<void> {
-    workspaceSync = await startWorkspaceSync({
-        getWorkspace: () => state.workspace,
+    followAccess();
+    await startWorkspaceSync({
+        getWorkspace: goalsAsKept,
         applyWorkspace: applySharedWorkspace,
+        canRead: () => access.read && !access.gone,
+        canSave: () => canEdit.value,
+        onHidden: hideGoals,
+        onRefused: unsaved => keepRefused(unsaved, 'no-write'),
+        mayBeEmpty,
         // Legacy also listed an editing node ID, which was never set.
         isEditing: () => Boolean(state.ui.editingTabId || state.ui.panning),
         onStatus: (message, syncState) => {
             state.ui.saveStatus = { message, state: syncState };
         },
-    });
+    }, created => { workspaceSync = created; });
     // Assigning short IDs to synced goals may have changed them.
     refreshDerived();
-    history.follow(toRaw(state.workspace));
+    history.follow(folds.size ? goalsAsKept() : toRaw(state.workspace));
     state.ui.ready = true;
     // Live 1-second countdown tick for deadlines
     setInterval(() => { state.ui.now = Date.now(); }, 1000);
@@ -523,6 +683,7 @@ export function openDialog(name: DialogName): void {
 export function closeDialog(): void {
     state.ui.dialog = null;
     state.ui.deadlineTabId = null;
+    state.ui.movingTabId = null;
 }
 
 let themePreference: string | null = null;
@@ -575,6 +736,7 @@ export function toggleHideGridDots(): void {
 }
 
 export function centerTree(markInitialized = false): void {
+    if (!hasGoal.value) return;
     const tab = getActiveTab();
     const { minX, maxX, minY, maxY } = layoutTree(tab.tree).bounds;
     const vw = state.ui.viewportSize.width;
@@ -614,7 +776,7 @@ export function setZoom(nextScale: number, anchor?: { x: number; y: number }): v
     }
     vp.initialized = true;
     // Camera changes are local. Avoid recomputing every goal for every pinch event.
-    saveViewState(state.workspace);
+    keepView();
 }
 
 export function zoomIn(): void { setZoom(getActiveTab().viewport.scale + ZOOM_STEP); }
@@ -647,7 +809,7 @@ export function panBy(dx: number, dy: number): void {
 export function endPan(): void {
     if (!state.ui.panning) return;
     state.ui.panning = false;
-    saveViewState(state.workspace);
+    keepView();
 }
 
 export function panTo(x: number | undefined, y: number | undefined): void {
@@ -655,7 +817,7 @@ export function panTo(x: number | undefined, y: number | undefined): void {
     if (typeof x === 'number') vp.x = x;
     if (typeof y === 'number') vp.y = y;
     vp.initialized = true;
-    saveViewState(state.workspace);
+    keepView();
 }
 
 export function ensureViewInitialized(): void {
@@ -688,6 +850,7 @@ export function moveTab(tabId: string, toIndex: number): boolean {
     if (fromIndex < 0) return false;
     const target = Math.max(0, Math.min(toIndex, tabs.length - 1));
     if (target === fromIndex) return false;
+    if (!mayChange()) return false;
     const [tab] = tabs.splice(fromIndex, 1);
     tabs.splice(target, 0, tab);
     saveWorkspace();
@@ -695,25 +858,36 @@ export function moveTab(tabId: string, toIndex: number): boolean {
 }
 
 export function moveTabBy(tabId: string, delta: number): boolean {
-    const index = state.workspace.tabs.findIndex(tab => tab.id === tabId);
-    return moveTab(tabId, index + delta);
+    // Past the next goal of the same folder.
+    const siblings = goalGroups.value.find(({ tabs }) => tabs.some(tab => tab.id === tabId))?.tabs ?? [];
+    const next = siblings[siblings.findIndex(tab => tab.id === tabId) + delta];
+    return next ? moveTab(tabId, state.workspace.tabs.findIndex(tab => tab.id === next.id)) : false;
 }
 
+// Puts a goal where another one is, also in the folder of that one. One step to undo.
 export function dropTab(draggedId: string, targetId: string, after: boolean): void {
-    if (!draggedId || draggedId === targetId) return;
-    const fromIndex = state.workspace.tabs.findIndex(tab => tab.id === draggedId);
-    let toIndex = state.workspace.tabs.findIndex(tab => tab.id === targetId) + (after ? 1 : 0);
-    if (fromIndex < toIndex) toIndex -= 1;
-    if (moveTab(draggedId, toIndex)) showToast('Goal tab moved');
+    const { tabs } = state.workspace;
+    const fromIndex = tabs.findIndex(tab => tab.id === draggedId);
+    const target = tabs.find(tab => tab.id === targetId);
+    if (fromIndex < 0 || !target || draggedId === targetId || !mayChange()) return;
+    const [dragged] = tabs.splice(fromIndex, 1);
+    const isMoved = dragged!.folderId !== target.folderId;
+    setFolder(dragged!, target.folderId);
+    const toIndex = tabs.findIndex(tab => tab.id === targetId) + (after ? 1 : 0);
+    tabs.splice(toIndex, 0, dragged!);
+    if (toIndex === fromIndex && !isMoved) return;
+    saveWorkspace();
+    showToast('Goal tab moved');
 }
 
 export function startRenameTab(tabId: string): void {
+    if (!mayChange()) return;
     state.ui.editingTabId = tabId;
 }
 
 export function commitRenameTab(tabId: string, value: string): void {
-    const tab = state.workspace.tabs.find((t) => t.id === tabId);
-    if (tab) {
+    const tab = state.workspace.tabs.find((goal) => goal.id === tabId);
+    if (tab && canEdit.value) {
         const val = value.trim();
         if (val) tab.tree.title = val;
     }
@@ -723,6 +897,7 @@ export function commitRenameTab(tabId: string, value: string): void {
 
 // When a shared goal has the same letters as one of yours (GoalClash.vue).
 export function giveGoalNewLetters(tabId: string): void {
+    if (!mayChange()) return;
     changeGoalCode(state.workspace, tabId);
     saveWorkspace();
     const tree = state.workspace.tabs.find(tab => tab.id === tabId)?.tree;
@@ -733,13 +908,13 @@ export function cancelRenameTab(): void {
     state.ui.editingTabId = null;
 }
 
-// Removes a tab (at least one must remain). Returns false if it was not removed.
+// Removes a tab. Returns false if it was not removed.
 export function removeTab(tabId: string | undefined): boolean {
-    if (state.workspace.tabs.length <= 1) return false;
-    if (!state.workspace.tabs.some((t) => t.id === tabId)) return false;
-    state.workspace.tabs = state.workspace.tabs.filter((t) => t.id !== tabId);
+    if (!canCloseTabs.value) return false;
+    if (!state.workspace.tabs.some((tab) => tab.id === tabId)) return false;
+    state.workspace.tabs = state.workspace.tabs.filter((tab) => tab.id !== tabId);
     if (state.workspace.activeTabId === tabId) {
-        state.workspace.activeTabId = state.workspace.tabs[0].id;
+        state.workspace.activeTabId = state.workspace.tabs[0]?.id;
     }
     saveWorkspace();
     ensureViewInitialized();
@@ -747,8 +922,8 @@ export function removeTab(tabId: string | undefined): boolean {
 }
 
 export function closeTab(tabId: string): void {
-    const tab = state.workspace.tabs.find((t) => t.id === tabId);
-    if (!tab || state.workspace.tabs.length <= 1) return;
+    const tab = state.workspace.tabs.find((goal) => goal.id === tabId);
+    if (!tab || !canCloseTabs.value) return;
     requestConfirm(
         'Close Goal Tab',
         `Remove "${tab.tree.title}" and all of its tasks from your workspace?`,
@@ -759,6 +934,7 @@ export function closeTab(tabId: string): void {
 }
 
 export function createGoal(args: CreateGoalArgs): CreateGoalResult {
+    if (!canEdit.value) throw new Error(t('access.look'));
     const tplKey = TEMPLATE_TREES[String(args.template)] ? String(args.template) : 'blank';
     const freshTree = cloneWithFreshIds(TEMPLATE_TREES[tplKey]);
     if (args.title && String(args.title).trim()) {
@@ -779,6 +955,7 @@ export function createGoal(args: CreateGoalArgs): CreateGoalResult {
 }
 
 export function createGoalFromTemplate(templateKey: string, deadlineInput: string): void {
+    if (!mayChange()) return;
     const deadline = deadlineInput ? normalizeDeadline(deadlineInput) : null;
     createGoal({ template: templateKey || 'blank', deadline });
     closeDialog();
@@ -786,10 +963,96 @@ export function createGoalFromTemplate(templateKey: string, deadlineInput: strin
 }
 
 // ---------------------------------------------------------------------------
+// Folders
+// ---------------------------------------------------------------------------
+
+function setFolder(tab: AppTab, folderId: string | undefined): void {
+    if (folderId) tab.folderId = folderId;
+    else delete tab.folderId;
+}
+
+const folderById = (id: string): Folder | undefined => state.workspace.folders?.find(folder => folder.id === id);
+const folderName = (name: string): string => singleLine(name).trim().slice(0, MAX_FOLDER_NAME);
+
+// FolderDialog.vue asks for the name: of a new folder (`tabId`: with this goal in it), or of the folder `id`.
+export function askFolder(what: NonNullable<UiState['folderDialog']>): void {
+    if (mayChange()) state.ui.folderDialog = what;
+}
+
+export function createFolder(name: string, tabId?: string): string | null {
+    const text = folderName(name);
+    if (!text || !state.workspace.folders || !mayChange()) return null;
+    const folder = { id: `folder_${generateId()}`, name: text };
+    state.workspace.folders.push(folder);
+    const tab = state.workspace.tabs.find(({ id }) => id === tabId);
+    if (tab) setFolder(tab, folder.id);
+    saveWorkspace();
+    return folder.id;
+}
+
+export function renameFolder(id: string, name: string): void {
+    const folder = folderById(id);
+    const text = folderName(name);
+    if (!folder || !text || text === folder.name || !mayChange()) return;
+    folder.name = text;
+    saveWorkspace();
+}
+
+function moveFolder(id: string, toIndex: number): boolean {
+    const folders = state.workspace.folders ?? [];
+    const from = folders.findIndex(folder => folder.id === id);
+    const to = Math.max(0, Math.min(toIndex, folders.length - 1));
+    if (from < 0 || from === to || !mayChange()) return false;
+    folders.splice(to, 0, ...folders.splice(from, 1));
+    saveWorkspace();
+    return true;
+}
+export const moveFolderBy = (id: string, delta: number): boolean =>
+    moveFolder(id, (state.workspace.folders ?? []).findIndex(folder => folder.id === id) + delta);
+
+export function dropFolder(draggedId: string, targetId: string, after: boolean): void {
+    const ids = (state.workspace.folders ?? []).map(({ id }) => id);
+    const from = ids.indexOf(draggedId);
+    const to = ids.indexOf(targetId) + (after ? 1 : 0);
+    moveFolder(draggedId, from < to ? to - 1 : to);
+}
+
+export function putInFolder(tabId: string, folderId: string | null): boolean {
+    const tab = state.workspace.tabs.find(({ id }) => id === tabId);
+    const folder = folderId ? folderById(folderId) : undefined;
+    if (!tab || (folderId && !folder) || tab.folderId === folder?.id || !mayChange()) return false;
+    setFolder(tab, folder?.id);
+    saveWorkspace();
+    showToast(folder ? t('folder.put', { name: folder.name }) : t('folder.out'));
+    return true;
+}
+
+export function removeFolder(id: string): void {
+    const folder = folderById(id);
+    if (!folder || !isOwner.value || !mayChange()) return;
+    const count = state.workspace.tabs.filter(tab => tab.folderId === id).length;
+    requestConfirm(t('folder.deleteTitle', { name: folder.name }), count ? t('folder.deleteBody', { count }) : t('folder.deleteEmpty'), () => {
+        if (!folderById(id) || !isOwner.value || !mayChange()) return;
+        deleteFolder(state.workspace, id);
+        if (!state.workspace.tabs.some(tab => tab.id === state.workspace.activeTabId)) state.workspace.activeTabId = state.workspace.tabs[0]?.id;
+        saveWorkspace();
+        ensureViewInitialized();
+        showToast(t('folder.deleted'));
+    }, t('folder.delete'));
+}
+
+export function toggleFolder(id: string, open = state.ui.closedFolders.includes(id)): void {
+    state.ui.closedFolders = state.ui.closedFolders.filter(closed => closed !== id);
+    if (!open) state.ui.closedFolders.push(id);
+    keepView();
+}
+
+// ---------------------------------------------------------------------------
 // Deadline dialog
 // ---------------------------------------------------------------------------
 
 export function openDeadlineDialog(): void {
+    if (!hasGoal.value || !mayChange()) return;
     state.ui.deadlineTabId = getActiveTab().id;
     state.ui.dialog = 'deadline';
 }
@@ -801,6 +1064,7 @@ function deadlineTab(): AppTab | undefined {
 export function saveDeadline(inputValue: string): void {
     const tab = deadlineTab();
     const normalized = normalizeDeadline(inputValue);
+    if (!mayChange()) return;
     if (tab) {
         tab.tree.deadline = normalized;
         saveWorkspace();
@@ -811,6 +1075,7 @@ export function saveDeadline(inputValue: string): void {
 
 export function clearDeadline(): void {
     const tab = deadlineTab();
+    if (!mayChange()) return;
     if (tab) {
         tab.tree.deadline = null;
         saveWorkspace();
@@ -842,6 +1107,7 @@ export function closeAllNodeDetails(): void {
 
 // Who should do a task; null for nobody.
 export function assignNode(nodeId: string, assignee: string | null): void {
+    if (!mayChange()) return;
     const node = findNode(nodeId)?.node;
     if (!node) return;
     if (assignee) node.assignee = assignee;
@@ -851,6 +1117,7 @@ export function assignNode(nodeId: string, assignee: string | null): void {
 
 // Rules that agents must follow on a task and on everything under it. Text typed here is the user's own.
 export function editRules(nodeId: string, change: (node: AppNode) => void): void {
+    if (!mayChange()) return;
     const node = findNode(nodeId)?.node;
     if (!node) return;
     try { change(node); }
@@ -861,6 +1128,7 @@ export function editRules(nodeId: string, change: (node: AppNode) => void): void
 // `by` is noted as the one who did it, unless the task already says who worked on it or was waiting
 // for approval: ticking off an agent's work is not doing it.
 export function toggleNodeCompletion(nodeId: string, by: string | null = null): void {
+    if (!mayChange()) return;
     const found = findNode(nodeId);
     if (!found) return;
     const nextDone = found.node._state !== 'complete';
@@ -872,6 +1140,7 @@ export function toggleNodeCompletion(nodeId: string, by: string | null = null): 
 
 // Finished, waiting for approval. Only in a goal whose review step is on.
 export function sendToReview(nodeId: string): void {
+    if (!mayChange()) return;
     const node = findNode(nodeId)?.node;
     const goal = findTabOf(nodeId);
     if (!node || !goal || !usesReview(goal.tree)) return;
@@ -881,6 +1150,7 @@ export function sendToReview(nodeId: string): void {
 
 // Back to Open, with its assignee, notes and checkboxes. The agent chat that finished it opens again.
 export async function sendBack(nodeId: string): Promise<void> {
+    if (!mayChange()) return;
     const node = findNode(nodeId)?.node;
     const goal = findTabOf(nodeId);
     if (!node || !goal || !usesReview(goal.tree)) return;
@@ -901,10 +1171,11 @@ export async function sendBack(nodeId: string): Promise<void> {
 
 // Turns the review step of the active goal on or off, asking first when tasks are waiting in it.
 export function toggleReviewStep(): void {
+    if (!mayChange()) return;
     const { id, tree } = activeTab.value;
     const change = (on: boolean): void => {
         const goal = state.workspace.tabs.find(tab => tab.id === id);
-        if (!goal) return;
+        if (!goal || !mayChange()) return;
         setReviewStep(goal.tree, on);
         saveWorkspace();
     };
@@ -916,6 +1187,7 @@ export function toggleReviewStep(): void {
 }
 
 export function addChildTask(parentId: string): string | null {
+    if (!mayChange()) return null;
     const found = findNode(parentId);
     if (!found) return null;
     found.node.collapsed = false;
@@ -934,11 +1206,13 @@ export function addChildTask(parentId: string): string | null {
 }
 
 export function deleteNode(nodeId: string): void {
+    if (!mayChange()) return;
     const found = findNode(nodeId);
     if (!found || !found.parent) return;
     const parent = found.parent;
     const descCount = countDescendants(found.node);
     const performDelete = () => {
+        if (!mayChange()) return;
         parent.children = (parent.children || []).filter((c) => c.id !== nodeId);
         saveWorkspace();
         showToast('Task removed');
@@ -957,7 +1231,7 @@ export function deleteNode(nodeId: string): void {
 export function toggleCollapsed(nodeId: string): void {
     const found = findNode(nodeId);
     if (!found) return;
-    found.node.collapsed = !found.node.collapsed;
+    setCollapsed(found.node, !found.node.collapsed);
     saveWorkspace();
 }
 
@@ -984,7 +1258,8 @@ export function revealNode(nodeId: string): boolean {
     };
     walk(tab.tree);
     const hidden = above.filter(node => node.collapsed);
-    for (const node of hidden) node.collapsed = false;
+    for (const node of hidden) setCollapsed(node, false);
+    if (tab.folderId) toggleFolder(tab.folderId, true);
     if (state.workspace.activeTabId !== tab.id) activateTab(tab.id);
     else if (hidden.length) saveWorkspace();
     const placed = layoutTree(tab.tree).nodes.find(item => item.node.id === nodeId);
@@ -996,7 +1271,7 @@ export function revealNode(nodeId: string): boolean {
         vp.x = Math.round(width / 2 - (placed.x + NODE_WIDTH / 2) * vp.scale);
         vp.y = Math.round(TOP_OFFSET + Math.max(0, height - TOP_OFFSET) / 2 - (placed.y + NODE_HEIGHT / 2) * vp.scale);
         vp.initialized = true;
-        saveViewState(state.workspace);
+        keepView();
     }
     state.ui.highlightNodeId = nodeId;
     if (highlightTimer) clearTimeout(highlightTimer);
@@ -1026,13 +1301,14 @@ export function setNodeTitle(nodeId: string, value: string): string {
     const shown = singleLine(value);
     const title = shown.trim();
     const node = findNode(nodeId)?.node;
-    if (!title || !node) return shown;
+    if (!title || !node || !mayChange()) return shown;
     node.title = title;
     saveWorkspace(`${nodeId} title`);
     return shown;
 }
 
 export function setNotes(nodeId: string, value: string): void {
+    if (!mayChange()) return;
     const node = findNode(nodeId)?.node;
     if (!node) return;
     // The goal file would be refused.
@@ -1046,6 +1322,7 @@ export function setNotes(nodeId: string, value: string): void {
 }
 
 export function setNoteCheck(nodeId: string, item: number, done: boolean): void {
+    if (!mayChange()) return;
     const node = findNode(nodeId)?.node;
     if (!node?.notes) return;
     node.notes = setCheck(node.notes, item, done);
@@ -1061,6 +1338,7 @@ export function setNoteCheck(nodeId: string, item: number, done: boolean): void 
 export function commitAttachments(nodeId: string, attachments: Attachment[]): void {
     const current = findNode(nodeId)?.node;
     if (!current) throw new Error('This task or goal no longer exists.');
+    if (!canEdit.value) throw new Error(t('access.look'));
     if (!validAttachments(attachments.filter(attachmentLoaded))) throw new Error('Invalid attachments.');
     const before = current.attachments;
     current.attachments = attachments;
@@ -1073,6 +1351,7 @@ export function commitAttachments(nodeId: string, attachments: Attachment[]): vo
 }
 
 export async function attachFiles(nodeId: string, files: File[]): Promise<void> {
+    if (!mayChange()) return;
     if (!files.length) return;
     state.ui.attachingNodeIds.push(nodeId);
     try {
@@ -1103,7 +1382,7 @@ export function removeAttachment(nodeId: string, attachmentId: string): void {
 // Import / export
 // ---------------------------------------------------------------------------
 
-function saveJson(name: string, data: unknown): void {
+export function saveJson(name: string, data: unknown): void {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1137,6 +1416,7 @@ function requireLoadedFiles(node: GoalNode): void {
 }
 
 export async function exportGoalFile(): Promise<void> {
+    if (!hasGoal.value) return;
     const { tabs: [goal] } = sharedWorkspace({ tabs: [getActiveTab()] });
     try {
         requireLoadedFiles(goal.tree);
@@ -1169,9 +1449,12 @@ async function openImport(file: File): Promise<OpenedFile> {
 const withoutImages = (missing: string[]): string => missing.length ? `, but without images that are not in the file: ${missing.join(', ')}` : '';
 
 async function addImportedGoal(tree: unknown): Promise<void> {
+    if (!canEdit.value) throw new Error(t('access.look'));
     validateTreeAttachments(tree);
     validateTreeTitles(tree);
     const missing = await storeImages([tree as GoalNode]);
+    // The access can have changed while the images were sent.
+    if (!canEdit.value) throw new Error(t('access.look'));
     const imported = createTabObject(cloneWithFreshIds(tree as CloneSource), false);
     state.workspace.tabs.push(imported);
     relinkCopies(state.workspace, [tree], [imported.tree]);
@@ -1195,6 +1478,7 @@ const orToast = (action: () => Promise<void>): void => {
 
 // Adds the goal in a file next to the others. A backup of the whole workspace belongs in Settings.
 export async function importGoalFile(file: File): Promise<void> {
+    if (!mayChange()) return;
     try {
         const opened = await openImport(file);
         if (opened.kind === 'goal') return await addImportedGoal(opened.tree);
@@ -1208,6 +1492,7 @@ const goalCount = (count: number): string => count === 1 ? '1 goal' : `${count} 
 
 // Replaces all goals with those in a backup, after asking.
 export async function importWorkspaceFile(file: File): Promise<void> {
+    if (!mayChange()) return;
     try {
         const opened = await openImport(file);
         if (opened.kind === 'goal') {
@@ -1215,6 +1500,8 @@ export async function importWorkspaceFile(file: File): Promise<void> {
             return;
         }
         const workspace = opened.workspace as unknown as AppWorkspace;
+        // Replacing deletes the goals that are here.
+        if (!isOwner.value) throw new Error(t('access.ownerOnly'));
         if (workspace.folders !== undefined && !validFolders(workspace.folders)) throw new Error('Backup contains an invalid folder.');
         for (const tab of workspace.tabs) {
             validateTreeIds(tab);

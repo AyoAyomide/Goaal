@@ -110,6 +110,7 @@ async function addGoal(page: Page, title: string): Promise<void> {
 // What the server has in the workspace that is open.
 const online = (page: Page): Promise<string> => page.evaluate(async address => {
   const session = JSON.parse(localStorage.getItem('goaal.session') ?? 'null');
+  if (session) session.workspace = new URLSearchParams(location.search).get('w') ?? session.workspace;
   const headers: Record<string, string> = session ? { Authorization: `Bearer ${session.access}`, 'Goaal-Workspace': session.workspace } : { Authorization: `Bearer ${localStorage.getItem('goaal.guest.token')}` };
   return (await fetch(`${address}/api/workspace`, { headers })).text();
 }, cloud);
@@ -142,6 +143,18 @@ async function save(token: string, titles: string[]): Promise<void> {
   const tabs = titles.map(title => { const id = `tab_${randomUUID().slice(0, 8)}`; return { id, tree: { id: `${id}_root`, title, completed: false, collapsed: false, children: [] } }; });
   const answer = await fetch(`${cloud}/api/workspace`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: 0, workspace: { tabs } }) });
   expect(answer.status, await answer.text()).toBe(200);
+}
+const headersOf = async (email: string, workspace = ''): Promise<Record<string, string>> => ({ Authorization: `Bearer ${await tokenOf(email)}`, 'Content-Type': 'application/json', ...(workspace && { 'Goaal-Workspace': workspace }) });
+interface Place { id: string; name: string; kind: string }
+async function workspacesOf(email: string): Promise<Place[]> {
+  const answer = await fetch(`${cloud}/api/workspaces`, { headers: await headersOf(email) });
+  return (await answer.json() as { workspaces: Place[] }).workspaces.filter(({ kind }) => kind === 'workspace');
+}
+async function newWorkspace(email: string, name: string): Promise<string> {
+  const answer = await fetch(`${cloud}/api/workspaces`, { method: 'POST', headers: await headersOf(email), body: JSON.stringify({ name }) });
+  const text = await answer.text();
+  expect(answer.ok, text).toBe(true);
+  return (JSON.parse(text) as { workspace: Place }).workspace.id;
 }
 async function openAccount(page: Page): Promise<ReturnType<typeof card>> {
   await page.locator('#btn-account').click();
@@ -242,7 +255,7 @@ test('changes that the server did not get yet go along to the account', async ({
   await expect.poll(() => online(page)).toMatch(/Saved goal.*Not saved yet|Not saved yet.*Saved goal/);
 });
 
-test('an account with goals gets those of the guest as a second workspace, and they never mix', async ({ page, context, baseURL }) => {
+test('an account with goals gets those of the guest in its drafts', async ({ page, context, baseURL }) => {
   const email = await accountWith('grace', 'Goal of the account');
   await browserFor(context, baseURL!);
   await page.goto(SITE);
@@ -252,41 +265,50 @@ test('an account with goals gets those of the guest as a second workspace, and t
   await fill(page, email);
 
   // They hear once where the guest's goals are.
-  const dialog = card(page, 'Your account');
-  await expect(dialog.locator('#account-guest-note')).toContainText('in a workspace of their own');
-  await expect(goal(page, 'Goal of the account')).toBeVisible();
-  await expect(goal(page, 'Goal of the guest')).toHaveCount(0);
-  await expect(dialog.locator('#account-workspaces li')).toHaveCount(2);
+  await expect(page.locator('#app-notice')).toContainText('The goals that you made as a guest are now in your Drafts.');
   await shot(page, 'account');
-  await dialog.getByRole('button', { name: 'Open: Guest goals' }).click();
-  await expect(goal(page, 'Goal of the guest')).toBeVisible();
-  await expect(goal(page, 'Goal of the account')).toHaveCount(0);
-  await expect(dialog).toHaveCount(0);
-  await addGoal(page, 'Added to the guest');
-
-  // Remembered in this browser.
-  await page.reload();
-  await expect(goal(page, 'Added to the guest')).toBeVisible();
-  await expect(dialog).toHaveCount(0);
-  expect(await online(page)).not.toContain('Goal of the account');
-  await (await openAccount(page)).getByRole('button', { name: 'Open: Main workspace' }).click();
-  await expect(goal(page, 'Goal of the account')).toBeVisible();
   await isSaved(page);
-  expect(await online(page)).not.toMatch(/of the guest|to the guest/);
+  await expect.poll(() => online(page)).toMatch(/Goal of the account.*Goal of the guest|Goal of the guest.*Goal of the account/);
+  expect(await workspacesOf(email)).toEqual([]);
+  await addGoal(page, 'Added later');
+  await page.reload();
+  await expect(goal(page, 'Added later')).toBeVisible();
+  await expect(page.locator('#app-notice')).toHaveCount(0);
 });
 
-test('when the goals of the guest can not be kept, nothing is lost', async ({ page, context, baseURL }) => {
-  const email = await accountWith('full', 'First');
-  const token = await tokenOf(email);
-  for (const title of ['Two', 'Three', 'Four', 'Five']) {
-    const guest = await (await fetch(`${cloud}/api/guest`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: SITE }, body: '{}' })).json() as { token: string };
-    await save(guest.token, [title]);
-    const kept = await fetch(`${cloud}/api/guest/keep`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: guest.token }) });
-    expect(kept.status).toBe(200);
-  }
+// The account already has a goal with the same ID, so the drafts can not take the goals of the guest.
+async function sameGoalIn(page: Page, email: string): Promise<void> {
+  const { workspace } = JSON.parse(await online(page)) as { workspace: { tabs: { tree: { title: string } }[] } };
+  const tabs = workspace.tabs.map(tab => ({ ...tab, tree: { ...tab.tree, title: 'First' } }));
+  const answer = await fetch(`${cloud}/api/workspace`, { method: 'PUT', headers: await headersOf(email), body: JSON.stringify({ revision: 0, workspace: { tabs } }) });
+  expect(answer.status, await answer.text()).toBe(200);
+}
+
+test('goals of the guest that the drafts can not take become a workspace', async ({ page, context, baseURL }) => {
+  const email = await accountWith('same');
   await browserFor(context, baseURL!);
   await page.goto(SITE);
   await start(page, 'Goal of the guest');
+  await sameGoalIn(page, email);
+  await page.locator('#btn-guest').click();
+  await page.locator('#guest-sign-in').click();
+  await fill(page, email);
+  await expect(page.locator('#app-notice')).toContainText('They are in a workspace of their own.');
+  await isSaved(page);
+  expect(await online(page)).not.toContain('Goal of the guest');
+  await page.locator('#btn-places').click();
+  await page.locator('#places a', { hasText: 'Guest goals' }).click();
+  await expect(goal(page, 'Goal of the guest')).toBeVisible();
+  expect(await online(page)).toContain('Goal of the guest');
+});
+
+test('when the goals of the guest can not be kept, nothing is lost', async ({ page, context, baseURL }) => {
+  const email = await accountWith('full');
+  for (const name of ['Two', 'Three', 'Four', 'Five', 'Six']) await newWorkspace(email, name);
+  await browserFor(context, baseURL!);
+  await page.goto(SITE);
+  await start(page, 'Goal of the guest');
+  await sameGoalIn(page, email);
   const before = (await stored(page))['goaal.guest.token'];
   const openSignIn = async (): Promise<void> => { await page.locator('#btn-guest').click(); await page.locator('#guest-sign-in').click(); };
   await openSignIn();
@@ -300,7 +322,7 @@ test('when the goals of the guest can not be kept, nothing is lost', async ({ pa
   await context.unroute(`${cloud}/api/guest/keep`);
   // No room.
   await page.locator('#keep-again').click();
-  await expect(page.locator('#not-kept-reason')).toHaveText('Your account has too many workspaces to add these goals.');
+  await expect(page.locator('#not-kept-reason')).toHaveText('Your account has no room for these goals.');
   await shot(page, 'not-kept');
   expect((await stored(page))['goaal.guest.token']).toBe(before);
   await page.locator('#keep-stay').click();
@@ -312,12 +334,11 @@ test('when the goals of the guest can not be kept, nothing is lost', async ({ pa
   await openSignIn();
   await fill(page, email);
   await page.locator('#keep-without').click();
-  await expect(goal(page, 'First')).toBeVisible();
+  await expect(goal(page, 'First').first()).toBeVisible();
   await isSaved(page);
   expect((await stored(page))['goaal.guest.token']).toBe(before);
   const dialog = await openAccount(page);
   await expect(dialog.locator('#account-guest-later')).toBeVisible();
-  await expect(dialog.locator('#account-workspaces li')).toHaveCount(5);
   // The guest comes back after a sign-out.
   await dialog.locator('#sign-out').click();
   await expect(goal(page, 'Goal of the guest')).toBeVisible();
@@ -761,4 +782,174 @@ test('the addresses of the sign-in open the app', async ({ request }) => {
     const answer = await request.get(`/auth/${page}`);
     expect([answer.status(), answer.headers()['content-type']]).toEqual([200, expect.stringContaining('text/html')]);
   }
+});
+
+// Workspaces with the real server. With made-up answers: workspaces.spec.ts, folders.spec.ts, access.spec.ts and people.spec.ts.
+test.describe('workspaces on the server', () => {
+  async function openAs(context: BrowserContext, baseURL: string, email: string, address = SITE): Promise<Page> {
+    await browserFor(context, baseURL);
+    const page = await context.newPage();
+    await page.goto(address);
+    if (address === SITE) await page.locator('#start-sign-in').click();
+    return page;
+  }
+  const inWorkspace = async (email: string, id: string): Promise<{ folders?: { id: string; name: string }[]; tabs: { id: string; folderId?: string; tree: { title: string } }[] }> => {
+    const answer = await fetch(`${cloud}/api/workspace`, { headers: await headersOf(email, id) });
+    return (await answer.json() as { workspace: { folders?: { id: string; name: string }[]; tabs: [] } }).workspace;
+  };
+  const titlesIn = async (email: string, id: string): Promise<string[]> => (await inWorkspace(email, id)).tabs.map(({ tree }) => tree.title).sort();
+  const comeBack = (page: Page): Promise<unknown> => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+  test('make one, use folders, move a goal there, and delete it', async ({ context, baseURL }) => {
+    const email = await accountWith('ina', 'My draft', 'Goes along');
+    const page = await openAs(context, baseURL!, email);
+    await signIn(page, email);
+    await page.locator('#btn-places').click();
+    await page.locator('#btn-new-place').click();
+    await page.locator('#workspace-name').fill('Team');
+    await page.locator('#workspace-submit').click();
+    await expect(page.locator('#empty-place')).toBeVisible();
+    const id = new URL(page.url()).searchParams.get('w')!;
+    expect(await workspacesOf(email)).toMatchObject([{ id, name: 'Team' }]);
+
+    await addGoal(page, 'Team goal');
+    await page.locator('[data-goal-menu]').click();
+    await page.getByRole('menuitem', { name: 'New folder…' }).click();
+    await page.locator('#folder-name').fill('Spring');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => { const { folders, tabs } = await inWorkspace(email, id); return [folders?.[0]?.name, tabs[0]?.folderId === folders?.[0]?.id]; }).toEqual(['Spring', true]);
+    await isSaved(page);
+
+    // From Drafts to the workspace.
+    await page.locator('#btn-places').click();
+    await page.locator('#places a', { hasText: 'Drafts' }).click();
+    await expect(page.locator('#tabs-container')).toContainText('Goes along');
+    await isSaved(page);
+    await page.locator('[data-tab-id]', { hasText: 'Goes along' }).click();
+    await page.locator('[data-goal-menu]').click();
+    await page.getByRole('menuitem', { name: 'Move to…' }).click();
+    await page.locator('#move-dialog').getByText('Team', { exact: true }).click();
+    await page.locator('#move-submit').click();
+    await expect(page.locator('#tabs-container')).not.toContainText('Goes along');
+    await expect.poll(() => titlesIn(email, id)).toEqual(['Goes along', 'Team goal']);
+    expect(await titlesIn(email, '')).toEqual(['My draft']);
+
+    // The folder goes with its goal, and comes back.
+    await page.goto(`${SITE}/?w=${id}`);
+    await expect(page.locator('.goal-folder')).toHaveCount(1);
+    await isSaved(page);
+    await page.locator('[data-folder-menu]').click();
+    await page.getByRole('menuitem', { name: 'Delete folder' }).click();
+    await page.locator('#modal-confirm').click();
+    await expect.poll(() => titlesIn(email, id)).toEqual(['Goes along']);
+    await isSaved(page);
+    await page.locator('#btn-undo').click();
+    await expect.poll(() => titlesIn(email, id)).toEqual(['Goes along', 'Team goal']);
+    await isSaved(page);
+
+    await page.locator('#btn-places').click();
+    await page.locator('#btn-delete-place').click();
+    await page.locator('#workspace-name').fill('Team');
+    await page.locator('#workspace-submit').click();
+    await expect(page.locator('#app-notice')).toContainText('“Team” is deleted');
+    expect(await workspacesOf(email)).toEqual([]);
+    expect(await titlesIn(email, '')).toEqual(['My draft']);
+  });
+
+  test('changes made without a network reach their own workspace', async ({ context, baseURL }) => {
+    const email = await accountWith('leo', 'My draft');
+    const [one, two] = [await newWorkspace(email, 'One'), await newWorkspace(email, 'Two')];
+    const page = await openAs(context, baseURL!, email);
+    await signIn(page, email);
+    await page.goto(`${SITE}/?w=${one}`);
+    await expect(page.locator('#empty-place')).toBeVisible();
+    await isSaved(page);
+    await context.route(`${cloud}/**`, route => route.abort());
+    await command(page, 'goaal goal create "Made in One"');
+    await expect(page.locator('#save-status')).not.toHaveText('Saved');
+    await page.goto(`${SITE}/?w=${two}`);
+    await expect(page.locator('#btn-places')).toBeVisible();
+    await context.unroute(`${cloud}/**`);
+    await page.reload();
+    await isSaved(page);
+    await expect.poll(() => titlesIn(email, one), { timeout: 30_000 }).toEqual(['Made in One']);
+    expect(await titlesIn(email, two)).toEqual([]);
+    expect(await titlesIn(email, '')).toEqual(['My draft']);
+  });
+
+  test('someone joins, and the owner changes what they may do', async ({ context, browser, baseURL }) => {
+    test.setTimeout(90_000);
+    const [owner, other] = [await accountWith('olga'), await accountWith('pia', 'Private')];
+    const id = await newWorkspace(owner, 'Team');
+    const page = await openAs(context, baseURL!, owner);
+    await signIn(page, owner);
+    await page.goto(`${SITE}/?w=${id}`);
+    await isSaved(page);
+    await addGoal(page, 'Team goal');
+    await page.locator('#btn-places').click();
+    await page.locator('#btn-people').click();
+    await page.locator('#people-owner-name').fill('Olga');
+    await page.locator('#make-invite').click();
+    const link = await page.locator('#invite-link').inputValue();
+    expect(link).toMatch(/^https:\/\/goaal\.test\/#invite=/);
+
+    const theirs = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+      const guest = await openAs(theirs, baseURL!, other, link);
+      expect(guest.url()).not.toContain('invite');
+      await expect(guest.locator('#invite-sign-in')).toBeVisible();
+      await guest.locator('#invite-sign-in').click();
+      await fill(guest, other);
+      await expect(guest.getByText('Olga invites you.')).toBeVisible();
+      await guest.locator('#invite-name').fill('Pia');
+      await guest.locator('#invite-join').click();
+      await expect(goal(guest, 'Team goal')).toBeVisible();
+      await isSaved(guest);
+      await addGoal(guest, 'From Pia');
+      // Only the owner deletes.
+      await guest.locator('[data-goal-menu]').click();
+      await expect(guest.getByRole('menuitem', { name: 'Rename goal' })).toBeVisible();
+      await expect(guest.getByRole('menuitem', { name: 'Delete goal' })).toHaveCount(0);
+      await guest.keyboard.press('Escape');
+
+      await page.keyboard.press('Escape');
+      await page.locator('#btn-places').click();
+      await page.locator('#btn-people').click();
+      const access = page.getByRole('group', { name: 'Access of Pia' });
+      await access.getByLabel('Write').click();
+      await expect(access.getByLabel('Write')).not.toBeChecked();
+      await comeBack(guest);
+      await expect(guest.locator('#only-look')).toBeVisible();
+      await expect(goal(guest, 'From Pia')).toBeVisible();
+
+      await access.getByLabel('Write').click();
+      await expect(access.getByLabel('Write')).toBeChecked();
+      await access.getByLabel('Read').click();
+      await expect(access.getByLabel('Read')).not.toBeChecked();
+      await comeBack(guest);
+      await expect(guest.locator('#add-only')).toBeVisible();
+      await expect(goal(guest, 'From Pia')).toHaveCount(0);
+      expect(JSON.stringify(await stored(guest))).not.toMatch(/Team goal|From Pia/);
+      await guest.locator('#add-only').getByLabel('Title').fill('Sent in');
+      await guest.locator('#add-only').getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(guest.locator('#add-only')).toContainText('Added the goal “Sent in”. Its ID: ');
+      // The ID that it says is good for a task there.
+      const made = (await guest.locator('#added li').first().innerText()).split('Its ID: ')[1]!.trim();
+      await guest.locator('#add-only').getByText('A task', { exact: true }).click();
+      await guest.locator('#add-parent').fill(made);
+      await guest.locator('#add-title').fill('A task inside');
+      await guest.locator('#add-submit').click();
+      await expect(guest.locator('#added li').first()).toContainText(/Added the task “A task inside”. Its ID: gl_\w+/);
+      expect(JSON.stringify((await inWorkspace(owner, id)).tabs.find(({ tree }) => tree.title === 'Sent in'))).toContain('A task inside');
+      await expect.poll(() => titlesIn(owner, id)).toEqual(['From Pia', 'Sent in', 'Team goal']);
+
+      await page.getByRole('button', { name: 'Remove: Pia' }).click();
+      await page.locator('#modal-confirm').click();
+      await expect(page.locator('[data-person]')).toHaveCount(1);
+      await comeBack(guest);
+      await expect(guest.locator('#app-notice')).toContainText('You are not in “Team” anymore');
+      await expect(goal(guest, 'Private')).toBeVisible();
+      expect(await titlesIn(other, '')).toEqual(['Private']);
+    } finally { await theirs.close(); }
+  });
 });

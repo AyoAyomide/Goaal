@@ -14,6 +14,7 @@
   "result": {
    "tabId": "tab_<uuid 1>",
    "rootId": "node_<uuid 2>",
+   "shortId": "<goal 1>",
    "title": "Trip 👍",
    "deadline": "2030-05-01T10:00:00.000Z"
   }
@@ -83,6 +84,7 @@
   "result": {
    "tabId": "tab_<uuid 6>",
    "rootId": "node_<uuid 7>",
+   "shortId": "<goal 2>",
    "title": "Home",
    "deadline": null
   }

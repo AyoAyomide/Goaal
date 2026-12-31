@@ -11,6 +11,7 @@ import { Check, Copy, Eye, Link, Pencil, Undo2 } from '@lucide/vue';
 import { activeTab, copyNodeDetails, findNode, findTabOf, panBy, revealNode, sendBack, sendToReview, setNodeTitle, setNoteCheck, setNotes, showToast, state } from '../../app/store.ts';
 import { findBacklinks, resolveTaskLink } from '../../../../server/src/shared/task-links.ts';
 import type { LinkedTask } from '../../../../server/src/shared/task-links.ts';
+import { canEdit } from '../../app/access.ts';
 import { TOP_OFFSET } from '../../app/model.ts';
 import { cardSize, resetCardSize, saveCardSizes, setCardSize } from '../../app/card-sizes.ts';
 import { MAX_NOTES_LENGTH } from '../../../../server/src/shared/task-notes.ts';
@@ -30,7 +31,7 @@ const notesField = ref<HTMLTextAreaElement | null>(null);
 const node = computed(() => findNode(props.nodeId)?.node ?? null);
 // The one Review button; none in a goal without the review step, or on a completed task.
 const reviewAction = computed(() => {
-    if (!usesReview(findTabOf(props.nodeId)?.tree) || node.value?._state === 'complete') return null;
+    if (!canEdit.value || !usesReview(findTabOf(props.nodeId)?.tree) || node.value?._state === 'complete') return null;
     return node.value?._state === 'review'
         ? { label: 'Send back', title: 'Send back. Say what to change in the notes', icon: Undo2, run: () => void sendBack(props.nodeId) }
         : { label: 'Send to review', title: 'Send to review', icon: Eye, run: () => sendToReview(props.nodeId) };
@@ -89,7 +90,7 @@ function onFileDrag(e: DragEvent): void {
     if (!e.dataTransfer?.types.includes('Files')) return;
     // Also keeps the browser from opening a file dropped beside the list.
     e.preventDefault();
-    if (tab.value !== 'attachments') showTab('attachments');
+    if (canEdit.value && tab.value !== 'attachments') showTab('attachments');
 }
 
 // --- Title -----------------------------------------------------------------
@@ -114,14 +115,14 @@ function onTitleKeydown(e: KeyboardEvent): void {
     } else if (e.key === 'Enter' && !isComposing(e)) {
         // Enter moves on to the notes.
         e.preventDefault();
-        void editNotes();
+        if (canEdit.value) void editNotes();
     }
 }
 
 // --- Notes -----------------------------------------------------------------
 
 // Empty notes have nothing to show, so their field is open from the start.
-const showField = computed(() => editing.value || !notes.value.trim());
+const showField = computed(() => canEdit.value && (editing.value || !notes.value.trim()));
 
 // The renderer is loaded on demand; until then the notes show as plain text.
 const renderNotes = shallowRef<((notes: string, resolve?: (target: string) => LinkedTask | null) => string) | null>(null);
@@ -171,8 +172,13 @@ function onPreviewClick(e: MouseEvent): void {
     if ((e.target as Element).closest('a, input, button')) return;
     // Selecting text to copy is not a click to edit.
     if (window.getSelection()?.toString()) return;
-    void editNotes();
+    if (canEdit.value) void editNotes();
 }
+
+// The checkboxes are part of the rendered notes.
+watch([html, canEdit], () => {
+    panel.value?.querySelectorAll<HTMLInputElement>('[data-note-check]').forEach(box => { box.disabled = !canEdit.value; });
+}, { flush: 'post' });
 
 async function onPreviewChange(e: Event): Promise<void> {
     const box = e.target as HTMLInputElement;
@@ -274,6 +280,7 @@ onBeforeUnmount(() => {
       :data-node-title-input="nodeId"
       rows="1"
       maxlength="10000"
+      :readonly="!canEdit"
       aria-label="Task title"
       class="block w-full resize-none overflow-hidden bg-transparent text-[15px] font-semibold tracking-[-0.01em] leading-snug text-ink rounded-lg px-1.5 -mx-1.5 py-1 border border-transparent hover:bg-subtle focus:bg-card focus:border-emerald-500 focus:outline-none transition-colors"
       @input="onTitleInput"
@@ -305,7 +312,7 @@ onBeforeUnmount(() => {
         <button v-if="tab === 'notes' && showField && notes.trim()" type="button" class="h-6 px-2 rounded-md text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors inline-flex items-center gap-1" title="Show the notes" @mousedown.prevent @click="editing = false">
           <Check class="w-3 h-3" aria-hidden="true" />Done
         </button>
-        <button v-else-if="tab === 'notes' && !showField" type="button" :class="smallButton" title="Edit the notes" @click="editNotes()">
+        <button v-else-if="tab === 'notes' && !showField && canEdit" type="button" :class="smallButton" title="Edit the notes" @click="editNotes()">
           <Pencil class="w-3 h-3" aria-hidden="true" />Edit
         </button>
         <button v-if="reviewAction" type="button" data-node-review class="h-6 w-6 rounded-md text-muted hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-subtle transition-colors inline-flex items-center justify-center" :title="reviewAction.title" :aria-label="reviewAction.label" @click="reviewAction.run()">
@@ -335,7 +342,7 @@ onBeforeUnmount(() => {
         @keydown="onNotesKeydown"
       />
       <!-- eslint-disable-next-line vue/no-v-html -- renderNotes output is sanitized by DOMPurify. -->
-      <div v-else-if="html !== null" data-notes-preview class="attachment-preview attachment-markdown task-notes" title="Click to edit" @click="onPreviewClick" @change="onPreviewChange" v-html="html" />
+      <div v-else-if="html !== null" data-notes-preview class="attachment-preview attachment-markdown task-notes" :title="canEdit ? 'Click to edit' : undefined" @click="onPreviewClick" @change="onPreviewChange" v-html="html" />
       <div v-else data-notes-preview class="task-notes whitespace-pre-wrap" @click="onPreviewClick">{{ notes }}</div>
       <div v-if="backlinks.length" data-backlinks class="mt-4 pt-3 border-t border-line">
         <div class="mb-1.5 text-[11px] font-semibold text-muted">Linked from</div>

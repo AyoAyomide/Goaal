@@ -19,7 +19,9 @@ import {
   storedFile,
   validAttachments,
 } from '../../../server/src/shared/attachments.ts';
-import { parsePerson, personLabel } from '../../../server/src/shared/task-people.ts';
+import { parsePerson } from '../../../server/src/shared/task-people.ts';
+import { names, personText } from './people-names.ts';
+import { t } from '../i18n/index.ts';
 import type { Attachment, GoalNode, Workspace } from '../../../server/src/shared/types.ts';
 
 export { ATTACHMENT_ACCEPT, MAX_ATTACHMENTS, attachmentLoaded, validAttachments, isStoredFile, isStoredFile as isStoredImage, imagePath };
@@ -40,9 +42,13 @@ function kindLabel(file: Attachment): string {
 // "python · 1.2 KB", "video · 4.5 MB", "PDF · 320.0 KB", "ZIP · 2.1 MB"
 export const attachmentLabel = (file: Attachment): string => `${kindLabel(file)} · ${formatBytes(file.size)}`;
 
+const OUTSIDE = 'member/unknown/';
 export function attachmentAddedBy(file: Attachment): string | null {
   if (!file.addedBy) return null;
-  return parsePerson(file.addedBy) ? personLabel(file.addedBy) : file.addedBy;
+  // From someone who has the goal by a code. Only their own word says who they are.
+  const by = file.addedBy.startsWith(OUTSIDE) ? file.addedBy.slice(OUTSIDE.length) : file.addedBy;
+  const name = parsePerson(by) ? personText(by) : by;
+  return by !== file.addedBy && names.me ? t('people.outside', { name }) : name;
 }
 
 // Online, a stored file needs the guest's token, which <img>/<video>/<audio>/<iframe> and links can't send.

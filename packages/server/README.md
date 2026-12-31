@@ -242,7 +242,7 @@ Every answer about goals has the header `Goaal-Access`: `owner`, `read write`, `
 | `DELETE /api/workspaces/<id>/people/<person>` | The owner removes someone, or someone leaves |
 | `POST /api/workspaces/<id>/invites` | `{ read, write, name }` -> `{ id, code, expiresAt }`. The code is shown only now |
 | `DELETE /api/workspaces/<id>/invites/<id>` | Ends an invite |
-| `POST /api/invites/look` | `{ code }` -> `{ workspace, from, read, write, expiresAt }` |
+| `POST /api/invites/look` | `{ code }` -> `{ workspace, from, read, write, expiresAt }`. Only for someone who signed in, else 401 |
 | `POST /api/invites/accept` | `{ code, name }` -> `{ workspace }` |
 | `POST /api/goals/move` | `{ from, to, goals, folderId? }` -> `{ moved }` |
 | `POST /mcp` | MCP for AI agents, over Streamable HTTP, with the token from `POST /api/agents`, or that of a connected app |
@@ -301,7 +301,8 @@ to them. Guests have only drafts.
 **Moving goals** (`src/models/goal-move.ts`): the goal is copied first, with its files, chats, work and history, and nobody sees
 the copy. Then it becomes a normal goal there, and only after that it is removed where it came from. When someone changes the
 goal in the meantime, the copy goes and it starts again. So a move can stop anywhere, and asking again finishes it. Someone who is not the owner replaces nothing
-there: with the ID of a goal that is there, or was deleted, the answer is 409.
+there: with the ID of a goal that is there, or was deleted, the answer is 409. When someone changes the goal right at the end, it can stay in
+both places. The answer is then 409 with the code `both`.
 
 ## Folders
 

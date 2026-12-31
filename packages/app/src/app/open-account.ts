@@ -1,8 +1,10 @@
 // The first time that the goals of someone who signed in open in this browser. The goals that they made here as a guest go
-// to their account, before anything else is asked of the server. Until that worked, the guest and their token stay.
-import { cloudUrl, forgetGuest, guestCopies, guestToken, workspaceCopies } from '../local-api.ts';
-import { dropSampleGoal } from '../../../server/src/shared/templates.ts';
-import type { SyncCache } from '../workspace-sync.ts';
+// to Drafts in their account, before anything else is asked of the server. Until that worked, the guest and their token stay.
+import { cloudUrl, forgetGuest, guestCopies, guestToken, PLACE_HEADER, workspaceCopies } from '../local-api.ts';
+import { readSyncCache, SYNC_NAME } from '../workspace-sync.ts';
+import type { Workspace } from '../../../server/src/shared/types.ts';
+import type { Place } from './access.ts';
+import { addChanges } from './copies.ts';
 import { reactive } from 'vue';
 import { alone, personFetch, readSession, removeSession, revoke, updateSession } from './session.ts';
 import { reopen, show, signIn } from './sign-in.ts';
@@ -12,19 +14,14 @@ export interface AccountWorkspace { id: string; name: string; role: string }
 export const opening = reactive({
   // Whether there are goals of a guest to keep.
   guest: false,
-  // full: the account has too many workspaces. gone: the server does not have the guest's goals anymore.
+  // full: the account has no room for them. gone: the server does not have the guest's goals anymore.
   reason: '' as '' | 'full' | 'gone' | 'offline' | 'failed',
 });
 
 const WAIT = 20_000;
-const SYNC_NAME = 'goal_organogram_file_sync_v1';
 
 const ask = (id: string, path: string, init: RequestInit = {}): Promise<Response> =>
   personFetch(id, cloudUrl + path, { cache: 'no-store', signal: AbortSignal.timeout(WAIT), ...init });
-
-function read(key: string): SyncCache | null {
-  try { return JSON.parse(localStorage.getItem(key) ?? 'null') as SyncCache | null; } catch { return null; }
-}
 
 // Under its new name, also when the browser has no room for both at once.
 function rename(from: string, to: string): void {
@@ -42,17 +39,32 @@ function moveCopies(from: string, to: string): void {
   for (const key of Object.keys(localStorage)) if (key.startsWith(from)) rename(key, to + key.slice(from.length));
 }
 
-// Nothing of the guest was ever saved on the server, so there is no workspace of theirs. What is only in this browser is
-// added to the first one.
-function addUnsaved(from: string, to: string): void {
-  const copy = read(from + SYNC_NAME);
-  if (!copy?.local?.tabs || copy.baseIsLocal) return;
-  dropSampleGoal(copy.local);
-  if (!copy.local.tabs.length) return;
-  const before = read(to + SYNC_NAME);
-  const own = before?.local?.tabs ?? [];
-  const tabs = [...own, ...copy.local.tabs.filter(tab => !own.some(({ id }) => id === tab.id))];
-  localStorage.setItem(to + SYNC_NAME, JSON.stringify({ base: before ? (before.baseIsLocal ? before.local : before.base) ?? null : null, revision: before?.revision ?? 0, local: { tabs } } satisfies SyncCache));
+// The goals of the guest are in Drafts now, next to those that were there. What the server did not get yet is only in this
+// browser: it goes to Drafts too, as changes to the goals of the guest there. The rest of the guest's copy can go.
+async function addUnsaved(id: string, from: string, drafts: string): Promise<boolean> {
+  const copy = readSyncCache(localStorage.getItem(from + SYNC_NAME));
+  if (!copy?.local?.tabs || copy.baseIsLocal) return true;
+  const response = await ask(id, '/api/workspace', { headers: { [PLACE_HEADER]: drafts } });
+  if (!response.ok) return false;
+  const { workspace } = await response.json() as { workspace?: Workspace | null };
+  addChanges(workspaceCopies(id, drafts) + SYNC_NAME, copy.base, copy.local, new Set(workspace?.tabs.map(tab => tab.id)));
+  return true;
+}
+
+// Which place Drafts is, and every place of this person. An older server only has a list of workspaces.
+async function readPlaces(id: string, before: string): Promise<{ drafts: string; ids: string[] } | null> {
+  const response = await ask(id, '/api/workspaces');
+  if (response.ok) {
+    const { workspaces } = await response.json() as { workspaces: Place[] };
+    const drafts = workspaces.find(({ kind }) => kind === 'drafts')?.id;
+    return drafts ? { drafts, ids: workspaces.map(place => place.id) } : null;
+  }
+  if (response.status !== 404) return null;
+  const account = await ask(id, '/api/account');
+  const { workspaces = [] } = await account.json().catch(() => ({})) as { workspaces?: AccountWorkspace[] };
+  const ids = workspaces.map(place => place.id);
+  const drafts = ids.includes(before) ? before : ids[0];
+  return account.ok && drafts ? { drafts, ids } : null;
 }
 
 function stop(reason: typeof opening.reason): void {
@@ -86,18 +98,19 @@ async function open(): Promise<void> {
     }
   }
 
-  const account = await ask(id, '/api/account');
+  const found = await readPlaces(id, session.workspace);
   if (readSession()?.ended) return void await leave();
-  const { workspaces = [] } = await account.json().catch(() => ({})) as { workspaces?: AccountWorkspace[] };
-  const [first] = [session.workspace, workspaces[0]?.id].filter(found => found && workspaces.some(({ id: one }) => one === found));
-  if (!account.ok || !first) return stop('failed');
+  if (!found) return stop('failed');
+  const { drafts, ids } = found;
   const guestWorkspace = readSession()?.guestWorkspace;
-  const theirs = workspaces.find(workspace => workspace.id === guestWorkspace)?.id;
+  // A new account takes over the place of the guest as it is. When the goals can't go to Drafts, it becomes one more
+  // workspace, as with an older server.
+  const isSame = Boolean(guestWorkspace && ids.includes(guestWorkspace));
   if (token) {
-    if (theirs) moveCopies(guestCopies(token), workspaceCopies(id, theirs));
-    else addUnsaved(guestCopies(token), workspaceCopies(id, first));
+    if (isSame) moveCopies(guestCopies(token), workspaceCopies(id, guestWorkspace!));
+    else if (!await addUnsaved(id, guestCopies(token), drafts)) return stop('failed');
   }
-  await updateSession(id, { workspace: first, ...(token ? { tellGuest: Boolean(theirs) && theirs !== first } : {}) });
+  await updateSession(id, { workspace: drafts, ...(token ? { tellGuest: !guestWorkspace || guestWorkspace === drafts ? false : isSame ? 'beside' as const : true } : {}) });
   if (token) forgetGuest();
   reopen();
 }

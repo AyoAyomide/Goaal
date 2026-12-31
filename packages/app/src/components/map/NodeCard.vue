@@ -10,9 +10,11 @@ import {
     requestAttach, rootCountdown, state, toggleCollapsed, toggleNodeCompletion, toggleNodeDetails,
 } from '../../app/store.ts';
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
+import { canEdit } from '../../app/access.ts';
 import { me } from '../../app/people.ts';
+import { personText } from '../../app/people-names.ts';
 import { brokenRules, workLabel } from '../../app/task-work.ts';
-import { parsePerson, personLabel } from '../../../../server/src/shared/task-people.ts';
+import { parsePerson } from '../../../../server/src/shared/task-people.ts';
 import PersonAvatar from './PersonAvatar.vue';
 import AgentWorkIcon from './AgentWorkIcon.vue';
 import { checklistStats } from '../../../../server/src/shared/task-notes.ts';
@@ -44,7 +46,7 @@ const person = computed(() => node.value?.assignee ?? lastWorkers.value[0]);
 // The AI app of the agent that is working now. The server gives only its name, and the task can be for someone else.
 const workProvider = computed(() => [...lastWorkers.value, node.value?.assignee].map(parsePerson)
     .find(one => one?.kind === 'agent' && one.name === work.value?.agent)?.provider);
-const personTitle = computed(() => person.value ? `${node.value?.assignee ? 'Assigned to' : 'Worked on by'} ${personLabel(person.value)}` : '');
+const personTitle = computed(() => person.value ? `${node.value?.assignee ? 'Assigned to' : 'Worked on by'} ${personText(person.value)}` : '');
 const fileCount = computed(() => node.value?.attachments?.length ?? 0);
 const detailsOpen = computed(() => isDetailsOpen(props.nodeId));
 const countdown = computed(() => (isRoot.value ? rootCountdown.value : null));
@@ -141,7 +143,7 @@ async function addChild(): Promise<void> {
       </div>
       <div class="flex items-center gap-0.5">
         <button
-          v-if="isRoot"
+          v-if="isRoot && canEdit"
           type="button"
           :data-node-deadline="node.id"
           :class="iconButton"
@@ -164,12 +166,14 @@ async function addChild(): Promise<void> {
           :title="pct === 100 ? 'Mark incomplete' : inReview ? 'In review. Click to complete' : 'Mark complete'"
           :data-node-state="node._state"
           :aria-label="pct === 100 ? `Mark ${taskLabel} incomplete` : inReview ? `${taskLabel} is in review. Mark complete` : `Mark ${taskLabel} complete`"
+          :disabled="!canEdit"
           @click.stop="toggleNodeCompletion(node.id, me(state.workspace.activeTabId))"
         >
           <Eye v-if="inReview" class="w-3.5 h-3.5" aria-hidden="true" />
           <Check v-else class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <button
+          v-if="canEdit"
           type="button"
           :data-node-add="node.id"
           :class="iconButton"
@@ -181,6 +185,7 @@ async function addChild(): Promise<void> {
           <Plus class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <button
+          v-if="canEdit"
           type="button"
           :data-node-attach="node.id"
           :class="iconButton"
@@ -192,7 +197,7 @@ async function addChild(): Promise<void> {
           <Paperclip class="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <button
-          v-if="!isRoot"
+          v-if="!isRoot && canEdit"
           type="button"
           :data-node-delete="node.id"
           :class="iconButton"

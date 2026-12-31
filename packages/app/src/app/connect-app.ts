@@ -5,13 +5,15 @@
 import { computed, reactive } from 'vue';
 import { AppRequestError, readAppRequest, returnAddress } from '../../../server/src/shared/app-request.ts';
 import type { AppRequest } from '../../../server/src/shared/app-request.ts';
-import { apiFetch } from '../local-api.ts';
+import { apiFetch, person, PLACE_HEADER } from '../local-api.ts';
 import { guest } from './guest.ts';
 
 const START = '#connect=';
 
 export const connecting = reactive({
   request: '',
+  // The only place that the app can use. Empty for Drafts.
+  place: '',
   // Which answer went back to the app.
   answered: '' as '' | 'allowed' | 'refused',
   busy: false,
@@ -20,7 +22,7 @@ export const connecting = reactive({
 
 export function showConnect(): void {
   if (!location.hash.startsWith(START)) return;
-  Object.assign(connecting, { request: location.hash.slice(START.length), answered: '', busy: false, error: '' });
+  Object.assign(connecting, { request: location.hash.slice(START.length), place: '', answered: '', busy: false, error: '' });
 }
 
 // Who asks, or why this can't work.
@@ -44,7 +46,7 @@ export async function allowApp(): Promise<void> {
   connecting.busy = true;
   connecting.error = '';
   try {
-    const response = await apiFetch('/api/apps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: connecting.request }), signal: AbortSignal.timeout(15000) });
+    const response = await apiFetch('/api/apps', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(person ? { [PLACE_HEADER]: connecting.place || person.drafts } : {}) }, body: JSON.stringify({ request: connecting.request }), signal: AbortSignal.timeout(15000) });
     const { url, error } = await response.json().catch(() => ({})) as { url?: string; error?: string };
     if (response.ok && url) goBackToApp(url, 'allowed');
     else connecting.error = error || 'That did not work. Try again.';

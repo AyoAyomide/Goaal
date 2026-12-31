@@ -6,7 +6,7 @@ import { computed, reactive } from 'vue';
 import { apiFetch, cloudUrl, person, signInUrl } from '../local-api.ts';
 import { guest } from './guest.ts';
 
-export interface ConnectedApp { id: string; name: string; host: string; since: string; usedAt: string }
+export interface ConnectedApp { id: string; name: string; host: string; since: string; usedAt: string; /** The only place that it can use. An older server leaves it out. */ workspace?: string }
 
 export const agentAccess = reactive({
   // Since when agents have access, or ''.

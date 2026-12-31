@@ -1,4 +1,4 @@
-<!-- The account of someone who signed in (src/app/account.ts): the email, their workspaces, the connected computers, and
+<!-- The account of someone who signed in (src/app/account.ts): the email, the connected computers, and
      signing out. -->
 <script setup lang="ts">
 import { computed, watch } from 'vue';
@@ -6,8 +6,10 @@ import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import { UserRound } from '@lucide/vue';
 import { closeDialog, exportWorkspaceFile, requestConfirm, state } from '../../app/store.ts';
-import { account, askDelete, openWorkspace, readAccount, readComputers, removeComputer, signOut, workspaceName } from '../../app/account.ts';
+import { account, askDelete, readAccount, readComputers, removeComputer, signOut, workspaceName } from '../../app/account.ts';
 import type { Computer } from '../../app/account.ts';
+import { openPlaceById, places } from '../../app/places.ts';
+import { guest } from '../../app/guest.ts';
 import { loginCommand } from '../../app/agent-access.ts';
 import { addGuestGoals } from '../../app/open-account.ts';
 import { person } from '../../local-api.ts';
@@ -28,9 +30,7 @@ function askRemove(computer: Computer): void {
 }
 
 function onVisible(value: boolean): void {
-    if (value) return;
-    account.tellGuest = false;
-    closeDialog();
+    if (!value) closeDialog();
 }
 
 const heading = 'font-semibold text-slate-900 dark:text-neutral-100';
@@ -62,19 +62,19 @@ const list = 'mt-1.5 divide-y divide-slate-200 dark:divide-neutral-700 rounded-x
     <div class="space-y-4 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
       <p id="account-email" class="break-all font-medium text-slate-900 dark:text-neutral-100">{{ person?.email }}</p>
 
-      <p v-if="account.tellGuest" id="account-guest-note" role="status" class="rounded-lg bg-indigo-50 dark:bg-indigo-950/60 px-3 py-2 text-slate-800 dark:text-neutral-100">{{ t('account.guestNote') }}</p>
       <div v-if="account.guestLater" id="account-guest-later" class="rounded-lg bg-amber-50 dark:bg-amber-950/60 px-3 py-2 text-slate-800 dark:text-neutral-100">
         <p>{{ t('account.guestLater') }}</p>
         <Button type="button" size="small" severity="secondary" class="mt-2" :label="t('signIn.tryAgain')" @click="addGuestGoals(person!.id)" />
       </div>
 
-      <section v-if="account.workspaces.length > 1" aria-labelledby="account-workspaces-title">
+      <!-- Other servers have the menu in the header: PlaceMenu.vue. -->
+      <section v-if="guest.workspaces === false && account.workspaces.length > 1" aria-labelledby="account-workspaces-title">
         <h3 id="account-workspaces-title" :class="heading">{{ t('account.workspaces') }}</h3>
         <ul id="account-workspaces" :class="list">
           <li v-for="workspace in account.workspaces" :key="workspace.id" class="flex items-center justify-between gap-2 px-3 py-2">
             <span class="min-w-0 break-words font-medium text-slate-900 dark:text-neutral-100">{{ workspaceName(workspace) }}</span>
             <span v-if="workspace.id === person?.workspace" class="shrink-0 py-1.5">{{ t('account.isOpen') }}</span>
-            <Button v-else type="button" size="small" severity="secondary" :label="t('account.open')" class="shrink-0" :aria-label="`${t('account.open')}: ${workspaceName(workspace)}`" :disabled="account.working" @click="openWorkspace(workspace)" />
+            <Button v-else type="button" size="small" severity="secondary" :label="t('account.open')" class="shrink-0" :aria-label="`${t('account.open')}: ${workspaceName(workspace)}`" :disabled="places.working" @click="openPlaceById(workspace.id)" />
           </li>
         </ul>
       </section>

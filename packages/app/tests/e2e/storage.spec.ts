@@ -152,7 +152,7 @@ test('rejects stale, invalid, and cross-site writes without changing the file', 
   const before = await (await request.get('/api/workspace')).json();
   const stale = await request.put('/api/workspace', { data: { revision: before.revision - 1, workspace: before.workspace } });
   expect(stale.status()).toBe(409);
-  const invalid = await request.put('/api/workspace', { data: { revision: before.revision, workspace: { tabs: [] } } });
+  const invalid = await request.put('/api/workspace', { data: { revision: before.revision, workspace: { tabs: 'none' } } });
   expect(invalid.status()).toBe(400);
   const crossSite = await request.put('/api/workspace', {
     headers: { Origin: 'https://example.com' },

@@ -6,7 +6,7 @@
 //   groupOf(agent)        Chat, Code or Bots
 //   personAvatar(ref)     { initials, color } as in the chat panel
 import { reactive, ref } from 'vue';
-import { parseAgentId, parseMemberAuthor } from '../../../server/src/shared/agent-identity.ts';
+import { isPersonId, parseAgentId, parseMemberAuthor } from '../../../server/src/shared/agent-identity.ts';
 import { agentOf, fixedIdentity, knownGroup } from '../../../server/src/shared/known-agents.ts';
 import type { AgentGroup, GroupedAgent } from '../../../server/src/shared/known-agents.ts';
 import { avatar } from '../chat-posts.ts';
@@ -19,6 +19,7 @@ import type { ChatHistory, GoalNode, SeenAgent } from '../../../server/src/share
 import type { ConnectedApp } from './agent-access.ts';
 import { guest } from './guest.ts';
 import { listShareMembers, memberLabel, shareFor, sharing } from './sharing.ts';
+import { names, nameOfMember, withNameNow } from './people-names.ts';
 import { state } from './store.ts';
 
 // Null when the name or provider cannot be written on a task.
@@ -28,6 +29,8 @@ function reference(kind: 'person' | 'agent', name: string, provider?: string, me
 }
 
 export function me(goalId: string | undefined): string | null {
+    const own = nameOfMember(names.me);
+    if (own) return reference('person', own);
     const profile = shareFor(goalId)?.profile;
     if (profile) return reference(profile.kind, profile.name, profile.kind === 'agent' ? profile.providerHandle : undefined);
     return reference('person', sharing.status?.defaultName ?? '');
@@ -141,14 +144,17 @@ export function agentsFor(goalId: string, members: ShareMember[] | null): TaskPe
 
 export function peopleFor(goalId: string): string[] {
     const found: string[] = [];
-    const add = (ref: string | null | undefined): void => {
+    const add = (written: string | null | undefined): void => {
+        const ref = written && withNameNow(written);
         if (ref && parsePerson(ref) && !found.some(other => samePerson(other, ref))) found.push(ref);
     };
     add(me(goalId));
+    for (const [id, name] of Object.entries(names.byId)) if (id !== names.me) add(reference('person', name, undefined, id));
     const walk = (node: GoalNode, own: boolean): void => {
         for (const ref of [node.assignee, ...(node.workers ?? []).map(worker => worker.id)]) {
-            // A member ID means something only in the goal it was shared with.
-            if (own || !parsePerson(ref)?.memberId) add(ref);
+            // The ID of a member of a shared goal means something only there. One of this workspace is the same in every goal.
+            const memberId = parsePerson(ref)?.memberId;
+            if (own || !memberId || (isPersonId(memberId) && nameOfMember(memberId))) add(ref);
         }
         node.children?.forEach(child => walk(child, own));
     };

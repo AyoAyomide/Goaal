@@ -10,6 +10,7 @@
 //   skillsOf(message, thread, onCall) -> the skills the post's agent stated, or []
 //   orList(words)              -> "a", "a or b", "a, b or c"
 //   onCallDetail(entry, now)   -> "every 15 min, checked 3 min ago", or "stale"
+import { nameOfMember } from './app/people-names.ts';
 import { parseAgentId, parseMemberAuthor } from '../../server/src/shared/agent-identity.ts';
 import { hasFixedName } from '../../server/src/shared/known-agents.ts';
 import type { ChatHistoryMessage, ChatMember, ChatHistoryThread, ChatOnCall } from '../../server/src/shared/types.ts';
@@ -44,7 +45,8 @@ export function avatar(name: string, key: string) {
   return { initials, color: AVATAR_COLORS[hash(key) % AVATAR_COLORS.length] };
 }
 
-export const memberName = (member: ChatMember): string => member.name || `Member ${member.id.slice(0, 8)}`;
+// Someone in the same workspace has the name of now, also on old posts.
+export const memberName = (member: ChatMember): string => nameOfMember(member.id) || member.name || `Member ${member.id.slice(0, 8)}`;
 
 export function author({ author: { kind, id: authorId }, member }: ChatHistoryMessage): PostAuthor {
   const theirs = parseMemberAuthor(authorId);

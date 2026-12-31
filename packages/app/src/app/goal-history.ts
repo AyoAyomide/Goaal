@@ -1,5 +1,5 @@
 import { apiFetch } from '../local-api.ts';
-import { personLabel } from '../../../server/src/shared/task-people.ts';
+import { personText } from './people-names.ts';
 import { STATE_LABELS, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
 import type { GoalNode, GoalPreview, GoalVersion } from '../../../server/src/shared/types.ts';
 import { same } from './history.ts';
@@ -80,7 +80,7 @@ export function goalChanges(current: GoalNode, earlier: GoalNode): GoalChange[] 
         const [now, then] = [statesNow.get(id)!, statesThen.get(id)!];
         if (now !== then) details.push({ label: 'Status', before: STATE_LABELS[now], after: STATE_LABELS[then] });
         if (usesReview(a) !== usesReview(b)) details.push({ label: 'Allow Review', before: usesReview(a) ? 'On' : 'Off', after: usesReview(b) ? 'On' : 'Off' });
-        if (a.assignee !== b.assignee) details.push({ label: 'Assigned to', before: a.assignee ? personLabel(a.assignee) : 'Nobody', after: b.assignee ? personLabel(b.assignee) : 'Nobody' });
+        if (a.assignee !== b.assignee) details.push({ label: 'Assigned to', before: a.assignee ? personText(a.assignee) : 'Nobody', after: b.assignee ? personText(b.assignee) : 'Nobody' });
         if (ruleList(a) !== ruleList(b)) details.push({ label: 'Rules', before: ruleList(a) || 'None', after: ruleList(b) || 'None' });
         if ((a.deadline ?? null) !== (b.deadline ?? null)) details.push({ label: 'Deadline', before: a.deadline || 'None', after: b.deadline || 'None' });
         if (!same(a.attachments ?? [], b.attachments ?? [])) details.push({ label: 'Files', before: files(a), after: files(b) });

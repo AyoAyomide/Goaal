@@ -22,6 +22,7 @@
 import { memberProfile } from '../../../server/src/shared/member-profile.ts';
 import type { MemberProfile } from '../../../server/src/shared/member-profile.ts';
 import { apiFetch, inCloud } from '../local-api.ts';
+import { canOnlyAdd, isOwner } from './access.ts';
 import { computed, reactive } from 'vue';
 import { APP_OFFLINE, isConnectionProblem, isTimeout, TOO_SLOW } from './connection-problem.ts';
 import { inviteCode, isOnlineInvite, showInvite, takeInvite } from './invite.ts';
@@ -220,6 +221,8 @@ export const syncState = computed<{ state: 'syncing' | 'offline'; title: string 
   const save = state.ui.saveStatus;
   const share = activeShare.value;
   if (!state.pwa.online) return { state: 'offline', title: 'Offline. Your changes are saved on this device.' };
+  // No goals are kept here, so nothing is saved or loaded.
+  if (canOnlyAdd.value) return null;
   if (save.state === 'offline') return { state: 'offline', title: `${APP_OFFLINE} Your changes are saved in this browser. Trying again…` };
   if (share && (sharing.stale || isConnectionProblem(share.error))) {
     return { state: 'offline', title: `Not connected to the other members. Last synced ${ago(share.lastSyncAt)}. Trying again…` };
@@ -229,6 +232,8 @@ export const syncState = computed<{ state: 'syncing' | 'offline'; title: string 
 });
 
 export async function refreshSharing(): Promise<void> {
+  // In the workspace of someone else, only they share goals by code.
+  if (!isOwner.value) { sharing.status = null; return; }
   try {
     const status = await api<ShareStatus>();
     // Servers without sharing (such as Vite) answer with the app page instead.
@@ -318,6 +323,7 @@ export async function removeShareMember(tabId: string, member: Pick<ShareMember,
 function openInvite(): void {
   // StartPage.vue shows an invite that can't be opened online.
   if (inCloud) { showInvite(); if (!isOnlineInvite.value) return; }
+  if (!isOwner.value) return;
   const code = takeInvite();
   if (!code) return;
   sharing.invite = code;

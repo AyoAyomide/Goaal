@@ -180,7 +180,7 @@ export async function moveGoals(shard: ShardOf, from: FoundPlace, to: FoundPlace
     return value;
   } });
   const [source, target] = [at(from), at(to)];
-  const both = (): RefusedError => new RefusedError(409, 'This goal changed while it was being moved, and is in both places now. Delete the one that you do not need.', 'changed');
+  const both = (): RefusedError => new RefusedError(409, 'This goal changed while it was being moved, and is in both places now. Delete the one that you do not need.', 'both');
 
   const missing = (): RefusedError => new RefusedError(404, 'This goal does not exist (anymore).', 'goal');
 

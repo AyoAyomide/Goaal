@@ -2,6 +2,7 @@
 // only describe what the app really does. Edit the sections here to update the Manual.
 // Text in `backticks` shows as code.
 import { inCloud, person, signInUrl } from '../local-api.ts';
+import { hasPlaces } from './places.ts';
 import { detectPlatform } from './start-page.ts';
 import { t } from '../i18n/index.ts';
 
@@ -46,6 +47,11 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
                 t('manual.goals.3'),
             ],
         },
+        ...(hasPlaces.value ? [{
+            id: 'places',
+            title: t('manual.places.title'),
+            lines: [t('manual.places.1'), t('manual.places.2'), t('manual.places.3'), t('manual.places.4')],
+        }] : []),
         {
             id: 'keys',
             title: t('manual.keys.title'),

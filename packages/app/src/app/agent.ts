@@ -20,14 +20,19 @@ import {
 } from './model.ts';
 import type { AppNode, AppViewport, AppWorkspace, ImportPayload, NoteCheck } from './model.ts';
 import {
-    activateTab, centerTree, createGoal, getActiveTab, panTo, removeTab, saveWorkspace, sendBack, setZoom,
+    activateTab, canCloseTabs, centerTree, createGoal, getActiveTab, hasGoal, panTo, removeTab, saveWorkspace, sendBack, setZoom,
     showToast, state,
 } from './store.ts';
 import type { CreateGoalResult } from './store.ts';
+import { canEdit, isOwner } from './access.ts';
+import { t } from '../i18n/index.ts';
 
 // Errors say what to call next, so an agent can recover on its own.
 const LIST_GOALS_HINT = 'Call list_goals to see goal IDs.';
 const GOAL_MAP_HINT = 'Call get_goal_map to see task IDs.';
+// What works for someone who may only look, and in a place without goals.
+const LOOKS = new Set(['search_tasks', 'list_goals', 'get_goal_map', 'switch_goal', 'set_collapsed', 'set_view', 'export_workspace']);
+const NEEDS_NO_GOAL = new Set(['search_tasks', 'list_goals', 'create_goal', 'export_workspace', 'import_workspace']);
 
 // Arguments of the in-app MCP tools and CLI commands.
 export interface ToolArgs {
@@ -442,6 +447,8 @@ export function executeMCPTool(toolName: 'import_workspace', input?: ToolArgs): 
 export function executeMCPTool(toolName: string | undefined, input?: ToolArgs): unknown;
 export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {}): unknown {
     const workspace = state.workspace;
+    if (toolName && !canEdit.value && !LOOKS.has(toolName)) throw new Error(`${t('access.look')}.`);
+    if (toolName && !hasGoal.value && !NEEDS_NO_GOAL.has(toolName)) throw new Error('There are no goals here yet. Call create_goal to make one.');
     const args: ToolArgs = resolveIdArgs(workspace, input);
     const reference = input.nodeId || input.parentId;
     if (!args.tabId && isShortId(reference)) args.tabId = resolveTabId(workspace, reference);
@@ -511,9 +518,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             return { tabId: tab.id, title: tab.tree.title };
         }
         case 'close_goal': {
-            if (workspace.tabs.length <= 1) {
-                throw new Error('Cannot close the last remaining goal tab');
-            }
+            if (!canCloseTabs.value) throw new Error(isOwner.value ? 'Cannot close the last remaining goal tab' : 'Only the owner of this workspace can delete goals.');
             const exists = workspace.tabs.some((t) => t.id === args.tabId);
             if (!exists) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             removeTab(args.tabId);
@@ -722,6 +727,10 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             if (!payload || typeof payload !== 'object') {
                 throw new Error('Import data must be a JSON object');
             }
+            const replaces = payload.workspace ? args.mode !== 'append_tab' : args.mode === 'replace';
+            if (replaces && !isOwner.value) throw new Error('Only the owner of this workspace can replace its goals. Use the mode append_tab.');
+            // Folders stay. A goal from a file is in none of them, unless the file is from this workspace.
+            const { folders } = workspace;
             if (payload.workspace && Array.isArray(payload.workspace.tabs) && payload.workspace.tabs.length > 0) {
                 payload.workspace.tabs.forEach(tab => validateTreeAttachments(tab.tree));
                 if (args.mode === 'append_tab') {
@@ -731,12 +740,12 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
                     relinkCopies(workspace, originals, copies.map(tab => tab.tree));
                     workspace.activeTabId = copies[copies.length - 1].id;
                 } else {
-                    state.workspace = payload.workspace;
+                    state.workspace = { ...payload.workspace, folders };
                 }
             } else if (isGoalTree(payload)) {
                 const importedTab = createTabObject(cloneWithFreshIds(payload), false);
                 if (args.mode === 'replace') {
-                    state.workspace = { tabs: [importedTab], activeTabId: importedTab.id };
+                    state.workspace = { tabs: [importedTab], activeTabId: importedTab.id, folders };
                 } else {
                     workspace.tabs.push(importedTab);
                     workspace.activeTabId = importedTab.id;

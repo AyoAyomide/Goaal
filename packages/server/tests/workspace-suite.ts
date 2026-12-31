@@ -173,6 +173,9 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     }
     const added = (await command_('add_task', { title: 'From Ben', parentId: 'node_x' })).result;
     assert.deepEqual([added.ok, typeof added.nodeId, Object.keys(added).sort()], [true, 'string', ['nodeId', 'ok', 'parentId', 'shortId', 'tabId']]);
+    const made = (await command_('create_goal', { title: 'A goal of Ben' })).result;
+    assert.match(made.shortId, /^gl_/, 'the ID to add tasks to it with');
+    assert.deepEqual(Object.keys(made).sort(), ['ok', 'rootId', 'shortId', 'tabId']);
     // Changing something shows nothing of it, and an error does not either.
     for (const [name, input] of [
       ['add_note', { nodeId: 'node_x', text: 'More' }], ['toggle_task', { nodeId: 'node_x' }], ['set_collapsed', { nodeId: 'node_x' }], ['check_note', { nodeId: 'node_x', item: 5 }], ['rename_node', { nodeId: 'node_x', title: 'Renamed' }],
@@ -184,7 +187,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     }
     isHidden((await server.call(command, 'POST', 'call', { name: 'add_task', input: { title: 'y' }, ids: ['gl_bcdf1'] }, headers)).body);
     assert.equal((await command_('attachment_format', { name: 'a.txt', size: 3 })).result.encoding, 'utf8');
-    assert.equal((await owner.read()).workspace.tabs.length, 1);
+    assert.equal((await owner.read()).workspace.tabs.length, 2);
 
     // An upload link from before does not work anymore either.
     await set(ben.id, BOTH);

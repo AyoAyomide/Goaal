@@ -4,8 +4,9 @@
 // There is one session for all tabs, in localStorage. A refresh token works once, and using an old one ends the session.
 // So only one tab at a time may change the session (navigator.locks), and it reads the session again when its turn comes.
 //
-// `workspace` is empty until the goals of this person were opened here for the first time (open-account.ts). Until then
-// the page still belongs to the guest, or to nobody.
+// `workspace` is the ID of Drafts. It is empty until the goals of this person were opened here for the first time
+// (open-account.ts). Until then the page still belongs to the guest, or to nobody. Which workspace a page shows is in its
+// address: see local-api.ts.
 import { signInUrl } from '../site.ts';
 
 export const SESSION_KEY = 'goaal.session';
@@ -20,8 +21,8 @@ export interface Session {
   workspace: string;
   // The one that this person had here as a guest.
   guestWorkspace?: string;
-  // They did not hear yet that it is a second workspace.
-  tellGuest?: boolean;
+  // They did not hear yet where the goals of the guest are: in Drafts (true), or in a workspace of their own (beside).
+  tellGuest?: boolean | 'beside';
   // The account has no room for the goals of the guest. They wait in this browser, with the guest's token.
   guestLater?: boolean;
   // The session is over. The goals in this browser wait for the same person.

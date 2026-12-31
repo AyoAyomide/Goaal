@@ -15,6 +15,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - **The web app has sign-in**, when the site is built with `GOAAL_SIGN_IN_URL`. goaal.app does not have it yet. You can still start without an account.
   - Sign up with Google, or with an email and password. A site can also use its own OpenID service.
   - The goals you made without an account go along, to your drafts.
+  - If they can't go there, they become a workspace called "Guest goals".
   - If you only have the sample goal and never used it, it does not go along. Changing it, sharing it or connecting an app counts as use.
   - Deleting your account always asks you to sign in once more.
   - See your connected computers and remove them, sign out, and delete your account.
@@ -25,10 +26,13 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   - Put goals in folders. When you delete a folder, its goals are deleted too.
   - Move goals between your drafts and your workspaces. Their files, chats and history go along.
   - Invite people. You decide who may read, who may write, or both, and you can change it at any time. It counts at once, also for their agents, their apps and their `goaal` command.
+  - Writing does not include reading. Someone with only write can add goals and tasks, but not see what is there.
+  - An app like ChatGPT gets one place, your drafts or one workspace. You choose it when you allow the app.
+  - Undo brings a deleted folder and its goals back.
   - Only the owner can delete goals and folders, and move goals out.
 - `goaal workspace`, `goaal folder` and `goaal move`. With `--workspace`, one command uses another workspace.
 - New tools for agents: `create_folder`, `rename_folder`, `put_in_folder` and `delete_folder`. `list_goals` shows the folders, and what you may do.
-- For your own server: `GOAAL_MAX_FOLDERS` (100), `GOAAL_MAX_PEOPLE` (50) and `GOAAL_INVITE_DAYS` (7).
+- For your own server: `GOAAL_MAX_WORKSPACES` (5), `GOAAL_MAX_FOLDERS` (100), `GOAAL_MAX_PEOPLE` (50), `GOAAL_INVITE_DAYS` (7) and `GOAAL_MAX_UPLOAD_LINKS` (100).
 - **Someone who signed in can delete everything on the server**, with `DELETE /api/account`, as a guest already can.
 
 ### Changed

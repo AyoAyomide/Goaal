@@ -10,7 +10,7 @@ import { Check, Eye, Search } from '@lucide/vue';
 import { revealNode, state } from '../../app/store.ts';
 import type { AppNode } from '../../app/model.ts';
 import { closeSearch, taskSearch } from '../../app/task-search.ts';
-import { personLabel } from '../../../../server/src/shared/task-people.ts';
+import { personText } from '../../app/people-names.ts';
 import { searchTasks } from '../../../../server/src/shared/search.ts';
 import type { SearchResult } from '../../../../server/src/shared/search.ts';
 import { usesReview } from '../../../../server/src/shared/task-state.ts';
@@ -47,7 +47,10 @@ watch(() => taskSearch.open, open => {
 }, { immediate: true });
 
 function place(result: SearchResult): string {
-    return [result.goal, ...result.path].join(' › ');
+    const { tabs, folders } = state.workspace;
+    const folderId = folders && tabs.find(({ id }) => id === result.tabId)?.folderId;
+    const folder = folderId && folders.find(({ id }) => id === folderId)?.name;
+    return [...(folder ? [folder] : []), result.goal, ...result.path].join(' › ');
 }
 
 function onShow(): void {
@@ -161,7 +164,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
             <Eye v-else-if="result.state === 'review'" class="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-label="In review" />
             <span class="truncate text-[13px] font-semibold text-ink">{{ result.title }}</span>
           </span>
-          <span class="block truncate text-[11px] text-muted">{{ place(result) }}<template v-if="result.assignee"> · {{ personLabel(result.assignee) }}</template></span>
+          <span class="block truncate text-[11px] text-muted">{{ place(result) }}<template v-if="result.assignee"> · {{ personText(result.assignee) }}</template></span>
           <span v-if="result.snippet" class="block truncate text-[11px] text-muted/80">{{ result.snippet }}</span>
         </span>
         <span class="shrink-0 uppercase font-mono text-[11px] font-semibold text-muted bg-subtle rounded-md px-1.5 py-0.5">{{ result.shortId }}</span>

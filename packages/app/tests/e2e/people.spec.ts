@@ -1,0 +1,150 @@
+// The people of a workspace: their access, invites before and after a sign-in, and their names on goals.
+import { expect, test } from '@playwright/test';
+import { at, fakeGoal, FakeServer, KIM, openMenu, SAM, SITE, tabs } from './places-service.ts';
+
+test.use({ serviceWorkers: 'block' });
+
+let server: FakeServer;
+test.beforeEach(() => { server = new FakeServer(); });
+
+const invite = { id: 'i_1', code: 'secret-code', place: 'w_team', from: 'Kim', read: true, write: true, createdAt: '2026-06-01T10:00:00Z', expiresAt: '2026-06-08T10:00:00Z' };
+
+test('the owner changes access, invites and removes people', async ({ context, page, baseURL }) => {
+  const team = server.add('w_team', 'Team', [fakeGoal('Team goal')], { members: [{ id: KIM, name: 'Kim' }] });
+  const kim = () => team.members.find(({ id }) => id === KIM);
+  await server.open(context, baseURL!);
+  await page.goto(at('w_team'));
+  await expect(tabs(page)).toHaveCount(1);
+  await openMenu(page);
+  await page.locator('#btn-people').click();
+  const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
+  await expect(dialog.locator('[data-person]')).toHaveCount(2);
+  const access = dialog.getByRole('group', { name: 'Access of Kim' });
+  const [read, write] = [access.getByLabel('Read'), access.getByLabel('Write')];
+  await write.click();
+  await expect(write).not.toBeChecked();
+  await expect.poll(() => kim()!.write).toBe(false);
+  // One of the two stays on.
+  await expect(read).toBeDisabled();
+  await write.click();
+  await expect(write).toBeChecked();
+
+  await expect(page.locator('#make-invite')).toBeDisabled();
+  await page.locator('#people-owner-name').fill('Sam');
+  await page.locator('#invite-read').uncheck();
+  await expect(dialog).toContainText('With write alone');
+  await page.locator('#invite-read').check();
+  await page.locator('#invite-write').uncheck();
+  await page.locator('#make-invite').click();
+  await expect(page.locator('#invite-link')).toHaveValue(`${SITE}/#invite=code-1`);
+  await expect(dialog).toContainText('It works once, until June 8, 2026');
+  await expect(page.locator('#open-invites li')).toHaveText([/^Read, until June 8, 2026/]);
+  // The name is asked only once.
+  await expect(page.locator('#people-owner-name')).toHaveCount(0);
+  await expect(page.locator('#people-name')).toHaveValue('Sam');
+  await page.locator('#open-invites').getByRole('button', { name: 'End invite' }).click();
+  await expect(page.locator('#open-invites')).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: 'Remove: Kim' }).click();
+  await page.locator('#modal-confirm').click();
+  await expect(dialog.locator('[data-person]')).toHaveCount(1);
+  expect(kim()).toBeUndefined();
+});
+
+test('a member changes their own name and leaves', async ({ context, page, baseURL }) => {
+  server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
+  const team = server.add('w_team', 'Team', [fakeGoal('Team goal')], { owner: KIM, ownerName: 'Kim', members: [{ id: SAM, name: 'Sam', write: false }] });
+  await server.open(context, baseURL!);
+  await page.goto(at('w_team'));
+  await expect(tabs(page)).toHaveCount(1);
+  await openMenu(page);
+  for (const id of ['btn-rename-place', 'btn-delete-place']) await expect(page.locator(`#${id}`)).toHaveCount(0);
+  await page.locator('#btn-people').click();
+  const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
+  await expect(dialog.locator('[data-person]')).toHaveCount(2);
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.locator('#make-invite')).toHaveCount(0);
+  await page.locator('#people-name').fill('Sammy');
+  await page.locator('#people-save-name').click();
+  await expect.poll(() => team.members[1]!.name).toBe('Sammy');
+  await page.locator('#people-leave').click();
+  await page.locator('#modal-confirm').click();
+  await expect(page.locator('#app-notice')).toContainText('You left “Team”');
+  await expect(tabs(page)).toHaveText(['My draft']);
+  expect(team.members.map(({ id }) => id)).toEqual([KIM]);
+});
+
+test('an invite link shows who invites, and joins', async ({ context, page, baseURL }) => {
+  server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
+  const team = server.add('w_team', '<b>Team</b>', [fakeGoal('Team goal')], { owner: KIM, ownerName: 'Kim' });
+  server.invites.push({ ...invite, write: false });
+  await server.open(context, baseURL!);
+  await page.goto(`${SITE}/#invite=secret-code`);
+  const card = page.getByRole('dialog', { name: 'Join “<b>Team</b>”?' });
+  await expect(card).toContainText('Kim invites you.');
+  await expect(card).toContainText('What you can do there: Read');
+  expect(page.url()).toBe(`${SITE}/`);
+  await page.getByLabel('Your name, as the others see it').fill('Sam');
+  await page.locator('#invite-join').click();
+  await expect(tabs(page)).toHaveText(['Team goal']);
+  expect(new URL(page.url()).search).toBe('?w=w_team');
+  await expect(card).toHaveCount(0);
+  expect(team.members[1]).toMatchObject({ id: SAM, name: 'Sam', read: true, write: false });
+
+  // A second time it does not work, and nothing else changes.
+  await page.goto(`${SITE}/#invite=secret-code`);
+  await expect(page.locator('#invite-over')).toContainText('does not work anymore');
+  await page.locator('#invite-close').click();
+  await expect(tabs(page)).toHaveText(['My draft']);
+});
+
+test('an invite waits while someone signs in', async ({ context, page, baseURL }) => {
+  server.add('w_team', 'Team', [fakeGoal('Team goal')], { owner: KIM, ownerName: 'Kim' });
+  server.invites.push(invite);
+  await server.open(context, baseURL!, { as: null });
+  const addresses: string[] = [];
+  page.on('request', request => addresses.push(request.url()));
+  await page.goto(`${SITE}/#invite=secret-code`);
+  await expect(page.getByRole('dialog', { name: 'You were invited to a workspace' })).toContainText('Sign in to join it.');
+  expect(page.url()).toBe(`${SITE}/`);
+  await page.locator('#invite-sign-in').click();
+  await page.getByLabel('Email', { exact: true }).fill('sam@example.com');
+  await page.getByLabel('Password', { exact: true }).fill('a good password');
+  await page.locator('#sign-in-submit').click();
+  await expect(page.getByRole('dialog', { name: 'Join “Team”?' })).toContainText('Read and write');
+  await page.locator('#invite-name').fill('Sam');
+  await page.keyboard.press('Enter');
+  await expect(tabs(page)).toHaveText(['Team goal']);
+  expect(addresses.filter(address => address.split('#')[0]!.includes('secret-code'))).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('secret-code');
+});
+
+test('someone can say no to an invite', async ({ context, page, baseURL }) => {
+  server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
+  server.add('w_team', 'Team', [], { owner: KIM });
+  server.invites.push(invite);
+  await server.open(context, baseURL!);
+  await page.goto(`${SITE}/#invite=secret-code`);
+  await page.locator('#invite-not-now').click();
+  await expect(tabs(page)).toHaveText(['My draft']);
+  await page.reload();
+  await expect(tabs(page)).toHaveText(['My draft']);
+  await expect(page.locator('#invite-join')).toHaveCount(0);
+  expect(server.invites).toHaveLength(1);
+});
+
+test('other people show with the name that they have now', async ({ context, page, baseURL }) => {
+  const first = fakeGoal('Team goal');
+  first.tree.children = [{ id: 'node_child', title: 'A task', children: [], shortId: `${first.tree.shortId}12`, assignee: `member/${KIM}/person:Old name`, rules: [{ id: 'r1', text: 'Be kind', by: `member/${KIM}/person:Old name`, at: '2026-06-01T10:00:00.000Z' }] }];
+  server.add('w_team', 'Team', [first], { ownerName: 'Sam', members: [{ id: KIM, name: 'Kim' }] });
+  await server.open(context, baseURL!);
+  await page.goto(at('w_team'));
+  await expect(page.locator('[data-node-person="node_child"]')).toHaveAttribute('aria-label', 'Assigned to Kim');
+  await page.locator('[data-node-title="node_child"]').click();
+  await page.locator('[data-assign]').click();
+  await expect(page.locator('[data-assign-to]')).toHaveText([/Sam \(me\)/, /Kim/]);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-task-tab="rules"]').click();
+  await expect(page.locator('[data-rule="r1"]')).toContainText('Kim');
+  await expect(page.locator('[data-rule="r1"]')).not.toContainText('Old name');
+});

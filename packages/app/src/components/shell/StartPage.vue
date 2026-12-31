@@ -8,11 +8,12 @@ import { guest, startAgain, startOnline } from '../../app/guest.ts';
 import { exportWorkspaceFile } from '../../app/store.ts';
 import { inviteLink, localInviteLink, shownInvite } from '../../app/invite.ts';
 import { allowApp, askingApp, closeConnect, connecting, refuseApp } from '../../app/connect-app.ts';
-import { account } from '../../app/account.ts';
+import { hasPlaces, placeName, places } from '../../app/places.ts';
 import { canSignIn, openSignIn } from '../../app/sign-in.ts';
 import { inCloud, person } from '../../local-api.ts';
 import { t } from '../../i18n/index.ts';
 
+const InviteCard = defineAsyncComponent(() => import('./InviteCard.vue'));
 const SignInCard = defineAsyncComponent(() => import('./SignInCard.vue'));
 import { websiteLink } from '../../app/website.ts';
 
@@ -61,6 +62,8 @@ async function copy(text: string): Promise<void> {
 
       <SignInCard v-if="card === 'sign-in'" />
 
+      <InviteCard v-else-if="card === 'workspace-invite'" />
+
       <h2 v-else-if="card === 'opening'" id="start-page-title" :class="title">Opening Goaal…</h2>
 
       <template v-else-if="card === 'online' || card === 'join'">
@@ -100,7 +103,13 @@ async function copy(text: string): Promise<void> {
           <!-- An app picks its own name, so this line says who really asks. -->
           <p v-if="askingApp.app.host" id="connect-host" :class="paragraph">Asked by <strong class="break-all">{{ askingApp.app.host }}</strong>. Only go on if you trust this site.</p>
           <p v-else id="connect-host" :class="paragraph">Asked by <strong>a program on this computer</strong>.</p>
-          <p v-if="person" id="connect-account" :class="paragraph">{{ t('connect.as', { email: person.email }) }} <template v-if="account.workspaces.length > 1">{{ t('connect.main') }}</template></p>
+          <p v-if="person" id="connect-account" :class="paragraph">{{ t('connect.as', { email: person.email }) }}</p>
+          <div v-if="person && hasPlaces && places.list.length > 1" class="mt-4 text-start">
+            <label for="connect-place" class="mb-1 block text-xs font-medium text-ink">{{ t('connect.place') }}</label>
+            <select id="connect-place" v-model="connecting.place" class="w-full rounded-xl border border-line bg-subtle px-3 py-2 text-sm text-ink focus:border-emerald-500 focus:outline-none" :disabled="connecting.busy">
+              <option v-for="place in places.list" :key="place.id" :value="place.kind === 'drafts' ? '' : place.id">{{ placeName(place) }}</option>
+            </select>
+          </div>
           <div :class="actions">
             <Button v-if="inCloud" id="connect-allow" type="button" class="w-full" label="Allow" :loading="connecting.busy" @click="allowApp()" />
             <Button v-else-if="guest.allowed" id="connect-start" type="button" class="w-full" label="Continue without an account" :loading="guest.starting" @click="startOnline()" />

@@ -5,6 +5,7 @@ import base from '@primeuix/themes/aura/base';
 import button from '@primeuix/themes/aura/button';
 import dialog from '@primeuix/themes/aura/dialog';
 import inputtext from '@primeuix/themes/aura/inputtext';
+import menu from '@primeuix/themes/aura/menu';
 import message from '@primeuix/themes/aura/message';
 import textarea from '@primeuix/themes/aura/textarea';
 import tooltip from '@primeuix/themes/aura/tooltip';
@@ -13,7 +14,7 @@ import tooltip from '@primeuix/themes/aura/tooltip';
 // 80 components and was a large part of the first download. Add a component here when you
 // start using a new PrimeVue component. Aura's extra css is left out: it only styles list,
 // menu and table components the app does not use.
-const Aura = { ...base, components: { button, dialog, inputtext, message, textarea, tooltip } };
+const Aura = { ...base, components: { button, dialog, inputtext, menu, message, textarea, tooltip } };
 
 const shades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
 const palette = (name: string): Record<string, string> =>
