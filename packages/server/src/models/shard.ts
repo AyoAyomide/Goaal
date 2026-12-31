@@ -97,6 +97,8 @@ export interface Place {
   // Numbers that rise with every save, for whoever waits for changes.
   changes(): { revision: number; chats: ReturnType<ChatTables['changes']> };
 }
+// Whose shared goals are synced, and with which limits.
+type Asker = Pick<Access, 'workspaceId' | 'guest'>;
 interface ShardPlace extends Place { repository: ShardRepository; shareTables: ShareTables }
 
 function readOnly({ repository, chats, shares, agents, changes }: Place): Place {
@@ -157,15 +159,16 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     const { revision, chats } = changes();
     return { goals: revision, chats: Object.fromEntries(chats.map(({ goalId, saves }) => [goalId, saves])), sharing: relay ? shareTables.stamp() : '' };
   };
-  const use = <T>({ workspaceId, role, guest }: Access, action: (place: Place) => Promise<T>): Promise<T> =>
-    hold(workspaceId, place => action(role === 'viewer' ? readOnly(place) : place), guest ? guests.limits : limits);
+  const limitsOf = ({ guest }: { guest?: true }): GoalLimits => guest ? guests.limits : limits;
+  const use = <T>(access: Access, action: (place: Place) => Promise<T>): Promise<T> =>
+    hold(access.workspaceId, place => action(access.role === 'viewer' ? readOnly(place) : place), limitsOf(access));
   const moves = createMoveTables(database);
 
   // Shared goals are synced while someone uses the workspace: before they read, at most every `shareSync`, and after they
   // changed something. Nobody misses anything in between, because a relay keeps what the others sent.
   const synced = new Map<string, number>();
-  const syncInBackground = (access: Access, onlyChanges: boolean): Promise<unknown> => hold(access.workspaceId, async ({ shares }) =>
-    shares.sync(onlyChanges ? { ifChanged: (await shares.connections()).map(({ shareId }) => shareId) } : undefined))
+  const syncInBackground = (access: Asker, onlyChanges: boolean): Promise<unknown> => hold(access.workspaceId, async ({ shares }) =>
+    shares.sync(onlyChanges ? { ifChanged: (await shares.connections()).map(({ shareId }) => shareId) } : undefined), limitsOf(access))
     .catch(error => { privateLogger.error('Goaal could not sync shared goals', error); });
   async function withShares<T>(access: Access, reads: boolean, action: (place: Place) => Promise<T>): Promise<T> {
     const { workspaceId } = access;
@@ -187,13 +190,13 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
   }
 
   // While someone looks: asks the relay for news, and says that they are here.
-  function followShares(access: Access): void {
+  function followShares(access: Asker): void {
     if (!relay) return;
     void hold(access.workspaceId, async ({ shareTables }) => {
       if (!shareTables.any()) return;
       synced.set(access.workspaceId, Date.now());
       await syncInBackground(access, false);
-    }).catch(() => { /* The goals moved or were deleted. */ });
+    }, limitsOf(access)).catch(() => { /* The goals moved or were deleted. */ });
   }
 
   async function answerAgent(access: Access, request: Request): Promise<Response> {
@@ -245,11 +248,11 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     },
     hasGoals: tables.hasGoals,
     listen(access, shardId, until) {
-      const { workspaceId } = access;
+      const { workspaceId, guest } = access;
       if (!news) return Echo.Error(404, 'Not found.');
       try {
         const place = inUse.get(workspaceId)?.place ?? open(workspaceId, { ...limits });
-        return news.listen({ workspaceId, shardId }, until, stateOf(place), () => followShares({ workspaceId, role: 'owner' }));
+        return news.listen({ workspaceId, shardId, ...(guest ? { guest } : {}) }, until, stateOf(place), () => followShares(access));
       } catch (error) {
         // On Cloudflare, an error loses its status on the way out of the shard.
         if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
@@ -259,18 +262,19 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     heard(tab, text) {
       const { workspaceId } = tab.info;
       if (text !== 'look') return tab.close(CLOSED.unexpected, 'unexpected message');
-      void hold(workspaceId, async place => { if (news?.look(tab, () => stateOf(place))) followShares({ workspaceId, role: 'owner' }); }).catch(() => tab.close(CLOSED.ended, 'connect again'));
+      void hold(workspaceId, async place => { if (news?.look(tab, () => stateOf(place))) followShares(tab.info); }).catch(() => tab.close(CLOSED.ended, 'connect again'));
     },
     // After the last one the relay hears that nobody looks anymore.
-    closed({ workspaceId }) { if (!tabs?.of(workspaceId).length) followShares({ workspaceId, role: 'owner' }); },
+    closed(info) { if (!tabs?.of(info.workspaceId).length) followShares(info); },
     closeTabs: workspaceId => news?.close(workspaceId),
     sharesChanged(goals, members) {
       const found = (codes: string[], isMembers: boolean) => codes.flatMap(code => findShareCode(database, code, isMembers) ?? []);
       for (const { workspaceId } of found(members, true)) void hold(workspaceId, async () => {}).catch(() => { /* The goals moved or were deleted. */ });
       for (const { workspaceId, shareId } of found(goals, false)) {
         // Without an open page, the next one that opens asks the relay itself.
-        if (!tabs?.of(workspaceId).length) { synced.delete(workspaceId); continue; }
-        void hold(workspaceId, ({ shares }) => shares.sync({ full: [shareId] })).catch(error => { privateLogger.error('Goaal could not sync shared goals', error); });
+        const tab = tabs?.of(workspaceId)[0];
+        if (!tab) { synced.delete(workspaceId); continue; }
+        void hold(workspaceId, ({ shares }) => shares.sync({ full: [shareId] }), limitsOf(tab.info)).catch(error => { privateLogger.error('Goaal could not sync shared goals', error); });
       }
     },
     disconnectAgents: workspaceId => tables.workspace(workspaceId).agents.disconnect(),

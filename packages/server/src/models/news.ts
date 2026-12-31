@@ -22,8 +22,8 @@ export const CLOSED = { ended: 4001, unexpected: 4002 };
 export interface NewsState { goals: number; chats: Record<string, number>; sharing: string }
 
 // Kept with the socket. `until`: when this access must be checked again. `heard`: a short form of the last state sent.
-// `openedAt` and `lookedAt`: when it was last heard from.
-export interface TabInfo { workspaceId: string; shardId: string; until: number; openedAt?: number; heard?: string; lookedAt?: number }
+// `openedAt` and `lookedAt`: when it was last heard from. `guest`: what comes for this page is within the limits of a guest.
+export interface TabInfo { workspaceId: string; shardId: string; guest?: true; until: number; openedAt?: number; heard?: string; lookedAt?: number }
 export interface Tab {
   info: TabInfo;
   save(info: TabInfo): void;
@@ -38,7 +38,7 @@ export interface Tabs {
 }
 
 export interface News {
-  listen(info: Pick<TabInfo, 'workspaceId' | 'shardId'>, until: number | undefined, state: NewsState, opened: () => void): Response;
+  listen(info: Pick<TabInfo, 'workspaceId' | 'shardId' | 'guest'>, until: number | undefined, state: NewsState, opened: () => void): Response;
   // Tells the tabs of a workspace what they do not know yet. Changes shortly after each other become one message, and
   // while they keep coming, the messages get rarer.
   changed(workspaceId: string, stateNow: () => NewsState): void;

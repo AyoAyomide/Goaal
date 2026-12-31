@@ -69,6 +69,22 @@ export function createTabs({ heard, closed }: TabEvents): NodeTabs {
   };
 }
 
+// Since something listens for sockets, Node.js gives every request that offers another protocol to it, and stops reading it.
+// Java and `curl --http2` offer HTTP/2 like that. They take a usual answer too, so the server gets the request once more, without
+// the offer.
+function answerAsUsual(server: Server, { method, url, httpVersion, rawHeaders }: IncomingMessage, connection: Duplex, head: Buffer): void {
+  const lines = [`${method} ${url} HTTP/${httpVersion}`];
+  for (let index = 0; index < rawHeaders.length; index += 2) {
+    const name = rawHeaders[index]!;
+    let value = rawHeaders[index + 1]!;
+    if (['upgrade', 'http2-settings'].includes(name.toLowerCase())) continue;
+    if (name.toLowerCase() === 'connection') value = value.split(',').filter(item => !['upgrade', 'http2-settings'].includes(item.trim().toLowerCase())).join(',');
+    if (value.trim() || name.toLowerCase() !== 'connection') lines.push(`${name}: ${value}`);
+  }
+  connection.unshift(Buffer.concat([Buffer.from(`${lines.join('\r\n')}\r\n\r\n`, 'latin1'), head]));
+  server.emit('connection', connection);
+}
+
 // Answers requests for a socket: `fetch` is the app, which checks them like any other request. `isOurs`: for a server that has
 // sockets of its own too.
 export function serveSockets(server: Server, fetch: (request: Request, req: IncomingMessage) => Promise<Response>, isOurs: (path: string) => boolean = () => true): void {
@@ -81,6 +97,7 @@ export function serveSockets(server: Server, fetch: (request: Request, req: Inco
     connection.end(Buffer.concat([Buffer.from(`HTTP/1.1 ${response.status} Refused\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n`), body]));
   }
   server.on('upgrade', (req, connection, head) => {
+    if (req.headers.upgrade?.toLowerCase() !== 'websocket') return answerAsUsual(server, req, connection, head);
     if (!isOurs(req.url!.split('?')[0]!)) return;
     connection.on('error', () => connection.destroy());
     answer(req, connection, head).catch(() => connection.destroy());

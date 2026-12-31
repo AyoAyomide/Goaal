@@ -3,7 +3,7 @@ import { after, before, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -275,6 +275,30 @@ test('sockets can be turned off, and a code from outside never makes a database'
   assert.ok(!(await readdir(directory)).some(name => name.startsWith('shard_77')));
 });
 
+test('a request that offers HTTP/2 is answered as usual, with its body and headers', async t => {
+  const { url, call, guest } = await start(t);
+  const token = await guest();
+  // More than one packet, so that a part of the body comes after the headers.
+  const body = JSON.stringify({ revision: 0, workspace: { tabs: [goal('a', 'Zoë '.repeat(100)), { ...goal('b'), tree: { ...goal('b').tree, children: Array.from({ length: 10 }, (_, index) => ({ id: `task_${index}`, title: `Task ${index}`, notes: `${index}`.repeat(9_000), children: [] })) } }] } });
+  const ask = (method: string, text = '') => new Promise<{ status: number; type?: string; origin?: string; text: string }>((done, fail) => {
+    const asked = httpRequest(`${url}/api/workspace`, { method, headers: {
+      Authorization: `Bearer ${token}`, Origin: SITE, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), Connection: 'Upgrade, HTTP2-Settings', Upgrade: 'h2c', 'HTTP2-Settings': 'AAMAAABkAAQAAP__',
+    } }, async response => {
+      const parts: Buffer[] = [];
+      for await (const part of response) parts.push(part as Buffer);
+      done({ status: response.statusCode!, type: response.headers['content-type'], origin: response.headers['access-control-allow-origin'], text: Buffer.concat(parts).toString() });
+    }).on('error', fail);
+    asked.write(text.slice(0, 50_000));
+    setTimeout(() => asked.end(text.slice(50_000)), 50);
+  });
+  const saved = await ask('PUT', body);
+  assert.equal(saved.status, 200, saved.text);
+  const read = await ask('GET');
+  assert.deepEqual([read.status, read.origin], [200, SITE]);
+  assert.deepEqual(JSON.parse(read.text).workspace.tabs[1].tree.children.map((task: any) => task.notes), Array.from({ length: 10 }, (_, index) => `${index}`.repeat(9_000)));
+  assert.equal((await call(token, 'GET', 'workspace')).body.revision, 1);
+});
+
 test('without sign-in, the page of this computer hears about changes too', async t => {
   const goals = await openOwnGoals(await folder(t));
   const server = createServer().listen(0, '127.0.0.1');
@@ -351,4 +375,30 @@ test('someone else’s change to a shared goal arrives by itself', { skip: !(REL
   await call(ann, 'POST', 'shares', { action: 'stop', tabId: 'tab_a' });
   await until('the member hears that sharing stopped', () => back.said.at(-1).sharing !== sharing);
   assert.equal((await call(ben, 'GET', 'shares')).body.shares.length, 0);
+});
+
+test('what comes for an open page of a guest is within the limits of a guest', { skip: !(RELAY && process.env.GOAAL_TEST_SERVER_PORT) && 'needs scripts/with-relay.ts' }, async t => {
+  const { url, call, guest } = await start(t, { GOAAL_RELAY_URL: RELAY, GOAAL_GUEST_MAX_TASKS: '10' });
+  servers[url] = body => { void fetch(`${url}/api/shares/changed`, { method: 'POST', body: new Uint8Array(body) }); };
+  t.after(() => { delete servers[url]; });
+  const [host, member] = [await guest(), await guest()];
+  const tasks = (name: string, count: number) => Array.from({ length: count }, (_, index) => ({ id: `${name}_${index}`, title: `${name} ${index}`, children: [] }));
+  const save = (token: string, revision: number, id: string, count: number) => call(token, 'PUT', 'workspace', { revision, workspace: { tabs: [{ id: `tab_${id}`, tree: { ...goal(id).tree, children: tasks(id, count) } }] } });
+  await save(host, 0, 'shared', 3);
+  await save(member, 0, 'own', 6);
+  const { body: { code } } = await call(host, 'POST', 'shares', { action: 'create', tabId: 'tab_shared' });
+  await call(member, 'POST', 'shares', { action: 'join', code, profile: { kind: 'person', name: 'Ben' } });
+  await openPage(t, url, member);
+  const shareOf = async () => (await call(member, 'GET', 'shares')).body.shares[0];
+  const until = async (isTrue: () => Promise<boolean>) => { for (const end = Date.now() + 8000; Date.now() < end; await delay(50)) if (await isTrue()) return; assert.fail('Not in time.'); };
+  await until(async () => (await shareOf()).live === true);
+
+  const { body: { revision, workspace } } = await call(host, 'GET', 'workspace');
+  workspace.tabs[0].tree.children.push(...tasks('more', 5));
+  await call(host, 'PUT', 'workspace', { revision, workspace });
+  await until(async () => /10 tasks/.test((await shareOf()).error ?? ''));
+  // So there is still room for a task of their own.
+  const { body: mine } = await call(member, 'GET', 'workspace');
+  mine.workspace.tabs[0].tree.children.push(...tasks('one', 1));
+  assert.equal((await call(member, 'PUT', 'workspace', mine)).status, 200);
 });

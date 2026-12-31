@@ -184,6 +184,34 @@ test('a finger drags a wire too, and the map stays still', async ({ browser, bas
   await context.close();
 });
 
+test('a pinch that starts on a dot zooms the map, and moves no task', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 1000, height: 900 } });
+  const page = await context.newPage();
+  const goal = await openGoal(page);
+  const from = await middle(page, dot(goal.paint));
+  const client = await context.newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number; id: number }[]) => client.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const size = async () => (await page.locator(card(goal.house)).boundingBox())!.width;
+  const before = await size();
+  // On the empty map: a card or a button there would not zoom.
+  const other = { x: 100, y: 700, id: 1 };
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-node-card], [data-wire], [data-map-controls]') ?? null, other)).toBeNull();
+  await touch('touchStart', [{ ...from, id: 0 }]);
+  await touch('touchStart', [{ ...from, id: 0 }, other]);
+  // The first finger ends on another card, wherever the zoom puts it.
+  for (let step = 1, at = from; step <= 10; step++) {
+    const to = await middle(page, card(goal.house));
+    at = { x: at.x + (to.x - at.x) * step / 10, y: at.y + (to.y - at.y) * step / 10 };
+    await touch('touchMove', [{ ...at, id: 0 }, other]);
+  }
+  await expect(page.locator('#viewport')).not.toHaveClass(/is-wiring/);
+  await touch('touchEnd', []);
+  expect(Math.abs(await size() - before)).toBeGreaterThan(5);
+  await page.waitForTimeout(300);
+  expect(await goal.map()).toBe('House, Garden(Paint(Blue))');
+  await context.close();
+});
+
 test('a finished task keeps its progress when a task is connected to it, or added', async ({ page }) => {
   const goal = await openGoal(page);
   await page.evaluate(nodeId => window.GoalOrganogramAgent.callTool('toggle_task', { nodeId, completed: true }), goal.house);

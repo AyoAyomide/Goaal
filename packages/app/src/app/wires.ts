@@ -129,6 +129,8 @@ export function startWire(event: PointerEvent, from: string, click = false): voi
         if (!over || getActiveTab().id !== goal || wire.blocked.includes(over)) return;
         moveNode(from, over, 'stay');
     }, { signal });
+    // Two fingers zoom the map. That must not move the task too.
+    window.addEventListener('pointerdown', event => { if (!event.isPrimary) stop(); }, { signal, capture: true });
     window.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
         // Only the drag stops: an open editor stays open.
