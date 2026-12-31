@@ -8,25 +8,38 @@ A version with a dash, such as `2.1.0-beta.1`, is a beta. The installers skip be
 1. Set the version in both files, then run `cargo check` and `npm install` so that the lock files follow.
 2. Move the notes in `CHANGELOG.md` from **Unreleased** to the new version.
 3. Run `npm run check`.
-4. Run the **Release** workflow by hand on GitHub. It builds and tests every program, and publishes nothing.
-   GitHub sometimes has no free Mac for the last steps. Then run it again with `programs_from`, the ID of a run that built the same code.
+4. Run the **Release** workflow by hand on GitHub. It builds and tests the server and the programs for Linux and Windows, and
+   publishes nothing.
 
 ## Release
 
-1. Push a tag with the same version, such as `v2.1.0`. The workflow builds and tests everything. Then it publishes the server
-   on npm as `goaal-server`, and after that the GitHub release.
+GitHub builds for Linux and Windows. The Mac programs are built and tested on our own Mac, because GitHub often has no free
+Mac. No workflow publishes anything: that is done from the Mac too, when every program is there.
+
+1. Push a tag with the same version, such as `v2.1.0`. Wait until the **Release** run has passed. Put its `packaged` files in
+   `release/`, its `prepared` files in `dist/`, and take the server package from `server`.
+2. Build both Mac programs from a clean checkout of the tag. The flags keep the folder names of this Mac out of the programs:
+
+   ```bash
+   export MACOSX_DEPLOYMENT_TARGET=12.0 RUSTFLAGS="--remap-path-prefix=$HOME=~"
+   for part in aarch64:arm64 x86_64:x64; do
+     rustup target add "${part%:*}-apple-darwin"
+     cargo build --release --locked --target "${part%:*}-apple-darwin"
+     cp "target/${part%:*}-apple-darwin/release/goaal" "release/goaal-darwin-${part#*:}"
+   done
+   ```
+
+3. Test them with `npm run test:rust`, and each program with `self-check`, `scripts/check-size.ts` and `scripts/smoke-binary.ts`.
+   GitHub doesn't test anything on a Mac, so this is the only test of what is different there.
+4. Run `chmod +x release/goaal-*` and `node scripts/build-mcpb.ts` for the Claude Desktop file. Then run
+   `(cd release && shasum -a 256 goaal-* goaal.mcpb > SHA256SUMS)`. Test how people get it, an update and an uninstall:
+   `sh scripts/test-install.sh release ./goaal-server-<version>.tgz`. It doesn't touch the Goaal on this Mac.
+5. Publish the server: `npm publish ./goaal-server-<version>.tgz --access public`. For a beta, add `--tag beta`.
+6. When npm gives out that version, make the GitHub release from the tag, with the five programs, `goaal.mcpb` and `SHA256SUMS`.
+   A version with a dash is a pre-release.
 
 The programs need the server of their own version, so npm comes first. The program itself is not on npm any more:
 `goaal-cli` stays at 1.5.0.
-
-### Once, before the first release with the server
-
-npm can only trust this workflow for a package that exists. So publish the first version by hand, from a clean checkout:
-
-1. Run `npm ci && npm run build:web && npm run build:notices && npm run build:server -- --pack`.
-2. Run `npm login`, then `npm publish ./build/goaal-server-<version>.tgz --access public`. For a beta, add `--tag beta`.
-3. On npmjs.com, open the settings of `goaal-server`. Under **Trusted publisher**, choose GitHub Actions, the repository
-   `AyoAyomide/Goaal` and the workflow `release.yml`.
 
 ## The app and the server online
 

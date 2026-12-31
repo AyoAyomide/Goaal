@@ -1,10 +1,9 @@
 name: Release
 
-# Push a tag such as v2.1.0 or v2.1.0-beta.1 (matching package.json and Cargo.toml) to build the
-# goaal programs, their server and the Claude Desktop bundle, test them on each system, and
-# publish the server on npm and a GitHub Release. A version with a dash becomes a pre-release, which install.sh and
-# install.ps1 only download when asked: they take the latest full release. On npm it gets the tag "beta".
-# Run it by hand (workflow_dispatch) to build and test without publishing.
+# Push a tag such as v2.1.0 or v2.1.0-beta.1 (matching package.json and Cargo.toml) to build the server and the goaal
+# programs for Linux and Windows, and to test them on each system. Or run it by hand (workflow_dispatch).
+# It publishes nothing. The Mac programs are built on our own Mac, because GitHub often has no free Mac, and the release is
+# published from there with all programs. See docs/releasing.md.
 on:
   push:
     tags: ['v*']
@@ -67,18 +66,10 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '12.0'
-      # Only whether they are set. The secrets go to the steps that sign, never to the build.
-      HAS_MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
-      HAS_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_P8 != '' }}
     strategy:
-      # GitHub sometimes has no free Mac. Then only that job has to run again.
       fail-fast: false
       matrix:
         include:
-          - { name: macOS arm64, os: macos-latest, target: aarch64-apple-darwin, file: goaal-darwin-arm64 }
-          - { name: macOS x64, os: macos-latest, target: x86_64-apple-darwin, file: goaal-darwin-x64 }
           - { name: Linux x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, file: goaal-linux-x64, container: quay.io/pypa/manylinux_2_28_x86_64 }
           - { name: Linux arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, file: goaal-linux-arm64, container: quay.io/pypa/manylinux_2_28_aarch64 }
           - { name: Windows x64, os: windows-latest, target: x86_64-pc-windows-msvc, file: goaal-windows-x64.exe }
@@ -99,41 +90,6 @@ jobs:
           mkdir -p release
           suffix=""; [ "$RUNNER_OS" != Windows ] || suffix=.exe
           cp "target/${{ matrix.target }}/release/goaal$suffix" "release/${{ matrix.file }}"
-      # Optional signing. Without these secrets, the Mac programs keep the ad hoc signature of the
-      # linker and the Windows program is unsigned; both still install and run.
-      #   MACOS_CERTIFICATE_P12 (base64), MACOS_CERTIFICATE_PASSWORD, MACOS_SIGNING_IDENTITY
-      #     ("Developer ID Application: Name (TEAMID)"), and for notarization
-      #     APPLE_API_KEY_P8 (base64), APPLE_API_KEY_ID, APPLE_API_ISSUER
-      #   WINDOWS_CERTIFICATE_PFX (base64), WINDOWS_CERTIFICATE_PASSWORD
-      - name: Sign the Mac program
-        if: runner.os == 'macOS' && env.HAS_MACOS_CERTIFICATE == 'true'
-        env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-        run: |
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          password="$(openssl rand -hex 16)"
-          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
-          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/certificate.p12"
-          codesign --force --options runtime --timestamp --sign "$MACOS_SIGNING_IDENTITY" "release/${{ matrix.file }}"
-      - name: Notarize the Mac program
-        if: runner.os == 'macOS' && env.HAS_APPLE_API_KEY == 'true' && env.HAS_MACOS_CERTIFICATE == 'true'
-        env:
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: |
-          echo "$APPLE_API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/key.p8"
-          ditto -c -k "release/${{ matrix.file }}" "$RUNNER_TEMP/notarize.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$RUNNER_TEMP/key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
-          rm "$RUNNER_TEMP/key.p8"
       - run: '"release/${{ matrix.file }}" self-check'
       - uses: actions/upload-artifact@v4
         with:
@@ -142,10 +98,9 @@ jobs:
           if-no-files-found: error
 
   package:
-    name: Make the Claude Desktop bundle
+    name: Sign and check the programs
     needs: [prepare, build]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || inputs.programs_from) }}
-    # Not on a Mac: GitHub often has none free.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -157,11 +112,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - run: npm ci
-      - uses: actions/download-artifact@v4
-        with:
-          name: prepared
-          path: dist
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -169,6 +119,8 @@ jobs:
           merge-multiple: true
           run-id: ${{ inputs.programs_from || github.run_id }}
           github-token: ${{ github.token }}
+      # Optional: without these secrets the Windows program is unsigned. It still installs and runs.
+      #   WINDOWS_CERTIFICATE_PFX (base64), WINDOWS_CERTIFICATE_PASSWORD
       - name: Sign the Windows program
         if: env.HAS_WINDOWS_CERTIFICATE == 'true'
         env:
@@ -184,14 +136,10 @@ jobs:
           rm "$RUNNER_TEMP/certificate.pfx"
       - run: chmod +x release/goaal-*
       - run: for file in release/goaal-*; do node scripts/check-size.ts "$file"; done
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends llvm
-      - run: node scripts/build-mcpb.ts
       - uses: actions/upload-artifact@v4
         with:
           name: packaged
-          path: |
-            release/goaal-*
-            release/goaal.mcpb
+          path: release/goaal-*
           if-no-files-found: error
 
   test:
@@ -206,7 +154,6 @@ jobs:
         include:
           - { os: ubuntu-latest, asset: goaal-linux-x64 }
           - { os: ubuntu-24.04-arm, asset: goaal-linux-arm64 }
-          - { os: macos-latest, asset: goaal-darwin-arm64 }
           - { os: windows-latest, asset: goaal-windows-x64.exe }
     steps:
       - uses: actions/checkout@v7
@@ -268,53 +215,3 @@ jobs:
           & $goaal uninstall --yes
           Start-Sleep -Seconds 5
           if (Test-Path $goaal) { throw 'goaal.exe was not removed' }
-
-  # Before the release, because its programs need this version. npm trusts this workflow (its "trusted publisher"),
-  # so there is no npm token.
-  publish-server:
-    name: Publish the server on npm
-    needs: test
-    if: ${{ !cancelled() && needs.test.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@v4
-        with:
-          name: server
-          path: server
-      - name: Publish it, unless an earlier run did
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          if [ "$(npm view "goaal-server@$version" version 2>/dev/null)" = "$version" ]; then echo "goaal-server $version is on npm already."; exit; fi
-          tag=latest; case "$version" in *-*) tag=beta ;; esac
-          npm publish "./server/goaal-server-$version.tgz" --access public --tag "$tag"
-
-  publish:
-    name: Publish the release
-    needs: publish-server
-    if: ${{ !cancelled() && needs.publish-server.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: packaged
-          path: release
-      - name: Write SHA256SUMS
-        working-directory: release
-        run: sha256sum goaal-* goaal.mcpb > SHA256SUMS && cat SHA256SUMS
-      - name: Create the GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          prerelease=""; case "$GITHUB_REF_NAME" in *-*) prerelease=--prerelease ;; esac
-          gh release create "$GITHUB_REF_NAME" release/goaal-* release/goaal.mcpb release/SHA256SUMS $prerelease --repo "$GITHUB_REPOSITORY" --title "Goaal $GITHUB_REF_NAME" --generate-notes --verify-tag

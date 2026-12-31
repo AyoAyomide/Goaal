@@ -42,7 +42,7 @@ test('the site never calls this computer, also for a browser that Goaal 2.0 had 
   await pretend(page, 'Mac');
   await page.addInitScript(() => { if (!sessionStorage.getItem('filled')) { sessionStorage.setItem('filled', '1'); localStorage.setItem('goaal.pairing.token', 'earlier-token'); } });
   const asked = await visit(page, baseURL!);
-  const card = page.getByRole('dialog', { name: 'Your goals open on your computer now' });
+  const card = page.getByRole('dialog', { name: 'Your goals are on your computer' });
   await expect(card.getByRole('link', { name: 'Open my goals' })).toHaveAttribute('href', `${LOCAL}/`);
   expect(await page.evaluate(() => localStorage.getItem('goaal.pairing.token'))).toBeNull();
   await page.waitForTimeout(4000);
@@ -68,7 +68,9 @@ test('an invite leads to Goaal on the computer, or can be copied', async ({ page
   const asked = await visit(page, baseURL!, '/#join=GOAAL-test');
   const card = page.getByRole('dialog', { name: 'You were invited to a goal' });
   await expect(card.getByRole('link', { name: 'Open the invite in Goaal' })).toHaveAttribute('href', `${LOCAL}/#join=GOAAL-test`);
-  await expect(card.locator('#install-command')).toBeVisible();
+  await expect(card.locator('#install-command')).toHaveCount(0);
+  await card.getByRole('button', { name: 'I don’t have Goaal yet' }).click();
+  await expect(card.locator('#install-command')).toContainText('install.sh');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await card.getByRole('button', { name: 'Copy invite link' }).click();
   await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible();

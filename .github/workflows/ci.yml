@@ -36,7 +36,8 @@ jobs:
       # Also builds the Rust program: the tests run its commands.
       - run: npm run check
 
-  # The goaal command, on every system it ships for, with the server from this folder.
+  # The goaal command on Linux and Windows, with the server from this folder. Not on a Mac: GitHub often has none free, so
+  # the Mac programs are built and tested on our own Mac. See docs/releasing.md.
   rust:
     name: Command on ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -45,8 +46,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS arm64, os: macos-latest, target: aarch64-apple-darwin }
-          - { name: macOS x64, os: macos-latest, target: x86_64-apple-darwin }
           - { name: Linux x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
           - { name: Linux arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
           - { name: Windows x64, os: windows-latest, target: x86_64-pc-windows-msvc }
