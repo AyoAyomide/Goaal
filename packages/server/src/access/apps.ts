@@ -16,6 +16,7 @@ import Echo from '../helpers/@response.ts';
 import type { AppAccess, Gateway } from '../models/gateway.ts';
 import { MCP_PATH, ROUTE_PREFIX } from '../routes/path.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
+import { WORKSPACE_HEADER } from './workspaces.ts';
 import { AppRequestError, clientIdOf, isForServer, readAppRequest, readClient, returnAddress } from '../shared/app-request.ts';
 import type { AppRequest } from '../shared/app-request.ts';
 import type { AppEnv } from './this-computer.ts';
@@ -117,7 +118,7 @@ export function appRoutes(app: Hono<AppEnv>, { allowedOrigins, apps: { accessTim
       throw error;
     }
     const { clientId, name, host, redirect, challenge } = asked;
-    const { code } = await users.allowApp(c.get('who')!, { clientHash: hashToken(clientId), name, host }, bindingOf(clientId, redirect, challenge));
+    const { code } = await users.allowApp(c.get('who')!, { clientHash: hashToken(clientId), name, host }, bindingOf(clientId, redirect, challenge), c.req.header(WORKSPACE_HEADER) || undefined);
     return Echo.Passed({ url: returnAddress(asked, mcpUrl, { code }) });
   });
   app.delete(APPS_PATH, signedInMD, async c => {

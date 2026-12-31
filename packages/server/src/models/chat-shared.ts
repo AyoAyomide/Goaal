@@ -13,7 +13,7 @@
 // anything is sent (see needsRebuild).
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { memberAuthorId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
+import { isPersonId, memberAuthorId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
 import { cleanName } from '../shared/member-profile.ts';
 import { isSafeId } from '../shared/short-ids.ts';
 import { hasChat, identifier, isTerminal, messageSchema, statusSchema, text, timestamp } from './chat-schema.ts';
@@ -39,7 +39,9 @@ export const sharedFileSchema = z.object({
   // True while what was damaged has not come back from the relay.
   rebuild: z.boolean().optional(),
 });
-export type SharedChats = z.infer<typeof sharedFileSchema>;
+// `asks`: tasks that another person of the workspace began, and that the person who looks has not agreed to. Never saved:
+// see person-view.ts.
+export type SharedChats = z.infer<typeof sharedFileSchema> & { asks?: string[] };
 export type ChatMember = z.infer<typeof memberSchema>;
 
 // What travels inside the encrypted goal, as `chats`.
@@ -100,6 +102,9 @@ export const statusChangeId = (): string => STATUS_CHANGE + randomUUID();
 
 // Goaal 1.4 saved no time for a change of status, but posted a message with every one. Undefined: no
 // change here yet.
+// Whether the person here paused, resumed or cancelled the task.
+export const isOwnStatusChange = (message: ChatMessage): boolean => message.author.kind === 'user' && !parseMemberAuthor(message.author.id) && message.clientRequestId.startsWith(STATUS_CHANGE);
+
 export const oldStatusAt = (messages: ChatMessage[]): string | undefined => messages.findLast(message => !parseMemberAuthor(message.author.id) && (
   message.type === 'handoff' || message.type === 'completion' || isClaimNote(message)
   || (message.author.kind === 'user' && message.type === 'decision' && message.clientRequestId.startsWith(STATUS_CHANGE))))?.createdAt;
@@ -130,7 +135,7 @@ export function statusView(thread: ChatThread, shared: SharedChats): StatusView 
   const status = wins ? theirs.value : thread.status;
   return {
     status, by: wins ? theirs.member : null, open: !wins || status === 'ready',
-    needsUserOk: thread.status === 'paused' && !isTerminal(status) && (Boolean(wins) || localStatusTime(thread) === 0),
+    needsUserOk: !isTerminal(status) && ((thread.status === 'paused' && (Boolean(wins) || localStatusTime(thread) === 0)) || Boolean(shared.asks?.includes(thread.taskId))),
   };
 }
 
@@ -254,7 +259,8 @@ export function mergeWire(threads: ChatThread[], shared: SharedChats, wire: Wire
       const parent = message.replyTo ? waiting.get(message.replyTo) : undefined;
       if (parent) add(parent);
       // Our own messages are always here already, so one that claims to be ours is not.
-      const author = memberAuthorId(message.member === me ? 'unknown' : message.member, message.agent);
+      // Nor can it be from someone of this workspace: they do not write through the relay.
+      const author = memberAuthorId(message.member === me || isPersonId(message.member) ? 'unknown' : message.member, message.agent);
       seen.add(message.id);
       messages.push({
         id: message.id, clientRequestId: message.id, sequence: messages.length + 1, author: { kind: message.kind, id: author }, type: message.type,

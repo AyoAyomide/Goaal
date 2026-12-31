@@ -195,7 +195,7 @@ const wasRemoved = (reply: RelayReply): boolean => reply.status === 403 && typeo
 
 // What is worked out on each computer. cleanWireIds() checks the parts of an ID that do travel.
 function strip<T>(tree: T): T {
-  return JSON.parse(JSON.stringify(tree), (key, value) => key === 'shortId' || key === 'localId' || key === 'sharedIds' || key === 'agreed' || key === 'unconfirmed' || key.startsWith('_') ? undefined : value);
+  return JSON.parse(JSON.stringify(tree), (key, value) => key === 'shortId' || key === 'localId' || key === 'sharedIds' || key === 'agreed' || key === 'agreedBy' || key === 'unconfirmed' || key.startsWith('_') ? undefined : value);
 }
 
 // Keep the wire format compatible with older clients.

@@ -10,12 +10,14 @@ import { addGoalRoutes } from '../routes/goalRoutes.ts';
 import { bindings, createRouter } from '../routes/router.ts';
 import type { Routes } from '../routes/router.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
-import { CALL_PATH, isForAgents, MCP_PATH } from '../routes/path.ts';
+import { CALL_PATH, isForAgents, MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
 import { addShareRoutes } from '../routes/shareRoutes.ts';
 import { answerMcp } from '../tools/mcp.ts';
 import { agentOf } from '../shared/known-agents.ts';
 import { answerCommand } from '../tools/commands.ts';
 import { attachBytesToTask } from '../tools/attachment-tools.ts';
+import { mayOnlyWrite, noRead, noWrite, onlyIds, hiddenError, ownerOnly } from '../tools/rights.ts';
+import type { Rights } from '../tools/rights.ts';
 import { runTool } from '../tools/run-tool.ts';
 import Echo from '../helpers/@response.ts';
 import { createUploadTicketStore } from './upload-tickets.ts';
@@ -28,12 +30,17 @@ import type { GoalRepository } from './goal-rules.ts';
 import { createShardChats } from './shard-chats.ts';
 import { createShardShares } from './shard-shares.ts';
 import type { Shares } from './shares.ts';
+import { answering, createGoalMoves } from './goal-move.ts';
+import type { RemoteMoves } from './goal-move.ts';
 import { createHistory } from './history.ts';
+import { viewChats, viewGoals } from './person-view.ts';
+import type { PersonTeams } from './person-view.ts';
 import { createShardRepository } from './shard-repository.ts';
 import type { Hooks, ShardRepository } from './shard-repository.ts';
 import type { ChatTables } from './sqlite/chat-tables.ts';
 import type { ShareTables } from './sqlite/share-tables.ts';
-import type { Access } from './sqlite/control-tables.ts';
+import type { ArrivalTables } from './sqlite/arrival-tables.ts';
+import type { Access, Who } from './sqlite/control-tables.ts';
 import type { SqlDatabase } from './sqlite/database.ts';
 import { createMoveTables } from './sqlite/move-tables.ts';
 import type { MoveTables } from './sqlite/move-tables.ts';
@@ -44,20 +51,26 @@ import type { FileContents } from './workspace-files.ts';
 // `result` is JSON.
 export type ToolAnswer = { result: string; error?: undefined } | { result?: undefined; error: string };
 
-export interface Shard extends MoveTables {
+export interface Shard extends MoveTables, RemoteMoves {
   addWorkspace(workspaceId: string): void;
   dropUnused(workspaceId: string): boolean;
   closeSample(workspaceId: string): boolean;
   reopenSample(workspaceId: string): void;
-  hasGoals(workspaceId: string): boolean;
-  // The key of its AI agents ended, so they are not connected anymore.
-  disconnectAgents(workspaceId: string): void;
+  closeEmpty(workspaceId: string): boolean;
+  countGoals(workspaceId: string): number;
+  // `shared`: some are shared by code, and those can't move.
+  goalList(workspaceId: string): { ids: string[]; shared: boolean };
+  // The key of someone's AI agents ended, so they are not connected anymore. `personId`: not for the owner.
+  disconnectAgents(workspaceId: string, personId?: string): void;
   // Removes everything of a workspace, files too. It can stop anywhere, and be run again.
   deleteWorkspace(workspaceId: string): Promise<void>;
   // Answers a goal, file, chat or share route, an AI agent, or the goaal command.
-  answer(access: Access, request: Request): Promise<Response>;
-  // Completes a single-use file upload link created by create_attachment_upload.
-  upload(token: string, request: Request): Promise<Response>;
+  // `who` asks, for what they do later: see askedBy.
+  answer(access: Access, request: Request, who?: Who): Promise<Response>;
+  // Who made a single-use file upload link with create_attachment_upload. Null: it does not work, or not anymore.
+  askedBy(token: string): { who?: Who; workspaceId: string } | null;
+  // Completes it. `access`: what this person may do now.
+  upload(token: string, request: Request, access: Access): Promise<Response>;
   // The tools that agents use. An error is an answer too: Cloudflare logs one that
   // is thrown, and its text can hold a goal's title.
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer>;
@@ -84,14 +97,43 @@ export interface Place {
   // Numbers that rise with every save, for whoever waits for changes.
   changes(): { revision: number; chats: ReturnType<ChatTables['changes']> };
 }
-interface ShardPlace extends Place { repository: ShardRepository; shareTables: ShareTables }
+interface ShardPlace extends Place { repository: ShardRepository; shareTables: ShareTables; arrivals: ArrivalTables; teams: PersonTeams; agentsOf(personId: string): Agents }
 
+export function rightsOf({ role, may }: Access): Rights {
+  return role === 'owner' ? { owner: true, read: true, write: true } : { owner: false, read: may?.read === true, write: may?.write === true };
+}
+
+// The place as this person sees it: see person-view.ts. Without a word from the control database about who they are, someone
+// who is not the owner gets nothing.
+function placeOf(place: ShardPlace, access: Access): Place {
+  const { everyone } = access;
+  const { owner, read, write } = rightsOf(access);
+  if (!owner && (!everyone || !(read || write))) throw noRead();
+  if (!everyone) return place;
+  const repository = viewGoals(place.repository, everyone);
+  const seen: Place = { repository, chats: viewChats(place.chats, repository, everyone, place.teams), shares: place.shares, agents: place.agents, changes: place.changes };
+  if (owner) return seen;
+  // Whoever has the invite of a shared goal can change it, and pass it on.
+  const refuse = async (): Promise<never> => { throw ownerOnly('share goals by code'); };
+  const others = { ...seen, shares: Object.fromEntries(Object.keys(place.shares).map(name => [name, refuse])) as unknown as Shares, agents: place.agentsOf(everyone.me) };
+  return write ? others : readOnly(others);
+}
+
+// Checked before anything else is done. Null: they may.
+function refusalFor(access: Access, { method }: Request, path: string): RefusedError | null {
+  const { owner, read, write } = rightsOf(access);
+  if (owner) return null;
+  if (path === ROUTE_PREFIX + routePath.shares) return ownerOnly('share goals by code');
+  // Whoever may only write uses tools: these routes all show goals, also when they save something.
+  if (!read) return noRead();
+  return method === 'GET' || write ? null : noWrite();
+}
+
+// Tools check this too: see tools/rights.ts. This is so that no tool can forget it.
 function readOnly({ repository, chats, shares, agents, changes }: Place): Place {
-  const refuse = async (): Promise<never> => { throw new RefusedError(403, 'You can look at these goals, but not change them.'); };
+  const refuse = async (): Promise<never> => { throw noWrite(); };
   const workspace = { ...repository, update: refuse, compareAndSwap: refuse, restoreGoal: refuse, attachments: { ...repository.attachments, save: refuse } };
-  return { repository: workspace, chats: { ...chats, workspace, change: refuse },
-    // Even to look: whoever has the invite can change the goal.
-    shares: Object.fromEntries(Object.keys(shares).map(name => [name, refuse])) as unknown as Shares, agents, changes };
+  return { repository: workspace, chats: { ...chats, workspace, change: refuse }, shares, agents, changes };
 }
 
 export function createShard(database: SqlDatabase, { limits, guests, kept, agents: agentLimits, maxBodyBytes, relay, shareSync, maxShareBytes }: Settings, contents: FileContents, copies: Hooks = {}): LocalShard {
@@ -109,12 +151,13 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
   const inUse = new Map<string, { place: ShardPlace; users: number; limits: GoalLimits }>();
 
   function open(workspaceId: string, limits: GoalLimits): ShardPlace {
-    const { files, chats: chatTables, shares: shareTables, agents, ...goals } = tables.workspace(workspaceId, limits);
+    const { files, chats: chatTables, shares: shareTables, agents, agentsOf, teams, arrivals, ...goals } = tables.workspace(workspaceId, limits);
     const repository = createShardRepository(goals, createWorkspaceFiles(workspaceId, files, contents, limits), { limits, kept }, copies);
     const chats = createShardChats(repository, chatTables);
     return {
-      repository, chats, shareTables,
+      repository, chats, shareTables, arrivals, teams,
       agents: createAgents(agents, agentLimits),
+      agentsOf: personId => createAgents(agentsOf(personId), agentLimits),
       shares: createShardShares(repository, chats, shareTables, { relay, maxBytes: maxShareBytes, fetch: copies.relayFetch?.(workspaceId) }),
       changes: () => ({ revision: goals.goals.revision(), chats: chatTables.changes() }),
     };
@@ -132,9 +175,11 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     try { return await action(entry.place); }
     finally { if (!--entry.users) inUse.delete(workspaceId); }
   }
-  const use = <T>({ workspaceId, role, guest, folders }: Access, action: (place: Place) => Promise<T>): Promise<T> =>
-    hold(workspaceId, place => action(role === 'viewer' ? readOnly(place) : place), { ...(guest ? guests.limits : limits), ...(folders ? {} : { folders: 0 }) });
+  const limitsOf = ({ guest, folders }: Access): GoalLimits => ({ ...(guest ? guests.limits : limits), ...(folders ? {} : { folders: 0 }) });
+  const use = <T>(access: Access, action: (place: Place) => Promise<T>): Promise<T> => hold(access.workspaceId, async place => action(placeOf(place, access)), limitsOf(access));
   const moves = createMoveTables(database);
+  // The gateway checked who owns the one place and may write in the other.
+  const goalMoves = answering(createGoalMoves((access, action) => hold(access.workspaceId, async place => action(place), limitsOf(access)), workspaceId => tables.workspace(workspaceId, limits).arrivals, contents), privateLogger);
 
   // Shared goals are synced while someone uses the workspace: before they read, at most every `shareSync`, and after they
   // changed something. Nobody misses anything in between, because a relay keeps what the others sent.
@@ -161,47 +206,57 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     });
   }
 
-  async function answerAgent(access: Access, request: Request): Promise<Response> {
+  async function answerAgent(access: Access, request: Request, who?: Who): Promise<Response> {
     // Goaal never sends anything by itself, so there is no stream to listen to. One would keep this shard awake.
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
     const url = new URL(request.url);
     const shardId = request.headers.get('goaal-shard') || undefined;
     const createUpload = ({ targetId, name, addedBy, maxFileBytes }: { targetId: string; name: string; addedBy?: string; maxFileBytes: number }) => {
-      const { token, expiresAt } = uploadTickets.create({ workspaceId: access.workspaceId, ...(access.guest ? { guest: true } : {}), ...(access.folders ? { folders: true } : {}), targetId, name, addedBy, maxFileBytes }, shardId);
+      const { token, expiresAt } = uploadTickets.create({ workspaceId: access.workspaceId, ...(who ? { who } : {}), targetId, name, addedBy, maxFileBytes }, shardId);
       return { uploadUrl: `${url.origin}/api/attachments/upload/${token}`, expiresAt: new Date(expiresAt).toISOString(), maxBytes: maxFileBytes };
     };
     const callLimit = Math.max(maxBodyBytes, Math.ceil(limits.maxFileBytes * 4 / 3) + 64 * 1024);
-    if (url.pathname === CALL_PATH) return withShares(access, true, async place => Response.json(await answerCommand({ ...place, ...(access.app ? { agent: agentOf(access.app) } : {}), maxFileBytes: limits.maxFileBytes, createUpload }, request, callLimit)));
+    const rights = { rights: rightsOf(access), place: { id: access.workspaceId, name: access.name || 'Drafts' } };
+    if (url.pathname === CALL_PATH) return withShares(access, true, async place => Response.json(await answerCommand({ ...place, ...rights, ...(access.app ? { agent: agentOf(access.app) } : {}), maxFileBytes: limits.maxFileBytes, createUpload }, request, callLimit)));
     const body = await readBytes(request, maxBodyBytes);
-    if (!body) throw new RefusedError(413, `This is larger than ${maxBodyBytes / 1024 / 1024} MB.`);
-    return withShares(access, true, place => answerMcp({ ...place, maxFileBytes: limits.maxFileBytes, createUpload }, new Request(request.url, { method: 'POST', headers: request.headers, body }), String(API_VERSION), access.app));
+    if (!body) return Echo.Error(413, `This is larger than ${maxBodyBytes / 1024 / 1024} MB.`);
+    return withShares(access, true, place => answerMcp({ ...place, ...rights, maxFileBytes: limits.maxFileBytes, createUpload }, new Request(request.url, { method: 'POST', headers: request.headers, body }), String(API_VERSION), access.app));
   }
 
-  async function upload(token: string, request: Request): Promise<Response> {
+  async function upload(token: string, request: Request, access: Access): Promise<Response> {
     if (request.method !== 'PUT') return new Response(null, { status: 405, headers: { Allow: 'PUT' } });
     const ticket = uploadTickets.consume(token);
-    if (!ticket) return Echo.Error(404, 'This upload link has expired or was already used.');
+    if (!ticket || ticket.workspaceId !== access.workspaceId) return Echo.Error(404, 'This upload link has expired or was already used.');
+    const rights = rightsOf(access);
+    if (!rights.write) return Echo.Error(403, noWrite().message, 'no-write');
     const bytes = await readBytes(request, ticket.maxFileBytes);
     if (!bytes) return Echo.Error(413, `File is too large (${formatBytes(ticket.maxFileBytes)} maximum).`);
     try {
-      const result = await withShares({ workspaceId: ticket.workspaceId, role: 'owner', ...(ticket.guest ? { guest: true } : {}), ...(ticket.folders ? { folders: true } : {}) }, false, ({ repository }) =>
+      const result = await withShares(access, false, ({ repository }) =>
         attachBytesToTask(repository, { targetId: ticket.targetId, name: ticket.name, bytes, addedBy: ticket.addedBy, maxFileBytes: ticket.maxFileBytes }));
-      return Echo.Passed(result);
-    } catch (error) {
-      if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
+      return Echo.Passed(mayOnlyWrite(rights) ? onlyIds(result) : result);
+    } catch (thrown) {
+      const error = mayOnlyWrite(rights) ? hiddenError(thrown) : thrown;
+      if (error instanceof RefusedError) return Echo.Error(error.status, error.message, error.code);
       return Echo.Error(400, error instanceof Error ? error.message : 'Could not attach file.');
     }
   }
 
   return {
     ...moves,
+    ...goalMoves,
     use,
     addWorkspace: tables.addWorkspace,
     dropUnused: tables.dropUnused,
     closeSample: tables.closeSample,
     reopenSample: tables.reopenSample,
-    hasGoals: tables.hasGoals,
-    disconnectAgents: workspaceId => tables.workspace(workspaceId).agents.disconnect(),
+    closeEmpty: tables.closeEmpty,
+    countGoals: tables.countGoals,
+    goalList: workspaceId => ({ ids: tables.goalIds(workspaceId), shared: tables.workspace(workspaceId).shares.read().shares.length > 0 }),
+    disconnectAgents(workspaceId, personId) {
+      const { agents, agentsOf } = tables.workspace(workspaceId);
+      (personId === undefined ? agents : agentsOf(personId)).disconnect();
+    },
     async deleteWorkspace(workspaceId) {
       // The others keep their copy, and see that it is not shared anymore.
       if (relay) await hold(workspaceId, async ({ shares, shareTables }) => { if (shareTables.any()) await shares.endAll(); }).catch(() => {});
@@ -212,13 +267,21 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
       await contents.deleteAll(workspaceId);
       moves.dropWorkspace(workspaceId, Number.MAX_SAFE_INTEGER);
     },
-    answer: (access, request) => isForAgents(new URL(request.url).pathname)
-      ? answerAgent(access, request)
-      : withShares(access, request.method === 'GET', async ({ repository, chats, shares, agents }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, agents, maxFileBytes: limits.maxFileBytes, inOrder: action => action() }, { trusted: true }))),
+    async answer(access, request, who) {
+      const path = new URL(request.url).pathname;
+      if (isForAgents(path)) return answerAgent(access, request, who);
+      const refusal = refusalFor(access, request, path);
+      if (refusal) return Echo.Error(refusal.status, refusal.message, refusal.code);
+      return withShares(access, request.method === 'GET', async ({ repository, chats, shares, agents }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, agents, maxFileBytes: limits.maxFileBytes, inOrder: action => action() }, { trusted: true })));
+    },
+    askedBy(token) {
+      const ticket = uploadTickets.look(token);
+      return ticket && { workspaceId: ticket.workspaceId, ...(ticket.who ? { who: ticket.who } : {}) };
+    },
     upload,
     callTool: (access, name, args = {}) => withShares(access, true, async place => {
       try {
-        return { result: JSON.stringify(await runTool({ ...place, maxFileBytes: limits.maxFileBytes }, name, args)) };
+        return { result: JSON.stringify(await runTool({ ...place, rights: rightsOf(access), place: { id: access.workspaceId, name: access.name || 'Drafts' }, maxFileBytes: limits.maxFileBytes }, name, args)) };
       } catch (error) { return { error: (error as Error).message }; }
     }),
     storeHistory: history.store,

@@ -1034,7 +1034,9 @@
  },
  {
   "tool": "close_goal",
-  "error": "Cannot close the last remaining goal."
+  "result": {
+   "closedTabId": "tab_<uuid 23>"
+  }
  },
  {
   "tool": "add_task",
@@ -1050,21 +1052,7 @@
    "version": 2,
    "exportedAt": "<time>",
    "workspace": {
-    "tabs": [
-     {
-      "id": "tab_<uuid 23>",
-      "tree": {
-       "id": "node_<uuid 24>",
-       "title": "Only one",
-       "completed": false,
-       "collapsed": false,
-       "deadline": null,
-       "children": [],
-       "code": "<letters>",
-       "shortId": "<goal 4>"
-      }
-     }
-    ]
+    "tabs": []
    }
   }
  }

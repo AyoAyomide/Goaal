@@ -43,7 +43,7 @@ with one workspace, and everything else is the same.
 
 | Database | Holds |
 | --- | --- |
-| Control: `control.db` | People, sign-ins, connected apps, workspaces, members, and which shard has each workspace |
+| Control: `control.db` | People, sign-ins, connected apps, workspaces, who is in them and what they may do, invites, and which shard has each workspace |
 | Shard: `shard_0.db`, `shard_1.db`, ... | The goals of many workspaces. Every shard has the same tables |
 
 On Cloudflare each of them is a Durable Object.
@@ -121,17 +121,16 @@ everyone else.
   | Who signs in | What happens |
   | --- | --- |
   | Someone new | The guest becomes a user. The goals stay where they are |
-  | Someone with goals in their account | The account gets the guest's workspace, as a second one |
-  | Someone with an account without goals | The guest's workspace becomes the first one, so the goals are there at once |
+  | Someone with an account | The goals move to the drafts of the account, with their files, chats and history |
+  | The same, but the goals can't move | They become a workspace with the name "Guest goals" |
 
-  A workspace that nothing was ever saved in is removed, whoever it was from. Someone who has an account also doesn't get
-  a guest's workspace with only the sample goal that everyone starts with, unless they changed it, shared it or
-  connected an app.
+  Goals can't move when there would be too many in the drafts, or when one of them is shared by code. Someone who has an
+  account doesn't get the sample goal that everyone starts with, unless they changed it, shared it or connected an app.
 
-  Someone can have 5 workspaces of their own (`GOAAL_MAX_WORKSPACES`), and each has its own limits. An account that has
-  them all gets a 413, and the guest keeps the goals and the token.
+  When a workspace is needed and the account has 5 already (`GOAAL_MAX_WORKSPACES`), the answer is 413, and the guest keeps
+  the goals and the token.
 
-  No goals are copied. The guest's token ends, so agents with a key need a new one. It is fine to ask twice.
+  The guest's token ends, so agents with a key need a new one. It is fine to ask twice.
 
 ## Files
 
@@ -216,14 +215,14 @@ text search is made again from the goals.
 ## Routes with sign-in
 
 Every route except `info` and `guest` needs `Authorization: Bearer <token>`: a token of the sign-in service, or of a guest.
-Errors are `{ error }`.
+Errors are `{ error, code? }`.
 
-Someone can have more than one workspace. A request is about their own one, unless the header `Goaal-Workspace` has the ID of
-another.
+A request is about someone's drafts, unless the header `Goaal-Workspace` has the ID of a workspace: see [Workspaces](#workspaces).
+Every answer about goals has the header `Goaal-Access`: `owner`, `read write`, `read` or `write`.
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays, relay, mcp, signInUrl }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses. `relay`: the relay of shared goals, or null. `mcp`: where apps connect, or null. `signInUrl`: the sign-in service (`GOAAL_AUTH_URL`), or null |
+| `GET /api/info` | `{ app, apiVersion, signIn: true, guests, guestDays, relay, mcp, signInUrl, workspaces: true }`. `guests`: whether people can start without a sign-in. `guestDays`: for how long goals are kept that no guest uses. `relay`: the relay of shared goals, or null. `mcp`: where apps connect, or null. `signInUrl`: the sign-in service (`GOAAL_AUTH_URL`), or null |
 | `POST /api/guest` | A new guest: `{ token, expiresAt }`. 429: too many from this address today |
 | `POST /api/guest/keep` | `{ token }`, the one of the guest, sent with a sign-in -> `{ kept: true }` |
 | `GET /api/account` | `{ guest, expiresAt, workspaces: [{ id, name, role }] }`. `expiresAt`: when a guest's goals are deleted. The first workspace is the one that is used without the header |
@@ -231,9 +230,21 @@ another.
 | `GET /api/agents` | `{ since }`: since when AI agents have access, or null |
 | `POST /api/agents` | `{ token }`: new access for agents, instead of the one before. It is shown only now |
 | `DELETE /api/agents` | Ends it: `{ ended: true }` |
-| `GET /api/apps` | `{ apps: [{ id, name, host, since, usedAt }] }`: the connected apps |
+| `GET /api/apps` | `{ apps: [{ id, name, host, workspace, since, usedAt }] }`: the connected apps, each with the only workspace that it can use |
 | `POST /api/apps` | `{ request }`, what the app asked for -> `{ url }`: allows the app. The page then goes to that address |
 | `DELETE /api/apps/<id>` | Removes an app: `{ ended: true }`. Without an ID: all of them |
+| `GET /api/workspaces` | `{ workspaces: [{ id, name, kind, role, read, write, people, goals }], max }`, drafts first. `max`: how many someone can make |
+| `POST /api/workspaces` | `{ name }` -> `{ workspace }` |
+| `PUT /api/workspaces/<id>` | `{ name }` -> `{ workspace }`: a new name |
+| `DELETE /api/workspaces/<id>` | `{ name }`, its name typed again -> `{ deleted: true }`. Everything in it is gone |
+| `GET /api/workspaces/<id>/people` | `{ me, people: [{ id, name, role, read, write, joinedAt }], invites }`. Only the owner gets the invites |
+| `PUT /api/workspaces/<id>/people/<person>` | `{ read?, write? }` from the owner, or `{ name }` of yourself |
+| `DELETE /api/workspaces/<id>/people/<person>` | The owner removes someone, or someone leaves |
+| `POST /api/workspaces/<id>/invites` | `{ read, write, name }` -> `{ id, code, expiresAt }`. The code is shown only now |
+| `DELETE /api/workspaces/<id>/invites/<id>` | Ends an invite |
+| `POST /api/invites/look` | `{ code }` -> `{ workspace, from, read, write, expiresAt }` |
+| `POST /api/invites/accept` | `{ code, name }` -> `{ workspace }` |
+| `POST /api/goals/move` | `{ from, to, goals, folderId? }` -> `{ moved }` |
 | `POST /mcp` | MCP for AI agents, over Streamable HTTP, with the token from `POST /api/agents`, or that of a connected app |
 | `GET /api/workspace` | `{ revision, workspace }`. `workspace` is `{ tabs, folders? }`: see [Folders](#folders) |
 | `GET /api/workspace?since=<revision>` | Only what changed after it: `{ revision, since, order, changed, folders? }`. `order` has the ID of every goal, so one that is missing was deleted. The full answer when the server can't tell |
@@ -247,12 +258,42 @@ another.
 | `GET /api/shares` | The shared goals: `{ relay, shares, notices, defaultName }` |
 | `POST /api/shares` | `{ action }`: `create`, `join`, `members`, `remove`, `profile`, `chats`, `stop`, `leave` or `dismiss` |
 
-401: sign in again, or the goals of this guest were deleted. 403: the account is closed, or may only look. 413: too large, or over a limit. 422: a goal
+401: sign in again, or the goals of this guest were deleted. 403: the account is closed, or this person may not do this. 413: too large, or over a limit. 422: a goal
 has an image that is not stored. 429: too many requests. 503: the sign-in could not be checked, or the goals are being moved.
 
 A goal can be 1.5 MB, and so can the saved progress of one task, because Cloudflare stores at most 2 MB in one value.
 A goal can hold 64 MB of chat messages. A user can make 300 requests a minute.
 Goals are not end-to-end encrypted: whoever runs the server can read them.
+
+## Workspaces
+
+Everyone has drafts: the goals that belong to no workspace. Someone who signed in can also make workspaces, and invite people
+to them. Guests have only drafts.
+
+- Each person in a workspace may read, write, or both. **Writing does not include reading.** The owner may do everything, and
+  sets this for the others.
+- The gateway asks the control database at every request. So a change counts from the next one, in the web app, for agents and
+  apps, and for the `goaal` command. An upload link is checked again when the file comes.
+- Someone who may only write uses the tools, at `/mcp` or `/api/call`. They get IDs back, and nothing that is in the goals. An
+  error doesn't say why either (`src/tools/rights.ts`).
+- Only the owner can delete goals and folders, move goals out, and share a goal by code. When a save of someone else lacks a
+  goal, the server puts it back.
+- An agent, an app or a command never gets more than its person. An app can use one workspace. A key for agents and the
+  `goaal` command can use all of them, with the header. Only the web app can invite and remove people.
+- An invite is a code that works once, for 7 days (`GOAAL_INVITE_DAYS`), and only for someone who signed in. The control
+  database keeps its hash. A workspace can have 50 people, with the owner and open invites (`GOAAL_MAX_PEOPLE`).
+- Goals are saved as the owner sees them. Everyone else is `member/<ID>/...` in them, and the server turns that around for
+  each person who looks (`src/models/person-view.ts`). Nobody can write in the name of someone else. A rule of another person
+  counts for your agents only after you agree to it.
+- Someone who leaves loses their access at once. Their name stays on what they wrote. When they delete their account, the
+  name goes too.
+- A deleted workspace is closed at once, and then cleared with its files, chats and history. What can't be cleared right then
+  goes within a day.
+- Someone can make 5 workspaces (`GOAAL_MAX_WORKSPACES`), and each has its own limits.
+
+**Moving goals** (`src/models/goal-move.ts`): the goal is copied first, with its files, chats, work and history, and nobody sees
+the copy. Then it becomes a normal goal there, and only after that it is removed where it came from. When someone changes the
+goal in the meantime, the copy goes and it starts again. So a move can stop anywhere, and asking again finishes it.
 
 ## Folders
 
@@ -268,8 +309,6 @@ A workspace can have folders, and a goal can be in one of them. Drafts, the goal
 - The folder is not part of the goal itself, so whoever you share a goal with does not see it.
 - A workspace can have 100 folders (`GOAAL_MAX_FOLDERS`).
 - They are in the tables `folders` and `goal_folders` of the shard. A database from before gets these when it is opened.
-
-Nothing makes a workspace of its own yet, so everything is in Drafts for now.
 
 ## Run it
 

@@ -7,7 +7,7 @@
 //   - `by` is someone of this computer: the user, or an agent that wrote down what the user said
 //   - or the user agreed to it: `agreed` holds the exact text they said yes to
 // `agreed` and `unconfirmed` never leave this computer and are never taken from another one.
-import { MEMBER_PREFIX } from './agent-identity.ts';
+import { isPersonId, MEMBER_PREFIX } from './agent-identity.ts';
 import { parsePerson, personLabel } from './task-people.ts';
 import type { GoalNode, RuleAnswer, TaskRule } from './types.ts';
 
@@ -193,6 +193,9 @@ export function checkArrivedRules(tree: GoalNode, before?: GoalNode): void {
   each(tree, (rule, key) => {
     const old = known.get(key);
     if (old?.agreed !== undefined) rule.agreed = old.agreed;
-    if (!rule.by.startsWith(MEMBER_PREFIX) && !(old && !old.unconfirmed && old.by === rule.by && old.text === rule.text)) rule.unconfirmed = true;
+    if (old?.agreedBy) rule.agreedBy = old.agreedBy;
+    // Someone of this workspace online never writes through the relay, so that needs the same check.
+    const isInside = !rule.by.startsWith(MEMBER_PREFIX) || isPersonId(parsePerson(rule.by)?.memberId ?? '');
+    if (isInside && !(old && !old.unconfirmed && old.by === rule.by && old.text === rule.text)) rule.unconfirmed = true;
   });
 }

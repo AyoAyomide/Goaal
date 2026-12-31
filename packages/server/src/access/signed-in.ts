@@ -8,6 +8,7 @@ import { privateLogger } from '../helpers/@logger.ts';
 import Echo from '../helpers/@response.ts';
 import { CALL_PATH, MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
+import { ACCESS_HEADER } from '../models/gateway.ts';
 import type { Gateway } from '../models/gateway.ts';
 import type { Who } from '../models/sqlite/control-tables.ts';
 import { addressOf } from './address.ts';
@@ -15,8 +16,10 @@ import { APP_PATHS, appRoutes, APPS_PATH, askForAccess, mcpAddress } from './app
 import type { AppUsers } from './apps.ts';
 import type { AppEnv } from './this-computer.ts';
 import { identityOf } from './token.ts';
+import { WORKSPACE_HEADER, WORKSPACE_PATHS, workspaceRoutes } from './workspaces.ts';
+import type { WorkspaceUsers } from './workspaces.ts';
 
-export interface Users extends AppUsers, Pick<Gateway, 'answer' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteAccount' | 'agentsSince' | 'addAgents' | 'endAgents'> {
+export interface Users extends AppUsers, WorkspaceUsers, Pick<Gateway, 'answer' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteAccount' | 'agentsSince' | 'addAgents' | 'endAgents'> {
   // False: too many requests.
   mayAsk(who: Who): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
@@ -28,12 +31,10 @@ const GOAL_PATHS = [routePath.workspace, routePath.goalHistory, routePath.attach
 const INFO_PATH = ROUTE_PREFIX + routePath.info;
 // Only a server with sign-in has these.
 const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH] = ['account', 'guest', 'guest/keep', 'agents'].map(path => `${ROUTE_PREFIX}/${path}`) as [string, string, string, string];
-// Which of someone's workspaces a request is about, by its ID. Without it: their own.
-const WORKSPACE_HEADER = 'Goaal-Workspace';
 
 const UPLOAD_PATH = ROUTE_PREFIX + routePath.attachmentUpload;
 // The route as the log shows it: `:sha256`, and not which file.
-const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...WORKSPACE_PATHS, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, users: Users): void {
@@ -49,6 +50,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
     c.header('Vary', 'Origin', { append: true });
     if (origin && allowedOrigins.includes(origin)) {
       c.header('Access-Control-Allow-Origin', origin);
+      c.header('Access-Control-Expose-Headers', ACCESS_HEADER);
       if (method === 'OPTIONS') {
         c.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
         c.header('Access-Control-Allow-Headers', `Authorization, Content-Type, ${WORKSPACE_HEADER}`);
@@ -92,7 +94,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   app.use(MCP_PATH, answerMD, originMD, tryMD);
   if (mcpUrl) for (const path of APP_PATHS) app.use(path, answerMD, tryMD);
 
-  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, maxFileBytes, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null, mcp: mcpAddress(settings), signInUrl: signInUrl ?? null }));
+  app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, maxFileBytes, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null, mcp: mcpAddress(settings), signInUrl: signInUrl ?? null, workspaces: true }));
 
   const isoTime = (time: number | null): string | null => time === null ? null : new Date(time).toISOString();
   app.post(GUEST_PATH, async c => {
@@ -125,6 +127,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
     return Echo.Passed({ ended: true });
   });
 
+  workspaceRoutes(app, settings, users, signedInMD);
   if (mcpUrl) appRoutes(app, settings, mcpUrl, users, signedInMD);
 
   app.put(UPLOAD_PATH, sizeMD, c => users.upload(c.req.param('token') ?? '', c.req.raw));
@@ -143,7 +146,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   app.notFound(() => Echo.Error(404, 'Not found.'));
 
   app.onError(error => {
-    if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
+    if (error instanceof RefusedError) return Echo.Error(error.status, error.message, error.code);
     privateLogger.error('Goaal', error);
     return Echo.Error(500, 'Goaal could not answer.');
   });

@@ -350,8 +350,11 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Mine')] } });
     const { body: { sha256 } } = await guest.api('POST', 'attachments', image());
     await guest.save(0, { id: 'tab_a', tree: { id: 'node_a', title: 'Trip', attachments: [imageRecord(sha256)], children: [{ id: 'node_x', title: 'Pack' }] } });
-    // The second workspace of this person.
     assert.equal((await user.api('POST', 'guest/keep', { token: guest.token })).status, 200);
+    assert.deepEqual(await titles(user), ['Mine', 'Trip']);
+    assert.equal((await user.api('GET', `attachments/${sha256}`)).status, 200);
+    const { body: { workspace } } = await user.api('POST', 'workspaces', { name: 'Team' });
+    assert.equal((await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('t', 'Together')], folders: [] } }, { 'Goaal-Workspace': workspace.id })).status, 200);
     const { token: key } = (await user.api('POST', 'agents')).body;
     const owned = (await user.api('GET', 'account')).body.workspaces.map(({ id }: { id: string }) => `'${id}'`).join();
     assert.equal(owned.split(',').length, 2);
@@ -364,6 +367,7 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     const deleted = await user.api('DELETE', 'account');
     assert.deepEqual([deleted.status, deleted.body], [200, { deleted: true }]);
     assert.deepEqual(await server.database('control', `SELECT id FROM workspaces WHERE id IN (${owned})`), []);
+    await server.removeGuests();
     assert.ok((await guest.rows()).every(count => count === 0));
     assert.deepEqual(await server.fileNames(guest.workspaceId), []);
     assert.equal((await server.call(key, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method: 'ping' })).status, 401);
@@ -407,9 +411,11 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.equal((await titles(user)).length, 5);
   },
 
-  async 'the sample goal of a guest is no second workspace, unless someone used it'(server) {
+  async 'the goals of a guest go to the drafts of the account, and not the sample when nobody used it'(server) {
     const sample = (change: (tree: any) => void = () => {}) => {
       const tree = structuredClone(TEMPLATES.webapp) as any;
+      const freshIds = (node: any): void => { node.id = `node_${crypto.randomUUID()}`; node.children?.forEach(freshIds); };
+      freshIds(tree);
       change(tree);
       return { id: `${SAMPLE_TAB_PREFIX}${crypto.randomUUID().slice(0, 8)}`, tree };
     };
@@ -430,20 +436,19 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.ok((await unused.rows()).every(count => count === 0));
     // One task with another name, and an image that is not in a goal yet.
     await join(sample(tree => { tree.children[0].children[0].title = 'Mine too'; }));
-    assert.equal(await workspaces(), 2);
+    assert.deepEqual([await workspaces(), (await titles(user)).length], [1, 2]);
     await join(sample(), guest => guest.api('POST', 'attachments', image()));
-    assert.equal(await workspaces(), 3);
-    assert.deepEqual(await titles(user), ['Mine']);
+    assert.deepEqual([await workspaces(), (await titles(user)).length], [1, 3]);
     // Someone who should do a task, or a rule for agents, is a change too.
     for (const change of [(tree: any) => { tree.children[0].assignee = 'Sam'; }, (tree: any) => { tree.rules = [{ id: 'r1', text: 'Ask first', by: 'person:user' }]; }]) {
       const [other, guest] = [await newUser(server), await guestOf(server)];
       await other.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Mine')] } });
       await guest.save(0, sample(change) as never);
       assert.equal((await other.api('POST', 'guest/keep', { token: guest.token })).status, 200);
-      assert.equal((await other.api('GET', 'account')).body.workspaces.length, 2);
+      assert.deepEqual([(await other.api('GET', 'account')).body.workspaces.length, (await titles(other)).length], [1, 2]);
     }
 
-    // Also when it is shared, or an app was connected: those must go on.
+    // Also when an app was connected: it goes on with the drafts. A shared goal can't move, so those goals become a workspace.
     const [sharer, chatter] = [await newUser(server), await newUser(server)];
     for (const person of [sharer, chatter]) await person.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Mine')] } });
     const [host, asker] = [await guestOf(server), await guestOf(server)];
@@ -458,14 +463,15 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     const request = new URLSearchParams({ client_id, redirect_uri: 'https://chat.test/back', response_type: 'code', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: 'https://mcp.goaal.test/mcp' });
     const { url } = (await asker.api('POST', 'apps', { request: String(request) })).body;
     const { access_token } = (await form({ grant_type: 'authorization_code', client_id, redirect_uri: 'https://chat.test/back', code_verifier: verifier, code: new URL(url).searchParams.get('code')! })).body;
-    for (const [person, before] of [[sharer, host], [chatter, asker]] as const) {
+    for (const [person, before, count] of [[sharer, host, 2], [chatter, asker, 1]] as const) {
       assert.equal((await person.api('POST', 'guest/keep', { token: before.token })).status, 200);
-      assert.equal((await person.api('GET', 'account')).body.workspaces.length, 2);
+      assert.equal((await person.api('GET', 'account')).body.workspaces.length, count);
     }
     await server.removeGuests();
     assert.equal((await sharer.api('GET', 'shares', undefined, { 'Goaal-Workspace': host.workspaceId })).body.shares.length, 1);
     const answer = await server.call(access_token, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_goals', arguments: {} } }, { Accept: 'application/json, text/event-stream' });
     assert.equal(answer.status, 200);
+    assert.equal(JSON.parse(answer.body.result.content.at(-1).text).goals.length, 2);
 
     // Someone new keeps it: it is all they have.
     const [fresh, guest] = [await newUser(server), await guestOf(server)];

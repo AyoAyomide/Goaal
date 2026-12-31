@@ -8,7 +8,7 @@ export const SETTING_NAMES = [
   'GOAAL_HOST', 'GOAAL_APP_PORT',
   'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS', 'GOAAL_AUTH_NAME', 'GOAAL_AUTH_URL',
   'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
-  'GOAAL_MAX_GOALS', 'GOAAL_MAX_FOLDERS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_FILE_MB', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_MAX_GOALS', 'GOAAL_MAX_FOLDERS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_FILE_MB', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_PEOPLE', 'GOAAL_INVITE_DAYS', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
   'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
   'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS', 'GOAAL_HISTORY_DELAY_MINUTES',
   'GOAAL_BACKUPS', 'GOAAL_RELAY_URL', 'GOAAL_SHARE_SYNC_SECONDS', 'GOAAL_MAX_SHARE_MB', 'GOAAL_BACKGROUND_SYNC',
@@ -48,6 +48,9 @@ export interface AppLimits { accessTime: number; days: number; max: number }
 // nothing. `max`: how many it remembers.
 export interface AgentLimits { days: number; max: number }
 
+// The people in each workspace. `max`: with the owner and the open invites. `inviteDays`: how long an invite works.
+export interface PeopleLimits { max: number; inviteDays: number }
+
 export interface Settings {
   host: '127.0.0.1' | '0.0.0.0';
   port: number;
@@ -60,8 +63,9 @@ export interface Settings {
   allowedOrigins: string[];
   // What each user can keep. Without sign-in there is no limit, unless one is set.
   limits: GoalLimits;
-  // How many workspaces of their own someone can have.
+  // How many workspaces of their own someone can have. Drafts do not count.
   maxWorkspaces: number;
+  people: PeopleLimits;
   kept: Kept;
   // With sign-in: the address where apps connect. Without it, agents need a key that the person makes.
   mcpUrl?: string;
@@ -204,6 +208,7 @@ export function readSettings(values: object): Settings {
     allowedOrigins,
     limits,
     maxWorkspaces: whole('GOAAL_MAX_WORKSPACES', 5),
+    people: { max: whole('GOAAL_MAX_PEOPLE', 50), inviteDays: whole('GOAAL_INVITE_DAYS', 7) },
     guests,
     addressHeader,
     kept: { versions: whole('GOAAL_MAX_VERSIONS', 20), deletedGoals: whole('GOAAL_MAX_DELETED_GOALS', 100), deletedDays: whole('GOAAL_DELETED_DAYS', 30) },

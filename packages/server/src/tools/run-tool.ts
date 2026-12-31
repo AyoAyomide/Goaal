@@ -10,11 +10,14 @@ import { ATTACHMENT_TOOLS, callAttachmentTool } from './attachment-tools.ts';
 import type { AttachmentToolOptions, FileRepository } from './attachment-tools.ts';
 import { callChatTool, callGoalToolWithChats, CHAT_TOOLS } from './chat-tools.ts';
 import { GOAL_TOOLS } from './goal-tools.ts';
+import { checkTool, hiddenError, mayOnlyWrite, onlyIds } from './rights.ts';
+import type { Rights } from './rights.ts';
 import { callWorkTool, isWorkToolName, WORK_TOOLS } from './work-tools.ts';
 
 export const TOOLS = { ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS };
-// `agent`: who asks, as far as the connection shows it. Without it, an agent is taken at its word.
-export interface ToolEnv extends AttachmentToolOptions { repository: FileRepository; chats: ChatRepository; agents?: Agents; agent?: GroupedAgent }
+// `agent`: who asks, as far as the connection shows it. Without it, an agent is taken at its word. `rights`: what the person may
+// do here. Without it: everything. `place`: Drafts, or the workspace.
+export interface ToolEnv extends AttachmentToolOptions { repository: FileRepository; chats: ChatRepository; agents?: Agents; agent?: GroupedAgent; rights?: Rights; place?: { id: string; name: string } }
 
 // The tools in which an agent says who it is.
 const IDENTIFIES = new Set(['claim_task', 'goaal_chat_claim_task', 'goaal_chat_join', 'goaal_chat_on_call']);
@@ -64,6 +67,18 @@ function requireOwnId({ agent }: ToolEnv, { authorKind, authorId, agentId }: Rec
 }
 
 export async function runTool(env: ToolEnv, name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { rights, place } = env;
+  if (rights && Object.hasOwn(TOOLS, name)) checkTool(TOOLS[name as keyof typeof TOOLS], rights);
+  if (mayOnlyWrite(rights)) {
+    try { return onlyIds(await run(env, name, input)); } catch (error) { throw hiddenError(error); }
+  }
+  const result = await run(env, name, input);
+  if (name !== 'list_goals' || !place) return result;
+  const access = !rights || rights.owner ? 'owner' : [rights.read && 'read', rights.write && 'write'].filter(Boolean).join(' ');
+  return { workspace: { ...place, access }, ...result };
+}
+
+async function run(env: ToolEnv, name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { repository, chats, maxFileBytes, createUpload, fileFetch } = env;
   const args = IDENTIFIES.has(name) ? await withIdentity(env, input) : withWorker(env, input);
   // One that says who it is gets its ID checked with its name.
@@ -75,7 +90,8 @@ export async function runTool(env: ToolEnv, name: string, input: Record<string, 
 }
 
 // Says so when an ID from an old note or message has changed. Ask before the call: it may delete the task.
-export async function movedNotes({ repository }: ToolEnv, values: unknown[]): Promise<string[]> {
+export async function movedNotes({ repository, rights }: ToolEnv, values: unknown[]): Promise<string[]> {
+  if (mayOnlyWrite(rights)) return [];
   const ids = values.filter(isShortId);
   return ids.length ? movedIdNotes((await repository.read()).workspace ?? { tabs: [] }, ids) : [];
 }

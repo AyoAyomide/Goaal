@@ -23,6 +23,7 @@ import type { SignInServer } from '../goal-suite.ts';
 import { guestTests } from '../guest-suite.ts';
 import { goaal } from '../program.ts';
 import { storageTests } from '../storage-suite.ts';
+import { workspaceTests } from '../workspace-suite.ts';
 import { historyTests } from '../history-suite.ts';
 import type { HistoryServer } from '../history-suite.ts';
 
@@ -81,7 +82,7 @@ async function withSignIn(t: TestContext): Promise<HistoryServer & { directory: 
 }
 
 for (const [name, run] of Object.entries({ ...goalTests, ...chatTests })) test(name, async t => { const server = await withSignIn(t); await run(() => signedIn(server)); });
-for (const [name, run] of Object.entries({ ...signInTests, ...guestTests, ...storageTests, ...historyTests })) test(name, async t => run(await withSignIn(t)));
+for (const [name, run] of Object.entries({ ...signInTests, ...guestTests, ...storageTests, ...historyTests, ...workspaceTests })) test(name, async t => run(await withSignIn(t)));
 
 test('settings that are unsafe or can not be right are refused, without showing their values', () => {
   const refused = (values: object, message: RegExp) => assert.throws(() => readSettings(values), message);

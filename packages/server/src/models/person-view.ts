@@ -1,0 +1,253 @@
+// A workspace with more than one person, as one of them sees it.
+//
+// Everywhere in Goaal, a person or agent without a member ID is "you": see shared/task-people.ts. A workspace is saved as its
+// owner sees it, so nothing changes when the first other person comes. Everyone else is saved as member/<their ID>/….
+// For someone who is not the owner, this turns that around when they read, and back when they save.
+//
+// It also sees to it that nobody can speak for someone else. Agents follow rules, so:
+//   - a rule counts for the agents of whoever wrote it, and for others only once they agreed to it themselves
+//   - a rule that says it is from another person, but was not there before, counts for nobody until they agree
+// And someone who is not the owner deletes no goals and no folders, in whatever way they save.
+import { ownerOnly } from '../tools/rights.ts';
+import { MEMBER_PREFIX, parseMemberAuthor } from '../shared/agent-identity.ts';
+import { assignShortIds } from '../shared/short-ids.ts';
+import { eachPerson } from '../shared/task-people.ts';
+import type { GoalNode, Tab, TaskRule, Workspace } from '../shared/types.ts';
+import type { ChatContext, ChatMessage, ChatThread } from './chat-schema.ts';
+import { hasChat, isTerminal } from './chat-schema.ts';
+import type { ChatRepository } from './chat-repository.ts';
+import { isOwnStatusChange, startedByMember } from './chat-shared.ts';
+import type { SharedChats } from './chat-shared.ts';
+import { tidyTeam } from './chat-team.ts';
+import type { Team } from './chat-team.ts';
+import type { GoalRepository } from './goal-rules.ts';
+import type { Everyone } from './sqlite/people-tables.ts';
+
+// Whose words are saved, and who looks.
+export interface Viewer { me: string; owner: string }
+
+const prefixOf = (id: string): string => `${MEMBER_PREFIX}${id}/`;
+
+// Changes a saved ID of a person or agent to what the viewer sees, and back.
+export function idsOf({ me, owner }: Viewer): { seen(id: string): string; saved(id: string): string } {
+  const [own, owners] = [prefixOf(me), prefixOf(owner)];
+  if (me === owner) return { seen: id => id, saved: id => id.startsWith(own) ? id.slice(own.length) : id };
+  return {
+    seen: id => id.startsWith(own) ? id.slice(own.length) : id.startsWith(MEMBER_PREFIX) ? id : owners + id,
+    saved: id => id.startsWith(owners) ? id.slice(owners.length) : id.startsWith(MEMBER_PREFIX) ? id : own + id,
+  };
+}
+
+function eachRule(tree: GoalNode, visit: (rule: TaskRule, key: string) => void): void {
+  for (const rule of tree.rules ?? []) visit(rule, `${tree.id}/${rule.id}`);
+  for (const child of tree.children ?? []) eachRule(child, visit);
+}
+
+type Rules = Map<string, TaskRule>;
+function rulesOf(tabs: Tab[]): Rules {
+  const rules: Rules = new Map();
+  for (const { tree } of tabs) eachRule(tree, (rule, key) => rules.set(key, { ...rule }));
+  return rules;
+}
+
+// To agree is for each person: `agreed` of the owner, and `agreedBy` of the others.
+function setAgreements(rule: TaskRule, agreed: string | undefined, agreedBy: Record<string, string>): void {
+  delete rule.agreed;
+  delete rule.agreedBy;
+  if (agreed !== undefined) rule.agreed = agreed;
+  if (Object.keys(agreedBy).length) rule.agreedBy = agreedBy;
+}
+
+function treeSeen(tree: GoalNode, viewer: Viewer): GoalNode {
+  eachRule(tree, rule => setAgreements(rule, viewer.me === viewer.owner ? rule.agreed : rule.agreedBy?.[viewer.me], {}));
+  if (viewer.me !== viewer.owner) eachPerson(tree, idsOf(viewer).seen);
+  return tree;
+}
+
+// `before`: the rules as they were saved.
+export function treeSaved(tree: GoalNode, viewer: Viewer, before: Rules): GoalNode {
+  const { me, owner } = viewer;
+  eachPerson(tree, idsOf(viewer).saved);
+  eachRule(tree, (rule, key) => {
+    const old = before.get(key);
+    const sameText = old?.text === rule.text;
+    const isOwn = me === owner ? !rule.by.startsWith(MEMBER_PREFIX) : rule.by.startsWith(prefixOf(me));
+    if (sameText && old!.by === rule.by) {
+      delete rule.unconfirmed;
+      if (old!.unconfirmed) rule.unconfirmed = true;
+    } else if (!isOwn) rule.unconfirmed = true;
+    const { [me]: _, ...others } = sameText ? old!.agreedBy ?? {} : {};
+    const mine = rule.agreed;
+    if (me === owner) setAgreements(rule, mine, others);
+    else setAgreements(rule, sameText ? old!.agreed : undefined, mine === undefined ? others : { ...others, [me]: mine });
+  });
+  return tree;
+}
+
+// A goal as it was earlier. What someone brings back is new to the others.
+function treeRestored(tree: GoalNode, before: Rules): void {
+  eachRule(tree, (rule, key) => {
+    const old = before.get(key);
+    if (old && old.text === rule.text && old.by === rule.by) {
+      setAgreements(rule, old.agreed, old.agreedBy ?? {});
+      delete rule.unconfirmed;
+      if (old.unconfirmed) rule.unconfirmed = true;
+    } else {
+      setAgreements(rule, undefined, {});
+      rule.unconfirmed = true;
+    }
+  });
+}
+
+// Puts back what is missing, where it was.
+function putBack<T extends { id: string }>(list: T[], before: T[]): T[] {
+  const kept = new Set(list.map(item => item.id));
+  const result = [...list];
+  before.forEach((item, index) => {
+    if (kept.has(item.id)) return;
+    const next = before.slice(index + 1).find(other => kept.has(other.id));
+    result.splice(next ? result.findIndex(other => other.id === next.id) : result.length, 0, item);
+    kept.add(item.id);
+  });
+  return result;
+}
+
+export function viewGoals(repository: GoalRepository, viewer: Viewer): GoalRepository {
+  const isOwner = viewer.me === viewer.owner;
+  const seen = <T extends Workspace | null>(workspace: T): T => {
+    workspace?.tabs.forEach(tab => treeSeen(tab.tree, viewer));
+    return workspace;
+  };
+  return {
+    ...repository,
+    async read() {
+      const { revision, workspace } = await repository.read();
+      return { revision, workspace: seen(workspace) };
+    },
+    async readSince(since) {
+      const delta = await repository.readSince(since);
+      delta?.changed.forEach(tab => treeSeen(tab.tree, viewer));
+      return delta;
+    },
+    update: (mutator, options) => repository.update(async workspace => {
+      const rules = rulesOf(workspace.tabs);
+      const [goals, folders] = [workspace.tabs.map(tab => tab.id), (workspace.folders ?? []).map(folder => folder.id)];
+      const result = await mutator(seen(workspace));
+      if (!isOwner) {
+        const [goalsNow, foldersNow] = [new Set(workspace.tabs.map(tab => tab.id)), new Set(workspace.folders?.map(folder => folder.id))];
+        if (goals.some(id => !goalsNow.has(id))) throw ownerOnly('delete goals');
+        if (folders.some(id => !foldersNow.has(id))) throw ownerOnly('delete folders');
+      }
+      // The answer can hold parts of the goals, and those are changed back now. New tasks get their short IDs before that.
+      assignShortIds(workspace);
+      const answer = structuredClone(result);
+      for (const { tree } of workspace.tabs) treeSaved(tree, viewer, rules);
+      return answer;
+    }, options),
+    async compareAndSwap(revision, workspace, changes) {
+      const { conflict, saved } = await repository.compareAndSwap(revision, workspace, changes, (sent, current) => {
+        const rules = rulesOf(current?.tabs ?? []);
+        for (const { tree } of sent.tabs) treeSaved(tree, viewer, rules);
+        if (isOwner || !current) return;
+        sent.tabs = putBack(sent.tabs, structuredClone(current.tabs));
+        if (sent.folders) sent.folders = putBack(sent.folders, current.folders ?? []);
+      });
+      return conflict ? { conflict, saved: { ...saved, workspace: seen(saved.workspace) } } : { conflict, saved: { ...saved, workspace: seen(saved.workspace!) } };
+    },
+    async goalHistory(id, version) {
+      const found = await repository.goalHistory(id, version);
+      if (found && 'tree' in found) treeSeen(found.tree, viewer);
+      return found;
+    },
+    async restoreGoal(id, version, revision) {
+      const saved = await repository.restoreGoal(id, version, revision, (tree, current) => treeRestored(tree, rulesOf(current.tabs)));
+      return saved && { ...saved, workspace: seen(saved.workspace) };
+    },
+  };
+}
+
+// The skills and the on-call list of the agents of someone who is not the owner, for one goal.
+export interface PersonTeams { read(goalId: string, personId: string): Team; save(goalId: string, personId: string, team: Team): void }
+
+const NO_CONTEXT: ChatContext = { projectRoot: null, branch: null, baseCommit: null, workingTreeSummary: null, relatedFiles: [] };
+
+export function viewChats(chats: ChatRepository, workspace: GoalRepository, viewer: Viewer & Pick<Everyone, 'names'>, teams: PersonTeams): ChatRepository {
+  const { me, owner, names } = viewer;
+  const ids = idsOf(viewer);
+  const messageSeen = (message: ChatMessage): ChatMessage => ({ ...message, author: { ...message.author, id: ids.seen(message.author.id) } });
+  const isOwn = (id: string): boolean => parseMemberAuthor(id) === null;
+
+  // Only your own agents are joined for you. Where a project is on someone's computer is not for the others.
+  function threadSeen<T extends ChatThread>(thread: T): T {
+    const agents = thread.agents.map(agent => ({ ...agent, id: ids.seen(agent.id) })).filter(agent => isOwn(agent.id));
+    return {
+      ...thread, agents, messages: thread.messages.map(messageSeen),
+      context: agents.length ? thread.context : { ...NO_CONTEXT },
+      lease: thread.lease && { ...thread.lease, agentId: ids.seen(thread.lease.agentId) },
+    };
+  }
+
+  // What another person began must not start your agents. You agree to it when you resume it. Without a chat, claim_task
+  // asks for your agreement.
+  const asksOf = (threads: ChatThread[]): string[] => threads.filter(thread => !isTerminal(thread.status)
+    && (hasChat(thread) ? startedByMember(thread) !== null && !thread.messages.some(isOwnStatusChange) : !thread.agents.length)).map(thread => thread.taskId);
+  const sharedSeen = (shared: SharedChats, asks: string[]): SharedChats => ({
+    ...shared, asks,
+    members: [...shared.members, ...Object.entries(names).filter(([id]) => id !== me).map(([id, name]) => ({ id, name: name || null, kind: 'person' as const }))],
+  });
+  const teamOf = (goalId: string, team: Team): Team => me === owner ? team : teams.read(goalId, me);
+
+  return {
+    ...chats, workspace,
+    mayHoldOthersTasks: async () => true,
+    readGoal: async goalId => (await chats.readGoal(goalId)).map(threadSeen),
+    readGoalTeam: async goalId => me === owner ? chats.readGoalTeam(goalId) : teams.read(goalId, me),
+    readGoalShared: async goalId => sharedSeen(await chats.readGoalShared(goalId), asksOf((await chats.readGoal(goalId)).map(threadSeen))),
+    async readPage(goalId, page) {
+      const found = await chats.readPage(goalId, page);
+      if (!found) return null;
+      const threads = found.threads.map(threadSeen);
+      // A page has only some messages, and an older one can say that you agreed.
+      const asks: string[] = [];
+      for (const taskId of asksOf(threads)) if (asksOf([threadSeen(await chats.readThread({ goalId, taskId, deleted: false }))]).length) asks.push(taskId);
+      return { ...found, threads, team: teamOf(goalId, found.team), shared: sharedSeen(found.shared, asks) };
+    },
+    readAll: async () => (await chats.readAll()).map(thread => {
+      const { deleted, team, shared } = thread;
+      const view = threadSeen(thread);
+      return { ...view, deleted, team: teamOf(thread.goalId, team), shared: sharedSeen(shared, asksOf([view])) };
+    }),
+    readThread: async place => threadSeen(await chats.readThread(place)),
+    search: async (text, limit, goalId) => (await chats.search(text, limit, goalId)).map(found => ({ ...found, message: messageSeen(found.message) })),
+
+    change: (goalId, action) => chats.change(goalId, async (threads, earlier, team, shared) => {
+      const before = new Map(threads.map(thread => [thread.id, thread]));
+      const views = threads.map(threadSeen);
+      const seenContexts = new Map(views.map(view => [view.id, JSON.stringify(view.context)]));
+      const ownTeam = teamOf(goalId, team);
+      const teamBefore = JSON.stringify(ownTeam);
+      const result = structuredClone(await action(views, taskId => earlier(taskId).map(messageSeen), ownTeam, sharedSeen(shared, asksOf(views))));
+
+      threads.length = 0;
+      for (const view of views) {
+        const old = before.get(view.id);
+        const mine = view.agents.map(agent => ({ ...agent, id: ids.saved(agent.id) }));
+        const known = new Set(old?.agents.map(agent => agent.id));
+        const kept = old?.agents.filter(agent => !isOwn(ids.seen(agent.id)) || mine.some(({ id }) => id === agent.id)) ?? [];
+        threads.push({
+          ...view, agents: [...kept, ...mine.filter(agent => !known.has(agent.id))],
+          // Messages that were there stay exactly as they are.
+          messages: view.messages.map((message, index) => old?.messages[index] ?? { ...message, author: { ...message.author, id: ids.saved(message.author.id) } }),
+          context: old && JSON.stringify(view.context) === seenContexts.get(view.id) ? old.context : view.context,
+          lease: view.lease && { ...view.lease, agentId: ids.saved(view.lease.agentId) },
+        });
+      }
+      if (me !== owner && JSON.stringify(ownTeam) !== teamBefore) {
+        tidyTeam(ownTeam, views, chats.now());
+        ownTeam.revision++;
+        teams.save(goalId, me, ownTeam);
+      }
+      return result;
+    }),
+  };
+}

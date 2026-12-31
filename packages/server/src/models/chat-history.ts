@@ -1,6 +1,6 @@
 // The chats of one goal, as the web app shows them. Lease IDs (which let an agent act as the
 // chat's owner) and local folder paths are left out.
-import { parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
+import { parseAnyAgent, parseMemberAuthor } from '../shared/agent-identity.ts';
 import type { ChatHistory, GoalNode, TaskWorkState } from '../shared/types.ts';
 import { hasChat } from './chat-schema.ts';
 import type { ChatRepository } from './chat-repository.ts';
@@ -22,7 +22,7 @@ export async function goalWork(chats: ChatRepository, goalId: string): Promise<T
     // Another member's agent has no claim here; its name is in the chat.
     if (status === 'in_progress' && !thread.lease) return [];
     const { lease } = thread;
-    return [{ taskId: thread.taskId, status, agent: lease ? parseAgentId(lease.agentId)?.name ?? lease.agentId : null, active: Boolean(lease && Date.parse(lease.expiresAt) > chats.now()) }];
+    return [{ taskId: thread.taskId, status, agent: lease ? parseAnyAgent(lease.agentId)?.name ?? lease.agentId : null, active: Boolean(lease && Date.parse(lease.expiresAt) > chats.now()) }];
   });
 }
 

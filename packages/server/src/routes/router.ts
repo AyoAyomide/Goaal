@@ -24,7 +24,7 @@ export const onError = (answer: OnError): Middleware<GoalEnv> => (c, next) => {
 
 // Answers a refusal with its own words, and any other error with `message`. `logger`: what the log may say.
 export const failWith = (logger: Logger) => (message: string): Middleware<GoalEnv> => onError((error, route) => {
-  if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
+  if (error instanceof RefusedError) return Echo.Error(error.status, error.message, error.code);
   logger.error(route, error);
   return Echo.Error(500, message);
 });

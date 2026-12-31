@@ -2,7 +2,7 @@
 import ChangedError from '../errors/changedError.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { acceptSave, goalBytes, nextIndex, nodeIds, planSave, snapshot, validWorkspace, versionsBefore, versionTree } from './goal-rules.ts';
-import type { Before, GoalRepository, GoalState, SavedWorkspace } from './goal-rules.ts';
+import type { Before, GoalRepository, GoalState, SavedWorkspace, UpdateOptions } from './goal-rules.ts';
 import { openVersion } from './goal-versions.ts';
 import type { WorkspaceTables } from './sqlite/shard-tables.ts';
 import type { WorkspaceFiles } from './workspace-files.ts';
@@ -88,7 +88,7 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     }
   }
 
-  async function write(saved: SavedWorkspace, before: Before, history = true): Promise<void> {
+  async function write(saved: SavedWorkspace, before: Before, { history = true, lostFiles, also }: UpdateOptions = {}): Promise<void> {
     if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, folders, and task trees.');
     settleFolders(saved.workspace);
     const { folders } = saved.workspace;
@@ -96,7 +96,7 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     Object.assign(saved.workspace, foldersHere(folders));
     checkLimits(saved.workspace, before);
     await files.externalize(saved.workspace);
-    files.checkNew(saved.workspace, before);
+    files.checkNew(saved.workspace, before, lostFiles);
     const plan = planSave(saved.workspace, before, MAX_GOAL_BYTES);
     if (plan.sameOrder && !plan.changed.length && !plan.moved.size) {
       saved.revision = before.revision;
@@ -116,6 +116,7 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     const added = history ? await versionsBefore(plan, before) : [];
     goals.save(before.revision, index, plan.changed.map(({ tab }) => tab), () => {
       for (const version of added) versions.add(version, keptVersions);
+      also?.();
     });
     if (added.length) copies.historyWaits?.();
   }
@@ -145,13 +146,15 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
       if (found?.changed.length && !validWorkspace({ tabs: found.changed })) throw new Error('The saved goals are damaged.');
       return found && { ...found, folders: undefined, ...foldersHere(found.folders) };
     }),
-    update: (mutator, { history } = {}) => change(async (current, before) => {
+    update: (mutator, options) => change(async (current, before) => {
       const workspace: Workspace = current.workspace ?? { tabs: [], ...foldersHere() };
       const result = await mutator(workspace);
-      await write({ revision: current.revision + 1, workspace }, before, history);
+      await write({ revision: current.revision + 1, workspace }, before, options);
       return result;
     }),
-    compareAndSwap: (revision, workspace, changes) => change(async (current, before) => {
+    compareAndSwap: (revision, sent, changes, prepare) => change(async (current, before) => {
+      const workspace = prepare ? structuredClone(sent) : sent;
+      prepare?.(workspace, current.workspace);
       const next = acceptSave(current, revision, workspace, changes);
       if (!next) return { conflict: true as const, saved: { revision: current.revision, workspace: current.workspace } };
       const saved: SavedWorkspace = { revision: current.revision + 1, workspace: next };
@@ -164,11 +167,12 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
       const tree = await versionOf(workspace, id, version);
       return tree ? { version, revision, tree } : null;
     }),
-    restoreGoal: (id, version, revision) => change(async (current, before) => {
+    restoreGoal: (id, version, revision, prepare) => change(async (current, before) => {
       const goal = current.workspace?.tabs.find(tab => tab.id === id);
       if (!goal || current.revision !== revision) return null;
       const tree = await versionOf(current.workspace!, id, version);
       if (!tree) return null;
+      prepare?.(tree, current.workspace!);
       goal.tree = tree;
       const saved: SavedWorkspace = { workspace: current.workspace!, revision: revision + 1 };
       await write(saved, before);

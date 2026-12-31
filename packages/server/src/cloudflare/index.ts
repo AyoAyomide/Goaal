@@ -7,12 +7,14 @@ import { readSettings } from '../config.ts';
 import type { SettingName, Settings } from '../config.ts';
 import Echo from '../helpers/@response.ts';
 import { createGateway } from '../models/gateway.ts';
+import type { RemoteMoves } from '../models/goal-move.ts';
 import { createShard } from '../models/shard.ts';
 import type { Shard, ToolAnswer } from '../models/shard.ts';
 import { createControlTables, keyOf } from '../models/sqlite/control-tables.ts';
-import type { Access, Account, ControlTables, Identity, Move, Place, Who } from '../models/sqlite/control-tables.ts';
+import type { Access, Account, ControlTables, Identity, KeepGuest, Move, Place, Who } from '../models/sqlite/control-tables.ts';
 import type { AskingApp, ConnectedApp, TokenPair } from '../models/sqlite/app-tables.ts';
 import type { PageCheck, PagePlace, RowPage } from '../models/sqlite/move-tables.ts';
+import type { May, No, People, WorkspaceRow } from '../models/sqlite/people-tables.ts';
 import type { FileContents } from '../models/workspace-files.ts';
 import { createBucket } from './bucket.ts';
 import { openDatabase } from './database.ts';
@@ -64,12 +66,29 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
   shardForNew(): string { return this.tables.shardForNew(); }
   add(identity: Identity, workspaceId: string, shardId: string): boolean { return this.tables.add(identity, workspaceId, shardId); }
 
+  // Workspaces and the people in them: see models/sqlite/people-tables.ts.
+  workspaces(who: Who): WorkspaceRow[] { return this.tables.workspaces(who); }
+  makeWorkspace(who: Who, workspaceId: string, shardId: string, name: string): No | 'ended' | null { return this.tables.makeWorkspace(who, workspaceId, shardId, name); }
+  renameWorkspace(who: Who, workspaceId: string, name: string): No | 'ended' | null { return this.tables.renameWorkspace(who, workspaceId, name); }
+  async closeWorkspace(who: Who, workspaceId: string, name: string): Promise<{ shardId: string } | No | 'ended'> {
+    // To clear it later if that does not work now.
+    await wakeWithin(this.ctx.storage, DAY);
+    return this.tables.closeWorkspace(who, workspaceId, name);
+  }
+  people(who: Who, workspaceId: string): People | No | 'ended' { return this.tables.people(who, workspaceId); }
+  setPerson(who: Who, workspaceId: string, personId: string, change: Partial<May> & { name?: string }): No | 'ended' | null { return this.tables.setPerson(who, workspaceId, personId, change); }
+  removePerson(who: Who, workspaceId: string, personId: string): No | 'ended' | null { return this.tables.removePerson(who, workspaceId, personId); }
+  invite(who: Who, workspaceId: string, codeHash: string, may: May, name: string): { id: string; expiresAt: number } | No | 'ended' { return this.tables.invite(who, workspaceId, codeHash, may, name); }
+  endInvite(who: Who, workspaceId: string, inviteId: string): No | 'ended' | null { return this.tables.endInvite(who, workspaceId, inviteId); }
+  look(codeHash: string): ReturnType<ControlTables['look']> { return this.tables.look(codeHash); }
+  accept(who: Who, codeHash: string, name: string): { workspaceId: string } | No | 'ended' { return this.tables.accept(who, codeHash, name); }
+
   countGuest(address: string): 'off' | 'too-many' | null { return this.tables.countGuest(address); }
   async addGuest(tokenHash: string, workspaceId: string, shardId: string): Promise<number> {
     await wakeWithin(this.ctx.storage, DAY);
     return this.tables.addGuest(tokenHash, workspaceId, shardId);
   }
-  keepGuest(identity: Identity, tokenHash: string, isEmpty: boolean, first: boolean): 'ended' | 'gone' | 'full' | null { return this.tables.keepGuest(identity, tokenHash, isEmpty, first); }
+  keepGuest(identity: Identity, tokenHash: string, how: KeepGuest): 'ended' | 'gone' | 'full' | null { return this.tables.keepGuest(identity, tokenHash, how); }
   closeGuests(count: number): { workspaceId: string; shardId: string }[] { return this.tables.closeGuests(count); }
   removeWorkspace(workspaceId: string): void { this.tables.removeWorkspace(workspaceId); }
   removeUnused(workspaceId: string): void { this.tables.removeUnused(workspaceId); }
@@ -132,12 +151,26 @@ export class ShardDatabase extends DurableObject<WorkerEnv> {
   dropUnused(workspaceId: string): boolean { return this.shard.dropUnused(workspaceId); }
   closeSample(workspaceId: string): boolean { return this.shard.closeSample(workspaceId); }
   reopenSample(workspaceId: string): void { this.shard.reopenSample(workspaceId); }
-  hasGoals(workspaceId: string): boolean { return this.shard.hasGoals(workspaceId); }
-  disconnectAgents(workspaceId: string): void { this.shard.disconnectAgents(workspaceId); }
+  closeEmpty(workspaceId: string): boolean { return this.shard.closeEmpty(workspaceId); }
+  countGoals(workspaceId: string): number { return this.shard.countGoals(workspaceId); }
+  goalList(workspaceId: string): { ids: string[]; shared: boolean } { return this.shard.goalList(workspaceId); }
+  disconnectAgents(workspaceId: string, personId?: string): void { this.shard.disconnectAgents(workspaceId, personId); }
   deleteWorkspace(workspaceId: string): Promise<void> { return this.shard.deleteWorkspace(workspaceId); }
-  answer(access: Access, request: Request): Promise<Response> { return this.shard.answer(access, request); }
-  upload(token: string, request: Request): Promise<Response> { return this.shard.upload(token, request); }
+  answer(access: Access, request: Request, who?: Who): Promise<Response> { return this.shard.answer(access, request, who); }
+  askedBy(token: string): { who?: Who; workspaceId: string } | null { return this.shard.askedBy(token); }
+  upload(token: string, request: Request, access: Access): Promise<Response> { return this.shard.upload(token, request, access); }
   callTool(access: Access, name: string, args?: Record<string, unknown>): Promise<ToolAnswer> { return this.shard.callTool(access, name, args); }
+
+  // See models/goal-move.ts.
+  hasGoal(...args: Parameters<RemoteMoves['hasGoal']>): ReturnType<RemoteMoves['hasGoal']> { return this.shard.hasGoal(...args); }
+  leaveGoal(...args: Parameters<RemoteMoves['leaveGoal']>): ReturnType<RemoteMoves['leaveGoal']> { return this.shard.leaveGoal(...args); }
+  goalRows(...args: Parameters<RemoteMoves['goalRows']>): ReturnType<RemoteMoves['goalRows']> { return this.shard.goalRows(...args); }
+  removeMoved(...args: Parameters<RemoteMoves['removeMoved']>): ReturnType<RemoteMoves['removeMoved']> { return this.shard.removeMoved(...args); }
+  beginArrival(...args: Parameters<RemoteMoves['beginArrival']>): ReturnType<RemoteMoves['beginArrival']> { return this.shard.beginArrival(...args); }
+  copyFiles(...args: Parameters<RemoteMoves['copyFiles']>): ReturnType<RemoteMoves['copyFiles']> { return this.shard.copyFiles(...args); }
+  addRows(...args: Parameters<RemoteMoves['addRows']>): ReturnType<RemoteMoves['addRows']> { return this.shard.addRows(...args); }
+  finishArrival(...args: Parameters<RemoteMoves['finishArrival']>): ReturnType<RemoteMoves['finishArrival']> { return this.shard.finishArrival(...args); }
+  cancelArrival(...args: Parameters<RemoteMoves['cancelArrival']>): ReturnType<RemoteMoves['cancelArrival']> { return this.shard.cancelArrival(...args); }
 
   // See models/sqlite/move-tables.ts.
   holdWorkspace(workspaceId: string, run: number): boolean { return this.shard.holdWorkspace(workspaceId, run); }

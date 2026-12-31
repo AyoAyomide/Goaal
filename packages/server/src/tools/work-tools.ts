@@ -3,7 +3,7 @@
 // (models/task-work.ts), so an agent with either kind sees the other's claim.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { AGENT_NAME_PATTERN, MEMBER_PREFIX, parseAgentId, parseMemberAuthor, PROVIDER_PATTERN } from '../shared/agent-identity.ts';
+import { AGENT_NAME_PATTERN, MEMBER_PREFIX, parseAnyAgent, parseMemberAuthor, PROVIDER_PATTERN } from '../shared/agent-identity.ts';
 import { resolveNodeId } from '../shared/short-ids.ts';
 import { measure, usesReview } from '../shared/task-state.ts';
 import { personLabel } from '../shared/task-people.ts';
@@ -111,7 +111,7 @@ function workView(repository: ChatRepository, task: FoundTask, thread: ChatThrea
   const { node, root, goalId } = task;
   const now = repository.now();
   const lease = thread?.lease;
-  const active = lease && Date.parse(lease.expiresAt) > now ? parseAgentId(lease.agentId)?.name ?? lease.agentId : null;
+  const active = lease && Date.parse(lease.expiresAt) > now ? parseAnyAgent(lease.agentId)?.name ?? lease.agentId : null;
   const needs = taskNeeds(team, node.id);
   const view = thread && hasChat(thread) ? statusView(thread, shared) : null;
   return {
@@ -162,8 +162,8 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
   if (action === 'claim') {
     if (state !== 'open') throw new Error(state === 'review' ? 'This task is in Review and waits for the user.' : 'This task is already complete. If your user wants more work on it, they need to reopen it first.');
     const isShared = await repository.mayHoldOthersTasks({ id: goalId, tree: root });
-    const known = (await repository.readGoal(goalId)).some(item => item.taskId === node.id);
-    if (isShared && !known && !args.userAgreed) throw new Error('This goal is or was shared, and another member may have added this task. Ask your own user first. If they agree, call claim_task again with userAgreed true.');
+    const known = (await repository.readGoal(goalId)).some(item => item.taskId === node.id) && !(await repository.readGoalShared(goalId)).asks?.includes(node.id);
+    if (isShared && !known && !args.userAgreed) throw new Error('Other people can change this goal, and one of them may have added this task. Ask your own user first. If they agree, call claim_task again with userAgreed true.');
   }
   if (action === 'resume' && state === 'complete') throw new Error('This task is complete. Reopen the task itself first, if your user asks: set_task_state, or toggle_task in goals without a review step.');
   const left = openParts(task);

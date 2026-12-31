@@ -9,14 +9,18 @@ import { createFolderTables, FOLDER_SCHEMA } from './folder-tables.ts';
 import { createFileTables } from './file-tables.ts';
 import type { FileTables } from './file-tables.ts';
 import type { GoalIndex, GoalTables, VersionTables } from './goal-tables.ts';
+import { ARRIVAL_SCHEMA, createArrivalTables } from './arrival-tables.ts';
+import type { ArrivalTables } from './arrival-tables.ts';
 import { createHistoryTables, HISTORY_SCHEMA } from './history-tables.ts';
 import type { HistoryTables } from './history-tables.ts';
+import { createPersonTables, PERSON_SCHEMA } from './person-tables.ts';
 import { prepareSchema } from './schema.ts';
 import { createShareTables, SHARE_SCHEMA } from './share-tables.ts';
 import type { ShareTables } from './share-tables.ts';
 import { createRoom, SIZE_TRIGGERS } from './size-tables.ts';
 import { createShardChatTables } from './shard-chat-tables.ts';
 import type { WorkspaceDelta } from '../goal-rules.ts';
+import type { PersonTeams } from '../person-view.ts';
 import ChangedError from '../../errors/changedError.ts';
 import RefusedError from '../../errors/refusedError.ts';
 import { taskStates } from '../../shared/task-state.ts';
@@ -34,7 +38,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // `data_bytes` is how much it stores: see size-tables.ts.
 // `move_run` is the last try to move the workspace: see move-tables.ts.
 // tasks, task_search and attachments are made from the goal, for lists and lookups.
-// files: see file-tables.ts. shares: see share-tables.ts. agents: see agent-tables.ts. folders and goal_folders: see folder-tables.ts. versions and history_files: see history-tables.ts.
+// files: see file-tables.ts. shares: see share-tables.ts. agents: see agent-tables.ts. folders and goal_folders: see folder-tables.ts. person_teams: see person-tables.ts. arrivals: see arrival-tables.ts. versions and history_files: see history-tables.ts.
 const SHARD_SCHEMA = `
   CREATE TABLE shard_workspaces (
     workspace_id TEXT PRIMARY KEY,
@@ -187,6 +191,10 @@ export interface WorkspaceTables {
   chats: ChatTables;
   shares: ShareTables;
   agents: AgentTables;
+  // Of someone who is not the owner.
+  agentsOf(personId: string): AgentTables;
+  teams: PersonTeams;
+  arrivals: ArrivalTables;
 }
 
 export interface ShardTables {
@@ -198,8 +206,11 @@ export interface ShardTables {
   closeSample(workspaceId: string): boolean;
   // Undoes that.
   reopenSample(workspaceId: string): void;
+  // The same for one whose goals are all gone. False: there are some.
+  closeEmpty(workspaceId: string): boolean;
   // Deleted ones do not count.
-  hasGoals(workspaceId: string): boolean;
+  countGoals(workspaceId: string): number;
+  goalIds(workspaceId: string): string[];
   // Nobody can use it from now on.
   closeWorkspace(workspaceId: string): void;
   // The goals of one workspace, in the form that the rest of the server knows. They refuse a workspace
@@ -241,6 +252,8 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
   database.exec(SHARE_SCHEMA);
   database.exec(AGENT_SCHEMA);
   database.exec(FOLDER_SCHEMA);
+  database.exec(PERSON_SCHEMA);
+  database.exec(ARRIVAL_SCHEMA);
 
   // Only inside a transaction. The rows of tasks, chats and versions go with the goal.
   function forget(goals: { workspaceId: string; id: string; seq: number }[]): void {
@@ -359,6 +372,9 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
       chats: createShardChatTables(database, workspaceId, current, room),
       shares: createShareTables(database, workspaceId, current),
       agents: createAgentTables(database, workspaceId, current),
+      agentsOf: personId => createAgentTables(database, workspaceId, current, personId),
+      teams: createPersonTables(database, workspaceId, current),
+      arrivals: createArrivalTables(database, workspaceId, current, room),
       versions: {
         list: goalId => database.all<Omit<GoalVersion, 'savedAt'> & { savedAt: number }>('SELECT id, title, saved_at AS savedAt, tasks FROM versions WHERE workspace_id = ? AND goal_id = ? ORDER BY saved_at DESC, number DESC', workspaceId, goalId)
           .map(row => ({ ...row, savedAt: time(row.savedAt) })),
@@ -394,7 +410,15 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
       return true;
     }),
     reopenSample: workspaceId => database.run("UPDATE shard_workspaces SET status = 'active' WHERE workspace_id = ? AND status = 'deleting'", workspaceId),
-    hasGoals: workspaceId => database.all('SELECT 1 FROM goals WHERE workspace_id = ? AND deleted_at IS NULL LIMIT 1', workspaceId).length > 0,
+    closeEmpty: workspaceId => database.transaction('write', () => {
+      const [found] = database.all<{ status: string }>('SELECT status FROM shard_workspaces WHERE workspace_id = ?', workspaceId);
+      if (found?.status !== 'active') return found?.status === 'deleting';
+      if (database.all('SELECT 1 FROM goals WHERE workspace_id = ? AND deleted_at IS NULL LIMIT 1', workspaceId).length) return false;
+      database.run("UPDATE shard_workspaces SET status = 'deleting' WHERE workspace_id = ?", workspaceId);
+      return true;
+    }),
+    goalIds: workspaceId => database.all<{ id: string }>('SELECT id FROM goals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY position, id', workspaceId).map(row => row.id),
+    countGoals: workspaceId => database.all<{ count: number }>('SELECT count(*) AS count FROM goals WHERE workspace_id = ? AND deleted_at IS NULL', workspaceId)[0]!.count,
     closeWorkspace: workspaceId => database.run("UPDATE shard_workspaces SET status = 'deleting' WHERE workspace_id = ?", workspaceId),
     workspace,
     history: createHistoryTables(database),

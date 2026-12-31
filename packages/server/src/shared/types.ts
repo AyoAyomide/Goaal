@@ -40,6 +40,8 @@ export interface TaskRule {
   by: string;
   // Kept on this computer only. The text that the user here agreed to.
   agreed?: string;
+  // The same for the people of a workspace, by their ID: only in the database, see models/person-view.ts.
+  agreedBy?: Record<string, string>;
   // Kept on this computer only. It says it is from here, but came from a file or another member.
   unconfirmed?: boolean;
 }

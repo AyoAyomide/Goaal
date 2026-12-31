@@ -129,7 +129,8 @@ export function keptWorkers(value: unknown, allowed: (ref: unknown) => boolean =
   return workers.length ? { workers } : {};
 }
 
-function eachPerson(tree: GoalNode, change: (ref: string) => string | null): void {
+// Changes everyone who is named in a goal: whom tasks are for, who worked on them, and who wrote rules. Null: leave them out.
+export function eachPerson(tree: GoalNode, change: (ref: string) => string | null): void {
   if (tree.assignee !== undefined) {
     const assignee = change(tree.assignee);
     if (assignee) tree.assignee = assignee;

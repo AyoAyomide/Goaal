@@ -107,7 +107,7 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
     const states = goal ? taskStates(goal) : new Map<string, string>();
     const settled = (taskId: string): boolean => (states.get(taskId) ?? 'open') !== 'open';
     const ready = threads.filter(thread => {
-      if (thread.status !== 'ready' || !statusView(thread, shared).open || !known.has(thread.taskId) || settled(thread.taskId)) return false;
+      if (thread.status !== 'ready' || !statusView(thread, shared).open || statusView(thread, shared).needsUserOk || !known.has(thread.taskId) || settled(thread.taskId)) return false;
       const needs = taskNeeds(team, thread.taskId);
       // An assigned task is offered to its assignee only, whoever a hand-off named.
       const { assignee } = known.get(thread.taskId)!;

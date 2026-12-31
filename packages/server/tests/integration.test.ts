@@ -49,7 +49,8 @@ test('CLI works without the app, persists across processes, and validates before
   await cli('deadline', 'clear', '--tab', goal.tabId);
   await cli('goal', 'close', goal.tabId);
   const last = (await cli<ListOutput>('list')).goals[0]!;
-  await assert.rejects(cli('goal', 'close', last.tabId), /last remaining goal/);
+  await cli('goal', 'close', last.tabId);
+  assert.deepEqual((await cli<ListOutput>('list')).goals, []);
 });
 
 test('an exported goal goes to a new file, and back from the encodings of Windows', async t => {
@@ -87,7 +88,7 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
   const { cli, mcp, read } = fixture(t);
   const client = await mcp();
   const { result: { tools } } = await client.request<{ result: { tools: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; _meta?: Record<string, unknown> }[] } }>('tools/list');
-  assert.equal(tools.length, 54);
+  assert.equal(tools.length, 58);
   assert.deepEqual(tools.find(tool => tool.name === 'add_attachment')!._meta?.['openai/fileParams'], ['file']);
   assert.ok(tools.some(tool => tool.name === 'create_attachment_upload'));
   assert.equal(tools.find(tool => tool.name === 'list_goals')!.annotations!.readOnlyHint, true);

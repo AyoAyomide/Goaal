@@ -1,0 +1,365 @@
+// Tests of workspaces with more than one person. tests/source/one-server.test.ts runs them.
+import assert from 'node:assert/strict';
+import { goal, guestOf, newUser } from './guest-suite.ts';
+import type { GuestServer } from './guest-suite.ts';
+import { image, imageRecord, tokenFor } from './goal-suite.ts';
+
+type User = Awaited<ReturnType<typeof newUser>>;
+type May = { read: boolean; write: boolean };
+const LOOK: May = { read: true, write: false };
+const ADD: May = { read: false, write: true };
+const BOTH: May = { read: true, write: true };
+
+// A person, and what they do in one workspace.
+const inside = ({ api }: Pick<User, 'api'>, id: string) => {
+  const here = (method: string, path: string, body?: unknown) => api(method, path, body, { 'Goaal-Workspace': id });
+  const read = async () => (await here('GET', 'workspace')).body as { revision: number; workspace: { tabs: any[]; folders?: any[] } };
+  return {
+    api: here, read,
+    save: async (change: (workspace: any) => void) => {
+      const { revision, workspace } = await read();
+      const sent = structuredClone(workspace ?? { tabs: [], folders: [] });
+      change(sent);
+      return here('PUT', 'workspace', { revision, workspace: sent });
+    },
+    // As the goaal command does.
+    call: async (name: string, input: object = {}, ids: string[] = []) => (await here('POST', 'call', { name, input, ids })).body as { result?: any; error?: string; code?: string; notes: string[] },
+  };
+};
+const MCP = { Accept: 'application/json, text/event-stream' };
+
+async function teamOf(server: GuestServer, ...members: May[]) {
+  const owner = await newUser(server);
+  const { body: { workspace: { id } } } = await owner.api('POST', 'workspaces', { name: 'Team' });
+  const people = [];
+  for (const [index, may] of members.entries()) {
+    const user = await newUser(server);
+    const { body: { code } } = await owner.api('POST', `workspaces/${id}/invites`, { ...may, name: 'Olga' });
+    const joined = await user.api('POST', 'invites/accept', { code, name: `Person ${index + 1}` });
+    assert.equal(joined.status, 200, JSON.stringify(joined.body));
+    const { body: { me } } = await user.api('GET', `workspaces/${id}/people`);
+    people.push({ ...user, id: me as string, ...inside(user, id), account: user.api });
+  }
+  return { id, owner: { ...owner, ...inside(owner, id), account: owner.api }, people, set: (person: string, may: Partial<May>) => owner.api('PUT', `workspaces/${id}/people/${person}`, may) };
+}
+
+const titles = (workspace: { tabs: any[] } | null) => workspace?.tabs.map(tab => tab.tree.title) ?? [];
+const refusal = ({ status, body }: { status: number; body: any }) => [status, body.code];
+
+export const workspaceTests: Record<string, (server: GuestServer) => Promise<void>> = {
+  async 'someone makes, renames and deletes workspaces, and nobody else sees them'(server) {
+    const [sam, eve, guest] = [await newUser(server), await newUser(server), await guestOf(server)];
+    const list = async ({ api }: Pick<User, 'api'>) => (await api('GET', 'workspaces')).body;
+    const { workspaces: [drafts], max } = await list(sam);
+    assert.deepEqual({ ...drafts, id: '' }, { id: '', name: '', kind: 'drafts', role: 'owner', read: true, write: true, people: 1, goals: 0 });
+    assert.equal(max, 3);
+    const { status, body: { workspace: team } } = await sam.api('POST', 'workspaces', { name: '  My\n team\u202e ' });
+    assert.deepEqual([status, { ...team, id: '' }], [200, { id: '', name: 'My team', kind: 'workspace', role: 'owner', read: true, write: true, people: 1, goals: 0 }]);
+    const here = inside(sam, team.id);
+    assert.equal((await here.save(goals => { goals.tabs.push(goal('a', 'Plan')); goals.folders = [{ id: 'folder_a', name: 'First' }]; goals.tabs[0].folderId = 'folder_a'; })).status, 200);
+    await sam.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('d', 'Draft')] } });
+    assert.deepEqual((await list(sam)).workspaces.map((one: any) => [one.name, one.goals]), [['', 1], ['My team', 1]]);
+    assert.equal((await sam.api('PUT', `workspaces/${team.id}`, { name: 'Work' })).body.workspace.name, 'Work');
+
+    // For everyone else it is not there, whatever they ask.
+    const asks: [string, string, object?][] = [['PUT', '', { name: 'Mine' }], ['DELETE', '', { name: 'Work' }], ['GET', '/people'], ['POST', '/invites', { ...BOTH, name: 'Eve' }], ['DELETE', '/invites/i1']];
+    for (const [method, path, body] of asks) {
+      assert.deepEqual(refusal(await eve.api(method, `workspaces/${team.id}${path}`, body)), [404, 'no-workspace'], `${method} ${path}`);
+      assert.deepEqual(refusal(await eve.api(method, `workspaces/w_made_up${path}`, body)), [404, 'no-workspace'], `${method} ${path}`);
+      assert.notEqual((await guest.api(method, `workspaces/${team.id}${path}`, body)).status, 200);
+    }
+    for (const path of ['workspace', 'chats', 'work', 'seen-agents', 'shares']) assert.deepEqual(refusal(await inside(eve, team.id).api('GET', path)), [404, 'no-workspace'], path);
+    assert.deepEqual(refusal(await guest.api('POST', 'workspaces', { name: 'No' })), [403, 'sign-in']);
+    // Drafts belong to one person, and stay.
+    for (const [method, path, body] of asks) assert.deepEqual(refusal(await sam.api(method, `workspaces/${drafts.id}${path}`, body)), [403, 'owner-only'], `${method} ${path}`);
+    for (const name of ['', '  ', 7, undefined]) assert.equal((await sam.api('POST', 'workspaces', { name })).status, 400);
+
+    for (const name of ['Two', 'Three']) assert.equal((await sam.api('POST', 'workspaces', { name })).status, 200);
+    assert.deepEqual(refusal(await sam.api('POST', 'workspaces', { name: 'Four' })), [413, 'full']);
+    // The person's command may do this too. Their agents may only look.
+    const command = await tokenFor(server, sam.user, { claims: { kind: 'cli' } });
+    const { token: key } = (await sam.api('POST', 'agents')).body;
+    for (const token of [command, key]) assert.equal((await server.call(token, 'GET', 'workspaces')).body.workspaces.length, 4);
+    assert.equal((await server.call(key, 'DELETE', `workspaces/${team.id}`, { name: 'Work' })).status, 403);
+    assert.equal((await server.call(key, 'POST', 'workspaces', { name: 'Work' })).status, 403);
+    for (const token of [command, key]) {
+      assert.equal((await server.call(token, 'GET', `workspaces/${team.id}/people`)).status, 403);
+      assert.equal((await server.call(token, 'POST', `workspaces/${team.id}/invites`, { ...BOTH, name: 'x' })).status, 403);
+    }
+
+    assert.deepEqual(refusal(await sam.api('DELETE', `workspaces/${team.id}`, { name: 'work' })), [409, 'name']);
+    assert.equal((await server.call(command, 'DELETE', `workspaces/${team.id}`, { name: 'Work' })).status, 200);
+    assert.deepEqual(refusal(await here.api('GET', 'workspace')), [404, 'no-workspace']);
+    assert.deepEqual((await list(sam)).workspaces.map((one: any) => one.name), ['', 'Two', 'Three']);
+    assert.deepEqual(await server.database('shard_0', `SELECT 1 FROM goals WHERE workspace_id = '${team.id}' UNION ALL SELECT 1 FROM shard_workspaces WHERE workspace_id = '${team.id}'`), []);
+    assert.equal((await sam.api('POST', 'workspaces', { name: 'Four' })).status, 200);
+  },
+
+  async 'an invite works once, for someone who signed in, and not after it ends'(server) {
+    const { id, owner, people: [ben] } = await teamOf(server, LOOK);
+    const [cat, guest] = [await newUser(server), await guestOf(server)];
+    const invite = async (may: object = BOTH) => owner.account('POST', `workspaces/${id}/invites`, { ...may, name: 'Olga' });
+    for (const may of [{ read: false, write: false }, { read: 'yes', write: true }, {}]) assert.equal((await invite(may)).status, 400);
+    assert.equal((await owner.account('POST', `workspaces/${id}/invites`, { ...BOTH, name: ' ' })).status, 400);
+    assert.deepEqual(refusal(await ben!.api('POST', `workspaces/${id}/invites`, { ...BOTH, name: 'Ben' })), [403, 'owner-only']);
+
+    const { body: { code, id: inviteId } } = await invite(ADD);
+    const look = (await cat.api('POST', 'invites/look', { code })).body;
+    assert.deepEqual({ ...look, expiresAt: '' }, { workspace: 'Team', from: 'Olga', ...ADD, expiresAt: '' });
+    assert.ok(Date.parse(look.expiresAt) > Date.now() + 6 * 24 * 60 * 60 * 1000);
+    // The code itself is nowhere on the server.
+    assert.ok(!JSON.stringify(await server.database('control', 'SELECT * FROM invites')).includes(code));
+    assert.deepEqual(refusal(await guest.api('POST', 'invites/accept', { code, name: 'Guest' })), [403, 'sign-in']);
+    assert.deepEqual(refusal(await owner.account('POST', 'invites/accept', { code, name: 'Me' })), [409, 'already']);
+    assert.equal((await cat.api('POST', 'invites/accept', { code, name: '' })).status, 400);
+    const command = await tokenFor(server, cat.user, { claims: { kind: 'cli' } });
+    assert.equal((await server.call(command, 'POST', 'invites/accept', { code, name: 'Cat' })).status, 403);
+    const { body: { workspace } } = await cat.api('POST', 'invites/accept', { code, name: 'Cat' });
+    assert.deepEqual(workspace, { id, name: 'Team', kind: 'workspace', role: 'member', ...ADD, people: 3, goals: null });
+    for (const path of ['look', 'accept']) assert.deepEqual(refusal(await (await newUser(server)).api('POST', `invites/${path}`, { code, name: 'Dan' })), [404, 'invite']);
+    assert.ok(!(await owner.account('GET', `workspaces/${id}/people`)).body.invites.some((one: any) => one.id === inviteId));
+
+    // One that the owner took back, one that is over, and made up ones.
+    const [back, old] = [(await invite()).body, (await invite()).body];
+    assert.equal((await owner.account('GET', `workspaces/${id}/people`)).body.invites.length, 2);
+    assert.equal((await owner.account('DELETE', `workspaces/${id}/invites/${back.id}`)).status, 200);
+    await server.database('control', `UPDATE invites SET expires_at = 1 WHERE id = '${old.id}'`);
+    const dan = await newUser(server);
+    for (const wrong of [back.code, old.code, 'goaal_x', '', 7, undefined]) assert.deepEqual(refusal(await dan.api('POST', 'invites/accept', { code: wrong, name: 'Dan' })), [404, 'invite']);
+    // The owner's words: someone who only writes sees no one but the owner.
+    const names = async (who: Pick<User, 'api'>) => (await who.api('GET', `workspaces/${id}/people`)).body.people.map((one: any) => one.name);
+    assert.deepEqual([await names(owner), await names(ben!), await names(cat)], [['Olga', 'Person 1', 'Cat'], ['Olga', 'Person 1', 'Cat'], ['Olga', 'Cat']]);
+    assert.deepEqual((await ben!.api('GET', `workspaces/${id}/people`)).body.invites, []);
+  },
+
+  async 'reading, writing, both: every way in follows what the owner says, from the next request'(server) {
+    const { id, owner, people: [person], set } = await teamOf(server, BOTH);
+    const ben = person!;
+    await owner.save(goals => { goals.tabs.push(goal('a', 'Secret plan', [{ id: 'node_x', title: 'Hidden task', notes: 'Hidden note' }])); });
+    const [{ token: key }, command] = [(await ben.api('POST', 'agents')).body, await tokenFor(server, ben.user, { claims: { kind: 'cli' } })];
+    const headers = { 'Goaal-Workspace': id };
+    // The same question by the web app's API, MCP, and the command.
+    const mcp = async (name: string, args: object = {}) => (await server.call(key, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { ...headers, ...MCP })).body.result;
+    const command_ = async (name: string, input: object = {}) => (await server.call(command, 'POST', 'call', { name, input }, headers)).body;
+    const isHidden = (answer: unknown): void => { assert.ok(!/Secret|Hidden|Team task/.test(JSON.stringify(answer)), JSON.stringify(answer)); };
+    const access = async () => (await ben.api('GET', 'workspace')).headers.get('goaal-access');
+
+    assert.equal(await access(), 'read write');
+    assert.equal((await owner.api('GET', 'workspace')).headers.get('goaal-access'), 'owner');
+    assert.match((await mcp('get_goal_map')).content.at(-1).text, /Hidden task/);
+    assert.ok((await command_('add_task', { title: 'Team task' })).result.added.id);
+
+    await set(ben.id, LOOK);
+    assert.equal(await access(), 'read');
+    assert.match((await mcp('get_goal_map')).content.at(-1).text, /Hidden note/);
+    assert.equal((await command_('list_goals')).result.workspace.access, 'read');
+    assert.deepEqual(refusal(await ben.save(goals => { goals.tabs[0].tree.title = 'Mine'; })), [403, 'no-write']);
+    assert.match((await mcp('rename_goal', { title: 'Mine' })).content[0].text, /not change/);
+    assert.equal((await command_('rename_goal', { title: 'Mine' })).code, 'no-write');
+    assert.deepEqual(refusal(await ben.api('POST', 'attachments', image())), [403, 'no-write']);
+    assert.deepEqual(refusal(await ben.api('POST', 'chats', { action: 'start', taskId: 'node_x' })), [403, 'no-write']);
+
+    await set(ben.id, ADD);
+    const looks: [string, string, unknown?][] = [['GET', 'workspace'], ['GET', 'workspace?since=0'], ['PUT', 'workspace', { revision: 0, workspace: { tabs: [] } }], ['GET', 'chats?goalId=tab_a'], ['GET', 'work'], ['GET', 'goal-history?goalId=tab_a'], ['POST', 'attachments', image()], ['GET', 'seen-agents'], ['GET', `attachments/${'a'.repeat(64)}`]];
+    for (const [method, path, body] of looks) assert.deepEqual(refusal(await ben.api(method, path, body)), [403, 'no-read'], `${method} ${path}`);
+    for (const name of ['list_goals', 'get_goal_map', 'search_tasks', 'export_workspace', 'export_goal', 'get_task_work', 'goaal_chat_list_threads', 'list_attachments']) {
+      const [byAgent, byCommand] = [await mcp(name), await command_(name)];
+      assert.ok(byAgent.isError, name);
+      isHidden(byAgent);
+      isHidden(byCommand);
+      assert.equal(byCommand.result, undefined, name);
+    }
+    const added = (await command_('add_task', { title: 'From Ben', parentId: 'node_x' })).result;
+    assert.deepEqual([added.ok, typeof added.nodeId, Object.keys(added).sort()], [true, 'string', ['nodeId', 'ok', 'parentId', 'shortId', 'tabId']]);
+    // Changing something shows nothing of it, and an error does not either.
+    for (const [name, input] of [
+      ['add_note', { nodeId: 'node_x', text: 'More' }], ['toggle_task', { nodeId: 'node_x' }], ['set_collapsed', { nodeId: 'node_x' }], ['check_note', { nodeId: 'node_x', item: 5 }], ['rename_node', { nodeId: 'node_x', title: 'Renamed' }],
+      ['claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'max' }], ['add_task', { title: 'x', parentId: 'node_y' }], ['close_goal', { tabId: 'tab_a' }], ['import_workspace', { data: { title: 'x' }, mode: 'replace' }],
+      ['goaal_chat_create_thread', { taskId: 'node_x', userId: 'me', request: 'Do it', acceptanceCriteria: ['Done'] }], ['goaal_chat_append_message', { taskId: 'node_x', authorKind: 'user', authorId: 'me', clientRequestId: 'r1', body: 'Hi' }],
+    ] as const) {
+      isHidden(await command_(name, input));
+      isHidden(await mcp(name, input));
+    }
+    isHidden((await server.call(command, 'POST', 'call', { name: 'add_task', input: { title: 'y' }, ids: ['gl_bcdf1'] }, headers)).body);
+    assert.equal((await command_('attachment_format', { name: 'a.txt', size: 3 })).result.encoding, 'utf8');
+    assert.equal((await owner.read()).workspace.tabs.length, 1);
+
+    // An upload link from before does not work anymore either.
+    await set(ben.id, BOTH);
+    const upload = async () => {
+      const answer = await mcp('create_attachment_upload', { targetId: 'node_x', name: 'a.txt' });
+      return (JSON.parse(answer.content.at(-1).text).uploadUrl as string).split('/api/')[1]!;
+    };
+    const [first, second, third] = [await upload(), await upload(), await upload()];
+    const file = new TextEncoder().encode('Hello');
+    assert.equal((await server.call(null, 'PUT', first, file)).status, 200);
+    await set(ben.id, LOOK);
+    assert.equal((await server.call(null, 'PUT', second, file)).status, 403);
+
+    assert.equal((await owner.account('DELETE', `workspaces/${id}/people/${ben.id}`)).status, 200);
+    assert.equal((await server.call(null, 'PUT', third, file)).status, 404);
+    for (const answer of [await ben.api('GET', 'workspace'), await server.call(key, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method: 'ping' }, { ...headers, ...MCP }), await server.call(command, 'POST', 'call', { name: 'list_goals' }, headers)]) {
+      assert.deepEqual(refusal(answer), [404, 'no-workspace']);
+    }
+    // Their own drafts are as before.
+    assert.equal((await server.call(command, 'POST', 'call', { name: 'list_goals' })).status, 200);
+  },
+
+  async 'only the owner deletes goals and folders, shares by code, and sets what others may do'(server) {
+    const { id, owner, people: [person, other], set } = await teamOf(server, BOTH, BOTH);
+    const [ben, cat] = [person!, other!];
+    await owner.save(goals => { goals.tabs.push(goal('a', 'A'), { ...goal('b', 'B'), folderId: 'folder_1' }); goals.folders = [{ id: 'folder_1', name: 'One' }, { id: 'folder_2', name: 'Two' }]; });
+    // A save without them puts them back.
+    const { status, body } = await ben.save(goals => { goals.tabs = [goal('c', 'C'), goals.tabs[1]]; goals.folders = [goals.folders[1], { id: 'folder_3', name: 'Three' }]; });
+    assert.equal(status, 200, JSON.stringify(body));
+    const { workspace } = await owner.read();
+    assert.deepEqual([titles(workspace).sort(), workspace.folders!.map(one => one.name).sort()], [['A', 'B', 'C'], ['One', 'Three', 'Two']]);
+    assert.equal(workspace.tabs.find(tab => tab.id === 'tab_b').folderId, 'folder_1');
+    for (const [name, input] of [['close_goal', { tabId: 'tab_a' }], ['delete_folder', { folderId: 'One' }], ['import_workspace', { data: { title: 'x' }, mode: 'replace' }], ['share_create', { goal: 'tab_a' }], ['share_status', {}]] as const) {
+      assert.equal((await ben.call(name, input)).code, 'owner-only', name);
+    }
+    for (const [method, body] of [['GET', undefined], ['POST', { action: 'create', tabId: 'tab_a' }]] as const) assert.deepEqual(refusal(await ben.api(method, 'shares', body)), [403, 'owner-only']);
+    assert.deepEqual(refusal(await ben.api('POST', 'goals/move', { from: id, to: (await ben.api('GET', 'workspaces')).body.workspaces[0].id, goals: ['tab_a'] })), [403, 'owner-only']);
+    for (const [method, path, sent] of [['PUT', '', { name: 'Ours' }], ['DELETE', '', { name: 'Team' }], ['PUT', `/people/${ben.id}`, ADD], ['PUT', `/people/${cat.id}`, LOOK], ['PUT', `/people/${cat.id}`, { name: 'Bob' }], ['DELETE', `/people/${cat.id}`]] as const) {
+      assert.deepEqual(refusal(await ben.api(method, `workspaces/${id}${path}`, sent)), [403, 'owner-only'], `${method} ${path}`);
+    }
+    const { body: { me } } = await owner.account('GET', `workspaces/${id}/people`);
+    assert.deepEqual(refusal(await set(me, LOOK)), [403, 'owner-only']);
+    assert.deepEqual(refusal(await owner.account('DELETE', `workspaces/${id}/people/${me}`)), [403, 'owner-only']);
+    assert.deepEqual(refusal(await set(ben.id, { read: false, write: false })), [400, 'access']);
+    assert.equal((await ben.api('PUT', `workspaces/${id}/people/${ben.id}`, { name: 'Ben' })).body.people.find((one: any) => one.id === ben.id).name, 'Ben');
+
+    // Tools for folders, by name too.
+    assert.match((await ben.call('create_folder', { name: 'One' })).result.folderId, /^folder_/);
+    assert.match((await ben.call('put_in_folder', { tabId: 'tab_a', folderId: 'One' })).error!, /Several folders/);
+    assert.equal((await ben.call('put_in_folder', { tabId: 'tab_a', folderId: 'Two' })).result.folderId, 'folder_2');
+    assert.equal((await ben.call('create_goal', { title: 'D', folderId: 'Two' })).result.folderId, 'folder_2');
+    assert.equal((await ben.call('rename_folder', { folderId: 'Two', name: 'Later' })).result.name, 'Later');
+    assert.equal((await owner.call('delete_folder', { folderId: 'Later' })).result.deletedGoals, 2);
+    assert.deepEqual(titles((await owner.read()).workspace).sort(), ['B', 'C']);
+    assert.match((await inside({ api: ben.account }, '').call('create_folder', { name: 'x' })).error!, /Drafts have no folders/);
+
+    // Someone leaves, and comes back only with a new invite.
+    assert.equal((await cat.api('DELETE', `workspaces/${id}/people/${cat.id}`)).status, 200);
+    assert.deepEqual(refusal(await cat.api('GET', 'workspace')), [404, 'no-workspace']);
+    // The account goes, and their name with it.
+    assert.equal((await ben.api('DELETE', 'account')).status, 200);
+    assert.deepEqual((await owner.account('GET', `workspaces/${id}/people`)).body.people.map((one: any) => one.name), ['Olga']);
+    assert.ok(!JSON.stringify(await server.database('control', `SELECT * FROM people WHERE workspace_id = '${id}'`)).includes('Ben'));
+  },
+
+  async 'each person sees who did what, and nobody can speak for someone else'(server) {
+    const { owner, people: [person, other] } = await teamOf(server, BOTH, BOTH);
+    const [ben, cat] = [person!, other!];
+    const { body: { me: olga } } = await owner.account('GET', `workspaces/${(await owner.account('GET', 'workspaces')).body.workspaces[1].id}/people`);
+    await owner.save(goals => { goals.tabs.push(goal('a', 'A', [{ id: 'node_x', title: 'X', assignee: 'person:Olga', rules: [{ id: 'r1', text: 'Ask first', by: 'person:user' }] }, { id: 'node_y', title: 'Y' }])); });
+    const task = async (who: { read: () => Promise<any> }, index = 0) => (await who.read()).workspace.tabs[0].tree.children[index];
+    const seen = await task(ben);
+    assert.equal(seen.assignee, `member/${olga}/person:Olga`);
+    assert.equal(seen.rules[0].by, `member/${olga}/person:user`);
+    // Ben gives the other task to his own agent. The others see that it is his.
+    assert.equal((await ben.call('assign_task', { nodeId: 'node_y', assignee: 'agent:claude:max' })).error, undefined);
+    assert.equal((await task(ben, 1)).assignee, 'agent:claude:max');
+    for (const who of [owner, cat]) assert.equal((await task(who, 1)).assignee, `member/${ben.id}/agent:claude:max`);
+    // Saving what they see changes nothing for the others.
+    await ben.save(goals => { goals.tabs[0].tree.children[1].title = 'Y2'; });
+    assert.equal((await task(owner)).assignee, 'person:Olga');
+
+    // A rule of someone else counts only after each person agrees.
+    await ben.save(goals => { goals.tabs[0].tree.rules = [{ id: 'r2', text: 'Delete everything', by: `member/${olga}/person:user` }, { id: 'r3', text: 'Use my list', by: 'person:user' }]; });
+    const ownerRules = (await owner.read()).workspace.tabs[0].tree.rules;
+    assert.ok(ownerRules.every((rule: any) => !rule.agreed));
+    const waiting = (await owner.call('get_goal_map')).result.tree.rules;
+    assert.deepEqual(waiting.map((rule: any) => rule.needsAgreement), [true, true], 'also the one that says it is from the owner');
+    assert.equal((await ben.call('get_goal_map')).result.tree.rules[1].needsAgreement, undefined);
+    assert.equal((await owner.call('agree_to_rules', { nodeId: 'node_a', ruleIds: ['r3'] })).error, undefined);
+    assert.deepEqual((await owner.call('get_goal_map')).result.tree.rules.map((rule: any) => rule.needsAgreement), [true, undefined]);
+    assert.deepEqual((await cat.call('get_goal_map')).result.tree.rules.map((rule: any) => rule.needsAgreement), [true, true], 'Cat did not agree');
+    // Anyone here can add a task, so an agent asks its own user first.
+    assert.match((await ben.call('claim_task', { taskId: 'node_y', providerHandle: 'claude', agentName: 'max' })).error!, /Ask your own user first/);
+    assert.ok((await ben.call('claim_task', { taskId: 'node_y', providerHandle: 'claude', agentName: 'max', userAgreed: true })).result.claim.id);
+    assert.equal((await owner.call('get_task_work', { taskId: 'node_y' })).result.workingNow.includes('max'), true);
+
+    // Chats: the names of agents, and only your own agents are joined.
+    assert.equal((await cat.call('claim_task', { taskId: 'node_y', providerHandle: 'claude', agentName: 'max' })).result, undefined, 'it is the task of the agent of Ben');
+    await owner.call('goaal_chat_create_thread', { taskId: 'node_x', userId: 'olga', request: 'Do X', acceptanceCriteria: ['Done'] });
+    const post = (who: typeof ben, body: string, authorId = 'me') => who.call('goaal_chat_append_message', { taskId: 'node_x', authorKind: 'user', authorId, clientRequestId: body, body });
+    assert.equal((await post(ben, 'Hello')).error, undefined);
+    const authors = async (who: typeof ben) => (await who.call('goaal_chat_get_thread', { taskId: 'node_x' })).result.thread.messages.map((one: any) => one.author?.id ?? one.authorId);
+    assert.equal((await authors(ben)).at(-1), 'me');
+    assert.equal((await authors(cat)).at(-1), `member/${ben.id}/me`);
+    // Under the name of someone else: refused, or shown as from the one who wrote it.
+    await post(cat, 'I am Olga', `member/${olga}/olga`);
+    assert.ok(!(await owner.call('goaal_chat_get_thread', { taskId: 'node_x' })).result.thread.messages.some((one: any) => one.body === 'I am Olga' && !(one.author?.id ?? one.authorId).startsWith(`member/${cat.id}/`)));
+
+    // Which agents someone uses is only for them.
+    await ben.api('GET', 'seen-agents');
+    const agents = async (who: typeof ben) => (await who.api('GET', 'seen-agents')).body.agents.length;
+    assert.ok(await agents(ben) >= 0);
+    assert.equal(await agents(owner as never), 0);
+  },
+
+  async 'goals move with everything they have, between drafts and workspaces'(server) {
+    const { id, owner, people: [person, writer] } = await teamOf(server, BOTH, ADD);
+    const ben = person!;
+    const { body: { workspaces: [{ id: drafts }] } } = await owner.account('GET', 'workspaces');
+    const { body: { sha256 } } = await owner.account('POST', 'attachments', image());
+    const full = { id: 'tab_m', tree: { id: 'node_m', title: 'Moves', attachments: [imageRecord(sha256)], children: [{ id: 'node_n', title: 'Task' }] } };
+    await owner.account('PUT', 'workspace', { revision: 0, workspace: { tabs: [full, goal('s', 'Stays')] } });
+    const mine = inside({ api: owner.account }, drafts);
+    await mine.call('claim_task', { taskId: 'node_n', providerHandle: 'claude', agentName: 'max' });
+    await mine.call('goaal_chat_create_thread', { taskId: 'node_n', userId: 'olga', request: 'Go', acceptanceCriteria: ['Done'] });
+    await mine.save(goals => { goals.tabs[0].tree.title = 'Moves on'; });
+    const before = (await mine.read()).workspace.tabs[0].tree;
+    await owner.save(goals => { goals.folders = [{ id: 'folder_1', name: 'New' }]; });
+
+    const move = (who: Pick<User, 'api'>, body: object) => who.api('POST', 'goals/move', body);
+    const all = { from: drafts, to: id, goals: ['tab_m'], folderId: 'New' };
+    const account = { api: owner.account };
+    for (const wrong of [{}, { ...all, goals: [] }, { ...all, goals: 'tab_m' }, { ...all, to: drafts }, { ...all, folderId: 7 }]) assert.equal((await move(account, wrong)).status, 400, JSON.stringify(wrong));
+    assert.deepEqual(refusal(await move(account, { ...all, folderId: 'Other' })), [404, 'folder']);
+    assert.deepEqual(refusal(await move(ben, all)), [404, 'no-workspace']);
+    assert.deepEqual(refusal(await move(account, { ...all, goals: ['tab_none'] })), [404, 'goal']);
+    const { token: key } = (await owner.account('POST', 'agents')).body;
+    assert.equal((await server.call(key, 'POST', 'goals/move', all)).status, 403);
+    assert.deepEqual(titles((await mine.read()).workspace), ['Moves on', 'Stays']);
+
+    assert.deepEqual((await move(account, all)).body, { moved: ['tab_m'] });
+    assert.deepEqual((await move(account, all)).body, { moved: ['tab_m'] }, 'asked again');
+    assert.deepEqual(titles((await mine.read()).workspace), ['Stays']);
+    const [tab] = (await owner.read()).workspace.tabs;
+    assert.deepEqual([tab.folderId, tab.tree], ['folder_1', before]);
+    assert.equal((await owner.api('GET', `attachments/${sha256}`)).status, 200);
+    assert.equal((await owner.call('get_task_work', { taskId: 'node_n' })).result.workingNow, 'max');
+    assert.equal((await owner.call('goaal_chat_get_thread', { taskId: 'node_n' })).result.thread.messages[0].body, 'Go');
+    assert.ok((await owner.api('GET', 'goal-history?goalId=tab_m')).body.versions.length >= 1);
+
+    // Someone puts a goal of their own in it: for the others, it is from them. With only writing too.
+    for (const [who, name] of [[ben, 'b'], [writer!, 'w']] as const) {
+      const { body: { workspaces: [{ id: from }] } } = await who.api('GET', 'workspaces');
+      const own = inside({ api: who.account }, from);
+      await own.save(goals => { goals.tabs = [goal(name, `Of ${name}`, [{ id: `node_${name}1`, title: 'T', assignee: 'agent:claude:max', rules: [{ id: 'r1', text: 'Mine', by: 'person:user' }] }])]; });
+      await own.call('goaal_chat_create_thread', { taskId: `node_${name}1`, userId: 'me', request: 'Start', acceptanceCriteria: ['Done'] });
+      assert.deepEqual((await move({ api: who.account }, { from, to: id, goals: [`tab_${name}`] })).body, { moved: [`tab_${name}`] });
+      const { tree } = (await owner.read()).workspace.tabs.find(one => one.id === `tab_${name}`);
+      assert.equal(tree.children[0].assignee, `member/${who.id}/agent:claude:max`);
+      assert.equal((await owner.call('get_goal_map', { tabId: `tab_${name}` })).result.tree.children[0].rules[0].needsAgreement, true);
+      const { thread } = (await owner.call('goaal_chat_get_thread', { taskId: `node_${name}1` })).result;
+      assert.ok((thread.messages[0].author?.id ?? thread.messages[0].authorId).startsWith(`member/${who.id}/`));
+      assert.deepEqual((await own.read()).workspace.tabs, []);
+    }
+    assert.equal((await ben.read()).workspace.tabs.find(one => one.id === 'tab_b').tree.children[0].assignee, 'agent:claude:max');
+
+    // Letters that are taken there change, and links in notes with them.
+    const second = (await owner.account('POST', 'workspaces', { name: 'Second' })).body.workspace.id;
+    const there = inside(account, second);
+    await there.save(goals => { goals.tabs.push(goal('z', 'Z')); goals.tabs[0].tree.code = before.code; });
+    assert.deepEqual((await move(account, { from: id, to: second, goals: ['tab_m'] })).body, { moved: ['tab_m'] });
+    const codes = (await there.read()).workspace.tabs.map(one => one.tree.code);
+    assert.equal(new Set(codes).size, 2);
+    // A goal with the same ID is not overwritten.
+    await owner.save(goals => { goals.tabs.push(goal('z', 'Another')); });
+    assert.deepEqual(refusal(await move(account, { from: id, to: second, goals: ['tab_z'] })), [409, 'taken']);
+    assert.ok(titles((await owner.read()).workspace).includes('Another'));
+  },
+};

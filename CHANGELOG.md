@@ -14,18 +14,26 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - `goaal auth status` says how the computer is connected: `browser` or `key`.
 - **The web app has sign-in**, when the site is built with `GOAAL_SIGN_IN_URL`. goaal.app does not have it yet. You can still start without an account.
   - Sign up with Google, or with an email and password. A site can also use its own OpenID service.
-  - The goals you made without an account go along. If your account has goals already, they become a second workspace, and you can open both.
-  - If you only have the sample goal and never used it, it does not become a second workspace. Changing it, sharing it or connecting an app counts as use.
+  - The goals you made without an account go along, to your drafts.
+  - If you only have the sample goal and never used it, it does not go along. Changing it, sharing it or connecting an app counts as use.
   - Deleting your account always asks you to sign in once more.
   - See your connected computers and remove them, sign out, and delete your account.
   - On a small phone, the search button no longer covers the guest button.
   - Connect ChatGPT, Claude and other apps to the goals of your account.
-- The server can store folders of goals. Nothing shows them yet: they come with workspaces.
-- For your own server: `GOAAL_MAX_FOLDERS` limits the folders in a workspace. The default is 100.
+- **Workspaces**, for everyone who signed in. goaal.app does not have sign-in yet.
+  - Make workspaces, and switch between them in the menu at the top. Goals that belong to no workspace are your drafts.
+  - Put goals in folders. When you delete a folder, its goals are deleted too.
+  - Move goals between your drafts and your workspaces. Their files, chats and history go along.
+  - Invite people. You decide who may read, who may write, or both, and you can change it at any time. It counts at once, also for their agents, their apps and their `goaal` command.
+  - Only the owner can delete goals and folders, and move goals out.
+- `goaal workspace`, `goaal folder` and `goaal move`. With `--workspace`, one command uses another workspace.
+- New tools for agents: `create_folder`, `rename_folder`, `put_in_folder` and `delete_folder`. `list_goals` shows the folders, and what you may do.
+- For your own server: `GOAAL_MAX_FOLDERS` (100), `GOAAL_MAX_PEOPLE` (50) and `GOAAL_INVITE_DAYS` (7).
 - **Someone who signed in can delete everything on the server**, with `DELETE /api/account`, as a guest already can.
 
 ### Changed
 
+- You can delete your last goal.
 - The `goaal` command of someone who signed in can use the goals, but not the account: it can't delete it, connect apps or make keys.
 
 ### Fixed

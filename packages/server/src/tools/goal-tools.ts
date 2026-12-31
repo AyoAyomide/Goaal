@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import RefusedError from '../errors/refusedError.ts';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
 import { dropSampleGoal, TEMPLATES } from '../shared/templates.ts';
@@ -13,7 +14,8 @@ import { addRules, agreeToRule, changeRule, hasRules, importedRules, MAX_RULE_LE
 import { markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
 import type { TaskStanding, TaskState } from '../shared/task-state.ts';
 import { SEARCH_LIMIT, searchTasks } from '../shared/search.ts';
-import { validFolders } from '../shared/folders.ts';
+import { deleteFolder, MAX_FOLDER_NAME, validFolders } from '../shared/folders.ts';
+import { folderNamed } from './folder-named.ts';
 import { goalFile, openGoalFile } from '../shared/goal-file.ts';
 import type { GoalFile } from '../shared/goal-file.ts';
 
@@ -29,6 +31,8 @@ const person = z.string().min(1).max(300).transform((value, context) => {
 const rules = z.array(z.string().trim().min(1).max(MAX_RULE_LENGTH)).min(1).max(MAX_RULES).describe(RULES_FORMAT);
 const rulesBy = person.optional().describe('Needed with rules: who you are, such as agent:claude-code:max. Shown beside each rule.');
 const ruleIdInput = z.string().min(1).max(100);
+const folderName = z.string().trim().min(1).max(MAX_FOLDER_NAME);
+const folderRef = id.max(MAX_FOLDER_NAME).describe('Folder ID from list_goals, or the exact name of the folder.');
 const deadline = z.string().refine(value => Number.isFinite(Date.parse(value)), 'Use a valid ISO date/time').nullable();
 // Errors say what to call next, for agents (MCP tool) and people (CLI command).
 const LIST_GOALS_HINT = 'Call list_goals (goaal list in the CLI) to see goal IDs.';
@@ -47,7 +51,7 @@ const definition = <Shape extends z.ZodRawShape>(description: string, shape: Sha
 });
 
 export const GOAL_TOOLS = {
-  list_goals: definition('List every goal with its ID (tabId), deadline and progress. Call this first.', {}, true),
+  list_goals: definition('List every goal with its ID (tabId), deadline and progress, and the folders. workspace says which place this is (Drafts, or a workspace) and what you may do in it. Call this first.', {}, true),
   get_goal_map: definition('Read one goal and its whole task tree: titles, short IDs, notes, state (open, review or complete) and progress. reviewStep: true means finished work waits in Review for the user.', { tabId }, true),
   search_tasks: definition('Find tasks in every goal by words in their title or notes, or by short ID (gl_kfm12). Ignores case. Best matches first: the exact ID, then titles, then notes. Pass assignee to list the tasks of one person or agent, or state to list those in Review.', {
     query: z.string().trim().min(1).max(500).optional().describe('Words to find, or a short ID such as gl_kfm12. @max finds tasks assigned to max. Needed unless you pass assignee or state.'),
@@ -57,10 +61,14 @@ export const GOAL_TOOLS = {
   }, true),
   create_goal: definition('Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.', {
     title: title.optional(), template: z.enum(['blank', 'webapp', 'skill', 'fitness']).default('blank'), deadline: deadline.optional(),
-    rules: rules.optional(), by: rulesBy,
+    rules: rules.optional(), by: rulesBy, folderId: folderRef.optional(),
   }),
+  create_folder: definition('Create a folder for goals. Only in a workspace: Drafts have none. A goal is in one folder at most, and a folder is never in another one.', { name: folderName }),
+  rename_folder: definition('Rename a folder.', { folderId: folderRef, name: folderName }),
+  put_in_folder: definition('Put a goal in a folder, or take it out with folderId null. Nothing in the goal changes.', { tabId: id, folderId: folderRef.nullable() }),
+  delete_folder: definition('Delete a folder and every goal in it. Only when your user asks for exactly that. To keep the goals, take them out first with put_in_folder.', { folderId: folderRef }, false, true),
   rename_goal: definition('Rename a saved goal.', { tabId, title }),
-  close_goal: definition('Delete a goal and all its tasks. The last goal cannot be deleted.', { tabId: id }, false, true),
+  close_goal: definition('Delete a goal and all its tasks.', { tabId: id }, false, true),
   set_deadline: definition('Set a goal deadline, or pass null to clear it.', { tabId, deadline }),
   add_task: definition('Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).', { tabId, parentId: nodeRef.optional(), title: title.describe(TITLE_FORMAT), completed: z.boolean().default(false), notes: notes.optional(), assignee: person.optional().describe(`Who should do it. Set it only when your user asks. ${PERSON_FORMAT}`), rules: rules.optional(), by: rulesBy }),
   add_rules: definition('Add rules to a task, or to a whole goal. Use it while you plan with your user, or when they give a new rule: turn what they say into short rules, then list them in your reply so they can spot a wrong one. While you work on a task, do not add rules for yourself; suggest them to your user.', {
@@ -195,7 +203,7 @@ function requireAnswers(root: GoalNode, node: GoalNode, by: string | undefined):
 function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
   const args: GoalArgs = withTaskHint(() => resolveIdArgs(workspace, input));
   if (name === 'list_goals') {
-    return { goals: workspace.tabs.map(tab => ({ tabId: tab.id, shortId: tab.tree.shortId, rootId: tab.tree.id, title: tab.tree.title, deadline: tab.tree.deadline || null, ...(usesReview(tab.tree) ? { reviewStep: true } : {}), ...progress(tab.tree) })) };
+    return { ...(workspace.folders ? { folders: workspace.folders.map(({ id, name }) => ({ folderId: id, name })) } : {}), goals: workspace.tabs.map(tab => ({ tabId: tab.id, ...(tab.folderId ? { folderId: tab.folderId } : {}), shortId: tab.tree.shortId, rootId: tab.tree.id, title: tab.tree.title, deadline: tab.tree.deadline || null, ...(usesReview(tab.tree) ? { reviewStep: true } : {}), ...progress(tab.tree) })) };
   }
   if (name === 'search_tasks') {
     if (!args.query && !args.assignee && !args.state) throw new Error('Pass query, assignee or state.');
@@ -211,10 +219,26 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     if (args.title) tree.title = args.title;
     tree.deadline = args.deadline ? new Date(args.deadline).toISOString() : null;
     if (args.rules) addRules(tree, args.rules, ruleWriter(args.by));
-    const tab = { id: `tab_${randomUUID()}`, tree };
-    dropSampleGoal(workspace);
+    const tab: Tab = { id: `tab_${randomUUID()}`, tree };
+    if (args.folderId) tab.folderId = folderNamed(workspace.folders, args.folderId).id;
+    // Only Drafts start with a sample.
+    if (!workspace.folders) dropSampleGoal(workspace);
     workspace.tabs.push(tab);
-    return { tabId: tab.id, rootId: tree.id, title: tree.title, deadline: tree.deadline };
+    return { tabId: tab.id, rootId: tree.id, title: tree.title, deadline: tree.deadline, ...(tab.folderId ? { folderId: tab.folderId } : {}) };
+  }
+  if (name === 'create_folder') {
+    // The schemas of these tools require name and folderId.
+    if (!workspace.folders) throw new RefusedError(400, 'Drafts have no folders. Folders are for workspaces.', 'folder');
+    const folder = { id: `folder_${randomUUID()}`, name: args.name! };
+    workspace.folders.push(folder);
+    return { folderId: folder.id, name: folder.name };
+  }
+  if (name === 'rename_folder' || name === 'delete_folder') {
+    const folder = folderNamed(workspace.folders, args.folderId!);
+    if (name === 'rename_folder') folder.name = args.name!;
+    const goals = workspace.tabs.filter(tab => tab.folderId === folder.id).length;
+    if (name === 'delete_folder') deleteFolder(workspace, folder.id);
+    return { folderId: folder.id, name: folder.name, ...(name === 'delete_folder' ? { deletedGoals: goals } : {}) };
   }
   if (name === 'import_workspace') {
     // The schema requires data.
@@ -257,8 +281,12 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     tab.tree.title = args.title!;
     return { tabId: tab.id, title: tab.tree.title };
   }
+  if (name === 'put_in_folder') {
+    if (args.folderId === null) delete tab.folderId;
+    else tab.folderId = folderNamed(workspace.folders, args.folderId!).id;
+    return { tabId: tab.id, title: tab.tree.title, folderId: tab.folderId ?? null };
+  }
   if (name === 'close_goal') {
-    if (workspace.tabs.length <= 1) throw new Error('Cannot close the last remaining goal.');
     workspace.tabs = workspace.tabs.filter(item => item.id !== tab.id);
     return { closedTabId: tab.id };
   }

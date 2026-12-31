@@ -59,12 +59,17 @@ export interface GoalRepository {
   readSince(since: number): Promise<WorkspaceDelta | null>;
   // Runs `mutator` on the saved workspace (an empty one if none) and saves the result.
   // It can run again, when another process saved first. `history: false`: the goals as they were are not kept.
-  update<T>(mutator: (workspace: Workspace) => T | Promise<T>, options?: { history?: boolean }): Promise<T>;
-  compareAndSwap(revision: number, workspace: Workspace, changes?: WorkspaceChanges | null): Promise<CompareAndSwapResult>;
+  // `lostFiles`: files that the goals name, but that nobody has anymore. `also` runs in the same step as the save, after it:
+  // when it throws, nothing is saved.
+  update<T>(mutator: (workspace: Workspace) => T | Promise<T>, options?: UpdateOptions): Promise<T>;
+  // `prepare` changes a copy of what was sent, once it is known what is saved.
+  compareAndSwap(revision: number, workspace: Workspace, changes?: WorkspaceChanges | null, prepare?: (sent: Workspace, saved: Workspace | null) => void): Promise<CompareAndSwapResult>;
   goalHistory(id: string, version?: string): Promise<{ versions: GoalVersion[] } | { version: string; revision: number; tree: GoalNode } | null>;
-  restoreGoal(id: string, version: string, revision: number): Promise<SavedWorkspace | null>;
+  restoreGoal(id: string, version: string, revision: number, prepare?: (tree: GoalNode, saved: Workspace) => void): Promise<SavedWorkspace | null>;
   attachments: FileStore;
 }
+
+export interface UpdateOptions { history?: boolean; lostFiles?: Set<string>; also?: () => void }
 
 export interface GoalState extends WorkspaceSnapshot {
   index: GoalIndex | null;
@@ -94,7 +99,7 @@ export function nodeIds(workspace: Workspace | null | undefined): Set<string> {
 
 export function validWorkspace(value: unknown): value is Workspace {
   const workspace = value as Untrusted;
-  if (!workspace || !Array.isArray(workspace.tabs) || !workspace.tabs.length || workspace.tabs.length > 500) return false;
+  if (!workspace || !Array.isArray(workspace.tabs) || workspace.tabs.length > 500) return false;
   if (workspace.folders !== undefined && !validFolders(workspace.folders)) return false;
   const ids = new Set<unknown>();
   let count = 0;

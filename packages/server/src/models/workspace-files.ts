@@ -65,8 +65,8 @@ export function createWorkspaceFiles(workspaceId: string, table: Omit<FileTables
       return records.inlineWorkspace(workspace);
     },
     // A goal may only get files that are stored here. One that lost its file can still be edited.
-    checkNew(workspace: Workspace, before: Before): void {
-      const missing = [...storedImages(...workspace.tabs.map(tab => tab.tree))].filter(sha256 => !table.isReady(sha256));
+    checkNew(workspace: Workspace, before: Before, lost?: Set<string>): void {
+      const missing = [...storedImages(...workspace.tabs.map(tab => tab.tree))].filter(sha256 => !table.isReady(sha256) && !lost?.has(sha256));
       if (!missing.length) return;
       const old = storedImages(...[...before.goals.values()].map(json => JSON.parse(json).tree));
       if (missing.some(sha256 => !old.has(sha256))) throw new RefusedError(422, 'A file in your goals is not stored here. Add it again.');

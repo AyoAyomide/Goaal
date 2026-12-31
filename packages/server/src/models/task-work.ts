@@ -195,6 +195,8 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
   if (action === 'claim') {
     const task = findTask((await repository.workspace.read()).workspace, thread.taskId);
     const other = statusView(thread, shared);
+    // Without a chat, claim_task asked already whether the user agrees.
+    if (!hasChat(thread)) other.needsUserOk = false;
     const current = claimStatus(repository, thread, task, other.open);
     if (!task.exists) throw new Error('The linked task was deleted. Chat history is preserved, but this task cannot be claimed.');
     if (other.needsUserOk) throw new Error(`This task cannot be claimed yet. ${needsOk(tools)}`);
@@ -229,7 +231,8 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
       return { message, reopened: true };
     }
     if (isTerminal(thread.status)) throw new Error(`Cannot change a ${thread.status} task.`);
-    if (action === 'resume' && !['blocked', 'paused'].includes(thread.status) && statusView(thread, shared).open) throw new Error('Only paused or blocked tasks can be returned to ready. Use claim to start ready work.');
+    const waitsForOk = statusView(thread, shared).needsUserOk && !(thread.lease && Date.parse(thread.lease.expiresAt) > now);
+    if (action === 'resume' && !['blocked', 'paused'].includes(thread.status) && statusView(thread, shared).open && !waitsForOk) throw new Error('Only paused or blocked tasks can be returned to ready. Use claim to start ready work.');
     thread.status = action === 'pause' ? 'paused' : action === 'cancel' ? 'cancelled' : 'ready';
     thread.statusAt = time;
     thread.lease = null;

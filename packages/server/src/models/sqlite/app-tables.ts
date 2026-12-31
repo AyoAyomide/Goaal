@@ -53,7 +53,8 @@ const APP_SCHEMA = `
 // An app that asks for access. `clientHash`: of the ID it gave itself. `host`: where people go back to, or '' for an
 // app on their own computer.
 export interface AskingApp { clientHash: string; name: string; host: string }
-export interface ConnectedApp { id: string; name: string; host: string; since: number; usedAt: number }
+// `workspace`: the only one that it can use.
+export interface ConnectedApp { id: string; name: string; host: string; workspace: string; since: number; usedAt: number }
 // The hashes of a new pair.
 export interface TokenPair { access: string; renew: string }
 
@@ -99,7 +100,7 @@ export function createAppTables(database: SqlDatabase, { apps: limits }: Pick<Se
     },
     apps: userId => database.transaction('write', () => {
       removeOld(userId, Date.now());
-      return database.all<ConnectedApp>('SELECT id, name, host, created_at AS since, used_at AS usedAt FROM apps WHERE user_id = ? ORDER BY created_at DESC, id', userId);
+      return database.all<ConnectedApp>('SELECT id, name, host, workspace_id AS workspace, created_at AS since, used_at AS usedAt FROM apps WHERE user_id = ? ORDER BY created_at DESC, id', userId);
     }),
     addCode: (userId, workspaceId, codeHash, { clientHash, name, host }) => database.transaction('write', () => {
       const now = Date.now();
