@@ -123,4 +123,22 @@ export const chatTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     assert.equal((await history(sam, `goalId=${goalId}`)).onCall.length, 1);
     assert.deepEqual((await sam.tool('goaal_chat_on_call', { action: 'leave', agentId })).left, [goalId]);
   },
+
+  async 'on-call inbox reports recentlyCompleted tasks finished by other agents'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    const { added: second } = await sam.tool('add_task', { tabId: goalId, title: 'Upstream work' });
+    const { agentId: watcher } = await sam.tool('goaal_chat_on_call', { action: 'start', goalId, ...max, skills: ['code'], hours: 1 });
+    // Another agent finishes the upstream task; the watching agent sees it in recentlyCompleted.
+    await sam.tool('claim_task', { taskId: second.id, ...zoe });
+    await sam.tool('finish_task', { taskId: second.id, summary: 'Done upstream' });
+    const found = await sam.tool('goaal_chat_inbox', { agentId: watcher, goalId });
+    assert.equal(found.recentlyCompleted.length, 1);
+    assert.deepEqual([found.recentlyCompleted[0].taskId, found.recentlyCompleted[0].state, found.recentlyCompleted[0].by], [second.id, 'complete', 'zoe (codex)']);
+    // Tasks finished by the watching agent itself are not echoed back to it.
+    await sam.tool('claim_task', { taskId, ...max });
+    await sam.tool('finish_task', { taskId, summary: 'Done by max' });
+    const next = await sam.tool('goaal_chat_inbox', { agentId: watcher, goalId });
+    assert.equal((next.recentlyCompleted ?? []).some((item: { taskId: string }) => item.taskId === taskId), false);
+  },
 };

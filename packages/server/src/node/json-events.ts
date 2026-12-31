@@ -4,6 +4,11 @@ import type { FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { MESSAGES_FILE, STATUS_FILE } from '../models/chat-files.ts';
+import { taskNeeds } from '../models/chat-team.ts';
+import { taskStates } from '../shared/task-state.ts';
+import type { TaskState } from '../shared/task-state.ts';
+import { personLabel } from '../shared/task-people.ts';
+import type { GoalNode } from '../shared/types.ts';
 import type { OwnGoals } from './own-goals.ts';
 
 // Files of Goaal 1.4 or older. They are now all goals, and the work and the messages of one goal, in the
@@ -27,11 +32,14 @@ export interface JsonEvents extends EventEmitter {
 }
 
 // Every save adds to a database's log in this folder, also one of another Goaal process.
-export async function createJsonEvents(goals: Pick<OwnGoals, 'directory' | 'changes'>): Promise<JsonEvents> {
+export async function createJsonEvents(goals: Pick<OwnGoals, 'directory' | 'changes'> & Partial<Pick<OwnGoals, 'repository' | 'chats'>>): Promise<JsonEvents> {
   // handle and close are added below.
   const events = new EventEmitter() as JsonEvents;
   const bootId = randomUUID();
   const signatures = new Map<string, string>();
+  const taskStateMap = new Map<string, TaskState>();
+  const threadStatusMap = new Map<string, { status: string; revision: number }>();
+  let stateSeeded = false;
   let timer: NodeJS.Timeout | undefined;
   let running = Promise.resolve();
   const clients = new Set<ServerResponse>();
@@ -40,6 +48,65 @@ export async function createJsonEvents(goals: Pick<OwnGoals, 'directory' | 'chan
   let closed = false;
   let unreadable = false;
   let watcher: FSWatcher | undefined;
+
+  const latestWorker = (node: GoalNode): string | undefined => {
+    const last = [...node.workers ?? []].sort((a, b) => (b.doneAt ?? b.lastAt).localeCompare(a.doneAt ?? a.lastAt))[0];
+    return last ? personLabel(last.id) : undefined;
+  };
+
+  async function diffTaskStates(emit: boolean): Promise<void> {
+    if (!goals.repository) return;
+    const { workspace } = await goals.repository.read();
+    const seen = new Set<string>();
+    for (const tab of workspace?.tabs ?? []) {
+      const states = taskStates(tab.tree);
+      const walk = (node: GoalNode): void => {
+        seen.add(node.id);
+        for (const child of node.children ?? []) walk(child);
+        const nextState = states.get(node.id) ?? 'open';
+        const prevState = taskStateMap.get(node.id);
+        taskStateMap.set(node.id, nextState);
+        if (emit && prevState !== nextState) {
+          const by = latestWorker(node);
+          const payload = { goalId: tab.id, taskId: node.id, shortId: node.shortId ?? null, title: node.title, ...(by ? { by } : {}) };
+          if (nextState === 'complete') publish('task.completed', payload);
+          else if (nextState === 'review') publish('task.review', payload);
+          else if (prevState === 'review' && nextState === 'open') publish('task.sent_back', { goalId: tab.id, taskId: node.id, shortId: node.shortId ?? null, title: node.title });
+        }
+      };
+      walk(tab.tree);
+    }
+    for (const id of [...taskStateMap.keys()]) if (!seen.has(id)) taskStateMap.delete(id);
+    stateSeeded = true;
+  }
+
+  async function diffHandoffs(goalId: string, emit: boolean): Promise<void> {
+    if (!goals.chats) return;
+    const [threads, team, { workspace }] = await Promise.all([
+      goals.chats.readGoal(goalId),
+      goals.chats.readGoalTeam(goalId),
+      goals.repository ? goals.repository.read() : Promise.resolve({ workspace: null }),
+    ]);
+    const shortIds = new Map<string, string | null>();
+    const tab = workspace?.tabs.find(item => item.id === goalId);
+    const collectIds = (node: GoalNode): void => { shortIds.set(node.id, node.shortId ?? null); node.children?.forEach(collectIds); };
+    if (tab) collectIds(tab.tree);
+    for (const thread of threads) {
+      const prev = threadStatusMap.get(thread.taskId);
+      threadStatusMap.set(thread.taskId, { status: thread.status, revision: thread.revision });
+      const handedOff = (thread.status === 'ready' || thread.status === 'blocked')
+        && Boolean(thread.statusAt)
+        && thread.checkpoint.updatedAt === thread.statusAt
+        && (prev ? prev.revision !== thread.revision : thread.agents.length > 0);
+      if (emit && handedOff) {
+        const nextAgent = taskNeeds(team, thread.taskId)?.nextAgent ?? null;
+        publish('task.handed_off', {
+          goalId, taskId: thread.taskId, shortId: shortIds.get(thread.taskId) ?? null, title: thread.title,
+          status: thread.status, ...(nextAgent ? { nextAgent } : {}),
+        });
+      }
+    }
+  }
 
   // What there is to watch now, each with a text that changes whenever it does.
   async function current(): Promise<Map<string, string>> {
@@ -74,6 +141,8 @@ export async function createJsonEvents(goals: Pick<OwnGoals, 'directory' | 'chan
     return running = running.then(async () => {
       if (closed) return;
       const next = await current();
+      let workspaceChanged = false;
+      const statusGoals: string[] = [];
       for (const key of new Set([...next.keys(), ...signatures.keys()])) {
         const [previous, now] = [signatures.get(key), next.get(key)];
         if (previous === now) continue;
@@ -81,7 +150,11 @@ export async function createJsonEvents(goals: Pick<OwnGoals, 'directory' | 'chan
         else signatures.set(key, now);
         const [goalId, file] = key.includes('/') ? key.split('/') : [undefined, key];
         publish('tick', { file, ...(goalId ? { goalId } : {}), change: now === undefined ? 'deleted' : previous === undefined ? 'created' : 'updated' });
+        if (file === 'workspace.json' && now !== undefined) workspaceChanged = true;
+        if (file === STATUS_FILE && goalId && now !== undefined) statusGoals.push(goalId);
       }
+      if (workspaceChanged) await diffTaskStates(stateSeeded).catch(() => {});
+      for (const goalId of statusGoals) await diffHandoffs(goalId, stateSeeded).catch(() => {});
       unreadable = false;
     }).catch(() => {
       // Once, not with every look.
@@ -97,8 +170,11 @@ export async function createJsonEvents(goals: Pick<OwnGoals, 'directory' | 'chan
     }, 50);
   }
 
-  try { for (const [key, value] of await current()) signatures.set(key, value); }
-  catch { /* The first look reports it. */ }
+  try {
+    for (const [key, value] of await current()) signatures.set(key, value);
+    await diffTaskStates(false);
+    if (goals.chats) for (const goalId of await goals.chats.goalIds()) await diffHandoffs(goalId, false);
+  } catch { /* The first look reports it. */ }
   try {
     watcher = watch(goals.directory, { persistent: false }, schedule);
     watcher.on('error', () => {

@@ -2839,8 +2839,8 @@
     },
     {
       "name": "events",
-      "description": "Listen for JSON file writes; print one JSON event per line",
-      "summary": "Print a line each time goals or chats change",
+      "description": "Listen for goal and task events; print one JSON event per line",
+      "summary": "Print a line each time goals or tasks change",
       "group": "Advanced:",
       "usage": "[options]",
       "options": [
@@ -2848,7 +2848,44 @@
           "name": "once",
           "flags": "--once",
           "long": "--once",
-          "description": "Exit after the first file-change tick"
+          "description": "Exit after the first matching event"
+        },
+        {
+          "name": "type",
+          "flags": "--type <types>",
+          "long": "--type",
+          "description": "Only print these event types, comma-separated (such as task.completed,task.review)",
+          "value": true,
+          "read": "list"
+        }
+      ]
+    },
+    {
+      "name": "wait",
+      "description": "Wait on push events until a task completes or enters Review",
+      "summary": "Wait until a task completes or enters Review",
+      "group": "Advanced:",
+      "usage": "[options] <taskId>",
+      "arguments": [
+        {
+          "name": "taskId",
+          "required": true
+        }
+      ],
+      "options": [
+        {
+          "name": "state",
+          "flags": "--state <state>",
+          "long": "--state",
+          "description": "Target state: complete or review (default: either)",
+          "value": true
+        },
+        {
+          "name": "timeout",
+          "flags": "--timeout <seconds>",
+          "long": "--timeout",
+          "description": "Stop waiting after this many seconds",
+          "value": true
         }
       ]
     }

@@ -9,6 +9,8 @@ interface StreamEvent {
   file?: string;
   files?: string[];
   goalId?: string;
+  taskId?: string;
+  shortId?: string | null;
   change?: string;
   reason?: string;
   token?: unknown;
@@ -88,4 +90,59 @@ test('ticks reach multiple listeners for CLI saves, chat writes, claims, and del
 
   assert.equal((await fetch(`${state.url}/api/events`, { method: 'POST' })).status, 405);
   assert.equal((await fetch(`${state.url}/api/events`, { headers: { Origin: 'https://untrusted.example' } })).status, 403);
+});
+
+test('typed task completion, review, send-back, handoff events and goaal wait wake listeners', async t => {
+  const state = await fixture(t);
+  const stream = await listen(t, state.url);
+  await stream.next('ready');
+
+  const goal = await state.cli<{ tabId: string; rootId: string }>('goal', 'create', 'Notify goal');
+  await state.cli('goal', 'review', goal.tabId, '--on');
+  const { added: taskA } = await state.cli<{ added: { id: string; shortId: string } }>('task', 'add', 'Build API', '--parent', goal.rootId);
+  const { added: taskB } = await state.cli<{ added: { id: string; shortId: string } }>('task', 'add', 'Write docs', '--parent', goal.rootId);
+
+  // Start -> handoff emits task.handed_off
+  await state.cli('task', 'start', taskA.shortId, '--provider', 'claude-code', '--name', 'Max');
+  await state.cli('task', 'handoff', taskA.shortId, '--summary', 'Halfway', '--next', 'Finish API', '--to', 'Zoe');
+  const handedOff = await stream.next('task.handed_off');
+  assert.equal(handedOff.taskId, taskA.id);
+
+  // Start -> finish in a review goal emits task.review; sending back emits task.sent_back
+  await state.cli('task', 'start', taskA.shortId, '--provider', 'claude-code', '--name', 'Zoe');
+  const waitReview = state.run(['wait', taskA.shortId, '--state', 'review', '--timeout', '15']);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  await state.cli('task', 'finish', taskA.shortId, '--summary', 'API ready');
+  const reviewed = await stream.next('task.review');
+  assert.equal(reviewed.taskId, taskA.id);
+  const waitReviewRes = await waitReview;
+  assert.equal(waitReviewRes.code, 0, waitReviewRes.err);
+  assert.equal(JSON.parse(waitReviewRes.out).state, 'review');
+
+  await state.cli('task', 'review', taskA.shortId, '--back', '--reason', 'Add edge case');
+  const sentBack = await stream.next('task.sent_back');
+  assert.equal(sentBack.taskId, taskA.id);
+
+  // Completing taskB (after turning review off) wakes `goaal wait` and `goaal events --type task.completed --once`
+  await state.cli('goal', 'review', goal.tabId, '--off');
+  const waitComplete = state.run(['wait', taskB.shortId, '--timeout', '15']);
+  const filteredEvent = state.run(['events', '--type', 'task.completed', '--once']);
+  await new Promise(resolve => setTimeout(resolve, 250));
+  await state.cli('task', 'finish', taskB.shortId, '--summary', 'Docs done');
+  const completed = await stream.next('task.completed');
+  assert.equal(completed.taskId, taskB.id);
+
+  const waitCompleteRes = await waitComplete;
+  assert.equal(waitCompleteRes.code, 0, waitCompleteRes.err);
+  const waited = JSON.parse(waitCompleteRes.out);
+  assert.deepEqual([waited.taskId, waited.state, waited.summary], [taskB.id, 'complete', 'Docs done']);
+
+  const filteredRes = await filteredEvent;
+  assert.equal(filteredRes.code, 0, filteredRes.err);
+  assert.equal(JSON.parse(filteredRes.out.trim()).type, 'task.completed');
+
+  // Calling `goaal wait` on an already-complete task returns immediately
+  const instant = await state.run(['wait', taskB.shortId, '--timeout', '5']);
+  assert.equal(instant.code, 0, instant.err);
+  assert.equal(JSON.parse(instant.out).state, 'complete');
 });

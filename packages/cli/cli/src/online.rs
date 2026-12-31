@@ -146,6 +146,14 @@ impl Online {
         shown(&self.server)
     }
 
+    pub fn uri(&self) -> &Uri {
+        &self.server
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
     async fn ask(&self, method: Method, path: &str, body: String, client: &str) -> Result<String, Error> {
         let key = format!("Bearer {}", self.key);
         let agent = format!("goaal/{VERSION}");
