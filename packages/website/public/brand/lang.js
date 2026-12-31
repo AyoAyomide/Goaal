@@ -96,7 +96,8 @@
   collect(document.body);
   const title = document.title;
 
-  let code = 'en';
+  const staticLocale = match(document.documentElement.getAttribute('data-static-locale'));
+  let code = staticLocale || 'en';
   let catalog = {};
   const translate = (key, values) => (catalog[key] || key).replace(/\{(\w+)\}/g, (all, name) => values?.[name] ?? all);
 
@@ -114,11 +115,16 @@
     document.dispatchEvent(new CustomEvent('goaal-language', { detail: code }));
   }
 
-  let wanted = 'en';
+  let wanted = code;
   async function use(next, save) {
     wanted = match(next) || 'en';
     const target = wanted;
     if (save) try { localStorage.setItem(KEY, target); localStorage.setItem(`${KEY}_at`, String(Date.now())); } catch { /* storage is off */ }
+    if (staticLocale && save && target !== staticLocale) {
+      const rest = location.pathname.replace(new RegExp(`^/${staticLocale}(?=/|$)`), '') || '/';
+      location.href = (target === 'en' ? rest : `/${target}${rest}`) + location.search + location.hash;
+      return;
+    }
     let loaded = {};
     if (target !== 'en') {
       try {
@@ -130,7 +136,8 @@
     if (target !== wanted) return; // Another language was chosen while this one loaded.
     code = target;
     catalog = loaded;
-    showAll();
+    if (!staticLocale) showAll();
+    else document.dispatchEvent(new CustomEvent('goaal-language', { detail: code }));
   }
 
   window.goaalLanguage = {
@@ -153,5 +160,6 @@
     // Every English text on this page (see tests/language.spec.ts).
     keys: () => [...new Set([title, ...labels.map(item => item.key), ...[...texts.values()].map(item => item.key)])],
   };
-  if (preferred() !== 'en') void use(preferred(), false);
+  if (staticLocale) void use(staticLocale, false);
+  else if (preferred() !== 'en') void use(preferred(), false);
 })();

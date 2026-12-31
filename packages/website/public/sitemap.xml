@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://goaal.app/</loc></url>
-  <url><loc>https://www.goaal.app/</loc></url>
-  <url><loc>https://www.goaal.app/templates/</loc></url>
-  <url><loc>https://www.goaal.app/agents/</loc></url>
-  <url><loc>https://www.goaal.app/install/</loc></url>
-  <url><loc>https://www.goaal.app/privacy/</loc></url>
-  <url><loc>https://www.goaal.app/terms/</loc></url>
-  <url><loc>https://www.goaal.app/llms.txt</loc></url>
-  <url><loc>https://www.goaal.app/llms-full.txt</loc></url>
+  <url><loc>https://goaal.app/</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://www.goaal.app/</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://www.goaal.app/templates/</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://www.goaal.app/agents/</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://www.goaal.app/install/</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://www.goaal.app/privacy/</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://www.goaal.app/terms/</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://www.goaal.app/llms.txt</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://www.goaal.app/llms-full.txt</loc><lastmod>2026-12-31</lastmod></url>
 </urlset>

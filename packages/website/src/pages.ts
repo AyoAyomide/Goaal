@@ -15,21 +15,21 @@ const THEME_SVG = `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="
 
 const GLOBE_SVG = `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`;
 
-const SITE_LOCALES = [
-  { code: 'en', label: 'English' },
-  { code: 'es', label: 'Español' },
-  { code: 'zh-CN', label: '简体中文' },
-  { code: 'de', label: 'Deutsch' },
-  { code: 'fr', label: 'Français' },
-  { code: 'pt-BR', label: 'Português (Brasil)' },
-  { code: 'ja', label: '日本語' },
-  { code: 'ko', label: '한국어' },
-  { code: 'hi', label: 'हिन्दी' },
-  { code: 'ar', label: 'العربية' },
-  { code: 'id', label: 'Bahasa Indonesia' },
-  { code: 'ru', label: 'Русский' },
-  { code: 'it', label: 'Italiano' },
-  { code: 'tr', label: 'Türkçe' },
+export const SITE_LOCALES = [
+  { code: 'en', label: 'English', og: 'en_US' },
+  { code: 'es', label: 'Español', og: 'es_ES' },
+  { code: 'zh-CN', label: '简体中文', og: 'zh_CN' },
+  { code: 'de', label: 'Deutsch', og: 'de_DE' },
+  { code: 'fr', label: 'Français', og: 'fr_FR' },
+  { code: 'pt-BR', label: 'Português (Brasil)', og: 'pt_BR' },
+  { code: 'ja', label: '日本語', og: 'ja_JP' },
+  { code: 'ko', label: '한국어', og: 'ko_KR' },
+  { code: 'hi', label: 'हिन्दी', og: 'hi_IN' },
+  { code: 'ar', label: 'العربية', og: 'ar_AR' },
+  { code: 'id', label: 'Bahasa Indonesia', og: 'id_ID' },
+  { code: 'ru', label: 'Русский', og: 'ru_RU' },
+  { code: 'it', label: 'Italiano', og: 'it_IT' },
+  { code: 'tr', label: 'Türkçe', og: 'tr_TR' },
 ] as const;
 
 const MENU_SVG = `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`;
@@ -201,6 +201,13 @@ interface PageOptions {
 
 function layout(opts: PageOptions): string {
   const canonical = `${SITE}${opts.path}`;
+  const hreflangs = [
+    `<link rel="alternate" hreflang="x-default" href="${canonical}">`,
+    ...SITE_LOCALES.map((loc) => {
+      const href = loc.code === 'en' ? canonical : `${SITE}/${loc.code}${opts.path}`;
+      return `<link rel="alternate" hreflang="${loc.code}" href="${href}">`;
+    }),
+  ].join('\n    ');
   const navItem = (href: string, label: string, key: PageOptions['activeNav']) =>
     `<a href="${href}"${opts.activeNav === key ? ' aria-current="page"' : ''}>${label}</a>`;
 
@@ -211,23 +218,30 @@ function layout(opts: PageOptions): string {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${opts.title}</title>
     <meta name="description" content="${opts.description}">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <link rel="canonical" href="${canonical}">
+    ${hreflangs}
     <meta name="theme-color" content="#059669">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Goaal">
+    <meta property="og:locale" content="en_US">
     <meta property="og:url" content="${canonical}">
     <meta property="og:title" content="${opts.title}">
     <meta property="og:description" content="${opts.description}">
     <meta property="og:image" content="${SITE}/social-card.png">
     <meta property="og:image:width" content="1280">
     <meta property="og:image:height" content="640">
+    <meta property="og:image:alt" content="Goaal visual goal and task board for you, your team, and your AI agents">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="${opts.title}">
     <meta name="twitter:description" content="${opts.description}">
     <meta name="twitter:image" content="${SITE}/social-card.png">
+    <meta name="twitter:image:alt" content="Goaal visual goal and task board for you, your team, and your AI agents">
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <link rel="alternate" type="text/plain" title="Goaal for AI agents" href="/llms.txt">
+    <link rel="preload" href="/brand/fonts/plus-jakarta-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/brand/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/brand/tokens.css">
     <link rel="stylesheet" href="/brand/site.css">
@@ -276,6 +290,9 @@ ${opts.body}
             <span translate="no">Goaal</span>
           </a>
           <nav class="footer-links" aria-label="Footer navigation">
+            <a href="/templates/">Templates</a>
+            <a href="/agents/">AI Agents</a>
+            <a href="/install/">Install</a>
             <a href="/privacy/">Privacy</a>
             <a href="/terms/">Terms</a>
             <button type="button" data-open-cookies>Cookie Preferences</button>
@@ -336,20 +353,59 @@ ${opts.body}
 /* --------------------------------------------------------------------------
    1. The landing page
    -------------------------------------------------------------------------- */
+const breadcrumbJsonLd = (name: string, path: string) => ({
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Goaal', item: `${SITE}/` },
+    { '@type': 'ListItem', position: 2, name, item: `${SITE}${path}` },
+  ],
+});
+
 const overviewJsonLd = JSON.stringify([
   {
     '@context': 'https://schema.org',
-    '@type': 'SoftwareApplication',
+    '@type': 'Organization',
+    '@id': `${SITE}/#organization`,
     name: 'Goaal',
-    description: 'Every goal starts with a task. One calm map for you, your family, your team, and your AI.',
     url: `${SITE}/`,
+    logo: `${SITE}/icons/icon-512.png`,
+    sameAs: [REPO],
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    '@id': `${SITE}/#website`,
+    name: 'Goaal',
+    url: `${SITE}/`,
+    publisher: { '@id': `${SITE}/#organization` },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    '@id': `${SITE}/#app`,
+    name: 'Goaal',
+    description: 'Turn big goals into visual task maps for you, your team, and AI agents like Claude, ChatGPT, Gemini, and Codex. Free, open-source, local-first or online.',
+    url: `${SITE}/`,
+    downloadUrl: `${SITE}/install/`,
     image: `${SITE}/social-card.png`,
+    screenshot: `${SITE}/social-card.png`,
     applicationCategory: 'ProductivityApplication',
+    applicationSubCategory: 'ProjectManagementApplication',
     operatingSystem: 'Web, macOS, Windows, Linux',
     softwareVersion: VERSION,
+    featureList: [
+      'Visual goal and task maps with automatic progress tracking',
+      'Model Context Protocol (MCP) server for ChatGPT, Claude, Gemini, Grok, and Codex',
+      'Task rules, checklists, notes, file attachments, and multi-agent task chats',
+      'Local-first storage in ~/.goaal/ with automatic backups',
+      'End-to-end encrypted goal sharing with private share codes',
+    ],
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     license: 'https://opensource.org/licenses/MIT',
     codeRepository: REPO,
+    sameAs: [REPO],
+    publisher: { '@id': `${SITE}/#organization` },
   },
   {
     '@context': 'https://schema.org',
@@ -357,18 +413,18 @@ const overviewJsonLd = JSON.stringify([
     mainEntity: [
       {
         '@type': 'Question',
-        name: 'Do I need an account to start using Goaal?',
+        name: 'Do I need an account to use Goaal?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'No. You can start without an account right away in your browser, or install Goaal locally on your computer. Optional accounts for cloud backup and multi-device sync are planned later.',
+          text: 'No. You can start right away in your browser without signing up, or install Goaal on your own computer. Optional accounts are planned later if you want automatic cloud backup and sync across devices.',
         },
       },
       {
         '@type': 'Question',
-        name: 'What is the difference between Goaal online and Goaal on my computer?',
+        name: 'Where are my goals saved, and can I delete them?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'Online guest mode opens instantly at goaal.app with nothing to install; guest goals expire after 30 days of inactivity. Local Goaal runs on macOS, Windows, and Linux, keeps your goals in ~/.goaal/ on your own disk, and never uploads them unless you share a goal.',
+          text: 'If you install Goaal on your computer, your goals stay privately on your device unless you choose to share them. Online guest goals let you start in seconds, clear automatically after 30 days of inactivity, and can be deleted anytime from Guest -> Delete my goals now.',
         },
       },
       {
@@ -376,26 +432,106 @@ const overviewJsonLd = JSON.stringify([
         name: 'Which AI assistants work with Goaal?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'Claude Code, Claude Desktop, ChatGPT, Grok Build, Codex, Antigravity, Gemini CLI, and any app that supports MCP (Model Context Protocol) or shell commands.',
+          text: 'Claude, ChatGPT, Gemini, Grok, Kimi, Mistral, Perplexity, Manus, Muse, Claude Code, Codex, Grok Build, Windsurf, GitHub Copilot, Hermes, OpenClaw, and any other AI assistant that supports connecting to external tools.',
         },
       },
       {
         '@type': 'Question',
-        name: 'How does end-to-end encrypted sharing work?',
+        name: 'How does private sharing work?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'When you share a local goal, Goaal generates a GOAAL- share code whose encryption key stays on your devices. The relay only sees encrypted data and never receives the key.',
+          text: 'When you share a goal from your computer, Goaal locks your tasks, notes, files, and messages on your device before sending them. The unlock code stays inside your private share link, so only people you invite can read it.',
         },
       },
       {
         '@type': 'Question',
-        name: 'Is Goaal free?',
+        name: 'Is Goaal free, and what is Goaal+?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'Goaal is free to start with an MIT-licensed open-source core. You can use online guest mode, run the local app and Rust CLI, or self-host your own sharing relay. An optional paid tier (Goaal+) with hosted cloud backup and sync is planned later.',
+          text: 'Goaal is free to start, and its core app is open source. Later, we plan to offer optional accounts and a paid Goaal+ plan for extra cloud storage, automatic cloud backups, and effortless syncing across all your devices.',
         },
       },
     ],
+  },
+], null, 2);
+
+const templatesJsonLd = JSON.stringify([
+  breadcrumbJsonLd('Templates', '/templates/'),
+  {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: 'Goal & Task Board Templates for Teams & AI',
+    url: `${SITE}/templates/`,
+    description: 'Open free 1-click goal map templates for families, school projects, 90-day fitness, side projects, team sprints, and AI coding agents.',
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'School Project Breakdown', url: `${APP}/?template=school` },
+        { '@type': 'ListItem', position: 2, name: 'Family Week & Routines', url: `${APP}/?template=family` },
+        { '@type': 'ListItem', position: 3, name: 'Launch a Side Project', url: `${APP}/?template=webapp` },
+        { '@type': 'ListItem', position: 4, name: 'Ship with AI Agents', url: `${APP}/?template=agents` },
+        { '@type': 'ListItem', position: 5, name: '90-Day Fitness Reset', url: `${APP}/?template=fitness` },
+        { '@type': 'ListItem', position: 6, name: 'Team Sprint (Human + AI)', url: `${APP}/?template=sprint` },
+      ],
+    },
+  },
+], null, 2);
+
+const agentsJsonLd = JSON.stringify([
+  breadcrumbJsonLd('AI Agents', '/agents/'),
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: 'Goaal for AI Agents | Shared MCP Task Board & Rules',
+    url: `${SITE}/agents/`,
+    description: 'Connect Claude Code, ChatGPT, Gemini, Grok Build, and Codex to one shared MCP goal board. Enforce task rules, coordinate in task chats, and hand off work.',
+    isPartOf: { '@id': `${SITE}/#website` },
+  },
+], null, 2);
+
+const installJsonLd = JSON.stringify([
+  breadcrumbJsonLd('Install', '/install/'),
+  {
+    '@context': 'https://schema.org',
+    '@type': 'HowTo',
+    name: 'Install Goaal Locally on macOS, Windows, or Linux',
+    description: 'Install the local Goaal app, Rust CLI, and MCP server on your computer and connect your AI agents.',
+    step: [
+      {
+        '@type': 'HowToStep',
+        name: 'Install Goaal and its local server',
+        text: 'Run curl -fsSL https://goaal.app/install.sh | sh on macOS/Linux, or irm https://goaal.app/install.ps1 | iex in Windows PowerShell (requires Node.js 22.13 or newer).',
+      },
+      {
+        '@type': 'HowToStep',
+        name: 'Connect your AI agents and open the app',
+        text: 'Run goaal connect to link local AI agents such as Claude Code, Claude Desktop, and Codex, then run goaal start to open your local board.',
+      },
+    ],
+  },
+], null, 2);
+
+const termsJsonLd = JSON.stringify([
+  breadcrumbJsonLd('Terms of Service', '/terms/'),
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: 'Terms of Service | Goaal',
+    url: `${SITE}/terms/`,
+    dateModified: '2026-12-30',
+    isPartOf: { '@id': `${SITE}/#website` },
+  },
+], null, 2);
+
+const privacyJsonLd = JSON.stringify([
+  breadcrumbJsonLd('Privacy Policy', '/privacy/'),
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: 'Privacy Policy | Goaal',
+    url: `${SITE}/privacy/`,
+    dateModified: '2026-12-30',
+    isPartOf: { '@id': `${SITE}/#website` },
   },
 ], null, 2);
 
@@ -1387,6 +1523,30 @@ const templatesBody = `
           </div>
         </div>
       </section>
+
+      <section class="band band-white">
+        <div class="container">
+          <div class="section-head-centered" data-reveal>
+            <h2>How starter templates work</h2>
+            <p>Every template opens as a live, editable goal map in your browser. Customize it for your project or connect your AI tools right away.</p>
+          </div>
+
+          <div class="grid-3" data-stagger>
+            <div class="card">
+              <h3 style="font-size: 17px;">Open in one click</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Start immediately in online guest mode with no sign-up, or export your map anytime to keep on your own computer.</p>
+            </div>
+            <div class="card">
+              <h3 style="font-size: 17px;">Track progress automatically</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Add subtasks, Markdown notes, checklists, and file attachments to any step and watch the main goal update as you check items off.</p>
+            </div>
+            <div class="card">
+              <h3 style="font-size: 17px;">Share or hand off to AI</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Invite teammates with a private link, or <a href="/agents/">connect AI agents</a> via MCP to help plan, draft, and finish tasks.</p>
+            </div>
+          </div>
+        </div>
+      </section>
 `;
 
 /* --------------------------------------------------------------------------
@@ -1446,6 +1606,30 @@ const agentsBody = `
           </div>
         </div>
       </section>
+
+      <section class="band band-paper">
+        <div class="container">
+          <div class="section-head-centered" data-reveal>
+            <h2>Built for Model Context Protocol (MCP) and multi-agent workflows</h2>
+            <p>Stop repeating context across different chat windows. Goaal gives every human and AI assistant one shared source of truth.</p>
+          </div>
+
+          <div class="grid-3" data-stagger>
+            <div class="card">
+              <h3 style="font-size: 17px;">Shared task rules &amp; review</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Attach plain-English rules to any task so agents check requirements before marking work done, and review finished milestones yourself.</p>
+            </div>
+            <div class="card">
+              <h3 style="font-size: 17px;">Task chats &amp; clean handoffs</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Agents claim tasks so they never duplicate work, coordinate in per-task chats, and save checkpoints so the next agent picks up cleanly.</p>
+            </div>
+            <div class="card">
+              <h3 style="font-size: 17px;">Local stdio or online OAuth MCP</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Run <code>goaal mcp</code> privately on your own computer, or connect remote apps to <code>https://mcp.goaal.app/mcp</code>. <a href="/templates/">Try a starter template</a>.</p>
+            </div>
+          </div>
+        </div>
+      </section>
 `;
 
 /* --------------------------------------------------------------------------
@@ -1500,6 +1684,30 @@ const installBody = `
                 </div>
                 <div class="code-block" translate="no">Install Goaal for me by following https://goaal.app/install.md</div>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="band band-white">
+        <div class="container">
+          <div class="section-head-centered" data-reveal>
+            <h2>What gets installed on your computer</h2>
+            <p>Everything runs locally with zero cloud requirement. You stay in complete control of your files, backups, and connected AI agents.</p>
+          </div>
+
+          <div class="grid-3" data-stagger>
+            <div class="card">
+              <h3 style="font-size: 17px;">Local workspace &amp; backups</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Goals, tasks, notes, chats, and attachments stay in <code>~/.goaal/</code> with 7 daily backups and 20 saved versions.</p>
+            </div>
+            <div class="card">
+              <h3 style="font-size: 17px;">Local web app &amp; Rust CLI</h3>
+              <p style="margin-top: 8px; font-size: 14px;">Run <code>goaal start</code> to open your visual goal board at <code>http://127.0.0.1:4317</code>, or manage tasks directly from your shell.</p>
+            </div>
+            <div class="card">
+              <h3 style="font-size: 17px;">Built-in MCP server</h3>
+              <p style="margin-top: 8px; font-size: 14px;"><code>goaal connect</code> links Claude Code, Claude Desktop, Cursor, and Codex automatically. <a href="/agents/">Learn more about AI agents</a>.</p>
             </div>
           </div>
         </div>
@@ -1715,43 +1923,48 @@ const privacyBody = `
 const pages: PageOptions[] = [
   {
     path: '/',
-    title: 'Goaal | Every goal starts with a task.',
-    description: 'Turn a big plan into small steps you can see, share, and finish. One map for you, your team, and your agents.',
+    title: 'Goaal | Visual Goal & Task Board for Teams and AI Agents',
+    description: 'Turn big goals into visual task maps for you, your team, and AI agents like Claude, ChatGPT, Gemini, and Codex. Free, open-source, local-first or online.',
     activeNav: 'overview',
     jsonLd: overviewJsonLd,
     body: overviewBody,
   },
   {
     path: '/templates/',
-    title: 'Starter Goal Templates | Goaal',
-    description: 'Open 1-click starter goal maps for families, school projects, personal habits, small teams, and AI coding agents with no account needed.',
+    title: 'Goal & Task Board Templates for Teams & AI | Goaal',
+    description: 'Open free 1-click goal map templates for families, school projects, 90-day fitness, side projects, team sprints, and AI coding agents. No account needed.',
     activeNav: 'templates',
+    jsonLd: templatesJsonLd,
     body: templatesBody,
   },
   {
     path: '/agents/',
-    title: 'Goaal for AI Agents | One Plan, Shared Rules',
-    description: 'Connect Claude Code, ChatGPT, Grok Build, and Codex to one shared goal map. They follow your rules, talk in task chats, and pick up where others stopped.',
+    title: 'Goaal for AI Agents | Shared MCP Task Board & Rules',
+    description: 'Connect Claude Code, ChatGPT, Gemini, Grok Build, and Codex to one shared MCP goal board. Enforce task rules, coordinate in task chats, and hand off work.',
     activeNav: 'agents',
+    jsonLd: agentsJsonLd,
     body: agentsBody,
   },
   {
     path: '/install/',
-    title: 'Install Goaal Locally | macOS, Windows & Linux',
-    description: 'Install the local Goaal app and Rust CLI on macOS, Windows, or Linux. Keep your goals on your own computer in ~/.goaal/ and connect your AI agents.',
+    title: 'Install Goaal | Local Goal Board, CLI & MCP Server',
+    description: 'Install Goaal locally with the Rust CLI and MCP server on macOS, Windows, or Linux. Keep goals in ~/.goaal/ and connect your AI agents in seconds.',
     activeNav: 'install',
+    jsonLd: installJsonLd,
     body: installBody,
   },
   {
     path: '/terms/',
     title: 'Terms of Service | Goaal',
-    description: 'Terms of Service for goaal.app: open-source MIT software, online guest mode expiry, acceptable use, and user content ownership.',
+    description: 'Plain-English Terms of Service for Goaal: MIT open-source license, full ownership of your goals and files, online guest mode expiry, and acceptable use.',
+    jsonLd: termsJsonLd,
     body: termsBody,
   },
   {
     path: '/privacy/',
     title: 'Privacy Policy | Goaal',
-    description: 'How Goaal handles your data locally and in online guest mode, GDPR/CCPA/NDPA rights, retention, and how to delete your workspace.',
+    description: 'How Goaal protects your goals locally and online: end-to-end encrypted local sharing, zero ad trackers, 30-day guest retention, and one-click deletion.',
+    jsonLd: privacyJsonLd,
     body: privacyBody,
   },
 ];
