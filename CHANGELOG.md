@@ -42,6 +42,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- When two devices saved at the same moment, one of them did not show the new goal of the other until something else changed. The goal was saved.
+
 `packages/auth`, which is not online yet:
 
 - Nobody can link another person's sign-in to their own account, or start a sign-in that someone else finishes.

@@ -284,12 +284,6 @@ export function createWorkspaceSync({
       const shown = getWorkspace();
       // The sample goal of a page that could not ask at first does not go next to the goals that are there.
       const current = remote.workspace && !base ? { ...shown, tabs: shown.tabs.filter(({ id, tree }) => !isSampleGoal(id, tree)) } : shown;
-      // An older Goaal on this computer writes task IDs its own way. Sending the same again
-      // would never end, so leave it once it has answered.
-      if (answered && equal(current, answered.sent) && equal(remote.workspace, answered.kept)) {
-        onStatus(SAVED, 'saved');
-        return;
-      }
       // What another tab typed gives way to what is saved. Only what was typed here wins.
       const settled = remote.workspace && mergeWorkspace(base, remote.workspace, heard ?? remote.workspace);
       let merged = remote.workspace
@@ -311,6 +305,17 @@ export function createWorkspaceSync({
       persist();
 
       const snapshot = getWorkspace();
+      // An older Goaal on this computer writes task IDs its own way, so what was sent comes out of the merge again. Sending
+      // it once more would never end. Anything else in that answer, such as a goal of someone who saved at the same time,
+      // is in the merge now.
+      if (answered && equal(snapshot, answered.sent) && equal(remote.workspace, answered.kept)) {
+        base = heard = snapshot;
+        persist();
+        failed = false;
+        onStatus(SAVED, 'saved');
+        return;
+      }
+      answered = undefined;
       // The tab where something is typed saves it. This one does so only when that tab does not, such as when it was closed.
       const waiting = Boolean(base) && Date.now() - heardAt < HEARD_WAIT_MS;
       const sent = waiting ? mergeWorkspace(settled, snapshot, base!) : snapshot;
