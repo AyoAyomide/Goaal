@@ -12,7 +12,7 @@ export const SETTING_NAMES = [
   'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
   'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS', 'GOAAL_HISTORY_DELAY_MINUTES',
   'GOAAL_BACKUPS', 'GOAAL_RELAY_URL', 'GOAAL_SHARE_SYNC_SECONDS', 'GOAAL_MAX_SHARE_MB', 'GOAAL_BACKGROUND_SYNC',
-  'GOAAL_SOCKETS', 'GOAAL_MAX_TABS', 'GOAAL_SOCKET_HOURS', 'GOAAL_NEWS_WAIT_MS', 'GOAAL_NEWS_CHECK_SECONDS', 'GOAAL_PING_SECONDS', 'GOAAL_HIDDEN_TAB_SECONDS',
+  'GOAAL_SOCKETS', 'GOAAL_MAX_TABS', 'GOAAL_SOCKET_HOURS', 'GOAAL_NEWS_WAIT_MS', 'GOAAL_NEWS_LONGEST_WAIT_SECONDS', 'GOAAL_NEWS_CHECK_SECONDS', 'GOAAL_PING_SECONDS', 'GOAAL_HIDDEN_TAB_SECONDS',
   'GOAAL_MCP_URL', 'GOAAL_APP_ACCESS_MINUTES', 'GOAAL_APP_DAYS', 'GOAAL_MAX_APPS', 'GOAAL_AGENT_DAYS', 'GOAAL_MAX_AGENTS',
 ] as const;
 export type SettingName = typeof SETTING_NAMES[number];
@@ -50,9 +50,9 @@ export interface AgentLimits { days: number; max: number }
 
 // The sockets that tell open pages about changes: models/news.ts. Times are in milliseconds. `maxTabs`: for each
 // workspace. `maxAge`: after this, a page must connect again, and its access is checked again. `wait`: changes within
-// this time become one message. `ping`: how often a page checks its connection. `check`: how often it asks if it missed
+// this time become one message. `longestWait`: while changes keep coming, the wait doubles up to this. `ping`: how often a page checks its connection. `check`: how often it asks if it missed
 // something. `hidden`: how long a page in the background keeps its socket.
-export interface NewsLimits { maxTabs: number; maxAge: number; wait: number; ping: number; check: number; hidden: number }
+export interface NewsLimits { maxTabs: number; maxAge: number; wait: number; longestWait: number; ping: number; check: number; hidden: number }
 
 export interface Settings {
   host: '127.0.0.1' | '0.0.0.0';
@@ -223,7 +223,7 @@ export function readSettings(values: object): Settings {
     shareSync: number('GOAAL_SHARE_SYNC_SECONDS', 8) * 1000,
     maxShareBytes,
     ...(text('GOAAL_SOCKETS') === '0' ? {} : { news: {
-      maxTabs: whole('GOAAL_MAX_TABS', 50), maxAge: number('GOAAL_SOCKET_HOURS', 12) * 60 * 60_000, wait: number('GOAAL_NEWS_WAIT_MS', 300),
+      maxTabs: whole('GOAAL_MAX_TABS', 50), maxAge: number('GOAAL_SOCKET_HOURS', 12) * 60 * 60_000, wait: number('GOAAL_NEWS_WAIT_MS', 300), longestWait: number('GOAAL_NEWS_LONGEST_WAIT_SECONDS', 5) * 1000,
       ping: number('GOAAL_PING_SECONDS', 60) * 1000, check: number('GOAAL_NEWS_CHECK_SECONDS', 300) * 1000, hidden: number('GOAAL_HIDDEN_TAB_SECONDS', 300) * 1000,
     } }),
   };

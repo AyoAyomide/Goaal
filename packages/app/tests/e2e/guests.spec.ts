@@ -164,6 +164,32 @@ test('a page connects again by itself, and works without a socket too', async ({
   await expect(goal(page, 'Dig a pond')).toBeVisible({ timeout: 15_000 });
 });
 
+test('a page with a shared goal still asks who is online, and tries again after a problem', async ({ page, baseURL }) => {
+  // The server asks for a check every second here, and not every 5 minutes.
+  await page.routeWebSocket(/\/api\/news$/, socket => {
+    const server = socket.connectToServer();
+    server.onMessage(text => socket.send(String(text).replace(/"checkSeconds":\d+/, '"checkSeconds":1')));
+  });
+  await site(page, baseURL!);
+  await start(page);
+  await command(page, 'goaal goal create "Trip"');
+  await expect.poll(() => online(page)).toContain('Trip');
+  const { workspace: { tabs: [{ id: tabId }] } } = JSON.parse(await online(page));
+  let answer = { online: 1 } as { online: number; error?: string };
+  await page.route(`${cloud}/api/shares`, route => route.request().method() === 'GET' ? route.fulfill({
+    headers: { 'Access-Control-Allow-Origin': SITE },
+    json: { shares: [{ tabId, title: 'Trip', role: 'host', relay: '', chats: false, code: 'GOAAL-x', lastSyncAt: new Date().toISOString(), error: answer.error ?? null, live: true, members: { joined: 1, online: answer.online } }], notices: [] },
+  }) : route.continue());
+  await page.reload();
+  const header = page.locator('#share-indicator');
+  await expect(header).toContainText('1 online');
+  answer = { online: 0, error: 'The relay did not answer.' };
+  await expect(header).toContainText('0 online', { timeout: 15_000 });
+  await expect(header).toHaveAttribute('title', /Sync problem/);
+  answer = { online: 0 };
+  await expect(header).toHaveAttribute('title', /Last synced/, { timeout: 15_000 });
+});
+
 test('goals of this computer never reach the server, and come back unchanged', async ({ page, baseURL }) => {
   const goals = (title: string) => ({ activeTabId: 'mine', tabs: [{ id: 'mine', tree: { id: 'mine-root', title, completed: false, collapsed: false, children: [] } }] });
   const kept = {

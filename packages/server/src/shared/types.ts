@@ -213,4 +213,6 @@ export interface ChatHistory {
   // There are older messages.
   more?: boolean;
   onCall?: ChatOnCall[];
+  // After this, an agent on call that says nothing turns stale, or its time ends.
+  lookAgainMs?: number | null;
 }

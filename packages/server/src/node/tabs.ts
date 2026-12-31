@@ -36,9 +36,15 @@ export function createTabs({ heard, closed }: TabEvents): NodeTabs {
           info,
           save: next => { tab.info = next; },
           send: text => socket.send(text, () => {}),
-          close: (code, reason) => socket.close(code, reason),
+          // At once not among the open ones: the other side may never answer.
+          close(code, reason) { forget(); socket.close(code, reason); },
         };
         const { workspaceId } = info;
+        const forget = (): void => {
+          const others = open.get(workspaceId);
+          others?.delete(tab);
+          if (!others?.size) open.delete(workspaceId);
+        };
         if (!open.has(workspaceId)) open.set(workspaceId, new Set());
         open.get(workspaceId)!.add(tab);
         sockets.add(socket);
@@ -51,9 +57,7 @@ export function createTabs({ heard, closed }: TabEvents): NodeTabs {
         socket.on('error', () => {});
         socket.on('close', () => {
           sockets.delete(socket);
-          const others = open.get(workspaceId);
-          others?.delete(tab);
-          if (!others?.size) open.delete(workspaceId);
+          forget();
           closed(tab.info);
         });
         tab.send(hello);

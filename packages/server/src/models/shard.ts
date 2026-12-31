@@ -247,8 +247,14 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     listen(access, shardId, until) {
       const { workspaceId } = access;
       if (!news) return Echo.Error(404, 'Not found.');
-      const place = inUse.get(workspaceId)?.place ?? open(workspaceId, { ...limits });
-      return news.listen({ workspaceId, shardId }, until, stateOf(place), () => followShares({ workspaceId, role: 'owner' }));
+      try {
+        const place = inUse.get(workspaceId)?.place ?? open(workspaceId, { ...limits });
+        return news.listen({ workspaceId, shardId }, until, stateOf(place), () => followShares({ workspaceId, role: 'owner' }));
+      } catch (error) {
+        // On Cloudflare, an error loses its status on the way out of the shard.
+        if (error instanceof RefusedError) return Echo.Error(error.status, error.message);
+        throw error;
+      }
     },
     heard(tab, text) {
       const { workspaceId } = tab.info;

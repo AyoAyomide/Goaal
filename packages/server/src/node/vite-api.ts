@@ -29,11 +29,17 @@ export function createGoalMiddleware({ directory }: GoalApiOptions = {}): { midd
     middleware: (req, res, next) => (hasPath(routes, req.url!.split('?')[0]) ? api(req, res, { trusted: false }) : next()),
     dataDirectory: goals.directory,
     // Only the socket for news: Vite has one of its own, which reloads the page.
-    serveNews: server => serveSockets(server, async (request, req) => {
-      const app = new Hono<AppEnv>();
-      thisComputer(app, { port: req.socket.localPort!, listen: goals.listen, answer: () => new Response(null, { status: 404 }) });
-      return app.fetch(request, { req } as AppEnv['Bindings']);
-    }, path => path === ROUTE_PREFIX + routePath.news),
+    serveNews(server) {
+      // Another Goaal program can save in the same folder. Looking tells the pages, as json-events.ts does for the app itself.
+      let looking: NodeJS.Timeout | undefined;
+      server.on('close', () => clearInterval(looking));
+      serveSockets(server, async (request, req) => {
+        const app = new Hono<AppEnv>();
+        thisComputer(app, { port: req.socket.localPort!, listen: goals.listen, answer: () => new Response(null, { status: 404 }) });
+        looking ??= setInterval(() => { goals.changes().catch(() => { /* The next request says why. */ }); }, 1000).unref();
+        return app.fetch(request, { req } as AppEnv['Bindings']);
+      }, path => path === ROUTE_PREFIX + routePath.news);
+    },
   };
 }
 

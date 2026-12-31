@@ -22,7 +22,8 @@ export const CLOSED = { ended: 4001, unexpected: 4002 };
 export interface NewsState { goals: number; chats: Record<string, number>; sharing: string }
 
 // Kept with the socket. `until`: when this access must be checked again. `heard`: a short form of the last state sent.
-export interface TabInfo { workspaceId: string; shardId: string; until: number; heard?: string; lookedAt?: number }
+// `openedAt` and `lookedAt`: when it was last heard from.
+export interface TabInfo { workspaceId: string; shardId: string; until: number; openedAt?: number; heard?: string; lookedAt?: number }
 export interface Tab {
   info: TabInfo;
   save(info: TabInfo): void;
@@ -37,8 +38,9 @@ export interface Tabs {
 }
 
 export interface News {
-  listen(info: Omit<TabInfo, 'until' | 'heard'>, until: number | undefined, state: NewsState, opened: () => void): Response;
-  // Tells the tabs of a workspace what they do not know yet. Changes shortly after each other become one message.
+  listen(info: Pick<TabInfo, 'workspaceId' | 'shardId'>, until: number | undefined, state: NewsState, opened: () => void): Response;
+  // Tells the tabs of a workspace what they do not know yet. Changes shortly after each other become one message, and
+  // while they keep coming, the messages get rarer.
   changed(workspaceId: string, stateNow: () => NewsState): void;
   // Answers one tab. False: it asked too soon after the last time.
   look(tab: Tab, stateNow: () => NewsState): boolean;
@@ -55,6 +57,9 @@ const shortOf = (state: NewsState): string => createHash('sha256').update(JSON.s
 export function createNews(tabs: Tabs, limits: NewsLimits): News {
   // Workspaces that just heard something. True: more changed since.
   const waiting = new Map<string, boolean>();
+  // A page asks this often if it missed something, also for a while after it was hidden. Longer without a word: its
+  // connection is gone, and nobody said so.
+  const silence = 2 * limits.check + limits.hidden;
 
   function tell(tab: Tab, state: NewsState, heard: string): void {
     // Whoever may not look anymore hears nothing more.
@@ -63,7 +68,7 @@ export function createNews(tabs: Tabs, limits: NewsLimits): News {
     tab.send(JSON.stringify({ type: 'news', ...state }));
   }
 
-  function changed(workspaceId: string, stateNow: () => NewsState): void {
+  function changed(workspaceId: string, stateNow: () => NewsState, wait = limits.wait): void {
     if (waiting.has(workspaceId)) { waiting.set(workspaceId, true); return; }
     const open = tabs.of(workspaceId);
     if (!open.length) return;
@@ -78,20 +83,22 @@ export function createNews(tabs: Tabs, limits: NewsLimits): News {
       const more = waiting.get(workspaceId);
       waiting.delete(workspaceId);
       // The workspace may be closed by now.
-      if (more) try { changed(workspaceId, stateNow); } catch { /* Then nobody may hear about it. */ }
-    }, limits.wait);
+      if (more) try { changed(workspaceId, stateNow, Math.min(wait * 2, Math.max(limits.wait, limits.longestWait))); } catch { /* Then nobody may hear about it. */ }
+    }, wait);
   }
 
   return {
     listen(info, until, state, opened) {
+      const now = Date.now();
+      for (const tab of tabs.of(info.workspaceId)) if (now - Math.max(tab.info.openedAt ?? 0, tab.info.lookedAt ?? 0) > silence) end(tab);
       if (tabs.of(info.workspaceId).length >= limits.maxTabs) throw new RefusedError(429, 'Too many open tabs.');
       const { ping, check, hidden } = limits;
       return tabs.accept(
-        { ...info, until: Math.min(until ?? Infinity, Date.now() + limits.maxAge), heard: shortOf(state) },
+        { ...info, openedAt: now, until: Math.min(until ?? Infinity, now + limits.maxAge), heard: shortOf(state) },
         JSON.stringify({ type: 'hello', pingSeconds: ping / 1000, checkSeconds: check / 1000, hiddenSeconds: hidden / 1000, ...state }), opened,
       );
     },
-    changed,
+    changed: (workspaceId, stateNow) => changed(workspaceId, stateNow),
     look(tab, stateNow) {
       const now = Date.now();
       if (now - (tab.info.lookedAt ?? 0) < Math.min(1000, limits.check / 2)) return false;

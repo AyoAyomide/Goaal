@@ -14,6 +14,7 @@ import { readSettings } from '../../src/config.ts';
 import { createAppHandler } from '../../src/node/app-server.ts';
 import { createUsers, openDatabases } from '../../src/node/databases.ts';
 import { openOwnGoals } from '../../src/node/own-goals.ts';
+import { createGoalMiddleware } from '../../src/node/vite-api.ts';
 import { identityOf, request, SIGN_IN_SETTINGS, SITE, tokenFor } from '../goal-suite.ts';
 import type { SignInServer } from '../goal-suite.ts';
 
@@ -106,9 +107,87 @@ test('quick changes become few messages, and the last one has everything', async
   await call(sam, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a')] } });
   const page = await openPage(t, url, sam);
   await Promise.all(Array.from({ length: 30 }, (_, index) => tool('sam', 'add_task', { title: `Task ${index}` })));
-  await delay(700);
+  for (const end = Date.now() + 5000; page.said.at(-1)?.goals !== 31 && Date.now() < end;) await delay(50);
   assert.equal(page.said.at(-1).goals, 31);
   assert.ok(page.said.length <= 5, `${page.said.length} messages`);
+});
+
+test('while changes keep coming, the messages get rarer, and after a quiet moment they are quick again', async t => {
+  const { url, call, tool } = await start(t, { GOAAL_NEWS_WAIT_MS: '50', GOAAL_NEWS_LONGEST_WAIT_SECONDS: '0.8' });
+  const sam = await tokenFor(signer, 'sam');
+  await call(sam, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a')] } });
+  const page = await openPage(t, url, sam);
+  let count = 1;
+  for (const end = Date.now() + 3000; Date.now() < end; count++) { await tool('sam', 'add_task', { title: `Task ${count}` }); await delay(10); }
+  await delay(1700);
+  assert.equal(page.said.at(-1).goals, count);
+  // At 50 ms each it would be about 60.
+  assert.ok(page.said.length <= 12, `${page.said.length} messages`);
+  const before = page.said.length;
+  await tool('sam', 'add_task', { title: 'One more' });
+  await delay(100);
+  assert.equal(page.said.length, before + 1);
+});
+
+test('a page whose connection is gone does not keep the place of another one', async t => {
+  const { url, call } = await start(t, { GOAAL_MAX_TABS: '1', GOAAL_NEWS_CHECK_SECONDS: '0.4', GOAAL_HIDDEN_TAB_SECONDS: '0.1' });
+  const sam = await tokenFor(signer, 'sam');
+  await call(sam, 'GET', 'workspace');
+  // It never says anything, and does not answer when the server closes it.
+  const gone = await openPage(t, url, sam);
+  await assert.rejects(openPage(t, url, sam), /429/);
+  gone.socket.pause();
+  await delay(1000);
+  const page = await openPage(t, url, sam);
+  // One that asks keeps its place.
+  for (let count = 0; count < 3; count++) { await delay(400); page.socket.send('look'); }
+  await delay(50);
+  await assert.rejects(openPage(t, url, sam), /429/);
+});
+
+test('the chats say when an agent on call turns stale, because no news comes then', async t => {
+  const { call, tool } = await start(t);
+  const sam = await tokenFor(signer, 'sam');
+  await call(sam, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a')] } });
+  const chats = async () => (await call(sam, 'GET', 'chats?goalId=tab_a')).body;
+  assert.equal((await chats()).lookAgainMs, null);
+  const joined = await tool('sam', 'goaal_chat_on_call', { action: 'start', goalId: 'tab_a', agentName: 'Max', providerHandle: 'claude-code', intervalMinutes: 15 });
+  assert.ok(joined.result, joined.error);
+  const { onCall, lookAgainMs } = await chats();
+  assert.equal(onCall.length, 1);
+  assert.ok(lookAgainMs > 29 * 60_000 && lookAgainMs <= 30 * 60_000 + 1000, String(lookAgainMs));
+});
+
+test('a page that leaves while a database is missing does not stop the server', async t => {
+  const { url, call, directory } = await start(t);
+  const sam = await tokenFor(signer, 'sam');
+  await call(sam, 'GET', 'workspace');
+  const [page, other] = [await openPage(t, url, sam), await openPage(t, url, sam)];
+  const { readdir, rename } = await import('node:fs/promises');
+  const shards = (await readdir(directory)).filter(name => /^shard_\d+\.db$/.test(name));
+  for (const name of shards) await rename(join(directory, name), join(directory, `${name}.away`));
+  // An error that nobody catches here fails the test.
+  page.socket.close();
+  await page.closed;
+  other.socket.send('look');
+  assert.equal(await other.closed, 4001);
+  for (const name of shards) await rename(join(directory, `${name}.away`), join(directory, name));
+  assert.equal((await call(sam, 'GET', 'workspace')).status, 200);
+});
+
+test('the page of the dev server hears what another Goaal program saves', async t => {
+  const directory = await folder(t);
+  const goals = await openOwnGoals(directory);
+  const { serveNews } = createGoalMiddleware({ directory });
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  serveNews(server);
+  t.after(() => { goals.close(); server.closeAllConnections(); server.close(); });
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const page = await openPage(t, url, null, { origin: url });
+  await page.next();
+  await goals.repository.update(workspace => { workspace.tabs = [goal('a')] as never; });
+  assert.equal((await page.next()).goals, 1);
 });
 
 test('nobody else hears anything, and only an allowed page with a sign-in gets a socket', async t => {

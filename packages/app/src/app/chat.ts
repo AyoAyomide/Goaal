@@ -68,12 +68,15 @@ async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
   while (isCurrent()) {
     const asked = query();
     const known = newsOf.chats(goalId);
+    // When an agent on call changes by the clock alone, so that no news comes.
+    let lookAgainAt = Infinity;
     try {
       const history = await fetchHistory(goalId, asked);
       if (!isCurrent()) return;
       // Something else was asked for in the meantime.
       if (asked !== query()) continue;
       chat.error = null;
+      if (history.lookAgainMs) lookAgainAt = Date.now() + history.lookAgainMs;
       // Last checks move on without a new revision, so this is read every time.
       chat.onCall = Array.isArray(history.onCall) ? history.onCall : [];
       if (`${history.revision} ${asked}` !== shown) {
@@ -86,7 +89,7 @@ async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
     }
     const failed = chat.error !== null;
     // Online, a page in the background does not ask.
-    const isNew = (waited: boolean): boolean => !isCurrent() || (!(inCloud && document.hidden) && ((failed && waited) || newsOf.chats(goalId) !== known));
+    const isNew = (waited: boolean): boolean => !isCurrent() || (!(inCloud && document.hidden) && ((failed && waited) || newsOf.chats(goalId) !== known || Date.now() >= lookAgainAt));
     do if (asked === query()) await untilNews(isNew, pollEvery(POLL_MS), end => { wake = end; });
     while (inCloud && document.hidden && isCurrent() && asked === query());
   }

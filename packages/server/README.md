@@ -202,7 +202,8 @@ An open page has one WebSocket, `GET /api/news`, and does not ask on a timer. `s
 - After a save, the shard sends the numbers of the goals, the chats and the sharing, and never any text. The page compares them with
   what it has, and gets only the part that changed. So a missed message does no harm: the next one says it all.
 - The page of the change itself gets the message too, and asks nothing, because it knows that number already.
-- Changes that come quickly go out together (`GOAAL_NEWS_WAIT_MS`).
+- Changes that come quickly go out together (`GOAAL_NEWS_WAIT_MS`). While they keep coming, the messages get rarer, down to
+  one every 5 seconds (`GOAAL_NEWS_LONGEST_WAIT_SECONDS`).
 - The token is in the `Sec-WebSocket-Protocol` header, because a browser can't send others, and an address ends up in logs.
   Only pages of the server itself and of `GOAAL_ALLOWED_ORIGINS` get a socket.
 - A socket ends when the goals are deleted or move to another shard, when a guest signs in, and when the sign-in token does.

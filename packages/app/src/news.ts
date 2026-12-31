@@ -24,7 +24,8 @@ const LONGEST_RETRY_MS = 5 * 60_000;
 const WORKED_MS = 10_000;
 
 // `heardAt`: when the server last said how things are. It then asks the relay for shared goals too.
-export const news = reactive({ open: false, heardAt: 0 });
+// `checkMs`: how often it does, also when nothing changes.
+export const news = reactive({ open: false, heardAt: 0, checkMs: 5 * 60_000 });
 let state: NewsState | undefined;
 export const newsOf = {
   goals: (): number | undefined => state?.goals,
@@ -108,6 +109,7 @@ function connect(): void {
     state = { goals: message.goals, chats: message.chats, sharing: message.sharing };
     if (message.type === 'hello') {
       times = message;
+      news.checkMs = message.checkSeconds * 1000;
       openedAt = Date.now();
       news.open = true;
       beats = [setInterval(ask, message.pingSeconds * 1000, 'ping'), setInterval(ask, message.checkSeconds * 1000, 'look')];

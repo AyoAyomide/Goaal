@@ -73,3 +73,23 @@ test('the on-call line names each agent, its check interval and last check, and 
   await expect(agents.nth(1)).toHaveAttribute('data-stale', 'true');
   await expect(agents.nth(0)).toHaveAttribute('title', /Skills: code, research/);
 });
+
+test('an agent on call turns stale on an open panel, although no news comes', async ({ page }) => {
+  let asked = 0;
+  const body = history();
+  await page.route('**/api/chats?*', route => {
+    asked++;
+    const { onCall: [max] = [] } = body;
+    return route.fulfill({ json: { ...body, revision: asked, onCall: [{ ...max, stale: asked > 1 }], lookAgainMs: asked > 1 ? null : 1000 } });
+  });
+  await page.goto('/');
+  await expect(page.locator('#save-status')).toHaveText('Saved to file');
+  await page.locator('#btn-chat').click();
+  const agent = page.locator('.chat-on-call-agent').first();
+  await expect(agent).toBeVisible();
+  await expect(agent).not.toHaveAttribute('data-stale');
+  await expect(agent).toHaveAttribute('data-stale', 'true', { timeout: 8000 });
+  // Nothing more to wait for, so it is quiet.
+  await page.waitForTimeout(4000);
+  expect(asked).toBe(2);
+});

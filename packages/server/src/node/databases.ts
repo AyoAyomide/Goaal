@@ -6,6 +6,7 @@ import type { Users } from '../access/signed-in.ts';
 import type { Settings } from '../config.ts';
 import { createGateway } from '../models/gateway.ts';
 import type { Gateway } from '../models/gateway.ts';
+import { CLOSED } from '../models/news.ts';
 import { createShard } from '../models/shard.ts';
 import type { LocalShard, SocketShard } from '../models/shard.ts';
 import { createControlTables, hasWorkspace, keyOf, usesShard } from '../models/sqlite/control-tables.ts';
@@ -86,9 +87,16 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
   }
 
   // Kept when a database is opened again, and asked for its shard each time.
+  // While a database is missing, such as when a backup is put back, a page that leaves must not stop the server.
   const tabs = createTabs({
-    heard: (tab, text) => { if (!closed) openShard(tab.info.shardId).tables.heard(tab, text); },
-    closed: info => { if (!closed) openShard(info.shardId).tables.closed(info); },
+    heard(tab, text) {
+      if (closed) return;
+      try { openShard(tab.info.shardId).tables.heard(tab, text); } catch { tab.close(CLOSED.ended, 'connect again'); }
+    },
+    closed(info) {
+      if (closed) return;
+      try { openShard(info.shardId).tables.closed(info); } catch { /* The next request says why. */ }
+    },
   });
   const control = (): Open<ControlTables> => open('control', () => readdirSync(folder).some(name => /^shard_\d+\.db$/.test(name)), database => createControlTables(database, settings));
   const openShard = (shardId: string): Open<LocalShard & SocketShard> => open(shardId, () => usesShard(control().database, shardId), database => {

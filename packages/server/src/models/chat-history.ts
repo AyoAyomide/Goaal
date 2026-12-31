@@ -5,7 +5,7 @@ import type { ChatHistory, GoalNode, TaskWorkState } from '../shared/types.ts';
 import { hasChat } from './chat-schema.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import { emptyShared, memberOf, startedByMember, statusView } from './chat-shared.ts';
-import { chatAgents, emptyTeam, missingSkills, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
+import { chatAgents, emptyTeam, missingSkills, nextOnCallChange, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
 import type { GoalRepository } from './goal-rules.ts';
 import type { MessagePage } from './sqlite/chat-tables.ts';
 
@@ -66,5 +66,6 @@ export async function readChatHistory(chats: ChatRepository, repository: GoalRep
     found: [...saved?.found ?? []],
     more: saved?.more ?? false,
     onCall: onCallView(team, now),
+    lookAgainMs: nextOnCallChange(team, now),
   };
 }

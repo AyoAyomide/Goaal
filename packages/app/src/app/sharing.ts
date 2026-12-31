@@ -201,8 +201,8 @@ export function memberLabel(member: Pick<ShareMember, 'memberId' | 'name'>): str
 }
 
 // A goal that the server hears about is in sync for as long as the server answers this page.
-export const lastSync = ({ live, lastSyncAt }: ShareInfo): string | null | undefined =>
-  live && news.open && news.heardAt > Date.parse(lastSyncAt ?? '') ? new Date(news.heardAt).toISOString() : lastSyncAt;
+export const lastSync = ({ live, error, lastSyncAt }: ShareInfo): string | null | undefined =>
+  live && !error && news.open && news.heardAt > Date.parse(lastSyncAt ?? '') ? new Date(news.heardAt).toISOString() : lastSyncAt;
 
 export function shareFor(tabId: string | undefined): ShareInfo | undefined {
   return sharing.status?.shares?.find(share => share.tabId === tabId);
@@ -235,7 +235,9 @@ export const syncState = computed<{ state: 'syncing' | 'offline'; title: string 
   return null;
 });
 
+let askedAt = 0;
 export async function refreshSharing(): Promise<void> {
+  askedAt = Date.now();
   try {
     const status = await api<ShareStatus>();
     // Servers without sharing (such as Vite) answer with the app page instead.
@@ -359,6 +361,8 @@ export function startSharing(): void {
   });
   // While the server hears about every shared goal by itself, there is nothing to ask for. Except in the Members window:
   // someone can get another name, or connect an app, and nothing says so.
-  const isLive = (): boolean => inCloud && news.open && state.ui.dialog !== 'share' && !sharing.stale && sharing.status?.shares?.every(share => share.live) === true;
-  setInterval(() => { if (!isLive() && (!inCloud || !document.hidden)) void refreshSharing(); }, POLL_MS);
+  const isLive = (): boolean => inCloud && news.open && state.ui.dialog !== 'share' && !sharing.stale && sharing.status?.shares?.every(share => share.live && !share.error) === true;
+  // Nobody says when someone who just vanished stops being online.
+  const isDue = (): boolean => Boolean(sharing.status?.shares?.length) && Date.now() - askedAt >= news.checkMs;
+  setInterval(() => { if ((!isLive() || isDue()) && (!inCloud || !document.hidden)) void refreshSharing(); }, POLL_MS);
 }
