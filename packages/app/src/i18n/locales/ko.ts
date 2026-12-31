@@ -22,6 +22,7 @@ const ko: Messages = {
   'settings.title': '설정',
   'settings.close': '설정 닫기',
   'settings.darkMode': '다크 모드',
+  'settings.hideGridDots': '점 격자 숨기기',
   'settings.language': '언어',
   'settings.zoomWithWheel': '마우스 휠로 확대/축소',
   'settings.allowReview': '검토 단계 사용',

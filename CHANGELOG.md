@@ -53,6 +53,34 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - A new signing key works at once, and tokens of the old one stay valid until they run out.
 - Signing up or asking for a password reset does not show who has an account.
 
+## [2.3.1] - 2026-12-31
+
+### Added
+
+- **Hide dot grid** in **Settings** takes the dots out of the background of the map.
+- **New goal** offers four more templates: school, family, agents and sprint.
+- **The website speaks 14 languages.** The language menu now translates the overview, templates, agents, install, terms and privacy pages. It uses the same choice as the app, or else your browser's language.
+- For people who host Goaal themselves: `GOAAL_WEBSITE_URL` names your own website, with your privacy page and terms. Without it, the app shows no links to them.
+
+### Changed
+
+- **A new look for the app**, online and on your computer: green and gold on warm paper, in light and dark.
+- A small icon on a task card shows which agent is working on it, instead of a line of text.
+- The start cards at goaal.app are shorter and simpler.
+- **The website has its own address: [www.goaal.app](https://www.goaal.app).** The app stays at goaal.app, with your goals. Old links, such as goaal.app/overview, go to the new address. The language and theme that you chose go along when you open the app from the website, and the newest choice wins.
+- The website is not in the npm package `goaal-server` anymore. Goaal on your computer never showed it.
+- **A new look for the website**: green and gold on warm paper, in light and dark.
+- A new picture for shared links to goaal.app, with the green logo and a real goal map.
+- Green links and buttons on the website are darker, so they are easier to read.
+- The agents page and the README use plainer words.
+
+### Fixed
+
+- The overview page now has the right steps to connect ChatGPT, Claude, Gemini and Grok. It no longer says to send a share code in the chat, because that doesn't work.
+- The invite link in the overview's picture has the same form as a real one.
+- **Text you type is no longer cut off when Goaal is open in two tabs.** The other tab could save an older piece of a title or note over the full one.
+- **Open App** is no longer cut off on small phones.
+
 ## [2.3.0] - 2026-12-29
 
 ### Added
@@ -366,7 +394,9 @@ Goaal is now written in Rust. It does the same as 1.5, with the same goals, chat
 - Shared goals, end-to-end encrypted, through a relay.
 - Live change events with `goaal events`.
 
-[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/AyoAyomide/Goaal/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/AyoAyomide/Goaal/compare/v2.3.0...v2.3.1
+[2.3.0]: https://github.com/AyoAyomide/Goaal/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/AyoAyomide/Goaal/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/AyoAyomide/Goaal/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AyoAyomide/Goaal/compare/v1.5.0...v2.0.0

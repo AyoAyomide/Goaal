@@ -77,7 +77,7 @@ function npm(): Library[] {
     if (name !== 'tailwindcss' && name !== '@modelcontextprotocol/sdk') for (const next of Object.keys(own.dependencies ?? {})) visit(next, folder);
   };
   for (const name of SERVER) visit(name, join(ROOT, 'packages/server'));
-  for (const name of ['@fontsource/inter', '@lucide/vue', '@primeuix/themes', 'dompurify', 'highlight.js', 'marked', 'primevue', 'tailwindcss', 'vue', 'workbox-window']) visit(name, join(ROOT, 'packages/app'));
+  for (const name of ['@fontsource/inter', '@fontsource/plus-jakarta-sans', '@fontsource/jetbrains-mono', '@lucide/vue', '@primeuix/themes', 'dompurify', 'highlight.js', 'marked', 'primevue', 'tailwindcss', 'vue', 'workbox-window']) visit(name, join(ROOT, 'packages/app'));
   return [...found.values()];
 }
 

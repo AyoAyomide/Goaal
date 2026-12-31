@@ -22,6 +22,7 @@ const hi: Messages = {
   'settings.title': 'सेटिंग्स',
   'settings.close': 'सेटिंग्स बंद करें',
   'settings.darkMode': 'डार्क मोड',
+  'settings.hideGridDots': 'डॉट ग्रिड छिपाएँ',
   'settings.language': 'भाषा',
   'settings.zoomWithWheel': 'माउस व्हील से ज़ूम',
   'settings.allowReview': 'समीक्षा चरण चालू करें',

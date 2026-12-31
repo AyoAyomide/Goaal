@@ -22,6 +22,7 @@ const tr: Messages = {
   'settings.title': 'Ayarlar',
   'settings.close': 'Ayarları kapat',
   'settings.darkMode': 'Karanlık mod',
+  'settings.hideGridDots': 'Nokta ızgarasını gizle',
   'settings.language': 'Dil',
   'settings.zoomWithWheel': 'Fare tekerleğiyle yakınlaştır',
   'settings.allowReview': 'İnceleme adımını aç',

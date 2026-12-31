@@ -334,7 +334,7 @@ test('a guest whose goals are gone from the server can keep the copy, and still 
   control.exec('UPDATE users SET expires_at = 1 WHERE expires_at IS NOT NULL');
   control.close();
   await page.reload();
-  await expect(card(page, 'These goals are not on our server anymore')).toBeVisible();
+  await expect(card(page, 'Your goals were deleted')).toBeVisible();
   await page.locator('#start-sign-in').click();
   await fill(page, email);
   await expect(page.locator('#not-kept-reason')).toContainText('This browser still has a copy.');

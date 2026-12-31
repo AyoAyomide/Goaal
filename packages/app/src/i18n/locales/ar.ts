@@ -22,6 +22,7 @@ const ar: Messages = {
   'settings.title': 'الإعدادات',
   'settings.close': 'إغلاق الإعدادات',
   'settings.darkMode': 'الوضع الداكن',
+  'settings.hideGridDots': 'إخفاء شبكة النقاط',
   'settings.language': 'اللغة',
   'settings.zoomWithWheel': 'التكبير بعجلة الفأرة',
   'settings.allowReview': 'تفعيل المراجعة',

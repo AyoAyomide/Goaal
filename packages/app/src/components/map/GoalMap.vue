@@ -210,13 +210,13 @@ onBeforeUnmount(() => {
     resetNavigation();
 });
 
-const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-neutral-100';
+const controlButton = 'p-2 w-auto h-auto rounded-xl text-muted hover:text-ink';
 </script>
 
 <template>
   <main
     id="viewport" ref="viewport" class="fixed inset-0 w-full h-full overflow-hidden"
-    :class="{ 'pan-mode': spaceHeld || state.ui.panning, 'is-panning': state.ui.panning }"
+    :class="{ 'pan-mode': spaceHeld || state.ui.panning, 'is-panning': state.ui.panning, 'no-grid-dots': state.ui.hideGridDots }"
     @mousedown="onMouseDown" @scroll="onScroll"
   >
     <div id="world" class="relative w-0 h-0" :style="{ transform: worldTransform }">
@@ -249,28 +249,28 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neu
     <!-- Zoom controls and the chat (bottom right) -->
     <div
       data-map-controls
-      class="fixed bottom-4 right-4 z-20 flex items-center gap-1 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-md border border-slate-200/80 dark:border-neutral-700/80 shadow-sm rounded-2xl p-1.5"
+      class="fixed bottom-4 right-4 z-20 flex items-center gap-1 bg-card/95 backdrop-blur-md border border-line shadow-sm rounded-2xl p-1.5"
     >
       <Button id="btn-zoom-out" text severity="secondary" aria-label="Zoom out" title="Zoom out" :class="controlButton" @click="zoomOut()">
         <template #icon><ZoomOut class="w-4 h-4" aria-hidden="true" /></template>
       </Button>
-      <span id="zoom-label" class="px-2 text-xs font-mono font-semibold text-slate-700 dark:text-neutral-200 min-w-[46px] text-center">{{ zoomLabel }}</span>
+      <span id="zoom-label" class="px-2 text-xs font-mono font-semibold text-ink min-w-[46px] text-center">{{ zoomLabel }}</span>
       <Button id="btn-zoom-in" text severity="secondary" aria-label="Zoom in" title="Zoom in" :class="controlButton" @click="zoomIn()">
         <template #icon><ZoomIn class="w-4 h-4" aria-hidden="true" /></template>
       </Button>
-      <div class="h-4 w-px bg-slate-200 dark:bg-neutral-700 mx-0.5" />
+      <div class="h-4 w-px bg-line mx-0.5" />
       <Button
         id="btn-center"
         text
         severity="secondary"
         aria-label="Fit goal map"
         title="Center and fit goal map"
-        class="p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neutral-300 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/80"
+        class="p-2 w-auto h-auto rounded-xl text-muted hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60"
         @click="centerTree(true)"
       >
         <template #icon><Maximize2 class="w-4 h-4" aria-hidden="true" /></template>
       </Button>
-      <div class="h-4 w-px bg-slate-200 dark:bg-neutral-700 mx-0.5" />
+      <div class="h-4 w-px bg-line mx-0.5" />
       <Button
         id="btn-chat"
         text
@@ -279,7 +279,7 @@ const controlButton = 'p-2 w-auto h-auto rounded-xl text-slate-600 dark:text-neu
         title="Chat"
         aria-controls="chat-history"
         :aria-expanded="chat.open"
-        :class="chat.open ? 'p-2 w-auto h-auto rounded-xl text-indigo-600 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/80' : controlButton"
+        :class="chat.open ? 'p-2 w-auto h-auto rounded-xl text-emerald-600 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60' : controlButton"
         @click="toggleChat()"
       >
         <template #icon><MessageCircle class="w-4 h-4" aria-hidden="true" /></template>

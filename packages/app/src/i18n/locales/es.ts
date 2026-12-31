@@ -22,6 +22,7 @@ const es: Messages = {
   'settings.title': 'Ajustes',
   'settings.close': 'Cerrar ajustes',
   'settings.darkMode': 'Modo oscuro',
+  'settings.hideGridDots': 'Ocultar cuadrícula de puntos',
   'settings.language': 'Idioma',
   'settings.zoomWithWheel': 'Zoom con la rueda',
   'settings.allowReview': 'Activar revisión',

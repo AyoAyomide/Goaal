@@ -151,8 +151,8 @@ current plan limits for Workers, SQLite-backed Durable Objects and R2):
 2. `npx wrangler login`
 3. `npx wrangler r2 bucket create goaal-shared-goals`
 4. Check `namespace_id` under `ratelimits` in `wrangler.jsonc` is unique in your account.
-5. `npx wrangler deploy --var SERVER_ONLY:0` and note the `https://goaal-relay.<account>.workers.dev` address
-   (or add a custom domain in the dashboard).
+5. `npx wrangler deploy --var SERVER_ONLY:0 --domain relay.example.com`, with a domain in your Cloudflare account.
+   Without a domain, use `npm run setup`: it gives your relay a `workers.dev` address. Goaal's own relay never has one.
 6. Check it: `curl https://<address>/v2/status` shows `"sockets": true`. Then run
    Goaal's tests against it: `GOAAL_TEST_RELAY_URL=https://<address> npm run test:server`.
 7. Set it on each computer that shares goals: `goaal share relay https://<address>`.

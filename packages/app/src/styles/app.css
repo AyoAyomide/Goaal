@@ -11,33 +11,30 @@
 
 
 body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-}
-
-:root {
-    --connector-color: #cbd5e1;
-}
-
-:root.dark {
-    --connector-color: #525252;
+    font-family: var(--font-sans, 'Inter', -apple-system, BlinkMacSystemFont, sans-serif);
 }
 
 .dark #viewport {
-    background-color: #171717;
-    background-image: radial-gradient(#404040 1.2px, transparent 0);
+    background-color: var(--goaal-dark-bg, #090A0D);
+    background-image: radial-gradient(var(--dot-grid-color, #222530) 1.2px, transparent 0);
 }
 
 .dark input::placeholder,
 .dark textarea::placeholder {
-    color: #a3a3a3;
+    color: var(--goaal-dark-muted, #9AA1B2);
 }
 
-/* Dot-grid 2D canvas background */
+/* Dot-grid 2D canvas background — warm drafting paper in light, deep obsidian in dark */
 #viewport {
-    background-color: #f8fafc;
-    background-image: radial-gradient(#cbd5e1 1.2px, transparent 0);
+    background-color: var(--goaal-paper, #F7F7F3);
+    background-image: radial-gradient(var(--dot-grid-color, #D2D5CD) 1.2px, transparent 0);
     background-size: 24px 24px;
     cursor: grab;
+}
+
+#viewport.no-grid-dots,
+.dark #viewport.no-grid-dots {
+    background-image: none;
 }
 
 #viewport:active, #viewport.is-panning {
@@ -57,12 +54,12 @@ body {
 
 /* A card that revealNode() just showed (after a search pick). */
 .node-card.node-card-highlight {
-    box-shadow: 0 0 0 3px #6366f1, 0 12px 32px -8px rgba(79, 70, 229, 0.45);
+    box-shadow: 0 0 0 3px #059669, 0 12px 32px -8px rgba(5, 150, 105, 0.45);
     animation: node-card-highlight 0.6s ease-out 2;
 }
 
 @keyframes node-card-highlight {
-    50% { box-shadow: 0 0 0 7px rgba(99, 102, 241, 0.35), 0 12px 32px -8px rgba(79, 70, 229, 0.45); }
+    50% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0.35), 0 12px 32px -8px rgba(5, 150, 105, 0.45); }
 }
 
 @media (prefers-reduced-motion: reduce) {

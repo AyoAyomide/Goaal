@@ -23,6 +23,7 @@ const en = {
   'settings.title': 'Settings',
   'settings.close': 'Close settings',
   'settings.darkMode': 'Dark mode',
+  'settings.hideGridDots': 'Hide dot grid',
   'settings.language': 'Language',
   'settings.zoomWithWheel': 'Zoom with wheel',
   'settings.allowReview': 'Allow Review',

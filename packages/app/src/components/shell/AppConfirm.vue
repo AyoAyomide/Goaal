@@ -31,8 +31,8 @@ const visible = computed({
   >
     <template #container>
       <div class="p-5">
-        <h3 id="modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">{{ shown?.title ?? 'Confirm Action' }}</h3>
-        <p id="modal-message" class="mt-2 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">{{ shown?.message ?? 'Are you sure you want to continue?' }}</p>
+        <h3 id="modal-title" class="text-sm font-semibold text-ink">{{ shown?.title ?? 'Confirm Action' }}</h3>
+        <p id="modal-message" class="mt-2 text-xs text-muted leading-relaxed">{{ shown?.message ?? 'Are you sure you want to continue?' }}</p>
         <div class="mt-5 flex items-center justify-end gap-2">
           <Button id="modal-cancel" label="Cancel" text severity="secondary" size="small" @click="confirmCancel" />
           <Button id="modal-confirm" :label="shown?.confirmLabel ?? 'Confirm'" :severity="shown?.danger === false ? undefined : 'danger'" size="small" autofocus @click="confirmAccept" />

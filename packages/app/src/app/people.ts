@@ -164,6 +164,6 @@ export function personAvatar(ref: string): { initials: string; color: string } {
     const person = parsePerson(ref);
     if (!person) return { initials: '?', color: 'bg-slate-500' };
     const { initials, color } = avatar(person.name, person.kind === 'agent' ? `${person.provider}:${person.name}` : person.memberId ?? person.name);
-    // People are indigo, as in the share dialog.
-    return { initials, color: person.kind === 'person' ? 'bg-indigo-600' : color };
+    // People are emerald, as in the share dialog.
+    return { initials, color: person.kind === 'person' ? 'bg-emerald-600' : color };
 }

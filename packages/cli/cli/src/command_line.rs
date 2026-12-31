@@ -1,5 +1,5 @@
 //! Reads the command line and prints help, as the commander library did for Goaal 1.5.
-//! commands.json has the commands. It is changed by hand; run `npm run build:web` after it, for the agent guide.
+//! commands.json has the commands. It is changed by hand; `npm run build:website` puts it in the agent guide.
 use goaal_base::{Json, Object};
 
 const COMMANDS: &str = include_str!("commands.json");

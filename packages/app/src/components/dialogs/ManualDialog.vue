@@ -35,10 +35,10 @@ function onVisible(value: boolean): void {
   >
     <template #header>
       <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+        <div class="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
           <CircleHelp class="w-4 h-4" aria-hidden="true" />
         </div>
-        <h2 id="manual-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">{{ t('manual.title') }}</h2>
+        <h2 id="manual-modal-title" class="text-sm font-semibold text-ink">{{ t('manual.title') }}</h2>
       </div>
     </template>
 
@@ -49,11 +49,11 @@ function onVisible(value: boolean): void {
         :data-manual-section="section.id"
         :aria-labelledby="`manual-${section.id}`"
       >
-        <h3 :id="`manual-${section.id}`" class="text-xs font-semibold text-slate-800 dark:text-neutral-100">{{ section.title }}</h3>
-        <ul class="mt-1.5 space-y-1 list-disc pl-4 text-xs leading-relaxed text-slate-600 dark:text-neutral-300">
+        <h3 :id="`manual-${section.id}`" class="text-xs font-semibold text-ink">{{ section.title }}</h3>
+        <ul class="mt-1.5 space-y-1 list-disc pl-4 text-xs leading-relaxed text-muted">
           <li v-for="line in section.lines" :key="line">
             <template v-for="(part, index) in parts(line)" :key="index">
-              <code v-if="part.code" class="font-mono text-[11px] bg-slate-100 dark:bg-neutral-800 px-1 py-0.5 rounded">{{ part.text }}</code>
+              <code v-if="part.code" class="font-mono text-[11px] bg-subtle px-1 py-0.5 rounded">{{ part.text }}</code>
               <template v-else>{{ part.text }}</template>
             </template>
           </li>

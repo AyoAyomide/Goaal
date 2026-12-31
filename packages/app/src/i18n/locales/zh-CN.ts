@@ -22,6 +22,7 @@ const zhCN: Messages = {
   'settings.title': '设置',
   'settings.close': '关闭设置',
   'settings.darkMode': '深色模式',
+  'settings.hideGridDots': '隐藏点阵网格',
   'settings.language': '语言',
   'settings.zoomWithWheel': '滚轮缩放',
   'settings.allowReview': '启用审核步骤',

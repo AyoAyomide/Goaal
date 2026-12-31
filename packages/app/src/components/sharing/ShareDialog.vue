@@ -275,7 +275,7 @@ function onVisible(value: boolean): void {
     <template #header>
       <div class="flex flex-1 min-w-0 items-center justify-between gap-3">
         <h2 id="share-dialog-title" class="flex items-center gap-2 text-[15px] font-semibold"><Users class="w-4 h-4" aria-hidden="true" />{{ SHARE_TEXT.title }}</h2>
-        <span v-if="share" class="mr-2 text-right text-xs text-slate-500 dark:text-neutral-400" :title="lastSynced" data-last-synced>
+        <span v-if="share" class="mr-2 text-right text-xs text-muted" :title="lastSynced" data-last-synced>
           <ProblemLine v-if="isConnectionProblem(syncError)" :text="syncError" :offline="SHARE_TEXT.notConnected" data-sync-problem />
           <template v-else>{{ lastSynced }}</template>
         </span>
@@ -401,7 +401,7 @@ function onVisible(value: boolean): void {
         <h3 id="share-invite-title" class="share-people-title">{{ SHARE_TEXT.inviteTitle }}</h3>
         <template v-if="!share">
           <p v-if="savedRelay || !inCloud">{{ SHARE_TEXT.intro }}</p>
-          <p v-if="!savedRelay" data-relay-needed>{{ SHARE_TEXT.relayNeeded }} <a v-if="!inCloud" :href="SHARE_TEXT.relayHelpUrl" target="_blank" rel="noopener" class="font-medium text-indigo-600 dark:text-indigo-300 underline">{{ SHARE_TEXT.relayHelp }}</a></p>
+          <p v-if="!savedRelay" data-relay-needed>{{ SHARE_TEXT.relayNeeded }} <a v-if="!inCloud" :href="SHARE_TEXT.relayHelpUrl" target="_blank" rel="noopener" class="font-medium text-emerald-600 dark:text-emerald-400 underline">{{ SHARE_TEXT.relayHelp }}</a></p>
           <label v-if="asksRelay" class="share-label">
             {{ SHARE_TEXT.relayLabel }}
             <InputText :model-value="relay" type="url" class="share-input" :placeholder="SHARE_TEXT.relayPlaceholder" @update:model-value="onRelayInput" @keydown.enter.prevent="create" />
@@ -430,30 +430,30 @@ function onVisible(value: boolean): void {
 
 <style>
 .share-chats { display: flex; gap: 10px; align-items: center; font-size: 13px; cursor: pointer; }
-.share-chats input { width: 16px; height: 16px; flex: none; accent-color: #4f46e5; }
+.share-chats input { width: 16px; height: 16px; flex: none; accent-color: var(--accent-primary, #059669); }
 .share-chats strong { font-weight: 600; }
 .share-link { position: relative; }
 .share-link .share-input { padding-right: 40px; text-overflow: ellipsis; }
-.share-link-copy { position: absolute; top: 0; right: 0; bottom: 0; width: 36px; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: #64748b; cursor: pointer; }
-.share-link-copy:hover { color: #4f46e5; }
-.share-link-copy:focus-visible { outline: 2px solid #6366f1; outline-offset: -2px; }
-.dark .share-link-copy { color: #a3a3a3; }
-.dark .share-link-copy:hover { color: #a5b4fc; }
+.share-link-copy { position: absolute; top: 0; right: 0; bottom: 0; width: 36px; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--ink-muted, #575B53); cursor: pointer; }
+.share-link-copy:hover { color: var(--accent-primary, #059669); }
+.share-link-copy:focus-visible { outline: 2px solid var(--accent-primary, #059669); outline-offset: -2px; }
+.dark .share-link-copy { color: var(--ink-muted, #9499AB); }
+.dark .share-link-copy:hover { color: #34D399; }
 .share-people { display: grid; gap: 6px; }
-.share-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: #f1f5f9; }
-.share-tab { flex: 1 1 auto; padding: 6px 4px; white-space: nowrap; border-radius: 8px; font-size: 12px; font-weight: 600; color: #64748b; cursor: pointer; }
-.share-tab[aria-selected="true"] { color: #0f172a; background: #fff; box-shadow: 0 1px 2px #0002; }
-.share-tab:focus-visible { outline: 2px solid #6366f1; outline-offset: 1px; }
-.share-tab-count { margin-left: 2px; font-weight: 500; color: #64748b; }
-.dark .share-tabs { background: #262626; }
-.dark .share-tab, .dark .share-tab-count { color: #a3a3a3; }
-.dark .share-tab[aria-selected="true"] { color: #f5f5f5; background: #404040; }
-.share-section { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
-.dark .share-section { border-color: #404040; }
+.share-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--surface-subtle, #F1F2EC); }
+.share-tab { flex: 1 1 auto; padding: 6px 4px; white-space: nowrap; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--ink-muted, #575B53); cursor: pointer; }
+.share-tab[aria-selected="true"] { color: var(--ink-primary, #11131A); background: var(--surface-card, #FFFFFF); box-shadow: 0 1px 2px rgba(17, 19, 26, 0.12); }
+.share-tab:focus-visible { outline: 2px solid var(--accent-primary, #059669); outline-offset: 1px; }
+.share-tab-count { margin-left: 2px; font-weight: 500; color: var(--ink-muted, #575B53); }
+.dark .share-tabs { background: var(--surface-subtle, #1B1E28); }
+.dark .share-tab, .dark .share-tab-count { color: var(--ink-muted, #9499AB); }
+.dark .share-tab[aria-selected="true"] { color: var(--ink-primary, #F5F6FA); background: var(--surface-elevated, #222634); }
+.share-section { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border-subtle, #E2E3DC); }
+.dark .share-section { border-color: var(--border-subtle, rgba(255, 255, 255, 0.10)); }
 .share-people-title { font-size: 12px; font-weight: 600; }
 .share-people-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.share-person { display: grid; gap: 8px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 10px; }
+.share-person { display: grid; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-subtle, #E2E3DC); border-radius: 10px; }
 .share-person-row { display: flex; gap: 10px; align-items: center; }
-.share-person-confirm { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0; }
-.dark .share-person, .dark .share-person-confirm { border-color: #404040; }
+.share-person-confirm { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border-subtle, #E2E3DC); }
+.dark .share-person, .dark .share-person-confirm { border-color: var(--border-subtle, rgba(255, 255, 255, 0.10)); }
 </style>

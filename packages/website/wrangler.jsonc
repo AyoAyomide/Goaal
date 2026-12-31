@@ -1,0 +1,8 @@
+// The website, www.goaal.app: a Cloudflare Pages project. Cloudflare builds it from the main branch: see
+// docs/releasing.md. This file is for `wrangler pages dev` and `wrangler pages deploy` in this folder.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "goaal-website",
+  "compatibility_date": "2026-12-01",
+  "pages_build_output_dir": "./dist"
+}

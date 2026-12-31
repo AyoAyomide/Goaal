@@ -42,7 +42,7 @@ test.afterAll(async () => {
 test.use({ serviceWorkers: 'block' });
 
 // What reached the server online, and what was asked of this computer.
-async function site(page: Page, baseURL: string, { online = true, system = '', address = SITE } = {}): Promise<{ sent: string[]; local: string[] }> {
+async function site(page: Page, baseURL: string, { online = true, system = '', address = SITE, website = 'https://www.goaal.app' } = {}): Promise<{ sent: string[]; local: string[] }> {
   const seen = { sent: [] as string[], local: [] as string[] };
   // The server of this test is on this computer, which Chrome asks about first.
   await page.context().grantPermissions(['local-network-access'], { origin: SITE }).catch(() => {});
@@ -52,9 +52,10 @@ async function site(page: Page, baseURL: string, { online = true, system = '', a
   await page.route(`${SITE}/**`, async route => {
     const response = await fetch(route.request().url().replace(SITE, baseURL));
     let body = Buffer.from(await response.arrayBuffer());
-    // As vite.config.ts does with GOAAL_CLOUD_URL.
+    // As vite.config.ts does with GOAAL_CLOUD_URL and GOAAL_WEBSITE_URL.
     if (online && response.headers.get('content-type')?.includes('text/html')) {
-      body = Buffer.from(body.toString().replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`).replace('connect-src', `connect-src ${cloud}`));
+      body = Buffer.from(body.toString().replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`).replace('connect-src', `connect-src ${cloud}`)
+        .replace('<meta name="goaal-website" content="">', `<meta name="goaal-website" content="${website}">`));
     }
     await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body });
   });
@@ -74,8 +75,10 @@ const online = (page: Page): Promise<string> => page.evaluate(async address => (
 test('a new visitor starts without an account, and finds the goals again', async ({ page, baseURL }) => {
   const seen = await site(page, baseURL!);
   const card = page.getByRole('dialog', { name: 'Plan your goals with Goaal' });
-  await expect(card).toContainText('when nobody uses them for 7 days');
-  await expect(card).toContainText('can read them');
+  await expect(card).toContainText('deleted after 7 days without use');
+  await expect(card).toContainText('Every goal starts with a task.');
+  // The card's page hides the map behind it.
+  expect(await page.locator('#start-page').evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/ \/ 0\.95\)$|, 0\.95\)$/);
   // Nothing is asked of this computer, so the browser shows no question about it.
   expect(seen.local).toEqual([]);
 
@@ -120,6 +123,11 @@ test('goals of this computer never reach the server, and come back unchanged', a
   await page.locator('#btn-guest').click();
   await page.getByRole('button', { name: 'Get Goaal for a computer' }).click();
   await expect(page.getByRole('dialog', { name: 'Goaal on your computer' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to my online goals' }).click();
+  await expect(page.locator('#start-page')).toHaveCount(0);
+  // A link that Goaal 2.0 opened covers the goals too, with the same way back.
+  await page.evaluate(() => { location.hash = '#pair=ABCDEFGH&port=4400'; });
+  await expect(page.getByRole('dialog', { name: 'Your goals are on your computer' })).toBeVisible();
   await page.getByRole('button', { name: 'Back to my online goals' }).click();
   await expect(page.locator('#start-page')).toHaveCount(0);
   await expect(goal(page, 'Online plan')).toBeVisible();
@@ -247,7 +255,7 @@ test('after the goals were deleted, a guest can keep the copy and start again', 
   control.exec("UPDATE users SET expires_at = 1 WHERE expires_at IS NOT NULL");
   control.close();
   await page.reload();
-  const card = page.getByRole('dialog', { name: 'These goals are not on our server anymore' });
+  const card = page.getByRole('dialog', { name: 'Your goals were deleted' });
   await expect(card).toBeVisible();
   const saving = page.waitForEvent('download');
   await card.getByRole('button', { name: 'Download my copy' }).click();
@@ -264,7 +272,12 @@ test('after the goals were deleted, a guest can keep the copy and start again', 
 
 test('a guest deletes everything, on the server and in every tab of the browser', async ({ page, baseURL }) => {
   await site(page, baseURL!);
-  await expect(page.locator('#start-privacy')).toHaveAttribute('href', '/privacy/');
+  const privacy = page.locator('#start-privacy');
+  await expect(privacy).toHaveAttribute('href', 'https://www.goaal.app/privacy/');
+  // The website has its own storage, so the link takes along what someone chose here.
+  await page.evaluate(() => { localStorage.setItem('goal_organogram_theme', 'dark'); localStorage.setItem('goal_organogram_theme_at', '5'); });
+  await page.reload();
+  await expect(privacy).toHaveAttribute('href', 'https://www.goaal.app/privacy/#theme=dark.5');
   await start(page);
   await command(page, 'goaal goal create "Secret plan"');
   await expect.poll(() => online(page)).toContain('Secret plan');
@@ -274,6 +287,7 @@ test('a guest deletes everything, on the server and in every tab of the browser'
   await expect(goal(second, 'Secret plan')).toBeVisible();
 
   await page.locator('#btn-guest').click();
+  await expect(page.locator('#guest-privacy')).toHaveAttribute('href', 'https://www.goaal.app/privacy/#theme=dark.5');
   await page.getByRole('button', { name: 'Delete my goals now' }).click();
   await page.locator('#modal-cancel').click();
   expect(await online(page)).toContain('Secret plan');
@@ -291,6 +305,22 @@ test('a guest deletes everything, on the server and in every tab of the browser'
   expect(await online(page)).not.toContain('Secret plan');
 });
 
+test("a site of someone else links to its own privacy page and terms, or to none", async ({ page, baseURL }) => {
+  await site(page, baseURL!, { website: 'https://example.com/about' });
+  await expect(page.locator('#start-privacy')).toHaveAttribute('href', 'https://example.com/about/privacy/');
+  await expect(page.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://example.com/about/terms/');
+  await page.unrouteAll();
+
+  await site(page, baseURL!, { website: '' });
+  await expect(page.getByRole('button', { name: 'Start now' })).toBeVisible();
+  await expect(page.locator('#start-privacy')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Terms' })).toHaveCount(0);
+  await start(page);
+  await page.locator('#btn-guest').click();
+  await expect(page.locator('#guest-modal')).toBeVisible();
+  await expect(page.locator('#guest-privacy')).toHaveCount(0);
+});
+
 test('a page that closes while it saves does not write a deleted copy back', async ({ page, baseURL }) => {
   await site(page, baseURL!);
   await start(page);
@@ -306,6 +336,17 @@ test('without a server for goals online, the site only says how to install Goaal
   const seen = await site(page, baseURL!, { online: false });
   await expect(page.getByRole('dialog', { name: 'Goaal on your computer' })).toBeVisible();
   await expect(page.getByText('online instead')).toHaveCount(0);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: SITE });
+  const copied = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.locator('#copy-command').click();
+  await expect.poll(copied).toContain('/install.');
+  await page.locator('#copy-prompt').click();
+  await expect.poll(copied).toContain('/install.md');
+  // A browser that doesn't let the page copy: the text shows, to copy by hand.
+  await expect(page.locator('#copy-by-hand')).toHaveCount(0);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+  await page.locator('#copy-prompt').click();
+  await expect(page.locator('#copy-by-hand')).toContainText('/install.md');
   expect(seen.local).toEqual([]);
 });
 

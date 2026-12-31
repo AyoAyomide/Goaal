@@ -12,8 +12,9 @@ import {
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
 import { me } from '../../app/people.ts';
 import { brokenRules, workLabel } from '../../app/task-work.ts';
-import { personLabel } from '../../../../server/src/shared/task-people.ts';
+import { parsePerson, personLabel } from '../../../../server/src/shared/task-people.ts';
 import PersonAvatar from './PersonAvatar.vue';
+import AgentWorkIcon from './AgentWorkIcon.vue';
 import { checklistStats } from '../../../../server/src/shared/task-notes.ts';
 
 // The editor (with attachments) loads in its own chunk the first time a card opens.
@@ -38,13 +39,41 @@ const taskLabel = computed(() => shortId.value || 'this task');
 const childCount = computed(() => node.value?.children?.length ?? 0);
 const checks = computed(() => checklistStats(node.value?.notes));
 // One face per card: who it is for, or else who worked on it last.
-const person = computed(() => node.value?.assignee ?? [...node.value?.workers ?? []].sort((a, b) => b.lastAt.localeCompare(a.lastAt))[0]?.id);
+const lastWorkers = computed(() => [...node.value?.workers ?? []].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).map(worker => worker.id));
+const person = computed(() => node.value?.assignee ?? lastWorkers.value[0]);
+// The AI app of the agent that is working now. The server gives only its name, and the task can be for someone else.
+const workProvider = computed(() => [...lastWorkers.value, node.value?.assignee].map(parsePerson)
+    .find(one => one?.kind === 'agent' && one.name === work.value?.agent)?.provider);
 const personTitle = computed(() => person.value ? `${node.value?.assignee ? 'Assigned to' : 'Worked on by'} ${personLabel(person.value)}` : '');
 const fileCount = computed(() => node.value?.attachments?.length ?? 0);
 const detailsOpen = computed(() => isDetailsOpen(props.nodeId));
 const countdown = computed(() => (isRoot.value ? rootCountdown.value : null));
 // Briefly set by revealNode(), after a search pick.
 const highlighted = computed(() => state.ui.highlightNodeId === props.nodeId);
+
+// 3-state task colors: Pending = Grey, Being worked on / Review = Yellow/Gold, Completed = Green.
+const visualState = computed<'done' | 'working' | 'pending'>(() => {
+    if (pct.value === 100) return 'done';
+    if (inReview.value || work.value?.kind === 'working' || pct.value > 0) return 'working';
+    return 'pending';
+});
+const stateBorder = computed(() => {
+    if (isRoot.value) return theme.value.border;
+    if (visualState.value === 'done') return 'border-emerald-300 dark:border-emerald-500/50';
+    if (visualState.value === 'working') return 'border-amber-300 dark:border-amber-500/50';
+    return 'border-line';
+});
+const stateBadge = computed(() => {
+    if (isRoot.value) return theme.value.badge;
+    if (visualState.value === 'done') return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
+    if (visualState.value === 'working') return 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300';
+    return 'bg-subtle text-muted';
+});
+const stateBar = computed(() => {
+    if (visualState.value === 'done') return 'bg-emerald-500';
+    if (visualState.value === 'working') return 'bg-amber-500';
+    return 'bg-slate-400 dark:bg-slate-500';
+});
 
 const cardStyle = computed(() => {
     const item = placed.value;
@@ -57,7 +86,7 @@ const cardStyle = computed(() => {
     };
 });
 
-const iconButton = 'p-1 rounded-md text-slate-400 dark:text-neutral-500 transition-colors';
+const iconButton = 'p-1 rounded-md text-muted transition-colors';
 
 function onCardClick(e: MouseEvent): void {
     const target = e.target as Element | null;
@@ -90,21 +119,33 @@ async function addChild(): Promise<void> {
   <div
     v-if="node"
     :data-node-card="node.id"
+    :data-visual-state="visualState"
     :style="cardStyle"
-    class="node-card pointer-events-auto cursor-pointer absolute top-0 left-0 bg-white/95 dark:bg-neutral-900/95 backdrop-blur-sm rounded-2xl border shadow-[0_2px_10px_-2px_rgba(15,23,42,0.08),0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_10px_28px_-8px_rgba(15,23,42,0.14),0_2px_6px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_2px_12px_-2px_rgba(0,0,0,0.45)] transition-shadow p-3.5 flex flex-col justify-between gap-2.5"
-    :class="[theme.border, { 'node-card-highlight': highlighted }]"
+    class="node-card pointer-events-auto cursor-pointer absolute top-0 left-0 bg-card/95 backdrop-blur-sm rounded-2xl border shadow-[0_2px_10px_-2px_rgba(17,19,26,0.08),0_1px_2px_rgba(17,19,26,0.04)] hover:shadow-[0_10px_28px_-8px_rgba(17,19,26,0.14),0_2px_6px_-2px_rgba(17,19,26,0.06)] dark:shadow-[0_2px_12px_-2px_rgba(0,0,0,0.45)] transition-shadow p-3.5 flex flex-col justify-between gap-2.5"
+    :class="[stateBorder, { 'node-card-highlight': highlighted }]"
     :data-highlighted="highlighted || undefined"
     @click="onCardClick"
   >
     <div class="flex items-center justify-between gap-1.5">
-      <span class="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-md" :class="theme.badge">{{ theme.label }}</span>
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="text-[10px] font-mono font-semibold tracking-wider uppercase px-2 py-0.5 rounded-md" :class="stateBadge">{{ theme.label }}</span>
+        <span
+          v-if="work && work.kind === 'working'"
+          :data-node-work="node.id"
+          :title="work.title"
+          class="inline-flex items-center"
+        >
+          <AgentWorkIcon :agent="work.agent" :provider="workProvider" />
+          <span class="sr-only">{{ work.text }}</span>
+        </span>
+      </div>
       <div class="flex items-center gap-0.5">
         <button
           v-if="isRoot"
           type="button"
           :data-node-deadline="node.id"
           :class="iconButton"
-          class="hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-indigo-600 dark:hover:text-indigo-300"
+          class="hover:bg-subtle hover:text-emerald-600 dark:hover:text-emerald-300"
           title="Set or edit goal deadline"
           aria-label="Set or edit goal deadline"
           @click.stop="openDeadlineDialog()"
@@ -116,10 +157,10 @@ async function addChild(): Promise<void> {
           :data-node-toggle="node.id"
           class="p-1 rounded-md transition-colors"
           :class="pct === 100
-            ? 'bg-indigo-500 text-white hover:bg-indigo-600'
+            ? 'bg-emerald-500 text-white hover:bg-emerald-600'
             : inReview
-              ? 'bg-amber-400 text-amber-950 hover:bg-amber-500'
-              : 'text-slate-400 dark:text-neutral-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/80 hover:text-indigo-600 dark:hover:text-indigo-300'"
+              ? 'bg-amber-500 text-[#11131A] hover:bg-amber-400'
+              : 'text-muted hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-600 dark:hover:text-emerald-300'"
           :title="pct === 100 ? 'Mark incomplete' : inReview ? 'In review. Click to complete' : 'Mark complete'"
           :data-node-state="node._state"
           :aria-label="pct === 100 ? `Mark ${taskLabel} incomplete` : inReview ? `${taskLabel} is in review. Mark complete` : `Mark ${taskLabel} complete`"
@@ -132,7 +173,7 @@ async function addChild(): Promise<void> {
           type="button"
           :data-node-add="node.id"
           :class="iconButton"
-          class="hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-indigo-600 dark:hover:text-indigo-300"
+          class="hover:bg-subtle hover:text-emerald-600 dark:hover:text-emerald-300"
           title="Add sub-task"
           :aria-label="`Add sub-task to ${taskLabel}`"
           @click.stop="addChild()"
@@ -143,7 +184,7 @@ async function addChild(): Promise<void> {
           type="button"
           :data-node-attach="node.id"
           :class="iconButton"
-          class="hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-indigo-600 dark:hover:text-indigo-300"
+          class="hover:bg-subtle hover:text-emerald-600 dark:hover:text-emerald-300"
           title="Attach an image, script, or Markdown file"
           :aria-label="`Attach files to ${taskLabel}`"
           @click.stop="requestAttach(node.id)"
@@ -167,14 +208,21 @@ async function addChild(): Promise<void> {
 
     <div
       :data-node-title="node.id"
-      class="text-[12.5px] font-semibold tracking-[-0.01em] text-slate-800 dark:text-neutral-100 leading-[1.4] line-clamp-2 cursor-pointer break-words"
+      class="text-[12.5px] font-semibold tracking-[-0.01em] text-ink leading-[1.4] line-clamp-2 cursor-pointer break-words"
       title="Click to open and edit"
     >{{ node.title }}</div>
 
-    <div v-if="work" :data-node-work="node.id" :title="work.title" class="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500 dark:text-neutral-400">
+    <!-- Without a mouse there is no tooltip on the icon, so say who it is. Screen readers have the icon's own label. -->
+    <div
+      v-if="work && work.kind === 'working'"
+      :data-node-worker="node.id"
+      class="hidden [@media(hover:none)]:block truncate text-[10.5px] font-medium text-muted"
+      aria-hidden="true"
+    >{{ work.text }}</div>
+    <div v-if="work && work.kind !== 'working'" :data-node-work="node.id" :title="work.title" class="flex items-center gap-1.5 text-[10.5px] font-medium text-muted">
       <span
         class="w-1.5 h-1.5 rounded-full shrink-0"
-        :class="work.kind === 'working' ? 'bg-emerald-500 motion-safe:animate-pulse' : work.kind === 'stuck' ? 'bg-amber-500' : 'bg-slate-300 dark:bg-neutral-600'"
+        :class="work.kind === 'stuck' ? 'bg-amber-500' : 'bg-slate-400 dark:bg-slate-500'"
         aria-hidden="true"
       />
       <span class="truncate">{{ work.text }}</span>
@@ -190,12 +238,12 @@ async function addChild(): Promise<void> {
     >{{ countdown ? countdown.label : '' }}</div>
 
     <div class="space-y-1">
-      <div class="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-neutral-400">
+      <div class="flex items-center justify-between text-[11px] font-medium text-muted">
         <button
           type="button"
           :data-copy-text="shortId"
           :data-copy-label="`${shortId} copied`"
-          class="group min-w-0 inline-flex items-center gap-1 py-0.5 rounded text-[11px] font-medium tabular-nums text-slate-400 dark:text-neutral-500 hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors"
+          class="group min-w-0 inline-flex items-center gap-1 py-0.5 rounded text-[11px] font-medium tabular-nums text-muted hover:text-emerald-600 dark:hover:text-emerald-300 transition-colors"
           :title="`Copy ${shortId}`"
           :aria-label="`Copy task ID ${shortId}`"
           @click.stop="copyShortId(node.id)"
@@ -210,14 +258,14 @@ async function addChild(): Promise<void> {
             v-if="checks.total"
             :data-node-checks="node.id"
             class="inline-flex items-center gap-0.5 font-mono text-[10px]"
-            :class="{ 'text-indigo-600 dark:text-indigo-400': checks.done === checks.total }"
+            :class="{ 'text-emerald-600 dark:text-emerald-400': checks.done === checks.total }"
             :title="`${checks.done} of ${checks.total} checkboxes ticked`"
           ><ListChecks class="w-3 h-3" aria-hidden="true" />{{ checks.done }}/{{ checks.total }}</span>
-          <span class="font-mono font-semibold text-slate-700 dark:text-neutral-200">{{ pct }}%</span>
+          <span class="font-mono font-semibold text-ink">{{ pct }}%</span>
         </span>
       </div>
-      <div class="w-full h-1.5 bg-slate-100 dark:bg-neutral-800 rounded-full overflow-hidden">
-        <div class="h-full transition-all duration-200" :class="theme.bar" :style="{ width: `${pct}%` }" />
+      <div class="w-full h-1.5 bg-subtle rounded-full overflow-hidden">
+        <div class="h-full transition-all duration-200" :class="stateBar" :style="{ width: `${pct}%` }" />
       </div>
     </div>
 
@@ -225,7 +273,7 @@ async function addChild(): Promise<void> {
       v-if="childCount > 0"
       type="button"
       :data-node-collapse="node.id"
-      class="mx-auto -mb-5 px-2.5 py-0.5 rounded-full bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 shadow-sm text-[10px] font-semibold text-slate-600 dark:text-neutral-300 hover:text-indigo-600 dark:hover:text-indigo-300 hover:border-indigo-300 dark:hover:border-indigo-500 transition-colors flex items-center gap-1"
+      class="mx-auto -mb-5 px-2.5 py-0.5 rounded-full bg-card border border-line shadow-sm text-[10px] font-semibold text-muted hover:text-emerald-600 dark:hover:text-emerald-300 hover:border-emerald-300 dark:hover:border-emerald-500 transition-colors flex items-center gap-1"
       :aria-expanded="!node.collapsed"
       @click.stop="toggleCollapsed(node.id)"
     >

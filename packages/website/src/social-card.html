@@ -1,0 +1,35 @@
+<!-- The picture that shows when someone shares a link to goaal.app, and at the top of the README.
+     Change it here, then run: node scripts/generate-social-card.ts
+     The board is the real one from the overview page: the script puts it in #board. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/brand/tokens.css">
+<link rel="stylesheet" href="/brand/site.css">
+<style>
+  body { width: 1280px; height: 640px; margin: 0; overflow: hidden; }
+  .share { width: 1280px; height: 640px; box-sizing: border-box; padding: 0 48px 0 64px; display: grid; grid-template-columns: 484px 1fr; gap: 44px; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 18px; font: 700 40px var(--font-display); letter-spacing: -0.03em; color: var(--ink-primary); }
+  .brand svg { width: 68px; height: 68px; }
+  h1 { margin: 44px 0 0; font-size: 60px; line-height: 1.06; }
+  p { margin: 26px 0 0; font-size: 25px; line-height: 1.45; color: var(--ink-muted); }
+  .links { display: flex; align-items: center; gap: 14px; margin-top: 38px; }
+  .links span { display: inline-flex; align-items: center; height: 52px; padding: 0 26px; border-radius: 9999px; font: 600 20px var(--font-sans); white-space: nowrap; }
+  .start { background: var(--accent-fill); color: var(--goaal-white); }
+  .address { background: var(--surface-card); color: var(--ink-primary); border: 1px solid var(--border-strong); }
+  #board { zoom: 1.16; padding: 30px 20px; border-radius: 22px; background: var(--surface-card); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-lg); }
+</style>
+</head>
+<body class="band-dotgrid">
+  <div class="share">
+    <div>
+      <div class="brand"><!-- logo --><span>Goaal</span></div>
+      <h1>Every goal starts with a task.</h1>
+      <p>One map for you, your team,<br>and your agents</p>
+      <div class="links"><span class="start">Start without an account</span><span class="address">goaal.app</span></div>
+    </div>
+    <div id="board" class="stack-board"></div>
+  </div>
+</body>
+</html>

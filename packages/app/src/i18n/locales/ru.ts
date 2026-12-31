@@ -22,6 +22,7 @@ const ru: Messages = {
   'settings.title': 'Настройки',
   'settings.close': 'Закрыть настройки',
   'settings.darkMode': 'Тёмная тема',
+  'settings.hideGridDots': 'Скрыть сетку из точек',
   'settings.language': 'Язык',
   'settings.zoomWithWheel': 'Масштаб колесом мыши',
   'settings.allowReview': 'Включить проверку',

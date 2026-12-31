@@ -227,8 +227,8 @@ test('posts show replies and mentions, and a reply count opens the thread', asyn
   await page.getByRole('tab', { name: new RegExp(FEED) }).click();
   await page.getByRole('button', { name: 'Chat', exact: true }).click();
   await expect(posts).toHaveCount(6);
-  expect(await panel.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(23, 23, 23)');
-  expect(await asked.locator('.chat-mention').evaluate(el => getComputedStyle(el).color)).toBe('rgb(165, 180, 252)');
+  expect(await panel.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(20, 22, 29)');
+  expect(await asked.locator('.chat-mention').evaluate(el => getComputedStyle(el).color)).toBe('rgb(52, 211, 153)');
 
   // The reply count opens the thread: the post on top, its replies under it, oldest first.
   await asked.getByRole('button', { name: '1 reply, open thread' }).click();

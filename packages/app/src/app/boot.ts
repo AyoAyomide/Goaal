@@ -1,6 +1,7 @@
 // Starts the app logic. src/main.ts calls installAgentStub() before mounting and startApp()
 // after mounting the Vue app.
-import { ensureViewInitialized, initTheme, startSync } from './store.ts';
+import { createGoal, ensureViewInitialized, initTheme, startSync } from './store.ts';
+import { TEMPLATE_TREES } from './model.ts';
 import { installAgentStub, preloadAgentApi } from './agent-api.ts';
 import { removeDevelopmentWorkers, setupPWA } from './pwa.ts';
 import { followGuest } from './guest.ts';
@@ -23,6 +24,14 @@ export async function startApp(): Promise<void> {
     // On the hosted site, only for someone who has started online or signed in. StartPage.vue covers the app until then.
     if (hosted && !await openSite()) return;
     await startSync();
+    const params = new URLSearchParams(location.search);
+    const requestedTemplate = params.get('template');
+    if (requestedTemplate && Object.prototype.hasOwnProperty.call(TEMPLATE_TREES, requestedTemplate)) {
+        createGoal({ template: requestedTemplate });
+        params.delete('template');
+        const nextSearch = params.toString();
+        history.replaceState(null, '', `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`);
+    }
     followGuest();
     followAccount();
     startSharing();

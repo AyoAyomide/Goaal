@@ -16,3 +16,5 @@ export const siteRelay: string = setting('goaal-relay');
 // The sign-in service of that server: GOAAL_SIGN_IN_URL. Empty: everyone online is a guest, and nothing about sign-in
 // shows.
 export const signInUrl: string = cloudUrl ? setting('goaal-sign-in') : '';
+// The website with this site's landing page, privacy and terms: GOAAL_WEBSITE_URL. Empty: the app shows no links to them.
+export const website: string = setting('goaal-website');

@@ -6,7 +6,7 @@
 import { copiesOf, personFetch, readSession } from './app/session.ts';
 import { cloudUrl } from './site.ts';
 
-export { cloudUrl, hosted, signInUrl, siteRelay } from './site.ts';
+export { cloudUrl, hosted, signInUrl, siteRelay, website } from './site.ts';
 export const DEFAULT_LOCAL_PORT = 4317;
 export const GUEST_KEY = 'goaal.guest.token';
 

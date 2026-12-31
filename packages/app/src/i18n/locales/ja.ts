@@ -22,6 +22,7 @@ const ja: Messages = {
   'settings.title': '設定',
   'settings.close': '設定を閉じる',
   'settings.darkMode': 'ダークモード',
+  'settings.hideGridDots': 'ドットグリッドを隠す',
   'settings.language': '言語',
   'settings.zoomWithWheel': 'ホイールでズーム',
   'settings.allowReview': 'レビューを有効にする',

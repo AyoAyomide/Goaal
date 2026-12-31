@@ -1,0 +1,17 @@
+{
+  "name": "@goaal/website",
+  "private": true,
+  "description": "Goaal's website, www.goaal.app: the landing page and the pages around the app.",
+  "type": "module",
+  "scripts": {
+    "dev": "npm --prefix ../.. run build:website && wrangler pages dev",
+    "deploy": "npm --prefix ../.. run build:website && wrangler pages deploy"
+  },
+  "devDependencies": {
+    "@goaal/app": "*",
+    "@goaal/server": "*",
+    "@playwright/test": "^1.65.2",
+    "sharp": "^0.35.6",
+    "wrangler": "^4.176.2"
+  }
+}

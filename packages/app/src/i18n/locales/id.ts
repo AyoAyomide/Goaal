@@ -22,6 +22,7 @@ const id: Messages = {
   'settings.title': 'Pengaturan',
   'settings.close': 'Tutup pengaturan',
   'settings.darkMode': 'Mode gelap',
+  'settings.hideGridDots': 'Sembunyikan kisi titik',
   'settings.language': 'Bahasa',
   'settings.zoomWithWheel': 'Zoom dengan roda mouse',
   'settings.allowReview': 'Aktifkan tinjauan',

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 44" fill="none">
+  <rect x="2" y="2" width="40" height="40" rx="9" fill="#059669"/>
+  <path d="M22 17.3 C22 23.6 13.7 22 13.7 27.9 M22 17.3 C22 23.6 30.3 22 30.3 27.9" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round"/>
+  <circle cx="22" cy="14" r="3.3" fill="#FFFFFF"/>
+  <circle cx="13.7" cy="30.4" r="3" fill="#FCD34D"/>
+  <circle cx="30.3" cy="30.4" r="3" fill="#6EE7B7"/>
+  <text x="54" y="30" fill="#11131A" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif" font-size="25" font-weight="700" letter-spacing="-0.03em">Goaal</text>
+</svg>

@@ -93,7 +93,7 @@ function assignTyped(): void {
 
 onBeforeUnmount(() => window.removeEventListener('wheel', onWheel, { capture: true }));
 
-const row = 'w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 transition-colors';
+const row = 'w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-ink hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors';
 </script>
 
 <template>
@@ -101,7 +101,7 @@ const row = 'w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left tex
     ref="button"
     type="button"
     data-assign
-    class="h-6 w-6 rounded-md text-slate-400 dark:text-neutral-500 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors inline-flex items-center justify-center"
+    class="h-6 w-6 rounded-md text-muted hover:text-emerald-600 dark:hover:text-emerald-300 hover:bg-subtle transition-colors inline-flex items-center justify-center"
     :title="title"
     :aria-label="title"
     aria-haspopup="dialog"
@@ -117,7 +117,7 @@ const row = 'w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left tex
     role="dialog"
     aria-label="Assign task"
     data-assign-menu
-    class="fixed inset-auto m-0 w-56 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-1.5 shadow-lg"
+    class="fixed inset-auto m-0 w-56 rounded-xl border border-line bg-card p-1.5 shadow-lg"
     @toggle="onToggle"
     @keydown.esc.stop.prevent="close"
   >
@@ -131,7 +131,7 @@ const row = 'w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left tex
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
-        class="w-full bg-transparent px-2 py-1.5 text-[12px] text-slate-800 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none"
+        class="w-full bg-transparent px-2 py-1.5 text-[12px] text-ink placeholder:text-muted focus:outline-none"
         @input="wrong = ''"
       >
     </form>
@@ -141,14 +141,14 @@ const row = 'w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left tex
         <button type="button" :class="row" :data-assign-to="person" @click="assign(person)">
           <PersonAvatar :person="person" />
           <span class="min-w-0 truncate">{{ label(person) }}</span>
-          <Check v-if="samePerson(person, assignee)" class="ml-auto w-3.5 h-3.5 shrink-0 text-indigo-500" aria-label="Assigned" />
+          <Check v-if="samePerson(person, assignee)" class="ml-auto w-3.5 h-3.5 shrink-0 text-emerald-500" aria-label="Assigned" />
         </button>
       </li>
     </ul>
     <button v-if="offerTyped" type="button" :class="row" @click="assignTyped">Assign to “{{ text.trim() }}”</button>
     <button v-if="assignee && !text.trim()" type="button" :class="row" @click="assign(null)">
-      <X class="w-5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />Unassign
+      <X class="w-5 h-3.5 shrink-0 text-muted" aria-hidden="true" />Unassign
     </button>
-    <p v-if="workers" data-task-workers class="mt-1 border-t border-slate-100 dark:border-neutral-800 px-2 pt-2 pb-1 text-[11px] text-slate-500 dark:text-neutral-400">Worked on by {{ workers }}</p>
+    <p v-if="workers" data-task-workers class="mt-1 border-t border-line px-2 pt-2 pb-1 text-[11px] text-muted">Worked on by {{ workers }}</p>
   </div>
 </template>

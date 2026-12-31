@@ -6,6 +6,8 @@ import type { GoalPreview, Workspace } from '../../server/src/shared/types.ts';
 
 export const SYNC_KEY = storageKey('goal_organogram_file_sync_v1');
 const SAVED = inCloud ? 'Saved' : 'Saved to file';
+// How long the tab where something was typed has to save it, before another tab does.
+const HEARD_WAIT_MS = 5000;
 const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 // Which goals differ from the last saved copy, and whether goals were reordered, so the
@@ -65,6 +67,8 @@ function withSavedContent<T>(workspace: T, saved: unknown): T {
 export interface SyncCache {
   base?: Workspace | null;
   local?: Workspace;
+  // The part of `local` that was not typed in the tab that wrote this, when some of it is not saved yet.
+  heard?: Workspace;
   revision?: number;
   baseIsLocal?: boolean;
 }
@@ -115,10 +119,10 @@ export function applyDelta(known: ServerCopy, { revision, since, order, changed 
   return { revision, workspace: { tabs } };
 }
 
-export function readSyncCache(): SyncCache | null {
+export function readSyncCache(text = localStorage.getItem(SYNC_KEY)): SyncCache | null {
   try {
     // JSON.parse(null) and JSON.parse('null') both give null.
-    const cached: SyncCache | null = JSON.parse(localStorage.getItem(SYNC_KEY) ?? 'null');
+    const cached: SyncCache | null = JSON.parse(text ?? 'null');
     // When the cache matches the file, base is stored once, as local.
     return cached && { ...cached, base: cached.baseIsLocal ? cached.local : cached.base || null };
   }
@@ -129,6 +133,10 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   const cached = readSyncCache();
   let base: Workspace | null | undefined = cached?.base || null;
   let revision = cached?.revision || 0;
+  // The goals without what was typed in this tab: the last saved copy, plus unsaved changes that other tabs told us about.
+  let heard: Workspace | null | undefined = base;
+  // When another tab last said something new.
+  let heardAt = 0;
   let migrateLocal = Boolean(cached || hasLocalData);
   let running: Promise<void> | undefined;
   let restoring = false;
@@ -144,12 +152,16 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
   let answered: { sent: Workspace; kept: Workspace } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function persist() {
+  // `typed`: after a change made in this tab.
+  function persist(typed = false) {
     try {
       const local = getWorkspace();
+      const unsaved = !equal(heard, base);
+      // Nothing was typed here, and the tab that did has written it already.
+      if (!typed && unsaved && equal(local, heard)) return;
       const value = JSON.stringify(equal(local, base)
         ? { revision, baseIsLocal: true, local: withoutSavedContent(local, base) }
-        : { base: withoutSavedContent(base, base), revision, local: withoutSavedContent(local, base) });
+        : { base: withoutSavedContent(base, base), revision, local: withoutSavedContent(local, base), ...(unsaved ? { heard: withoutSavedContent(heard, base) } : {}) });
       if (mayKeepCopy() && localStorage.getItem(SYNC_KEY) !== value) localStorage.setItem(SYNC_KEY, value);
     } catch {
       onStatus('Browser storage full — keep this tab open', 'error');
@@ -202,8 +214,10 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         onStatus(SAVED, 'saved');
         return;
       }
+      // What another tab typed gives way to what is saved. Only what was typed here wins.
+      const settled = remote.workspace && mergeWorkspace(base, remote.workspace, heard ?? remote.workspace);
       let merged = remote.workspace
-        ? (!migrateLocal && !base ? remote.workspace : mergeWorkspace(base, current, remote.workspace))
+        ? (!migrateLocal && !base ? remote.workspace : mergeWorkspace(heard, current, settled!))
         : current;
       // If concurrent deletions remove every goal, keep one valid goal.
       if (!merged.tabs.length) merged = { tabs: [remote.workspace?.tabs[0] || current.tabs[0]] };
@@ -211,31 +225,39 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
       if (remote.workspace && base && !equal(current, base)) settleSavedIds(merged, remote.workspace, current);
       if (isEditing()) return;
       base = remote.workspace;
+      heard = settled;
       revision = remote.revision;
       migrateLocal = true;
       if (!equal(current, merged)) applyWorkspace(merged);
       persist();
 
       const snapshot = getWorkspace();
-      if (!equal(snapshot, base)) {
+      // The tab where something is typed saves it. This one does so only when that tab does not, such as when it was closed.
+      const waiting = Boolean(base) && Date.now() - heardAt < HEARD_WAIT_MS;
+      const sent = waiting ? mergeWorkspace(settled, snapshot, base!) : snapshot;
+      if (!equal(sent, base)) {
         // While saving keeps failing, the message about it stays.
         if (!failed) onStatus('Saving…', 'pending');
-        const result = await save({ revision, workspace: snapshot, changes: goalChanges(base, snapshot) });
+        const result = await save({ revision, workspace: sent, changes: goalChanges(base, sent) });
         if (result.conflict) {
           schedule();
           return;
         }
         // The server may have kept newer goals from others; the next poll merges them in.
-        base = snapshot;
+        base = sent;
+        // What another tab said during the save is still not from here.
+        heard = mergeWorkspace(settled, snapshot, heard);
         revision = result.data.revision;
         persist();
         const kept = result.data.workspace;
-        answered = kept && !equal(kept, snapshot) ? { sent: snapshot, kept } : undefined;
+        answered = kept && !equal(kept, sent) ? { sent, kept } : undefined;
         if (answered) schedule();
       }
       failed = false;
-      if (equal(getWorkspace(), base)) onStatus(SAVED, 'saved');
-      else schedule();
+      const now = getWorkspace();
+      if (equal(now, base)) onStatus(SAVED, 'saved');
+      // What waits for another tab is looked at again with the next question for news.
+      else if (!waiting || !equal(now, heard)) schedule();
     } catch (error) {
       migrateLocal = true;
       persist();
@@ -257,6 +279,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
 
   return {
     async flush() {
+      heardAt = 0;
       await sync();
       if (!equal(getWorkspace(), base)) await sync();
       if (!equal(getWorkspace(), base)) throw new Error('Wait for your changes to save, then try again.');
@@ -273,6 +296,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         const result = await save({ revision, restore: { goalId: id, version: preview.version } });
         if (result.conflict || !result.data.workspace) throw new Error(stale);
         base = result.data.workspace;
+        heard = base;
         revision = result.data.revision;
         applyWorkspace(mergeWorkspace(current, getWorkspace(), base), true);
         persist();
@@ -283,7 +307,7 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
     },
     changed() {
       migrateLocal = true;
-      persist();
+      persist(true);
       if (!equal(getWorkspace(), base)) {
         onStatus('Saving…', 'pending');
         schedule();
@@ -301,13 +325,21 @@ export function createWorkspaceSync({ getWorkspace, applyWorkspace, onStatus, is
         if (event.key !== SYNC_KEY || !event.newValue) return;
         // Share queued changes with other open tabs even when the server is offline.
         try {
-          const other = readSyncCache();
+          // What the other tab wrote. The storage itself may have this tab's own answer by now.
+          const other = readSyncCache(event.newValue);
           if (other?.local && !isEditing()) {
-            const merged = mergeWorkspace(other.base, getWorkspace(), other.local);
-            if (merged.tabs.length && !equal(merged, getWorkspace())) {
-              applyWorkspace(merged);
-              persist();
-            }
+            const current = getWorkspace();
+            // What is saved, with only what that tab typed. This replaces what it said before, so letters it deleted go here too.
+            const newest = (other.revision ?? 0) >= revision ? other.base : base;
+            const theirs = withSavedContent(mergeWorkspace(other.heard ?? other.base, other.local, newest ?? other.local), heard);
+            const merged = mergeWorkspace(heard, current, theirs);
+            // Other tabs repeat what was typed here. That stays from here.
+            const next = mergeWorkspace(current, heard ?? theirs, theirs);
+            // Without news there is no answer, or tabs would answer each other without end.
+            if (equal(next, heard) && equal(merged, current)) return;
+            heard = next;
+            heardAt = Date.now();
+            if (merged.tabs.length && !equal(merged, current)) applyWorkspace(merged);
           }
         } catch { /* A later server poll can recover from an invalid cache entry. */ }
         schedule();

@@ -22,6 +22,7 @@ const it: Messages = {
   'settings.title': 'Impostazioni',
   'settings.close': 'Chiudi impostazioni',
   'settings.darkMode': 'Modalità scura',
+  'settings.hideGridDots': 'Nascondi griglia a punti',
   'settings.language': 'Lingua',
   'settings.zoomWithWheel': 'Zoom con rotellina',
   'settings.allowReview': 'Attiva revisione',
