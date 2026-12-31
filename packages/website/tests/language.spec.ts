@@ -53,7 +53,7 @@ test('the language menu translates the page, keeps its links, and is remembered'
 
   await choose(page, 'Français', 'fr');
   await expect(page.locator('h1')).toHaveText(fr['Every goal starts with a task.']);
-  await expect(page).toHaveTitle(fr['Goaal | Every goal starts with a task.']);
+  await expect(page).toHaveTitle(fr['Goaal | Visual Goal & Task Board for Teams and AI Agents']);
   await expect(page.locator('[data-locale-toggle]')).toHaveAttribute('aria-label', fr['Language']);
   await expect(page.locator('[data-locale-code="fr"]')).toHaveAttribute('aria-checked', 'true');
   expect(await page.locator('main a').evaluateAll(all => all.map(link => link.getAttribute('href')?.replace(/#lang=.*/, '')).sort())).toEqual(links);

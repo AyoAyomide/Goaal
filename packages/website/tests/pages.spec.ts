@@ -168,3 +168,29 @@ test('all brand pages render cleanly in Light and Dark modes with interactive co
   await expect(page.locator('#cookie-modal')).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test('localized static pages serve native HTML, hreflang alternates, and RTL for Arabic', async ({ page, request }) => {
+  const es = await request.get('/es/');
+  expect(es.status()).toBe(200);
+  const esHtml = await es.text();
+  expect(esHtml).toContain('<html lang="es" dir="ltr" data-static-locale="es">');
+  expect(esHtml).toContain('<link rel="canonical" href="https://www.goaal.app/es/">');
+  expect(esHtml).toContain('<link rel="alternate" hreflang="x-default" href="https://www.goaal.app/">');
+  expect(esHtml).toContain('<link rel="alternate" hreflang="ja" href="https://www.goaal.app/ja/">');
+  expect(esHtml).toContain('Todo objetivo empieza con una tarea.');
+  expect(esHtml).toContain('href="/es/templates/"');
+
+  const ar = await request.get('/ar/agents/');
+  expect(ar.status()).toBe(200);
+  const arHtml = await ar.text();
+  expect(arHtml).toContain('<html lang="ar" dir="rtl" data-static-locale="ar">');
+  expect(arHtml).toContain('<link rel="canonical" href="https://www.goaal.app/ar/agents/">');
+
+  // Switching language on a static localized page navigates to the target locale URL.
+  await page.goto('/es/templates/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await page.locator('[data-locale-toggle]').click();
+  await page.locator('[data-locale-code="fr"]').click();
+  await page.waitForURL('**/fr/templates/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+});
