@@ -2,6 +2,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import RefusedError from '../errors/refusedError.ts';
 import { validAttachments } from '../shared/attachments.ts';
+import { MAX_LEVELS } from '../shared/move-task.ts';
 import { adoptIds, assignShortIds, isSafeId, keepLastNumber, lastNumberOf } from '../shared/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
 import { MAX_NOTES_LENGTH } from '../shared/task-notes.ts';
@@ -91,7 +92,7 @@ export function validWorkspace(value: unknown): value is Workspace {
   const ids = new Set<unknown>();
   let count = 0;
   function nodeValid(node: Untrusted, depth = 0): boolean {
-    if (!node || depth > 100 || ++count > 20000 || !isSafeId(node.id) ||
+    if (!node || depth > MAX_LEVELS || ++count > 20000 || !isSafeId(node.id) ||
       typeof node.title !== 'string' || node.title.length > 10000 || ids.has(node.id) ||
       (node.notes !== undefined && (typeof node.notes !== 'string' || node.notes.length > MAX_NOTES_LENGTH))) return false;
     if (!validPeople(node) || !validReview(node) || !validRules(node)) return false;

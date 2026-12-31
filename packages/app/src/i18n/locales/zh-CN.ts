@@ -70,6 +70,10 @@ const zhCN: Messages = {
   'search.foundOne': '找到 1 个任务。',
   'search.foundMany': '找到 {count} 个任务。',
   'search.noMatch': '没有匹配的任务。',
+  'move.title': '移动任务',
+  'move.label': '查找新的上级任务',
+  'move.now': '当前位置',
+  'move.close': '关闭',
 
   'share.title': '成员',
   'share.permissionsTitle': '权限',
@@ -101,6 +105,7 @@ const zhCN: Messages = {
   'manual.tasks.1': '点击 + 添加子任务，点击勾选完成任务，点击卡片编辑标题和笔记（`- [ ]` 添加复选框）。',
   'manual.tasks.2': '点击人物图标分配任务（名字或如 `claude-code:max` 的代理），点击回形针添加附件。',
   'manual.tasks.3': '在笔记中使用 `[标签](#gl_kfm12)` 链接并跳转到任意任务。',
+  'manual.tasks.4': '将任务顶部的圆点或连线拖到另一张卡片上，即可连同子任务一起移动。点击圆点可从列表中选择。',
   'manual.goals.title': '目标',
   'manual.goals.1': '点击 + 新建目标，双击标签重命名，拖动或按 Alt+Shift+左/右箭头调整顺序。',
   'manual.goals.2': '在设置中开启「启用审核步骤」，完成的任务会先进入审核状态等待确认。',

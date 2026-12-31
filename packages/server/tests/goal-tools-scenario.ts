@@ -75,6 +75,14 @@ export async function runScenario(call: CallTool): Promise<Step[]> {
   await step('import_workspace', { data: copy.workspace, mode: 'append_tab' });
   await step('import_workspace', { data: { title: 'A bare tree', children: [{ title: 'Child' }] } });
   await step('import_workspace', { data: { nothing: true } });
+  await step('move_task', { nodeId: shoes.shortId, parentId: trip.shortId ?? trip.rootId, position: 1 });
+  await step('move_task', { nodeId: pack.id, parentId: shoes.id });
+  await step('move_task', { nodeId: shoes.id, parentId: pack.id });
+  await step('move_task', { nodeId: pack.id, parentId: home.rootId });
+  await step('move_task', { nodeId: trip.rootId, parentId: pack.id });
+  await step('move_task', { nodeId: pack.id, parentId: trip.rootId });
+  await step('get_goal_map', { tabId: trip.tabId });
+  await step('move_task', { nodeId: shoes.id, parentId: pack.id });
   await step('delete_node', { nodeId: shoes.id });
   await step('delete_node', { nodeId: trip.rootId });
   await step('add_task', { title: 'After a delete', tabId: trip.tabId });

@@ -18,6 +18,7 @@ import { openSearch, taskSearch } from './app/task-search.ts';
 const AppConfirm = defineAsyncComponent(() => import('./components/shell/AppConfirm.vue'));
 const TemplatesDialog = defineAsyncComponent(() => import('./components/dialogs/TemplatesDialog.vue'));
 const DeadlineDialog = defineAsyncComponent(() => import('./components/dialogs/DeadlineDialog.vue'));
+const MoveDialog = defineAsyncComponent(() => import('./components/dialogs/MoveDialog.vue'));
 const AgentDialog = defineAsyncComponent(() => import('./components/dialogs/AgentDialog.vue'));
 const ManualDialog = defineAsyncComponent(() => import('./components/dialogs/ManualDialog.vue'));
 const SettingsDialog = defineAsyncComponent(() => import('./components/dialogs/SettingsDialog.vue'));
@@ -98,6 +99,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     <ChatHistory v-if="opened.idle || opened.chat" />
     <TemplatesDialog v-if="shown('templates')" />
     <DeadlineDialog v-if="shown('deadline')" />
+    <MoveDialog v-if="shown('move')" />
     <AgentDialog v-if="shown('agent')" />
     <!-- The offline status stays in the page while the agent console is closed (tests read it). -->
     <span v-if="state.ui.dialog !== 'agent'" id="pwa-status-badge" hidden :title="pwaBadge.title">{{ pwaBadge.text }}</span>

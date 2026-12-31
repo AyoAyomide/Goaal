@@ -70,6 +70,10 @@ const ja: Messages = {
   'search.foundOne': '1件のタスクが見つかりました。',
   'search.foundMany': '{count}件のタスクが見つかりました。',
   'search.noMatch': '一致するタスクがありません。',
+  'move.title': 'タスクを移動',
+  'move.label': '移動先の親タスクを検索',
+  'move.now': '現在の場所',
+  'move.close': '閉じる',
 
   'share.title': 'メンバー',
   'share.permissionsTitle': '権限',
@@ -101,6 +105,7 @@ const ja: Messages = {
   'manual.tasks.1': '+ でサブタスク追加、チェックで完了、カードをクリックしてタイトルとメモを編集できます（`- [ ]` でチェックリスト）。',
   'manual.tasks.2': '人アイコンで担当者を指定（名前や `claude-code:max` など）、クリップアイコンでファイルを添付できます。',
   'manual.tasks.3': 'メモに `[ラベル](#gl_kfm12)` と書くと他のタスクへジャンプできます。',
+  'manual.tasks.4': 'タスクの上の点または線を別のカードにドラッグすると、サブタスクごと移動できます。点をクリックすると一覧から選べます。',
   'manual.goals.title': 'ゴール',
   'manual.goals.1': '+ でゴールを追加、タブをダブルクリックで名前変更、ドラッグまたは Alt+Shift+左右キーで並べ替えできます。',
   'manual.goals.2': '設定で「レビューを有効にする」をオンにすると、完了タスクが承認待ちになります。',

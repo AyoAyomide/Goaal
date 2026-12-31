@@ -57,6 +57,9 @@ export interface GoalNode {
   id: string;
   title: string;
   completed?: boolean;
+  // true: it was done before it got its first subtask, so its own work counts as one finished part.
+  // false: it was open when a done task moved under it, so it is open again without that task. See task-state.ts.
+  ownWorkDone?: boolean;
   collapsed?: boolean;
   children?: GoalNode[];
   notes?: string;

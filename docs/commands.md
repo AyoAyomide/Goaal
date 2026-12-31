@@ -63,6 +63,8 @@ goaal task note set gl_kfm2 "New notes"           # replace all its notes ("" cl
 cat notes.md | goaal task note set gl_kfm2 -      # read the new notes from stdin
 goaal task collapse gl_kfm2                       # hide the tasks under it on the map (--expand to show)
 goaal task rename gl_kfm2 "Find a flat"
+goaal task move gl_kfm5 gl_kfm2                   # put a task under another task, with everything under it
+goaal task move gl_kfm5 gl_kfm --position 1       # put it first at the top level of the goal
 goaal task delete gl_kfm2                         # deletes the task and everything under it
 goaal deadline set 2027-03-01T17:00:00Z --tab gl_kfm
 goaal deadline clear --tab gl_kfm                 # remove the deadline

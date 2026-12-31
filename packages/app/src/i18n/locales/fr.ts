@@ -70,6 +70,10 @@ const fr: Messages = {
   'search.foundOne': '1 tâche trouvée.',
   'search.foundMany': '{count} tâches trouvées.',
   'search.noMatch': 'Aucune tâche correspondante.',
+  'move.title': 'Déplacer la tâche',
+  'move.label': 'Chercher la tâche où la placer',
+  'move.now': 'Elle est ici',
+  'move.close': 'Fermer',
 
   'share.title': 'Membres',
   'share.permissionsTitle': 'Permissions',
@@ -101,6 +105,7 @@ const fr: Messages = {
   'manual.tasks.1': 'Cliquez sur + pour ajouter une sous-tâche, sur la coche pour la terminer ou sur la carte pour modifier le titre et les notes (`- [ ]` ajoute une case).',
   'manual.tasks.2': 'Utilisez le bouton personne pour assigner (nom ou agent comme `claude-code:max`) et le trombone pour joindre des fichiers.',
   'manual.tasks.3': 'Reliez des tâches dans les notes avec `[Texte](#gl_kfm12)` pour y accéder directement.',
+  'manual.tasks.4': 'Faites glisser le point en haut d’une tâche, ou sa ligne, vers une autre carte pour l’y déplacer avec ses sous-tâches. Cliquez sur le point pour choisir dans une liste.',
   'manual.goals.title': 'Objectifs',
   'manual.goals.1': 'Cliquez sur + pour ajouter un objectif, double-cliquez un onglet pour le renommer, glissez ou appuyez sur Alt+Shift+Gauche/Droite pour réorganiser.',
   'manual.goals.2': 'Activez « Activer la révision » dans Paramètres pour vérifier les tâches terminées avant de les valider.',

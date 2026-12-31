@@ -3,12 +3,13 @@
 // the legacy src/main.ts. Also the helpers the Agent Console dialog calls (runCliCommand,
 // runMcpJson, runMcpPreset, copyConsoleOutput, presets and the schema preview text).
 import { searchTasks } from '../../../server/src/shared/search.ts';
+import { moveTask } from '../../../server/src/shared/move-task.ts';
 import { relinkCopies } from '../../../server/src/shared/task-links.ts';
 import { isShortId, resolveIdArgs, resolveTabId } from '../../../server/src/shared/short-ids.ts';
 import { editNotes, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../../../server/src/shared/task-notes.ts';
 import { PERSON_FORMAT, personLabel, readPerson, recordWorker } from '../../../server/src/shared/task-people.ts';
 import { ruleApplies, ruleAuthor } from '../../../server/src/shared/task-rules.ts';
-import { markSubtree, reviewAfterEdit, setReviewStep, setTaskState, STATE_LABELS, TASK_STATES, usesReview, workLeft } from '../../../server/src/shared/task-state.ts';
+import { keepOwnWork, markSubtree, reviewAfterEdit, setReviewStep, setTaskState, settleEmptied, STATE_LABELS, TASK_STATES, usesReview, workLeft } from '../../../server/src/shared/task-state.ts';
 import type { TaskState } from '../../../server/src/shared/task-state.ts';
 import type { TaskWorker } from '../../../server/src/shared/types.ts';
 import { validateTreeAttachments } from '../../../server/src/shared/attachments.ts';
@@ -36,6 +37,7 @@ export interface ToolArgs {
     tabId?: string;
     nodeId?: string;
     parentId?: string;
+    position?: number;
     title?: string;
     template?: string;
     deadline?: string | null;
@@ -118,6 +120,7 @@ interface NotesResult {
     taskProgress?: number;
     goalProgress?: number;
 }
+interface MoveTaskResult { nodeId: string; shortId?: string; title: string; parentId: string; parentShortId?: string; goalProgress?: number }
 interface DeleteNodeResult { deletedNodeId?: string; parentId: string }
 interface SetViewResult { tabId: string; viewport: AppViewport }
 interface ExportResult { version: number; exportedAt: string; workspace: AppWorkspace }
@@ -265,6 +268,20 @@ export const MCP_TOOLS = [
             properties: {
                 nodeId: { type: 'string' },
                 title: { type: 'string' },
+                tabId: { type: 'string' }
+            }
+        }
+    },
+    {
+        name: 'move_task',
+        description: 'Put a task, with everything under it, under another task of the same goal. Never delete a task and add it again to move it.',
+        inputSchema: {
+            type: 'object',
+            required: ['nodeId', 'parentId'],
+            properties: {
+                nodeId: { type: 'string' },
+                parentId: { type: 'string', description: 'The task to put it under, or the goal itself for the top level.' },
+                position: { type: 'integer', minimum: 1, description: 'Its place among the tasks there: 1 is first. Leave out to put it last.' },
                 tabId: { type: 'string' }
             }
         }
@@ -430,6 +447,7 @@ export function executeMCPTool(toolName: 'set_deadline', input?: ToolArgs): SetD
 export function executeMCPTool(toolName: 'add_task', input?: ToolArgs): AddTaskResult;
 export function executeMCPTool(toolName: 'assign_task', input?: ToolArgs): AssignTaskResult;
 export function executeMCPTool(toolName: 'rename_node', input?: ToolArgs): RenameNodeResult;
+export function executeMCPTool(toolName: 'move_task', input?: ToolArgs): MoveTaskResult;
 export function executeMCPTool(toolName: 'set_collapsed', input?: ToolArgs): SetCollapsedResult;
 export function executeMCPTool(toolName: 'toggle_task', input?: ToolArgs): ToggleTaskResult;
 export function executeMCPTool(toolName: 'set_task_state', input?: ToolArgs): TaskStateResult;
@@ -561,6 +579,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
                 collapsed: false,
                 children: []
             };
+            keepOwnWork(found.node);
             found.node.children!.push(newTask);
             saveWorkspace();
             return {
@@ -594,6 +613,23 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             found.node.title = nextTitle;
             saveWorkspace();
             return { nodeId: found.node.id, title: found.node.title };
+        }
+        case 'move_task': {
+            const tab = args.tabId
+                ? workspace.tabs.find((t) => t.id === args.tabId)
+                : workspace.tabs.find((t) => findNodeAndParent(t.tree, args.nodeId)) || getActiveTab();
+            if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
+            const found = findNodeAndParent(tab.tree, args.nodeId);
+            if (!found) throw new Error(`Node not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
+            const to = findNodeAndParent(tab.tree, args.parentId)?.node;
+            if (!to) throw new Error(`The new parent is not in the same goal: ${args.parentId}. ${GOAL_MAP_HINT}`);
+            const { position } = args;
+            if (position !== undefined && (!Number.isInteger(position) || position < 1)) throw new Error('Position must be a whole number, 1 or more.');
+            const parents = [found.parent, to].filter((node) => node !== null).map((node) => ({ node, before: workLeft(tab.tree, node) }));
+            moveTask(tab.tree, found.node, to, position);
+            for (const { node, before } of parents) reviewAfterEdit(tab.tree, node, before);
+            saveWorkspace();
+            return { nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, parentId: to.id, parentShortId: to.shortId, goalProgress: tab.tree._progress };
         }
         case 'set_collapsed': {
             const tab = args.tabId
@@ -690,6 +726,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             if (!found.parent) throw new Error('Cannot delete the root goal node; close the tab instead.');
             const before = workLeft(tab.tree, found.parent);
             found.parent.children = found.parent.children!.filter((c) => c.id !== args.nodeId);
+            settleEmptied(found.parent);
             reviewAfterEdit(tab.tree, found.parent, before);
             saveWorkspace();
             return { deletedNodeId: args.nodeId, parentId: found.parent.id };
@@ -859,6 +896,7 @@ export function execCLICommand(rawInput: unknown) {
             '  goaal deadline clear [--tab id]                            Clear goal deadline',
             '  goaal task add "<title>" [--parent id] [--done]            Add a task or milestone',
             '  goaal task rename <nodeId> "<title>"                       Rename any node',
+            '  goaal task move <nodeId> <parentId> [--position n]         Put a task under another task',
             '  goaal task assign <nodeId> --agent <provider:name> | --person "<name>" | --clear  Say who should do it',
             '  goaal task review <nodeId> [--back]                     Move a finished task to Review, or send it back',
             '  goaal goal review <tabId> --on | --off                  Let finished work wait for your OK',
@@ -988,6 +1026,13 @@ export function execCLICommand(rawInput: unknown) {
         if (!nodeId || !title) return 'Error: usage is goaal task rename <nodeId> "<title>"';
         const renamed = executeMCPTool('rename_node', { nodeId, title });
         return `Renamed node ${renamed.nodeId} to "${renamed.title}"`;
+    }
+
+    if (sub === 'task' && tokens[1] === 'move') {
+        const [nodeId, parentId, option, place] = tokens.slice(2);
+        if (!nodeId || !parentId || (option !== undefined && (option !== '--position' || !place))) return 'Error: usage is goaal task move <nodeId> <parentId> [--position n]';
+        const moved = executeMCPTool('move_task', { nodeId, parentId, ...(place ? { position: Number(place) } : {}) });
+        return `Moved "${moved.title}" [${moved.shortId}] under ${moved.parentShortId}`;
     }
 
     if (sub === 'task' && tokens[1] === 'assign') {

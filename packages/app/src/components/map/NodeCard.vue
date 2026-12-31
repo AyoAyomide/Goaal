@@ -6,11 +6,12 @@
 import { computed, defineAsyncComponent, nextTick } from 'vue';
 import { CalendarClock, Check, Copy, Eye, ListChecks, Paperclip, Plus, Trash2 } from '@lucide/vue';
 import {
-    activeLayout, addChildTask, copyShortId, deleteNode, detailsLayer, isDetailsOpen, openDeadlineDialog,
+    activeLayout, addChildTask, copyShortId, deleteNode, detailsLayer, isDetailsOpen, openDeadlineDialog, openMoveDialog,
     requestAttach, rootCountdown, state, toggleCollapsed, toggleNodeCompletion, toggleNodeDetails,
 } from '../../app/store.ts';
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
 import { me } from '../../app/people.ts';
+import { startWire } from '../../app/wires.ts';
 import { brokenRules, workLabel } from '../../app/task-work.ts';
 import { parsePerson, personLabel } from '../../../../server/src/shared/task-people.ts';
 import PersonAvatar from './PersonAvatar.vue';
@@ -50,6 +51,14 @@ const detailsOpen = computed(() => isDetailsOpen(props.nodeId));
 const countdown = computed(() => (isRoot.value ? rootCountdown.value : null));
 // Briefly set by revealNode(), after a search pick.
 const highlighted = computed(() => state.ui.highlightNodeId === props.nodeId);
+
+// While a wire is dragged: whether it can go to this card, and whether it is over it.
+const wireClass = computed(() => {
+    const wire = state.ui.wire;
+    if (!wire?.moved || wire.from === props.nodeId) return '';
+    if (wire.blocked.includes(props.nodeId)) return 'wire-blocked';
+    return wire.over === props.nodeId ? 'wire-target' : '';
+});
 
 // 3-state task colors: Pending = Grey, Being worked on / Review = Yellow/Gold, Completed = Green.
 const visualState = computed<'done' | 'working' | 'pending'>(() => {
@@ -122,10 +131,22 @@ async function addChild(): Promise<void> {
     :data-visual-state="visualState"
     :style="cardStyle"
     class="node-card pointer-events-auto cursor-pointer absolute top-0 left-0 bg-card/95 backdrop-blur-sm rounded-2xl border shadow-[0_2px_10px_-2px_rgba(17,19,26,0.08),0_1px_2px_rgba(17,19,26,0.04)] hover:shadow-[0_10px_28px_-8px_rgba(17,19,26,0.14),0_2px_6px_-2px_rgba(17,19,26,0.06)] dark:shadow-[0_2px_12px_-2px_rgba(0,0,0,0.45)] transition-shadow p-3.5 flex flex-col justify-between gap-2.5"
-    :class="[stateBorder, { 'node-card-highlight': highlighted }]"
+    :class="[stateBorder, wireClass, { 'node-card-highlight': highlighted }]"
     :data-highlighted="highlighted || undefined"
     @click="onCardClick"
   >
+    <!-- The dot where the task's wire ends. Drag it to another card, or press it to choose from a list. -->
+    <button
+      v-if="!isRoot"
+      type="button"
+      :data-node-move="node.id"
+      class="wire-dot -top-[14px]"
+      title="Drag to another card to move this task, or click to choose from a list"
+      :aria-label="`Move ${taskLabel} under another task`"
+      @mousedown.left.prevent
+      @pointerdown.stop="startWire($event, node.id, true)"
+      @click.stop="$event.detail || openMoveDialog(node.id)"
+    />
     <div class="flex items-center justify-between gap-1.5">
       <div class="flex items-center gap-1.5 min-w-0">
         <span class="text-[10px] font-mono font-semibold tracking-wider uppercase px-2 py-0.5 rounded-md" :class="stateBadge">{{ theme.label }}</span>

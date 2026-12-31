@@ -36,8 +36,9 @@
  *                                           newest sits on top: z-index 30 + index). Many can be open.
  *   state.ui.editingTabId: string | null    tab whose title is being renamed inline.
  *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' |
- *                                           'history' | 'settings' | 'guest'.
+ *                                           'history' | 'settings' | 'guest' | 'move'.
  *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
+ *   state.ui.moveNodeId: string | null      the task the move dialog is for.
  *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel, danger, notice } — show a confirm dialog;
  *                                           call confirmAccept() / confirmCancel(). `notice`: only an OK button.
  *   state.ui.toast: Toast | null            { id, message } — the single toast (#toast); auto-clears after
@@ -49,6 +50,7 @@
  *   state.ui.attachingNodeIds: string[]     nodes with an attach in progress (button shows 'Attaching…').
  *   state.ui.viewportSize: { width, height } size of the map viewport; the canvas must keep it updated
  *                                           (setViewportSize) — centerTree() fits the tree into it.
+ *   state.ui.wire: WireDrag | null         a wire is being dragged to another card (wires.ts; pauses the file sync).
  *   state.ui.panning: boolean               a mouse/touch pan is in progress (pauses the file sync).
  *   state.ui.now: number                    Date.now(), ticking every second (for live countdowns).
  *   state.ui.theme: 'light' | 'dark'        current theme (class "dark" on <html>).
@@ -108,6 +110,9 @@
  *   assignNode(nodeId, assignee | null)       say who should do it (see task-people.ts).
  *   addChildTask(parentId) -> string | null   adds 'New Action Item', expands parent, opens its editor; returns
  *                                             the new id (focus + select its title field).
+ *   openMoveDialog(nodeId)                    choose where a task goes.
+ *   moveNode(nodeId, parentId, view?)         puts a task under another one of its goal. The map goes to the task,
+ *                                             or with 'stay' the new parent stays where it is on the screen.
  *   deleteNode(nodeId)                        confirm 'Delete Branch' when it has sub-tasks; toast 'Task removed'.
  *   toggleCollapsed(nodeId)                   collapse / expand a branch.
  *   copyShortId(nodeId)                       copies e.g. 'gl_kfm12', toast 'gl_kfm12 copied'.
@@ -149,7 +154,8 @@ import { MAX_NOTES_LENGTH, setCheck } from '../../../server/src/shared/task-note
 import { recordWorker } from '../../../server/src/shared/task-people.ts';
 import { saveChoice, THEME } from '../choice.ts';
 import { apiFetch } from '../local-api.ts';
-import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
+import { moveTask } from '../../../server/src/shared/move-task.ts';
+import { keepOwnWork, markSubtree, setReviewStep, setTaskState, settleEmptied, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../server/src/shared/attachments.ts';
 import { goalFile, openGoalFile } from '../../../server/src/shared/goal-file.ts';
 import type { OpenedFile } from '../../../server/src/shared/goal-file.ts';
@@ -166,12 +172,13 @@ import type { AppNode, AppTab, AppWorkspace, CloneSource, Countdown, FoundNode, 
 import { cachedWorkspace, loadInitialWorkspace, mergeSharedWorkspace, saveViewState, startWorkspaceSync } from './sync.ts';
 import { createHistory } from './history.ts';
 import { inlineImages, readAttachment, storeImages } from './attachments-view.ts';
+import type { WireDrag } from './wires.ts';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest';
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest' | 'move';
 
 export interface ConfirmRequest {
     id: number;
@@ -205,6 +212,7 @@ export interface UiState {
     editingTabId: string | null;
     dialog: DialogName | null;
     deadlineTabId: string | null;
+    moveNodeId: string | null;
     confirm: ConfirmRequest | null;
     toast: Toast | null;
     saveStatus: { message: string; state: SaveState };
@@ -212,6 +220,7 @@ export interface UiState {
     attachingNodeIds: string[];
     viewportSize: { width: number; height: number };
     panning: boolean;
+    wire: WireDrag | null;
     wheelZoom: boolean;
     hideGridDots: boolean;
     now: number;
@@ -272,6 +281,7 @@ export const state: AppState = reactive<AppState>({
         editingTabId: null,
         dialog: null,
         deadlineTabId: null,
+        moveNodeId: null,
         confirm: null,
         toast: null,
         saveStatus: { message: 'Connecting to saved goals…', state: 'connecting' },
@@ -279,6 +289,7 @@ export const state: AppState = reactive<AppState>({
         attachingNodeIds: [],
         viewportSize: { width: window.innerWidth, height: window.innerHeight },
         panning: false,
+        wire: null,
         wheelZoom: initialWheelZoom(),
         hideGridDots: initialHideGridDots(),
         now: Date.now(),
@@ -437,7 +448,7 @@ export async function startSync(): Promise<void> {
         getWorkspace: () => state.workspace,
         applyWorkspace: applySharedWorkspace,
         // Legacy also listed an editing node ID, which was never set.
-        isEditing: () => Boolean(state.ui.editingTabId || state.ui.panning),
+        isEditing: () => Boolean(state.ui.editingTabId || state.ui.panning || state.ui.wire),
         onStatus: (message, syncState) => {
             state.ui.saveStatus = { message, state: syncState };
         },
@@ -930,11 +941,40 @@ export function addChildTask(parentId: string): string | null {
         collapsed: false,
         children: []
     };
+    keepOwnWork(found.node);
     if (!found.node.children) found.node.children = [];
     found.node.children.push(newChild);
     openNodeDetails(newChild.id);
     saveWorkspace();
     return newChild.id;
+}
+
+export function openMoveDialog(nodeId: string): void {
+    state.ui.moveNodeId = nodeId;
+    openDialog('move');
+}
+
+export function moveNode(nodeId: string, parentId: string, view: 'show' | 'stay' = 'show'): void {
+    const goal = findTabOf(nodeId);
+    const task = goal && findNodeAndParent(goal.tree, nodeId)?.node;
+    const parent = goal && findNodeAndParent(goal.tree, parentId)?.node;
+    if (!goal || !task || !parent) return;
+    const placeOf = (id: string) => layoutTree(goal.tree).nodes.find(item => item.node.id === id);
+    const before = placeOf(parentId);
+    try {
+        moveTask(goal.tree, task, parent);
+    } catch (error) {
+        showToast((error as Error).message);
+        return;
+    }
+    // Open the way to it now, so that one undo takes everything back.
+    for (let above = findNodeAndParent(goal.tree, parentId); above; above = findNodeAndParent(goal.tree, above.parent?.id)) above.node.collapsed = false;
+    const after = placeOf(parentId);
+    if (view === 'stay' && before && after) panBy((before.x - after.x) * goal.viewport.scale, (before.y - after.y) * goal.viewport.scale);
+    saveWorkspace();
+    if (view === 'stay') highlight(nodeId);
+    else revealNode(nodeId);
+    showToast('Task moved');
 }
 
 export function deleteNode(nodeId: string): void {
@@ -944,6 +984,7 @@ export function deleteNode(nodeId: string): void {
     const descCount = countDescendants(found.node);
     const performDelete = () => {
         parent.children = (parent.children || []).filter((c) => c.id !== nodeId);
+        settleEmptied(parent);
         saveWorkspace();
         showToast('Task removed');
     };
@@ -972,6 +1013,12 @@ export function copyShortId(nodeId: string): void {
 
 const HIGHLIGHT_MS = 1800;
 let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+function highlight(nodeId: string): void {
+    state.ui.highlightNodeId = nodeId;
+    if (highlightTimer) clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => { state.ui.highlightNodeId = null; }, HIGHLIGHT_MS);
+}
 
 // Shows a task wherever it is: opens its goal, expands the collapsed tasks above it, pans the map
 // so it sits in the middle, and highlights its card for a moment. Returns false if it does not exist.
@@ -1002,9 +1049,7 @@ export function revealNode(nodeId: string): boolean {
         vp.initialized = true;
         saveViewState(state.workspace);
     }
-    state.ui.highlightNodeId = nodeId;
-    if (highlightTimer) clearTimeout(highlightTimer);
-    highlightTimer = setTimeout(() => { state.ui.highlightNodeId = null; }, HIGHLIGHT_MS);
+    highlight(nodeId);
     return true;
 }
 

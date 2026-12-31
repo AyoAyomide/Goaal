@@ -52,6 +52,7 @@ export interface CloneSource {
     workers?: GoalNode['workers'];
     attachments?: Attachment[];
     completed?: boolean;
+    ownWorkDone?: boolean;
     review?: GoalNode['review'];
     reviewStep?: boolean;
     collapsed?: boolean;
@@ -113,6 +114,7 @@ export function cloneWithFreshIds(node: CloneSource): AppNode {
         ...keptWorkers(node.workers),
         ...importedRules(node.rules),
         completed: Boolean(node.completed),
+        ...(typeof node.ownWorkDone === 'boolean' ? { ownWorkDone: node.ownWorkDone } : {}),
         // An imported goal keeps its review step, so nothing waiting for approval is lost.
         ...(node.review && validReview(node) ? { review: node.review } : {}),
         ...(node.reviewStep === true ? { reviewStep: true } : {}),
@@ -333,6 +335,7 @@ export interface PositionedNode {
 export interface Connector {
     // Stable key for v-for: "<parentId>-><childId>".
     key: string;
+    childId: string;
     // SVG path data: a cubic bezier from the bottom centre of the parent to the top centre of the child.
     d: string;
     // True when the child is 100% done; draw it with stroke 'var(--state-done, #10B981)', else 'var(--connector-color)'.
@@ -397,6 +400,12 @@ function layoutSubtree(node: AppNode, leftX: number, topY: number, depth: number
     return positioned;
 }
 
+// A line from the bottom centre of a card to the top centre of one below it.
+export function wirePath(from: { x: number; y: number }, to: { x: number; y: number }): string {
+    const midY = (from.y + to.y) / 2;
+    return `M ${from.x} ${from.y} C ${from.x} ${midY}, ${to.x} ${midY}, ${to.x} ${to.y}`;
+}
+
 // Positions every visible card (collapsed branches hide their children) and the connectors
 // between them. Pure: safe to call from a Vue computed.
 export function layoutTree(root: AppNode): TreeLayout {
@@ -428,11 +437,11 @@ export function layoutTree(root: AppNode): TreeLayout {
             if (!childPos) continue;
             const endX = childPos.x + NODE_WIDTH / 2;
             const endY = childPos.y;
-            const midY = (startY + endY) / 2;
             const done = child._progress === 100;
             connectors.push({
                 key: `${item.node.id}->${child.id}`,
-                d: `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`,
+                childId: child.id,
+                d: wirePath({ x: startX, y: startY }, { x: endX, y: endY }),
                 done,
                 stroke: done ? 'var(--state-done, #10B981)' : 'var(--connector-color)',
             });
