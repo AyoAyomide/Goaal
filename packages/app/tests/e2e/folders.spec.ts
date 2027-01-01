@@ -94,7 +94,9 @@ test.describe('folders in a workspace', () => {
 
   test('open a folder, a goal in it, and go back, as in a file manager', async ({ page }) => {
     await withFolders(page);
-    await expect(folder(page, 'Alpha')).toContainText('Goals: 1');
+    await expect(folder(page, 'Alpha').locator('.folder-count')).toHaveText('1');
+    // The page has no row of goals of its own: the cards are enough.
+    await expect(tabs(page).first()).toBeHidden();
     await expect(folder(page, 'Alpha').getByRole('button', { name: 'Folder Alpha, goals: 1' })).toBeVisible();
     // The whole card opens it.
     await folder(page, 'Alpha').click({ position: { x: 12, y: 12 } });

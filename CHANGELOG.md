@@ -23,7 +23,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   - Connect ChatGPT, Claude and other apps to the goals of your account.
 - **Workspaces**, for everyone who signed in. goaal.app does not have sign-in yet.
   - Make workspaces. Goals that belong to no workspace are your drafts.
-  - Click the name at the top left for an overview, as in a file manager: your drafts and workspaces, and the folders and goals in the open one. Click a folder or a goal to open it.
+  - Click the name at the top left to see all goals and folders. Each goal has a small picture of its map, and a folder shows the goals in it. The bar at the bottom goes to your drafts and your other workspaces.
   - The row of goals at the top has the goals of one folder, or those in no folder. The name of the folder is in front of them.
   - Put goals in folders. When you delete a folder, its goals are deleted too.
   - Move goals between your drafts and your workspaces. Their files, chats and history go along.

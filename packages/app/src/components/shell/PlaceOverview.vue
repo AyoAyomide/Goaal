@@ -1,14 +1,14 @@
 <!--
-  The overview (#overview), like a file manager: Drafts and the workspaces on one side, and the folders and goals of the open
-  place on the other. A click opens a folder or a goal, and the path above leads back. A place is a link, so it can open in
-  a new tab too. It covers the map, which stays as it was.
+  The overview (#overview): the folders and goals of the open place, with a small picture of each goal map, and a dock to go
+  to another place. A click opens a folder or a goal. A place is a link, so it can open in a new tab too.
+  It covers the map, which stays as it was. The header shows only its buttons then (AppHeader.vue).
 -->
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import Menu from 'primevue/menu';
 import type { MenuItem } from 'primevue/menuitem';
-import { EllipsisVertical, Folder as FolderIcon, FolderPlus, Layers, LogIn, Plus, SquarePen, Users } from '@lucide/vue';
+import { ArrowLeft, Ellipsis, FolderPlus, LogIn, Plus, Users } from '@lucide/vue';
 import { access, canEdit, canOnlyAdd } from '../../app/access.ts';
 import { waiting } from '../../app/copies.ts';
 import type { AppTab } from '../../app/model.ts';
@@ -21,7 +21,10 @@ import {
 import { person, placeUrl } from '../../local-api.ts';
 import { t } from '../../i18n/index.ts';
 import EmptyPlace from './EmptyPlace.vue';
+import FolderArt from './FolderArt.vue';
 import GoalMenu from './GoalMenu.vue';
+import GoalPreview from './GoalPreview.vue';
+import PlaceMark from './PlaceMark.vue';
 
 const AddOnly = defineAsyncComponent(() => import('./AddOnly.vue'));
 
@@ -31,7 +34,7 @@ const goalMenu = ref<InstanceType<typeof GoalMenu> | null>(null);
 
 const name = computed(() => placeName(openPlace.value) || '…');
 const list = computed(() => person && places.list.length ? places.list : [openPlace.value]);
-const folders = computed(() => overviewFolder.value ? [] : goalGroups.value.flatMap(({ folder, tabs }) => folder ? [{ folder, count: tabs.length }] : []));
+const folders = computed(() => overviewFolder.value ? [] : goalGroups.value.flatMap(({ folder, tabs }) => folder ? [{ folder, tabs }] : []));
 const goals = computed(() => goalGroups.value.find(({ folder }) => (folder?.id ?? null) === (overviewFolder.value?.id ?? null))?.tabs ?? []);
 
 watch(isOverviewShown, shown => { if (shown && person) void readPlaces(); }, { immediate: true });
@@ -139,64 +142,37 @@ function dropClasses(id: string): Record<string, boolean> {
 }
 
 const progressOf = (tab: AppTab): number => tab.tree._progress ?? 0;
+
+// On a phone the dock can be wider than the screen.
+const dock = ref<HTMLElement | null>(null);
+watch([dock, () => openPlace.value.id, list], () => {
+    void nextTick(() => dock.value?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }));
+});
 </script>
 
 <template>
-  <main v-if="isOverviewShown" id="overview" ref="page" class="fixed inset-0 z-20 overflow-y-auto bg-canvas px-4 pb-16 pt-36 sm:px-6">
-    <div class="mx-auto flex max-w-6xl flex-col gap-5 sm:flex-row sm:gap-8">
-      <nav class="shrink-0 text-xs sm:w-48" :aria-label="t('places.list')">
-        <ul id="places" class="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 sm:mx-0 sm:flex-col sm:px-0">
-          <li v-for="place in list" :key="place.id" class="shrink-0">
-            <a
-              :href="placeUrl(place.id)"
-              :data-place="place.id"
-              :aria-current="place.id === openPlace.id ? 'true' : undefined"
-              class="overview-place"
-              @click="openOther($event, place.id)"
-            >
-              <component :is="place.kind === 'drafts' ? SquarePen : Layers" class="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span class="min-w-0 flex-1">
-                <span class="block max-w-[10rem] truncate font-medium sm:max-w-none" :title="placeName(place)">{{ placeName(place) }}</span>
-                <span v-if="waiting.ids.includes(place.id)" class="block text-[11px] text-amber-700 dark:text-amber-300">{{ t('places.unsaved') }}</span>
-                <span v-else-if="place.kind === 'drafts'" class="block text-[11px] text-muted">{{ t('places.draftsNote') }}</span>
-                <span v-else-if="place.people > 1" class="block text-[11px] text-muted">{{ t('places.people', { count: place.people }) }}</span>
-              </span>
-            </a>
-          </li>
-          <li v-if="person" class="shrink-0">
-            <button id="btn-new-place" type="button" class="overview-place text-muted" aria-haspopup="dialog" @click="askPlace('new')">
-              <Plus class="h-4 w-4 shrink-0" aria-hidden="true" /><span>{{ t('places.new') }}</span>
-            </button>
-          </li>
-        </ul>
-        <div v-if="!person" class="mt-3 text-muted sm:px-3">
-          <p id="places-sign-in-note">{{ t('places.signIn') }}</p>
-          <Button v-if="canSignIn" id="btn-places-sign-in" type="button" size="small" class="mt-2" @click="openSignIn()">
-            <LogIn class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('signIn.title') }}</span>
-          </Button>
-        </div>
-      </nav>
-
-      <section class="min-w-0 flex-1" aria-labelledby="overview-title">
-        <div class="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div class="flex min-w-0 max-w-full items-center gap-1 text-lg font-semibold text-ink">
-            <template v-if="overviewFolder">
-              <button
-                id="overview-up"
-                type="button"
-                class="overview-up min-w-0 truncate text-muted"
-                :class="dropClasses('')"
-                @click="openFolder(null)"
-                @dragover="onDragOver($event, 'place', '')"
-                @dragleave="onDragLeave($event, '')"
-                @drop="onDrop($event, '')"
-              >{{ name }}</button>
-              <span class="me-1 shrink-0 font-normal text-muted" aria-hidden="true">/</span>
-            </template>
-            <h2 id="overview-title" ref="heading" tabindex="-1" class="min-w-0 truncate outline-none" :title="overviewFolder?.name ?? name">{{ overviewFolder?.name ?? name }}</h2>
+  <main v-if="isOverviewShown" id="overview" ref="page" class="overview fixed inset-0 z-20 overflow-y-auto bg-canvas">
+    <section class="mx-auto max-w-[76rem] px-4 pb-36 pt-20 sm:px-8 sm:pt-24" aria-labelledby="overview-title">
+      <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div class="min-w-0 max-w-full">
+          <button
+            v-if="overviewFolder"
+            id="overview-up"
+            type="button"
+            class="overview-up"
+            :class="dropClasses('')"
+            @click="openFolder(null)"
+            @dragover="onDragOver($event, 'place', '')"
+            @dragleave="onDragLeave($event, '')"
+            @drop="onDrop($event, '')"
+          >
+            <ArrowLeft class="h-3.5 w-3.5 shrink-0 rtl:-scale-x-100" aria-hidden="true" /><span class="truncate">{{ name }}</span>
+          </button>
+          <div class="flex items-center gap-1.5">
+            <h2 id="overview-title" ref="heading" tabindex="-1" class="overview-title" :title="overviewFolder?.name ?? name">{{ overviewFolder?.name ?? name }}</h2>
             <template v-if="!places.isDrafts && !access.gone && !overviewFolder">
               <button id="btn-place-menu" type="button" class="overview-more" aria-haspopup="menu" :aria-label="t('overview.menu', { name })" :title="t('overview.menu', { name })" @click="placeMenu?.toggle($event)">
-                <EllipsisVertical class="h-4 w-4" aria-hidden="true" />
+                <Ellipsis class="h-5 w-5" aria-hidden="true" />
               </button>
               <Menu ref="placeMenu" :model="placeItems" popup class="goal-menu text-xs" />
             </template>
@@ -210,168 +186,223 @@ const progressOf = (tab: AppTab): number => tab.tree._progress ?? 0;
               :title="t('folder.menu', { name: overviewFolder.name })"
               @click="goalMenu?.open($event, { folder: overviewFolder })"
             >
-              <EllipsisVertical class="h-4 w-4" aria-hidden="true" />
+              <Ellipsis class="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
-          <div class="overview-actions flex flex-wrap items-center gap-1.5">
-            <Button v-if="canEdit" id="overview-new-goal" type="button" size="small" @click="openDialog('templates')">
-              <Plus class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('header.newGoal') }}</span>
-            </Button>
-            <Button v-if="canEdit && state.workspace.folders && !overviewFolder" id="btn-new-folder" type="button" size="small" severity="secondary" outlined aria-haspopup="dialog" @click="askFolder({})">
-              <FolderPlus class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('folder.new') }}</span>
-            </Button>
-            <Button v-if="!places.isDrafts && !access.gone && !overviewFolder" id="btn-people" type="button" size="small" severity="secondary" outlined aria-haspopup="dialog" @click="openDialog('people')">
-              <Users class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('people.menu') }}</span>
-            </Button>
-          </div>
         </div>
+        <div class="flex items-center gap-2">
+          <button v-if="!places.isDrafts && !access.gone && !overviewFolder" id="btn-people" type="button" class="overview-action" aria-haspopup="dialog" :aria-label="`${t('people.menu')}: ${openPlace.people}`" :title="t('people.menu')" @click="openDialog('people')">
+            <Users class="h-4 w-4" aria-hidden="true" /><span class="tabular-nums">{{ openPlace.people }}</span>
+          </button>
+          <button v-if="canEdit && state.workspace.folders && !overviewFolder" id="btn-new-folder" type="button" class="overview-action" aria-haspopup="dialog" :aria-label="t('folder.new')" :title="t('folder.new')" @click="askFolder({})">
+            <FolderPlus class="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button v-if="canEdit && (goals.length || folders.length)" id="overview-new-goal" type="button" class="overview-action is-main" aria-haspopup="dialog" @click="openDialog('templates')">
+            <Plus class="h-4 w-4" aria-hidden="true" /><span>{{ t('header.newGoal') }}</span>
+          </button>
+        </div>
+      </div>
 
-        <AddOnly v-if="canOnlyAdd" class="mt-8" />
-        <!-- Before the goals are there, the page only has a sample. -->
-        <template v-else-if="state.ui.ready">
-          <template v-if="folders.length">
-            <h3 class="overview-label">{{ t('overview.folders') }}</h3>
-            <ul id="overview-folders" class="overview-grid is-folders">
-              <li
-                v-for="{ folder, count } in folders"
-                :key="folder.id"
-                :data-folder="folder.id"
-                class="overview-card flex items-center gap-3 p-3"
-                :class="dropClasses(folder.id)"
-                :draggable="canEdit"
-                @contextmenu="goalMenu?.open($event, { folder }, ($event.currentTarget as HTMLElement).querySelector('button')!)"
-                @dragstart="onDragStart($event, 'folder', folder.id)"
-                @dragend="onDragEnd"
-                @dragover="onDragOver($event, 'folder', folder.id)"
-                @dragleave="onDragLeave($event, folder.id)"
-                @drop="onDrop($event, folder.id)"
+      <AddOnly v-if="canOnlyAdd" class="mt-10" />
+      <!-- Before the goals are there, the page only has a sample. -->
+      <template v-else-if="state.ui.ready">
+        <template v-if="folders.length">
+          <h3 class="sr-only">{{ t('overview.folders') }}</h3>
+          <ul id="overview-folders" class="overview-grid">
+            <li
+              v-for="({ folder, tabs }, index) in folders"
+              :key="folder.id"
+              :data-folder="folder.id"
+              class="overview-item"
+              :class="dropClasses(folder.id)"
+              :style="{ '--nth': Math.min(index, 8) }"
+              :draggable="canEdit"
+              @contextmenu="goalMenu?.open($event, { folder }, ($event.currentTarget as HTMLElement).querySelector('button')!)"
+              @dragstart="onDragStart($event, 'folder', folder.id)"
+              @dragend="onDragEnd"
+              @dragover="onDragOver($event, 'folder', folder.id)"
+              @dragleave="onDragLeave($event, folder.id)"
+              @drop="onDrop($event, folder.id)"
+            >
+              <FolderArt :goals="tabs" :count="tabs.length" />
+              <button type="button" data-open-folder class="overview-open truncate" :title="folder.name" :aria-label="t('folder.goals', { name: folder.name, count: tabs.length })" @click="openFolder(folder.id)">{{ folder.name }}</button>
+              <button
+                v-if="canEdit"
+                type="button"
+                class="overview-more is-on-item"
+                :data-folder-menu="folder.id"
+                aria-haspopup="menu"
+                :aria-label="t('folder.menu', { name: folder.name })"
+                :title="t('folder.menu', { name: folder.name })"
+                @click="goalMenu?.open($event, { folder })"
               >
-                <FolderIcon class="overview-folder-icon h-8 w-8 shrink-0" aria-hidden="true" />
-                <span class="min-w-0 flex-1">
-                  <button type="button" data-open-folder class="overview-open truncate" :title="folder.name" :aria-label="t('folder.goals', { name: folder.name, count })" @click="openFolder(folder.id)">{{ folder.name }}</button>
-                  <span class="block text-[11px] text-muted" aria-hidden="true">{{ t('overview.goalCount', { count }) }}</span>
-                </span>
-                <button
-                  v-if="canEdit"
-                  type="button"
-                  class="overview-more is-on-card"
-                  :data-folder-menu="folder.id"
-                  aria-haspopup="menu"
-                  :aria-label="t('folder.menu', { name: folder.name })"
-                  :title="t('folder.menu', { name: folder.name })"
-                  @click="goalMenu?.open($event, { folder })"
-                >
-                  <EllipsisVertical class="h-4 w-4" aria-hidden="true" />
-                </button>
-              </li>
-            </ul>
-          </template>
-          <template v-if="goals.length">
-            <h3 class="overview-label">{{ t('header.goals') }}</h3>
-            <ul id="overview-goals" class="overview-grid">
-              <li
-                v-for="tab in goals"
-                :key="tab.id"
-                :data-goal="tab.id"
-                class="overview-card flex flex-col justify-between gap-4 p-3"
-                :class="dropClasses(tab.id)"
-                :draggable="canEdit && state.ui.editingTabId !== tab.id"
-                @contextmenu="state.ui.editingTabId !== tab.id && goalMenu?.open($event, { tab }, ($event.currentTarget as HTMLElement).querySelector('button')!)"
-                @dragstart="onDragStart($event, 'goal', tab.id)"
-                @dragend="onDragEnd"
-                @dragover="onDragOver($event, 'goal', tab.id)"
-                @dragleave="onDragLeave($event, tab.id)"
-                @drop="onDrop($event, tab.id)"
-              >
-                <div class="flex items-start gap-2">
-                  <input
-                    v-if="state.ui.editingTabId === tab.id"
-                    type="text"
-                    :aria-label="t('goal.rename')"
-                    :value="tab.tree.title"
-                    class="relative z-[1] min-w-0 flex-1 rounded border border-line bg-canvas px-1.5 py-1 text-[13px] text-ink"
-                    @keydown="onRenameKeydown($event, tab.id)"
-                    @blur="commitRename(tab.id, $event)"
-                  >
-                  <button v-else type="button" data-open-goal class="overview-open line-clamp-2 min-h-[2.5em] flex-1 break-words" :title="tab.tree.title" @click="selectTab(tab.id)">{{ tab.tree.title }}</button>
-                  <button
-                    v-if="canEdit"
-                    type="button"
-                    class="overview-more is-on-card -me-1 -mt-1"
-                    :data-goal-menu="tab.id"
-                    aria-haspopup="menu"
-                    :aria-label="t('goal.menu', { title: tab.tree.title })"
-                    :title="t('goal.menu', { title: tab.tree.title })"
-                    @click="goalMenu?.open($event, { tab })"
-                  >
-                    <EllipsisVertical class="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-                <div>
-                  <span class="text-[11px] text-muted">{{ t('header.complete', { progress: progressOf(tab) }) }}</span>
-                  <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-subtle" aria-hidden="true">
-                    <div class="h-full rounded-full" :class="progressOf(tab) === 100 ? 'bg-emerald-500' : 'bg-amber-500'" :style="{ width: `${progressOf(tab)}%` }" />
-                  </div>
-                </div>
-              </li>
-            </ul>
-          </template>
-          <EmptyPlace v-else-if="!folders.length" :in-folder="Boolean(overviewFolder)" class="mt-16" />
+                <Ellipsis class="h-4 w-4" aria-hidden="true" />
+              </button>
+            </li>
+          </ul>
         </template>
-      </section>
-    </div>
+        <template v-if="goals.length">
+          <h3 class="sr-only">{{ t('header.goals') }}</h3>
+          <ul id="overview-goals" class="overview-grid">
+            <li
+              v-for="(tab, index) in goals"
+              :key="tab.id"
+              :data-goal="tab.id"
+              class="overview-item"
+              :class="dropClasses(tab.id)"
+              :style="{ '--nth': Math.min(folders.length + index, 8) }"
+              :draggable="canEdit && state.ui.editingTabId !== tab.id"
+              @contextmenu="state.ui.editingTabId !== tab.id && goalMenu?.open($event, { tab }, ($event.currentTarget as HTMLElement).querySelector('button')!)"
+              @dragstart="onDragStart($event, 'goal', tab.id)"
+              @dragend="onDragEnd"
+              @dragover="onDragOver($event, 'goal', tab.id)"
+              @dragleave="onDragLeave($event, tab.id)"
+              @drop="onDrop($event, tab.id)"
+            >
+              <div class="overview-paper"><GoalPreview :tree="tab.tree" /></div>
+              <div class="flex items-center gap-2">
+                <input
+                  v-if="state.ui.editingTabId === tab.id"
+                  type="text"
+                  :aria-label="t('goal.rename')"
+                  :value="tab.tree.title"
+                  class="overview-rename"
+                  @keydown="onRenameKeydown($event, tab.id)"
+                  @blur="commitRename(tab.id, $event)"
+                >
+                <button v-else type="button" data-open-goal class="overview-open min-w-0 flex-1 truncate" :title="tab.tree.title" @click="selectTab(tab.id)">{{ tab.tree.title }}</button>
+                <span v-if="progressOf(tab)" class="overview-progress" :class="progressOf(tab) === 100 && 'is-done'">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="6" pathLength="100" :stroke-dasharray="`${progressOf(tab)} 100`" /></svg>
+                  <span class="max-sm:hidden" aria-hidden="true">{{ progressOf(tab) }}%</span>
+                  <span class="sr-only">{{ t('header.complete', { progress: progressOf(tab) }) }}</span>
+                </span>
+              </div>
+              <button
+                v-if="canEdit"
+                type="button"
+                class="overview-more is-on-item"
+                :data-goal-menu="tab.id"
+                aria-haspopup="menu"
+                :aria-label="t('goal.menu', { title: tab.tree.title })"
+                :title="t('goal.menu', { title: tab.tree.title })"
+                @click="goalMenu?.open($event, { tab })"
+              >
+                <Ellipsis class="h-4 w-4" aria-hidden="true" />
+              </button>
+            </li>
+          </ul>
+        </template>
+        <EmptyPlace v-else-if="!folders.length" :in-folder="Boolean(overviewFolder)" class="mt-[14vh]" />
+      </template>
+    </section>
+
+    <nav class="overview-dock" :aria-label="t('places.list')">
+      <ul id="places" ref="dock" class="no-scrollbar" :class="!person && 'shrink-0'">
+        <li v-for="place in list" :key="place.id">
+          <a
+            :href="placeUrl(place.id)"
+            :data-place="place.id"
+            :aria-current="place.id === openPlace.id ? 'true' : undefined"
+            class="dock-place"
+            :title="place.kind === 'drafts' ? t('places.draftsNote') : place.people > 1 ? t('places.people', { count: place.people }) : undefined"
+            @click="openOther($event, place.id)"
+          >
+            <PlaceMark :place="place" />
+            <span class="max-w-[9rem] truncate">{{ placeName(place) }}</span>
+            <span v-if="waiting.ids.includes(place.id)" class="dock-unsaved" :title="t('places.unsaved')"><span class="sr-only">{{ t('places.unsaved') }}</span></span>
+          </a>
+        </li>
+      </ul>
+      <button v-if="person" id="btn-new-place" type="button" class="dock-new" aria-haspopup="dialog" :aria-label="t('places.new')" :title="t('places.new')" @click="askPlace('new')">
+        <Plus class="h-4 w-4" aria-hidden="true" />
+      </button>
+      <div v-else class="flex min-w-0 items-center gap-3 pe-0.5 ps-2 text-xs leading-snug text-muted">
+        <span id="places-sign-in-note" class="min-w-0">{{ t('places.signIn') }}</span>
+        <button v-if="canSignIn" id="btn-places-sign-in" type="button" class="overview-action is-main" @click="openSignIn()">
+          <LogIn class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('signIn.title') }}</span>
+        </button>
+      </div>
+    </nav>
     <GoalMenu ref="goalMenu" @rename="rename" />
   </main>
 </template>
 
 <style>
-.overview-place {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 40px;
-    padding: 6px 12px;
-    border-radius: 10px;
-    color: var(--ink-muted, #4E5666);
-    text-align: start;
+:root { --preview-canvas: #F1F2EC; }
+:root.dark { --preview-canvas: #12141B; }
+.overview-title { min-width: 0; overflow: hidden; padding-block: 2px; text-overflow: ellipsis; white-space: nowrap; outline: none; font: 600 clamp(1.75rem, 3.4vw, 2.5rem)/1.15 var(--font-display); letter-spacing: var(--tracking-display); color: var(--ink-primary); }
+.overview-up { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 30px; margin: 0 0 6px -10px; padding: 0 12px 0 10px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--ink-muted); transition: background var(--duration-fast), color var(--duration-fast); }
+[dir="rtl"] .overview-up { margin: 0 -10px 6px 0; }
+.overview-up:hover { background: var(--surface-subtle); color: var(--ink-primary); }
+.overview-up.drop-in { background: var(--goaal-indigo-soft); color: var(--accent-primary); box-shadow: 0 0 0 2px var(--accent-primary); }
+
+/* Round buttons: quiet ones, and one that stands out. */
+.overview-action { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; min-width: 40px; height: 40px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--ink-primary); background: var(--surface-subtle); transition: background var(--duration-fast), transform var(--duration-fast); }
+.overview-action:hover { background: color-mix(in srgb, var(--surface-subtle) 88%, var(--ink-primary)); }
+.overview-action:active { transform: scale(.97); }
+.overview-action.is-main { padding: 0 18px 0 14px; font-weight: 600; color: var(--surface-canvas); background: var(--ink-primary); }
+.overview-action.is-main:hover { background: color-mix(in srgb, var(--ink-primary) 86%, var(--surface-canvas)); }
+.overview-dock .overview-action { height: 34px; }
+
+.overview-grid { display: grid; gap: 2rem 1.5rem; margin-top: 2.5rem; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); }
+@media (max-width: 639px) { .overview-grid { gap: 1.5rem 1rem; margin-top: 2rem; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.overview-item { position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0; border-radius: 18px; animation: overview-in var(--duration-slow) var(--ease-out) backwards; animation-delay: calc(var(--nth, 0) * 32ms); }
+@keyframes overview-in { from { opacity: 0; transform: translateY(14px); } }
+.overview-item.is-dragging { opacity: .4; }
+.overview-item.drop-before::before, .overview-item.drop-after::before { content: ''; position: absolute; z-index: 2; inset-block: 0; width: 3px; border-radius: 3px; background: var(--accent-primary); }
+.overview-item.drop-before::before { inset-inline-start: -.85rem; }
+.overview-item.drop-after::before { inset-inline-end: -.85rem; }
+
+/* A goal: its map on paper. */
+.overview-paper { aspect-ratio: 16 / 11; overflow: hidden; border-radius: 16px; background: radial-gradient(circle, var(--dot-grid-color) .7px, transparent 1px) 0 0 / 14px 14px, var(--preview-canvas); box-shadow: 0 0 0 1px var(--border-subtle); transition: transform var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out); }
+.overview-paper .goal-preview { transition: transform var(--duration-slow) var(--ease-out); }
+@media (hover: hover) {
+    .overview-item:hover .overview-paper { transform: translateY(-4px); box-shadow: 0 0 0 1px var(--border-strong), 0 22px 36px -20px rgba(8, 20, 14, .45); }
+    .overview-item:hover .overview-paper .goal-preview { transform: scale(1.05); }
 }
-.dark .overview-place { color: var(--goaal-dark-muted, #9AA1B2); }
-.overview-place:hover { background: rgba(148, 163, 184, 0.14); }
-.overview-place[aria-current="true"] { background: rgba(5, 150, 105, 0.12); color: var(--ink-primary, #11131A); }
-.dark .overview-place[aria-current="true"] { background: rgba(52, 211, 153, 0.14); color: #F5F6FA; }
-.overview-actions .p-button { font-size: 12px; }
-.overview-label { margin: 1.5rem 0 0.625rem; font-size: 11px; font-weight: 500; color: var(--ink-muted, #4E5666); }
-.dark .overview-label { color: var(--goaal-dark-muted, #9AA1B2); }
-.overview-grid { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr)); }
-.overview-card {
-    position: relative;
-    border: 1px solid var(--border-subtle, #E2E3DC);
-    border-radius: 14px;
-    background: var(--surface-card, #FFFFFF);
-}
-.overview-card:hover { border-color: #059669; }
-.overview-card[draggable="true"] { -webkit-user-drag: element; }
-.overview-card.is-dragging { opacity: .45; }
-.overview-card.drop-before { box-shadow: -3px 0 0 #059669; }
-.overview-card.drop-after { box-shadow: 3px 0 0 #059669; }
-[dir="rtl"] .overview-card.drop-before { box-shadow: 3px 0 0 #059669; }
-[dir="rtl"] .overview-card.drop-after { box-shadow: -3px 0 0 #059669; }
-.overview-card.drop-in, .overview-up.drop-in { box-shadow: 0 0 0 2px #059669; }
-.overview-folder-icon { color: #059669; fill: rgba(5, 150, 105, 0.18); stroke-width: 1.5; }
-.dark .overview-folder-icon { color: #34D399; fill: rgba(52, 211, 153, 0.18); }
-/* The whole card opens, except its menu. */
-.overview-open { display: block; max-width: 100%; text-align: start; font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--ink-primary, #11131A); }
-.overview-open.line-clamp-2 { display: -webkit-box; }
-.dark .overview-open { color: #F5F6FA; }
-.overview-card .overview-open::after { content: ''; position: absolute; inset: 0; border-radius: 14px; }
+
+/* The whole item opens, except its menu. */
+.overview-open { display: block; max-width: 100%; padding-inline: 2px; text-align: start; font-size: 14px; font-weight: 500; line-height: 1.4; color: var(--ink-primary); }
+.overview-open::after { content: ''; position: absolute; inset: 0; border-radius: 18px; }
 .overview-open:focus-visible { outline: none; }
-.overview-open:focus-visible::after { outline: 2px solid var(--accent-primary, #059669); outline-offset: 2px; }
-.overview-more { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 8px; color: var(--ink-muted, #4E5666); }
-.overview-more.is-on-card { position: relative; z-index: 1; }
-.dark .overview-more { color: var(--goaal-dark-muted, #9AA1B2); }
-.overview-more:hover { background: rgba(148, 163, 184, 0.16); }
-.overview-up { border-radius: 6px; padding: 0 4px; margin-inline-start: -4px; }
-.overview-up:hover { text-decoration: underline; text-underline-offset: 4px; }
-.overview-place:focus-visible, .overview-more:focus-visible, .overview-up:focus-visible { outline: 2px solid var(--accent-primary, #059669); outline-offset: -2px; }
+.overview-open:focus-visible::after { outline: 2px solid var(--accent-primary); outline-offset: 4px; }
+.overview-rename { position: relative; z-index: 1; min-width: 0; flex: 1; margin: -4px 0; padding: 4px 8px; border-radius: 8px; font-size: 14px; font-weight: 500; color: var(--ink-primary); background: var(--surface-subtle); outline: 2px solid var(--accent-primary); }
+.overview-progress { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.overview-progress svg { width: 14px; height: 14px; transform: rotate(-90deg); fill: none; stroke: var(--ink-primary); stroke-width: 2.5; }
+.overview-progress circle:first-child { opacity: .14; }
+.overview-progress circle:last-child { stroke: var(--state-working-bar); stroke-linecap: round; }
+.overview-progress.is-done circle:last-child { stroke: var(--state-done-bar); }
+
+.overview-more { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 999px; color: var(--ink-muted); transition: background var(--duration-fast), color var(--duration-fast), opacity var(--duration-fast); }
+.overview-more:hover, .overview-more[aria-expanded="true"] { background: var(--surface-subtle); color: var(--ink-primary); }
+.overview-more.is-on-item { position: absolute; z-index: 1; top: 8px; inset-inline-end: 8px; width: 30px; height: 30px; color: var(--ink-primary); background: color-mix(in srgb, var(--surface-card) 82%, transparent); backdrop-filter: blur(10px); box-shadow: 0 0 0 1px var(--border-subtle); }
+.overview-more.is-on-item:hover { background: var(--surface-card); }
+/* On a touch screen it is next to the name, and not on the picture. */
+@media (hover: none) {
+    .overview-more.is-on-item { top: auto; bottom: -5px; inset-inline-end: -6px; background: none; backdrop-filter: none; box-shadow: none; color: var(--ink-muted); }
+    .overview-item:has(.is-on-item) > .overview-open, .overview-item:has(.is-on-item) > .overview-paper + div { padding-inline-end: 26px; }
+}
+/* With a mouse, it shows when someone points at the item. */
+@media (hover: hover) {
+    .overview-more.is-on-item { opacity: 0; }
+    .overview-item:hover .overview-more.is-on-item, .overview-item:focus-within .overview-more.is-on-item { opacity: 1; }
+}
+
+.overview-dock { width: max-content; position: fixed; z-index: 2; left: 50%; bottom: calc(1.25rem + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 4px; max-width: calc(100vw - 1.5rem); padding: 6px; border-radius: 999px; transform: translateX(-50%); background: color-mix(in srgb, var(--surface-card) 78%, transparent); backdrop-filter: blur(24px) saturate(1.5); box-shadow: 0 0 0 1px var(--border-subtle), 0 1px 0 rgba(255, 255, 255, .08) inset, 0 20px 44px -14px rgba(8, 14, 11, .38); }
+#places { display: flex; gap: 2px; min-width: 0; overflow-x: auto; border-radius: 999px; }
+#places li { flex-shrink: 0; }
+.dock-place { position: relative; display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 16px 0 8px; border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--ink-muted); transition: background var(--duration-fast), color var(--duration-fast); }
+[dir="rtl"] .dock-place { padding: 0 8px 0 16px; }
+.dock-place:hover { color: var(--ink-primary); }
+.dock-place[aria-current="true"] { color: var(--ink-primary); background: color-mix(in srgb, var(--ink-primary) 10%, transparent); }
+.dock-unsaved { width: 7px; height: 7px; border-radius: 50%; background: var(--state-working-bar); }
+.dock-new { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; color: var(--ink-muted); transition: background var(--duration-fast), color var(--duration-fast); }
+.dock-new:hover { color: var(--ink-primary); background: color-mix(in srgb, var(--ink-primary) 8%, transparent); }
+.overview-up:focus-visible, .overview-action:focus-visible, .overview-more:focus-visible, .dock-place:focus-visible, .dock-new:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+#places .dock-place:focus-visible { outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+    .overview-item { animation: none; }
+    .overview-item *, .overview-action { transition: none !important; }
+    .overview-item:hover .overview-paper, .overview-item:hover .goal-preview, .overview-item:hover .folder-front { transform: none !important; }
+}
 </style>

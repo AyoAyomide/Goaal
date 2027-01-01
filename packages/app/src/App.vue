@@ -1,6 +1,6 @@
 <!-- App shell: imports every top-level component and binds the global keyboard shortcuts. -->
 <script setup lang="ts">
-import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, watchEffect } from 'vue';
+import { defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, watchEffect } from 'vue';
 import AppHeader from './components/shell/AppHeader.vue';
 import AppToast from './components/shell/AppToast.vue';
 import GoalClash from './components/shell/GoalClash.vue';
@@ -95,7 +95,8 @@ function onKeydown(event: KeyboardEvent): void {
         // An open menu closes first.
         if (event.defaultPrevented || !hasGoal.value || document.querySelector('.p-menu-overlay')) return;
         hideOverview();
-        document.getElementById('btn-places')?.focus();
+        // The button is hidden while the overview is open.
+        void nextTick(() => document.getElementById('btn-places')?.focus());
         return;
     }
     if (state.ui.openDetailIds.length) closeAllNodeDetails();

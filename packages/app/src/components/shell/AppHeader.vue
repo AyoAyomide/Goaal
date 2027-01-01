@@ -72,13 +72,13 @@ function onImportChange(event: Event): void {
 </script>
 
 <template>
-  <header class="app-header fixed top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-30 pointer-events-none">
-    <div class="workspace-header pointer-events-auto bg-card/95 backdrop-blur-md border border-line shadow-sm rounded-2xl">
-      <GoalTabs />
+  <header :class="isOverviewShown && 'is-overview'" class="app-header fixed top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 z-30 pointer-events-none">
+    <div class="workspace-header bg-card/95 backdrop-blur-md border border-line shadow-sm rounded-2xl">
+      <GoalTabs v-show="!isOverviewShown" />
 
-      <div class="flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
-        <div class="min-w-0 flex items-center gap-2 sm:gap-3">
-          <h1 class="text-sm font-semibold text-ink">Goaal</h1>
+      <div class="header-row flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
+        <div class="header-info min-w-0 flex items-center gap-2 sm:gap-3">
+          <h1 class="header-name text-sm font-semibold text-ink">Goaal</h1>
           <span v-if="showsGoal" id="header-stats" class="text-xs text-muted whitespace-nowrap" :class="(person || isGuest) && 'min-w-0 truncate'">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
           <span v-if="canOnlyLook" id="only-look" role="status" class="inline-flex shrink-0 items-center gap-1 rounded-md bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-muted" :title="t('access.look')">
             <Eye class="h-3 w-3 shrink-0" aria-hidden="true" /><span class="max-sm:sr-only">{{ t('access.look') }}</span>
@@ -113,10 +113,10 @@ function onImportChange(event: Event): void {
             :aria-label="`${t('account.title')}: ${person.email}`"
             :title="person.email"
             @click="openDialog('account')"
-          ><UserRound class="sm:hidden w-3.5 h-3.5" aria-hidden="true" /><span class="hidden sm:block max-w-[14rem] truncate">{{ person.email }}</span></button>
+          ><span v-if="isOverviewShown" aria-hidden="true">{{ person.email.charAt(0).toUpperCase() }}</span><template v-else><UserRound class="sm:hidden w-3.5 h-3.5" aria-hidden="true" /><span class="hidden sm:block max-w-[14rem] truncate">{{ person.email }}</span></template></button>
           <SyncIcon />
         </div>
-        <div class="flex items-center gap-1 shrink-0">
+        <div class="header-actions flex items-center gap-1 shrink-0">
           <button
             v-if="!canOnlyAdd"
             id="btn-search"
@@ -131,6 +131,7 @@ function onImportChange(event: Event): void {
             <Search class="w-4 h-4" aria-hidden="true" />
           </button>
           <button
+            v-if="!isOverviewShown || (canEdit && state.ui.canUndo)"
             id="btn-undo"
             type="button"
             class="header-history"
@@ -142,6 +143,7 @@ function onImportChange(event: Event): void {
             <Undo2 class="w-4 h-4" aria-hidden="true" />
           </button>
           <button
+            v-if="!isOverviewShown || (canEdit && state.ui.canRedo)"
             id="btn-redo"
             type="button"
             class="header-history"
@@ -304,6 +306,20 @@ header.app-header {
         right: calc(1rem + env(safe-area-inset-right));
     }
 }
+
+.workspace-header { pointer-events: auto; }
+/* Over the overview there is no bar: the name, and the buttons in a pill. What scrolls by fades out under them. */
+header.app-header.is-overview { top: 0; left: 0; right: 0; padding: calc(1rem + env(safe-area-inset-top)) 1rem 1.5rem; background: linear-gradient(var(--surface-canvas) 45%, transparent); }
+.is-overview .workspace-header { border: 0; background: none; box-shadow: none; backdrop-filter: none; pointer-events: none; }
+.is-overview .header-row { padding: 0; }
+.is-overview .header-name { padding-inline-start: .25rem; font: 700 1.0625rem/1 var(--font-display); letter-spacing: var(--tracking-display); }
+.is-overview .header-info { flex: 1; }
+.is-overview .header-actions, .is-overview #btn-account, .is-overview #btn-guest { pointer-events: auto; }
+.is-overview #btn-account, .is-overview #btn-guest { margin-inline-start: auto; }
+.is-overview #btn-account { display: flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; border-radius: 50%; font: 600 .8125rem/1 var(--font-display); color: var(--ink-primary); background: var(--surface-subtle); }
+.is-overview #btn-guest { height: 2.25rem; padding-inline: .875rem; border: 0; border-radius: 999px; background: var(--surface-subtle); }
+.is-overview .header-history, .is-overview .workspace-menu-toggle { border-radius: 50%; }
+.is-overview #save-status[data-state="error"] { width: fit-content; max-width: 100%; margin: .5rem 0 0 auto; padding: .5rem .875rem; border-radius: 1rem; background: var(--surface-card); box-shadow: 0 0 0 1px var(--border-subtle); pointer-events: auto; }
 
 /* Undo and redo. */
 .header-history { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 0.75rem; color: var(--ink-muted, #4E5666); }

@@ -49,6 +49,7 @@ there only when the server has workspaces (`workspaces: true` in `GET /api/info`
 | --- | --- |
 | `places.ts` | The list of places, and opening, making, renaming, deleting and leaving them, and moving goals |
 | `overview.ts` | Whether the overview is open, and which folder it shows |
+| `goal-preview.ts` | The small picture of a goal map on its card: at most 17 tasks, however large the goal is |
 | `access.ts` | What the person may do: `canRead`, `canEdit`, `isOwner` |
 | `copies.ts` | The copies in the browser, and sending what waits in the ones that are not open |
 | `refused.ts` | Changes that the server did not take, because the access changed. The person can download them |

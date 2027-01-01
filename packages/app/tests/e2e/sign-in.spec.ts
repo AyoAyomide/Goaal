@@ -867,7 +867,7 @@ test.describe('workspaces on the server', () => {
     await command(page, 'goaal goal create "Made in One"');
     await expect(page.locator('#save-status')).not.toHaveText('Saved');
     await page.goto(`${SITE}/?w=${two}`);
-    await expect(page.locator('#btn-places')).toBeVisible();
+    await expect(page.locator('#places a')).not.toHaveCount(0);
     await context.unroute(`${cloud}/**`);
     await page.reload();
     await isSaved(page);

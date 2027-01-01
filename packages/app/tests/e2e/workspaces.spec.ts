@@ -1,5 +1,6 @@
 // Drafts and workspaces: the overview, switching, moving goals, and that no change gets into another place.
 import { expect, test } from '@playwright/test';
+import type { Locator } from '@playwright/test';
 import { clientIdOf } from '../../../server/src/shared/app-request.ts';
 import { at, copies, fakeGoal, FakeServer, KIM, openOverview, placeAction, SAM, SITE, tabs, tool } from './places-service.ts';
 
@@ -16,7 +17,7 @@ test('the overview lists Drafts first, and opens another place after saving', as
   await expect(tabs(page)).toHaveText(['My draft']);
   await expect(page.locator('#btn-places')).toHaveText('Drafts');
   await openOverview(page);
-  await expect(page.locator('#places a')).toHaveText([/^Drafts/, /^Team/]);
+  await expect(page.locator('#places a')).toHaveText([/Drafts$/, /Team$/]);
   await expect(page.locator('#places a').first()).toHaveAttribute('aria-current', 'true');
   // Drafts can't be renamed, deleted or shared with people.
   for (const id of ['btn-place-menu', 'btn-people']) await expect(page.locator(`#${id}`)).toHaveCount(0);
@@ -240,9 +241,8 @@ test('a guest has Drafts, and hears that workspaces need a sign-in', async ({ co
   await server.open(context, baseURL!, { as: null });
   await page.goto(at());
   await page.getByRole('button', { name: 'Start now' }).click();
-  // The sample goal, as always.
-  await expect(tabs(page)).toHaveCount(1);
-  await openOverview(page);
+  // This guest has no goal, so the overview is open at once.
+  await expect(page.locator('#empty-place')).toBeVisible();
   await expect(page.locator('#places a')).toHaveText([/^Drafts/]);
   await expect(page.locator('#places-sign-in-note')).toHaveText('Workspaces need a sign-in.');
   await expect(page.locator('#btn-new-place')).toHaveCount(0);
@@ -275,6 +275,23 @@ test('the goals of a guest are in Drafts after a sign-in', async ({ context, pag
   await expect(page.locator('#places a')).toHaveCount(1);
 });
 
+test('the overview has a small picture of each goal, also of a very large one', async ({ context, page, baseURL }) => {
+  const large = fakeGoal('Large');
+  const task = (id: string, children: unknown[] = []): unknown => ({ ...structuredClone(large.tree as object), id, title: id, completed: false, children });
+  (large.tree as { children: unknown[] }).children = Array.from({ length: 60 }, (_, a) => task(`t${a}`, Array.from({ length: 30 }, (_, b) => task(`t${a}x${b}`))));
+  server.change(server.draftsOf(), { tabs: [large, fakeGoal('Small')] });
+  await server.open(context, baseURL!);
+  await page.goto(at());
+  await openOverview(page);
+  const cards = (title: string): Locator => page.locator('[data-goal]', { hasText: title }).locator('.preview-card');
+  await expect(cards('Small')).toHaveCount(1);
+  // The goal, 4 tasks, and 3 below each.
+  await expect(cards('Large')).toHaveCount(17);
+  await page.locator('[data-open-goal]', { hasText: 'Large' }).click();
+  await expect(page.locator('#overview')).toHaveCount(0);
+  await expect(tabs(page).filter({ hasText: 'Large' })).toBeVisible();
+});
+
 test('without workspaces on the server there is no overview', async ({ context, page, baseURL }) => {
   server.hasWorkspaces = false;
   server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
@@ -291,7 +308,7 @@ test('an app gets one place, and the list of apps says which', async ({ context,
   server.add('w_team', 'Team');
   await server.open(context, baseURL!);
   await page.goto(at());
-  await expect(page.locator('#btn-places')).toBeVisible();
+  await expect(page.locator('#overview')).toBeVisible();
   const request = new URLSearchParams({ client_id: clientIdOf({ name: 'Helper', redirects: ['https://helper.test/back'] }), redirect_uri: 'https://helper.test/back', response_type: 'code', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', resource: 'https://mcp.goaal.test/', state: 's' });
   await page.goto(`${SITE}/#connect=${request}`);
   const choice = page.locator('#connect-place');
@@ -313,24 +330,22 @@ test('on a small phone everything in the header is in reach', async ({ context, 
   await server.open(context, baseURL!);
   await page.goto(at());
   await expect(tabs(page)).toHaveCount(2);
-  const fits = async (): Promise<void> => {
+  const fits = async (...ids: string[]): Promise<void> => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-    for (const id of ['#btn-places', '#btn-templates', '#workspace-menu summary', '#btn-search']) {
+    for (const id of ['#workspace-menu summary', '#btn-search', ...ids]) {
       const box = (await page.locator(id).boundingBox())!;
       expect(box.x, id).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, id).toBeLessThanOrEqual(320);
     }
   };
-  await fits();
+  await fits('#btn-places', '#btn-templates');
   await openOverview(page);
-  for (const card of await page.locator('.overview-card').all()) {
-    const box = (await card.boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(320);
-  }
+  await expect(page.locator('.overview-item')).toHaveCount(2);
+  const inOverview = ['#btn-account', '.overview-dock', '#btn-new-place', '#overview-title'];
+  await fits('#overview-new-goal', '.overview-item >> nth=0', '.overview-item >> nth=1', ...inOverview);
   await page.locator('#btn-new-place').click();
   await page.getByLabel('Name of the workspace').fill('A workspace with a name that is too long for a phone');
   await page.keyboard.press('Enter');
   await expect(page.locator('#empty-place')).toBeVisible();
-  await fits();
+  await fits('#btn-people', '#btn-place-menu', ...inOverview);
 });
