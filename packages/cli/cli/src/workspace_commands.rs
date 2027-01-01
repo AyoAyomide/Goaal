@@ -111,8 +111,20 @@ pub fn for_one_command(call: &Call, online: Option<Online>, typed: &str) -> Resu
     if typed == DRAFTS {
         return Ok(online.at(None));
     }
-    let workspace = workspace(choose_place(&places(&online)?, typed)?)?;
+    let places = match places(&online) {
+        Ok(places) => places,
+        // An agent starts this once, maybe before there is internet, and must not lose Goaal until it starts again. With
+        // the ID there is nothing to look up. The server checks it with each request.
+        Err(_) if group == "mcp" && is_workspace_id(typed) => return Ok(online.at(Workspace::new(typed, typed))),
+        Err(error) => return Err(error),
+    };
+    let workspace = workspace(choose_place(&places, typed)?)?;
     Ok(online.at(workspace))
+}
+
+/// As the server makes them. A name must not count as one.
+fn is_workspace_id(typed: &str) -> bool {
+    typed.strip_prefix('w').is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 /// Runs the command if it is one of these. False when it is not.

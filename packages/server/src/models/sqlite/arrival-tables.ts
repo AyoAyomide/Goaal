@@ -137,7 +137,6 @@ export function createArrivalTables(database: SqlDatabase, workspaceId: string, 
           FROM versions LEFT JOIN history_files USING (workspace_id, file) WHERE workspace_id = ?) WHERE total > ? AND goal_id = ?)`, goalId, workspaceId, historyBytes, goalId);
       }
       room.settle(room.used() - before, true, goalId);
-      if (!arrivalOf(goalId)) throw stopped();
     }),
     finish(goalId, run) {
       if (arrivalOf(goalId)?.run !== run) throw stopped();

@@ -192,8 +192,7 @@ export function createGateway(databases: Databases): Gateway {
   // The person, or their goaal command. Not an agent or an app.
   async function findUser(who: Who): Promise<FoundPlace> {
     const place = await find(who);
-    if (place.access.agent) throw forAgents();
-    if (place.access.guest) throw refuse('ended');
+    if (place.access.agent || place.access.guest) throw refuse('ended');
     return place;
   }
 
@@ -217,11 +216,14 @@ export function createGateway(databases: Databases): Gateway {
 
   // Moves everything that a guest has to the drafts of the account that they sign in to. Not everything can: then the goals
   // that are left become a workspace.
-  async function mergeGuest(guest: FoundPlace, account: FoundPlace): Promise<KeepGuest> {
+  async function mergeGuest(guest: FoundPlace, account: FoundPlace, hasApps: boolean): Promise<KeepGuest> {
     const from = guest.access.workspaceId;
+    const apart = async (): Promise<KeepGuest> => await shard(account.shardId).countGoals(account.access.workspaceId) ? 'beside' : 'first';
+    // The guest let an app use these goals only. It must not get those of the account.
+    if (hasApps) return apart();
     for (let tries = 0; tries < 3; tries++) {
       const { ids, shared } = await shard(guest.shardId).goalList(from);
-      if (shared) return await shard(account.shardId).countGoals(account.access.workspaceId) ? 'beside' : 'first';
+      if (shared) return apart();
       try { await moveGoals(shard, guest, account, ids); } catch (error) {
         // Too many or too large for one place, or there is one with the same ID.
         if (error instanceof RefusedError && (error.status === 413 || error.code === 'taken' || error.code === 'shared')) return 'beside';
@@ -446,7 +448,7 @@ export function createGateway(databases: Databases): Gateway {
           isClosed = !hasApps && !isUnused && await shard(guest.shardId).closeSample(from);
           if (!isUnused && !isClosed) {
             hadGoals = await shard(guest.shardId).countGoals(from);
-            how = await mergeGuest(guest, account);
+            how = await mergeGuest(guest, account, hasApps);
           }
           if (how === 'merged') isClosed = true;
         }

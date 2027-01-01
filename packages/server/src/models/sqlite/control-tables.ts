@@ -234,6 +234,10 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
   const apps = createAppTables(database, { apps: appLimits });
   const people = createPeopleTables(database, { maxWorkspaces, people: peopleLimits });
   database.transaction('write', () => {
+    // Until 2.3.1, the goals that a guest kept beside those of the account were a second personal place, with a name.
+    // Drafts have none. The index has only those, so that this is fast.
+    database.exec("CREATE INDEX IF NOT EXISTS workspaces_second ON workspaces (id) WHERE kind = 'personal' AND name <> ''");
+    database.run("UPDATE workspaces SET kind = 'team' WHERE kind = 'personal' AND name <> ''");
     for (let number = 0; number < shards; number++) {
       database.run('INSERT OR IGNORE INTO shards (id, created_at) VALUES (?, ?)', `shard_${number}`, Date.now());
     }
@@ -411,12 +415,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
         database.run('UPDATE users SET is_guest = 0, expires_at = NULL WHERE id = ?', guest.id);
         database.run('INSERT INTO sign_ins (id, user_id, provider, provider_subject, created_at) VALUES (?, ?, ?, ?, ?)', newId('s'), guest.id, identity.provider, identity.subject, now);
       } else if (how === 'empty' || how === 'merged') {
-        if (how === 'merged') {
-          for (const table of ['apps', 'app_codes']) {
-            database.run(`UPDATE ${table} SET workspace_id = (SELECT id FROM workspaces JOIN members ON workspace_id = id WHERE user_id = ? AND kind = 'personal' AND role = 'owner' ORDER BY joined_at, id LIMIT 1) WHERE user_id = ?`, account.id, guest.id);
-          }
-          apps.giveApps(guest.id, account.id);
-        }
+        // An app that the guest connected only just now ends with the guest.
         database.run('UPDATE users SET expires_at = ? WHERE id = ?', now, guest.id);
       } else {
         // Everyone has one place for drafts. The other one becomes a workspace.

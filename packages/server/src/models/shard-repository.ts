@@ -157,6 +157,8 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
       prepare?.(workspace, current.workspace);
       const next = acceptSave(current, revision, workspace, changes);
       if (!next) return { conflict: true as const, saved: { revision: current.revision, workspace: current.workspace } };
+      // Only now: what `prepare` put back can be in the way of an old version, and then that is a conflict.
+      if (prepare && !validWorkspace(next)) throw new RefusedError(400, 'Invalid workspace.');
       const saved: SavedWorkspace = { revision: current.revision + 1, workspace: next };
       await write(saved, before);
       return { conflict: false as const, saved };

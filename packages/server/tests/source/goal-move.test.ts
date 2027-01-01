@@ -344,3 +344,36 @@ test('a guest whose goals do not fit in the drafts keeps them in a workspace', a
   const list = await server.gateway.workspaces(ann);
   assert.deepEqual(list.map(({ name, kind, goals }) => [name, kind, goals]), [['', 'drafts', 2], ['Team', 'workspace', 0], ['Guest goals', 'workspace', 1]]);
 });
+
+test('a goal that does not fit says so, and the guest who has it can still sign in', async t => {
+  const server = await setUp(t, { GOAAL_MAX_DATA_MB: '1', GOAAL_GUEST_MAX_DATA_MB: '1' });
+  const large = (id: string) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title: id, children: Array.from({ length: 48 }, (_, index) => ({ id: `node_${id}${index}`, title: 'Task', notes: 'y'.repeat(18_600) })) } });
+  const chat = async (who: object) => {
+    const call = async (name: string, args: object) => { const { error } = await server.gateway.callTool(who as never, name, { ...args } as never); assert.equal(error, undefined); };
+    await call('goaal_chat_create_thread', { taskId: 'node_g1', userId: 'u', request: 'Go', acceptanceCriteria: ['Done'] });
+    for (let index = 0; index < 25; index++) await call('goaal_chat_append_message', { taskId: 'node_g1', authorKind: 'user', authorId: 'u', clientRequestId: `r${index}`, body: 'x'.repeat(18_000) });
+  };
+  assert.equal((await server.ask(ann, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [large('t')], folders: [] } }, server.to)).status, 200);
+  assert.equal((await server.ask(ann, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('g')] } }, server.from)).status, 200);
+  await chat(ann);
+  await assert.rejects(server.move(['tab_g']), (error: any) => error.status === 413 && /make room/.test(error.message));
+  assert.deepEqual([(await server.tabs(server.from)).length, (await server.tabs(server.to)).length], [1, 1]);
+
+  const kim = { provider: ann.provider, subject: 'kim' };
+  assert.equal((await server.ask(kim, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [large('k')] } })).status, 200);
+  const { token } = await server.gateway.addGuest('192.0.2.1');
+  const guest = { tokenHash: hashToken(token) };
+  await server.ask(guest, 'PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('g', 'Guest')] } });
+  await chat(guest);
+  await server.gateway.keepGuest(kim, token);
+  assert.deepEqual((await server.gateway.workspaces(kim)).map(({ name, goals }) => [name, goals]), [['', 1], ['Guest goals', 1]]);
+});
+
+test('an account from 2.3.1 with two personal places has one for drafts, and the other is a workspace', async t => {
+  const { control, open, gateway, to } = await setUp(t);
+  open('control').run("UPDATE workspaces SET kind = 'personal', name = 'Guest goals' WHERE id = ?", to);
+  assert.deepEqual(control.workspaces(ann).map(({ kind }) => kind), ['drafts', 'drafts']);
+  createControlTables(open('control'), readSettings({ ...SIGN_IN, GOAAL_SHARDS: '2' }));
+  assert.deepEqual(control.workspaces(ann).map(({ name, kind }) => [name, kind]), [['', 'drafts'], ['Guest goals', 'workspace']]);
+  await gateway.renameWorkspace(ann, to, 'Mine');
+});

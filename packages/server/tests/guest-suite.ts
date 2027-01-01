@@ -448,7 +448,8 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
       assert.deepEqual([(await other.api('GET', 'account')).body.workspaces.length, (await titles(other)).length], [1, 2]);
     }
 
-    // Also when an app was connected: it goes on with the drafts. A shared goal can't move, so those goals become a workspace.
+    // With an app that the guest connected, those goals become a workspace: it must not get the goals of the account. A shared
+    // goal can't move, so that becomes one too.
     const [sharer, chatter] = [await newUser(server), await newUser(server)];
     for (const person of [sharer, chatter]) await person.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Mine')] } });
     const [host, asker] = [await guestOf(server), await guestOf(server)];
@@ -463,15 +464,15 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     const request = new URLSearchParams({ client_id, redirect_uri: 'https://chat.test/back', response_type: 'code', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: 'https://mcp.goaal.test/mcp' });
     const { url } = (await asker.api('POST', 'apps', { request: String(request) })).body;
     const { access_token } = (await form({ grant_type: 'authorization_code', client_id, redirect_uri: 'https://chat.test/back', code_verifier: verifier, code: new URL(url).searchParams.get('code')! })).body;
-    for (const [person, before, count] of [[sharer, host, 2], [chatter, asker, 1]] as const) {
+    for (const [person, before] of [[sharer, host], [chatter, asker]] as const) {
       assert.equal((await person.api('POST', 'guest/keep', { token: before.token })).status, 200);
-      assert.equal((await person.api('GET', 'account')).body.workspaces.length, count);
+      assert.equal((await person.api('GET', 'account')).body.workspaces.length, 2);
     }
     await server.removeGuests();
     assert.equal((await sharer.api('GET', 'shares', undefined, { 'Goaal-Workspace': host.workspaceId })).body.shares.length, 1);
     const answer = await server.call(access_token, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_goals', arguments: {} } }, { Accept: 'application/json, text/event-stream' });
     assert.equal(answer.status, 200);
-    assert.equal(JSON.parse(answer.body.result.content.at(-1).text).goals.length, 2);
+    assert.deepEqual(JSON.parse(answer.body.result.content.at(-1).text).goals.map((one: any) => one.title), [TEMPLATES.webapp.title]);
 
     // Someone new keeps it: it is all they have.
     const [fresh, guest] = [await newUser(server), await guestOf(server)];

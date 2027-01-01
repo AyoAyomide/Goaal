@@ -77,6 +77,7 @@ goaal move gl_kfm --workspace "Crew" --to drafts  # move it back
   agent in one workspace, let it start `goaal --workspace <ID> mcp`.
 - When you can't use the chosen workspace anymore, the commands stop with an error. They never go to Drafts by themselves.
 - The choice is saved in `~/.goaal/online.json`. `goaal auth logout`, or a sign-in with another account, forgets it.
+  The command says so when you are in Drafts again.
 - Stop sharing a goal before you move it.
 
 ## Goals and tasks

@@ -592,7 +592,7 @@ async fn sign_in_service(server: &Uri) -> Result<Option<Uri>, Error> {
 }
 
 /// Uses this from now on. Gives back what was used before.
-async fn start_using(online: &Online) -> Result<Option<Access>, Error> {
+async fn start_using(online: &Online) -> Result<Option<Online>, Error> {
     // First a try: a sign-in that does not work must not take the place of one that does.
     match &online.access {
         Access::Key(_) => online.check().await?,
@@ -608,10 +608,10 @@ async fn start_using(online: &Online) -> Result<Option<Access>, Error> {
     let _lock = lock()?;
     // A damaged file is replaced too.
     let old = read().unwrap_or_default();
-    // Another person can be in other workspaces, so they start in Drafts.
+    // Another person can be in other workspaces, so they start in Drafts. For a key, see `go_on_in`.
     let workspace = old.as_ref().filter(|old| old.online.is_same_account(online)).and_then(|old| old.online.workspace.clone());
     save(&Saved { online: online.at(workspace), is_used: true })?;
-    Ok(old.map(|old| old.online.access))
+    Ok(old.map(|old| old.online))
 }
 
 /// For tokens that nobody keeps. When the service can't be reached, the sign-in ends by itself some days later.
@@ -621,16 +621,38 @@ async fn end(access: Access) {
     }
 }
 
-async fn use_or_end(online: Online) -> Result<(), Error> {
+async fn use_or_end(online: Online) -> Result<Option<Online>, Error> {
     match start_using(&online).await {
-        Ok(Some(old)) => end(old).await,
-        Ok(None) => {}
+        Ok(Some(old)) => {
+            end(old.access.clone()).await;
+            Ok(Some(old))
+        }
+        Ok(None) => Ok(None),
         Err(error) => {
             end(online.access).await;
-            return Err(error);
+            Err(error)
         }
     }
-    Ok(())
+}
+
+/// After connecting again: the workspace that was in use before, if this is not known to be someone else and they are in
+/// it. Nobody goes to Drafts without a word.
+async fn go_on_in(before: &Online) -> Result<(), Error> {
+    let (Some(workspace), Some(Saved { online, .. })) = (&before.workspace, read()?) else { return Ok(()) };
+    if online.workspace.is_some() {
+        return Ok(());
+    }
+    let is_someone_else = matches!((&before.access, &online.access), (Access::Session(before), Access::Session(now)) if before.user != now.user);
+    if !is_someone_else && before.server == online.server {
+        // An answer that does not come is no reason to fail: this computer is connected.
+        let answer = online.workspaces().await.unwrap_or_default();
+        if answer["workspaces"].items().iter().any(|place| place["id"] == *workspace.id) {
+            online.save_workspace(Some(workspace.clone()))?;
+            return Ok(());
+        }
+    }
+    // Without its name: this can be another person.
+    Ok(print("It works in Drafts now, and not in the workspace from before. To see your workspaces: goaal workspace list")?)
 }
 
 fn login(call: &Call) -> Result<(), Error> {
@@ -646,8 +668,11 @@ fn login(call: &Call) -> Result<(), Error> {
         },
     };
     let name = shown(&server);
-    runtime.block_on(use_or_end(Online::new(server, access)))?;
+    let before = runtime.block_on(use_or_end(Online::new(server, access)))?;
     print(&format!("Connected to {name}. The goaal command now works with your goals online, and so do agents that use goaal mcp."))?;
+    if let Some(before) = before {
+        runtime.block_on(go_on_in(&before))?;
+    }
     print_workspace()?;
     Ok(print("Your goals on this computer stay as they are. To go back to them: goaal use local")?)
 }

@@ -368,11 +368,32 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     assert.ok(titles((await owner.read()).workspace).includes('Another'));
   },
 
+  async 'an old version of someone else can still be saved after the owner moved a task to another goal'(server) {
+    const { owner, people: [ben] } = await teamOf(server, BOTH);
+    await owner.save(goals => { goals.tabs.push(goal('a', 'A', [{ id: 'node_x', title: 'Task' }]), goal('b', 'B')); });
+    const old = await ben!.read();
+    await owner.save(goals => { goals.tabs.push(goal('n', 'New', goals.tabs[0].tree.children.splice(0))); });
+    old.workspace.tabs[1].tree.title = 'B of Ben';
+    const send = (changes?: object) => ben!.api('PUT', 'workspace', { ...old, changes });
+    assert.equal((await send()).status, 409);
+    assert.equal((await send({ goals: ['tab_b'] })).status, 200);
+    const { workspace } = await owner.read();
+    assert.deepEqual(workspace.tabs.map(tab => [tab.tree.title, tab.tree.children?.length ?? 0]), [['A', 0], ['B of Ben', 0], ['New', 1]]);
+    // One that is wrong itself is still refused.
+    const now = await ben!.read();
+    now.workspace.tabs[0].tree.children = [{ id: 'node_x', title: 'Twice' }];
+    now.workspace.tabs = now.workspace.tabs.slice(0, 2);
+    assert.equal((await ben!.api('PUT', 'workspace', now)).status, 400);
+    assert.equal((await owner.read()).workspace.tabs.length, 3);
+  },
+
   async 'the key of an app or an agent does not give anyone the goals of a workspace'(server) {
     const { id, owner, people: [ben] } = await teamOf(server, LOOK);
     await owner.save(goals => { goals.tabs.push(goal('a', 'Plan')); });
     const { token: key } = (await owner.account('POST', 'agents')).body;
     await owner.account('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('d', 'Draft')] } });
+    // A key can't make one, and the answer says what does.
+    assert.deepEqual(refusal(await server.call(key, 'POST', 'workspaces', { name: 'x' })), [403, 'sign-in']);
     for (const token of [key, ben.token, 'made up']) assert.equal((await ben.account('POST', 'guest/keep', { token })).status, 401);
     assert.deepEqual(titles((await owner.read()).workspace), ['Plan']);
     assert.deepEqual(titles((await owner.account('GET', 'workspace')).body.workspace), ['Draft']);

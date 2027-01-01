@@ -86,7 +86,8 @@ It is OAuth, as MCP describes it (`src/access/apps.ts`):
 - Each renewal gives a new token. When an old one is used again after 2 minutes, someone else may have it, so the access
   of that app ends.
 - Someone can remove one app, or all, under **More > Settings > MCP / CLI**. It stops at its next request.
-- The apps of a guest end with the guest. When the guest signs in, they stay.
+- The apps of a guest end with the guest. When the guest signs in, they stay, with access to the goals of the guest only.
+  In an account that has goals already, those goals become a workspace then.
 - The name and address of an app also decide what it is called in Members, in chats and on tasks (`src/shared/known-agents.ts`).
   A known name counts only with the address of that app. An agent with a key says its name when it connects. It gets that
   name back as the ID of its session, so nothing is stored for a session. See [agent-chat.md](../../docs/agent-chat.md#names-and-groups).

@@ -239,7 +239,6 @@ export function viewGoals(repository: GoalRepository, viewer: Viewer): GoalRepos
         if (isOwner || !current) return;
         sent.tabs = putBack(sent.tabs, structuredClone(current.tabs));
         if (sent.folders) sent.folders = putBack(sent.folders, current.folders ?? []);
-        if (!validWorkspace(sent)) throw new RefusedError(400, 'Invalid workspace.');
       });
       return conflict ? { conflict, saved: { ...saved, workspace: seen(saved.workspace) } } : { conflict, saved: { ...saved, workspace: seen(saved.workspace!) } };
     },

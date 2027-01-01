@@ -297,6 +297,22 @@ fn makes_renames_and_deletes_workspaces() {
 }
 
 #[test]
+fn keeps_the_workspace_after_connecting_again() {
+    let (fake, home) = connected("again");
+    home.run(&["workspace", "use", "Team"]).works();
+    let login = ["auth", "login", "--server", &fake.url];
+    // Nobody can see whose key it is, but this one can use the workspace.
+    assert!(home.run_with(&login, "goaal_key").works().contains(r#"It works in the workspace "Team""#));
+    assert!(home.saved().contains("ws_team"));
+
+    fake.state().spaces.retain(|space| space.id != "ws_team");
+    home.save(&fake.url, "usr_sam", 1, 900);
+    fs::write(home.file(), home.saved().replace(r#"{"use":"#, r#"{"workspace":{"id":"ws_team","name":"Team"},"use":"#)).unwrap();
+    assert!(home.run_with(&login, "goaal_key").works().contains("in Drafts now, and not in the workspace from before"));
+    assert!(!home.saved().contains("ws_team"));
+}
+
+#[test]
 fn never_goes_to_drafts_by_itself() {
     let (fake, home) = connected("gone");
     home.run(&["workspace", "use", "Team"]).works();
@@ -452,6 +468,26 @@ fn refuses_an_older_server() {
     let error = home.run(&["goal", "create", "x"]).fails();
     assert!(error.contains("is too old for workspaces") && error.contains(USE_DRAFTS), "{error}");
     assert_eq!(fake.asked(), []);
+}
+
+#[test]
+fn mcp_starts_without_internet_in_the_right_workspace() {
+    let (fake, home) = connected("offline");
+    home.save("http://127.0.0.1:9", "usr_sam", 1, 900);
+    let id = "w0123456789abcdef0123456789abcdef";
+    let mut child = home.start(&["mcp", "--workspace", id], Stdio::piped());
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
+    assert!(ask(&mut stdin, &mut stdout).contains("error"));
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    // A name can't be looked up. And no other command goes on without an answer.
+    home.run(&["mcp", "--workspace", "Team"]).fails();
+    home.run(&["list", "--workspace", id]).fails();
+
+    // With an ID that is not theirs, it never uses Drafts.
+    home.save(&fake.url, "usr_sam", 1, 900);
+    fake.state().spaces.clear();
+    assert!(home.run(&["mcp", "--workspace", id]).fails().contains("no workspace"));
 }
 
 fn ask(stdin: &mut ChildStdin, stdout: &mut BufReader<ChildStdout>) -> String {

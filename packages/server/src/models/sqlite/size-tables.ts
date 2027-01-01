@@ -88,7 +88,8 @@ export function createRoom(database: SqlDatabase, workspaceId: string, limits: P
       tooMuch = used() - maxBytes;
     }
     if (tooMuch <= 0) return;
-    for (const goal of database.all<{ id: string; seq: number }>('SELECT id, seq FROM goals WHERE workspace_id = ? AND deleted_at IS NOT NULL ORDER BY seq, id', workspaceId)) {
+    // The arriving goal counts as deleted until all of it is here.
+    for (const goal of database.all<{ id: string; seq: number }>('SELECT id, seq FROM goals WHERE workspace_id = ? AND deleted_at IS NOT NULL AND id <> ? ORDER BY seq, id', workspaceId, arriving)) {
       forget(goal);
       if (used() <= maxBytes) return;
     }
