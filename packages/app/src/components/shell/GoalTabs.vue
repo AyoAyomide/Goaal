@@ -1,17 +1,17 @@
 <!--
   The header's first row: the name of the open place, which opens the overview (PlaceOverview.vue), then the goals as a
-  browser / VS Code style tab strip (#tabs-container). In a workspace with folders, the name of the folder of the open goal
-  comes after the place, and the strip has only the goals of that folder.
+  browser / VS Code style tab strip (#tabs-container). In a workspace with folders, the strip
+  has only the goals of the folder of the open goal.
   A right click or the menu key (Shift+F10) opens the menu of a goal, which also has its folder.
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { Folder as FolderIcon, Layers, Plus, SquarePen, X } from '@lucide/vue';
+import { Layers, Plus, SquarePen, X } from '@lucide/vue';
 import { canEdit } from '../../app/access.ts';
 import { isOverviewShown, toggleOverview } from '../../app/overview.ts';
 import { hasPlaces, openPlace, placeName, places } from '../../app/places.ts';
 import {
-    canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, goalGroups, moveTabBy, openDialog, selectTab, showOverview, startRenameTab, state,
+    canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, goalGroups, moveTabBy, openDialog, selectTab, startRenameTab, state,
 } from '../../app/store.ts';
 import { t } from '../../i18n/index.ts';
 import GoalMenu from './GoalMenu.vue';
@@ -168,14 +168,8 @@ function dropClasses(id: string): Record<string, boolean> {
     <div v-if="hasPlaces" class="place-path" :class="isOverviewShown && 'is-active'">
       <button id="btn-places" type="button" class="place-button" :aria-label="t('places.overview', { name: place })" :aria-expanded="isOverviewShown" :title="place" @click="toggleOverview()">
         <component :is="places.isDrafts ? SquarePen : Layers" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span :class="folder && !isOverviewShown && 'max-sm:hidden'">{{ place }}</span>
+        <span>{{ place }}</span>
       </button>
-      <template v-if="folder && !isOverviewShown">
-        <span class="place-slash" aria-hidden="true">/</span>
-        <button id="btn-folder" type="button" class="place-button" :aria-label="t('folder.goals', { name: folder.name, count: shownTabs.length })" :title="folder.name" @click="showOverview(folder.id)">
-          <FolderIcon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span>{{ folder.name }}</span>
-        </button>
-      </template>
     </div>
     <div
       id="tabs-container"
@@ -276,14 +270,13 @@ function dropClasses(id: string): Record<string, boolean> {
 }
 #tabs-container:first-child { border-start-start-radius: 1rem; }
 .goal-tab-add { border-start-end-radius: 1rem; }
-/* Where the open goal is: the place, and its folder. */
+/* The open place. */
 .place-path { display: flex; align-items: center; flex-shrink: 0; position: relative; border-start-start-radius: 1rem; border-inline-end: 1px solid var(--tab-line); border-bottom: 1px solid var(--tab-line); }
 .place-path.is-active { background: var(--tab-surface); border-bottom-color: transparent; }
 .place-path.is-active::before { content: ''; position: absolute; inset: 0 0 auto 14px; height: 2px; background: #059669; }
 .dark .place-path.is-active::before { background: #34D399; }
 .place-button { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 10rem; height: 37px; padding: 0 12px; font-size: 12px; font-weight: 500; color: var(--ink-primary, #11131A); }
 .dark .place-button { color: #F5F6FA; }
-.place-slash { color: var(--ink-muted, #4E5666); font-size: 12px; opacity: .6; }
 .place-button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .place-button:first-child { border-start-start-radius: 1rem; }
 .place-button:hover { background: var(--tab-hover); }

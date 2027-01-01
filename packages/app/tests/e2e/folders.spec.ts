@@ -81,7 +81,6 @@ test.describe('folders in a workspace', () => {
   test('Drafts and the row of goals have nothing about folders', async ({ page }) => {
     await page.goto(at('w_team'));
     await expect(tabs(page)).toHaveCount(3);
-    await expect(page.locator('#btn-folder')).toHaveCount(0);
     await page.goto(at());
     await expect(tabs(page)).toHaveText(['My draft']);
     await openOverview(page);
@@ -107,17 +106,17 @@ test.describe('folders in a workspace', () => {
     await expect(page.locator('#overview-title')).toHaveText('Alpha');
     await goals(page).click();
 
-    // The row says where the goal is, and has the goals next to it.
+    // The row has the goals next to it, and the name of the workspace alone.
     await expect(page.locator('#overview')).toHaveCount(0);
     await expect(tabs(page)).toHaveText(['One']);
-    await expect(page.locator('#btn-folder')).toHaveText('Alpha');
-    await page.locator('#btn-folder').click();
-    await expect(page.locator('#overview-title')).toHaveText('Alpha');
+    await expect(page.locator('.place-path')).toHaveText('Team');
+    await openOverview(page);
+    await expect(page.locator('#overview-title')).toHaveText('Team');
+    await folder(page, 'Alpha').click();
     await page.locator('#overview-up').click();
     await expect(page.locator('#overview-title')).toHaveText('Team');
     await goals(page).first().click();
     await expect(tabs(page)).toHaveText(['Two', 'Three']);
-    await expect(page.locator('#btn-folder')).toHaveCount(0);
 
     // A task that someone looks for opens, wherever it is.
     await openOverview(page);
@@ -136,7 +135,6 @@ test.describe('folders in a workspace', () => {
     await page.locator('#empty-new-goal').click();
     await page.getByRole('button', { name: /Blank Goal/ }).click();
     await expect(page.locator('#overview')).toHaveCount(0);
-    await expect(page.locator('#btn-folder')).toHaveText('Beta');
     await expect.poll(() => shape().goals.filter(line => line.endsWith(': Beta'))).toHaveLength(1);
   });
 
@@ -256,7 +254,7 @@ test.describe('folders in a workspace', () => {
     await expect.poll(() => shape().goals).toContain('Two: Beta');
     await folder(page, 'Beta').click();
     await goals(page).click();
-    await expect(page.locator('#btn-folder')).toBeVisible();
+    await expect(page.locator('#btn-places')).toBeVisible();
     await expect(page.locator('#btn-templates')).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
