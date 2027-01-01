@@ -561,7 +561,11 @@ test('someone approves a computer, after a sign-in, and removes it', async ({ pa
   await page.locator('#btn-people').click();
   const people = card(page, 'People in “Team”');
   await expect(people.locator('[data-person]')).toHaveCount(1);
-  await expect(people.getByRole('region', { name: 'Your computers' }).locator('li')).toHaveCount(1);
+  // The computers have their own tab.
+  await expect(people.locator('#computers')).toBeHidden();
+  await people.getByRole('tab', { name: 'Your computers' }).click();
+  await expect(people.locator('#people')).toBeHidden();
+  await expect(people.getByRole('tabpanel', { name: 'Your computers' }).locator('li')).toHaveCount(1);
   await people.getByRole('button', { name: /^Remove: goaal on noa-laptop/ }).click();
   await page.locator('#modal-confirm').click();
   await expect(people.locator('#computers')).toHaveCount(0);
@@ -778,7 +782,9 @@ test.describe('on a small phone, in the dark', () => {
 test.describe('in every language', () => {
   test.use({ viewport: { width: 320, height: 568 } });
   test('the cards fit a small phone', async ({ page, context, baseURL }) => {
+    test.setTimeout(90_000);
     const email = await accountWith('lang');
+    const team = await newWorkspace(email, 'Team');
     await browserFor(context, baseURL!);
     await page.goto(SITE);
     await page.locator('#start-sign-in').click();
@@ -797,6 +803,14 @@ test.describe('in every language', () => {
       await page.locator('#btn-account').click();
       await expect(page.locator('#sign-out')).toBeVisible();
       expect(await overflow('#account-modal .window-body'), locale).toBe(false);
+      await page.keyboard.press('Escape');
+      // No name of a tab is cut off.
+      await page.goto(`${SITE}/?w=${team}`);
+      await page.locator('#btn-people').click();
+      await expect(page.locator('#people-tab-computers')).toBeVisible();
+      expect(await page.locator('.window-tabs span').evaluateAll(names => names.filter(one => one.scrollWidth > one.clientWidth).map(one => one.textContent)), locale).toEqual([]);
+      await page.keyboard.press('Escape');
+      await page.locator('#btn-account').click();
       await page.locator('#account-delete').click();
       await expect(page.locator('#sign-in-form')).toBeVisible();
       expect(await overflow('#start-page'), locale).toBe(false);

@@ -1,9 +1,9 @@
 <!-- The people in the open workspace (src/app/workspace-people.ts): their access, which the owner can change, invites, and
-     your own name. Then your own connected computers. Drafts have no people, so there it has only the computers. -->
+     your own name. The second tab has your own connected computers. Drafts have no people, and so no tabs. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import Dialog from 'primevue/dialog';
-import { Check, Copy, Link2, LoaderCircle, LogOut, PenLine, X } from '@lucide/vue';
+import { Check, Copy, Laptop, Link2, LoaderCircle, LogOut, PenLine, Users, X } from '@lucide/vue';
 import { access } from '../../app/access.ts';
 import { account } from '../../app/account.ts';
 import { gradientOf } from '../../app/colors.ts';
@@ -31,6 +31,16 @@ watch(() => team.invites, (now, before) => {
     if (isIn(before) && !isIn(now)) made.value = null;
 });
 const isNaming = ref(false);
+
+type TabName = 'people' | 'computers';
+const tabs = [{ name: 'people', label: 'people.menu' }, { name: 'computers', label: 'account.computers' }] as const;
+const tab = ref<TabName>('people');
+function onTabKey(event: KeyboardEvent): void {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    tab.value = event.key === 'Home' ? 'people' : event.key === 'End' ? 'computers' : tab.value === 'people' ? 'computers' : 'people';
+    void nextTick(() => document.getElementById(`people-tab-${tab.value}`)?.focus());
+}
 // Escape closes an open menu, and not the window under it.
 const isMenuOpen = ref(false);
 function onMenu(isOpen: boolean): void {
@@ -63,6 +73,7 @@ watch(visible, open => {
     isMenuOpen.value = false;
     problem.value = '';
     account.problem = null;
+    tab.value = places.isDrafts ? 'computers' : 'people';
     if (places.isDrafts) return;
     invite.value = { read: true, write: true };
     myName.value = me.value?.name || lastName();
@@ -114,25 +125,39 @@ function leave(): void { closeDialog(); askLeave(); }
     dismissable-mask
     :close-on-escape="!state.ui.confirm && !isMenuOpen && !isNaming"
     :draggable="false"
+    :position="places.isDrafts ? 'center' : 'top'"
     class="app-window"
+    :class="!places.isDrafts && 'has-tabs'"
     @update:visible="value => { if (!value) closeDialog(); }"
   >
     <template #container>
       <div class="window-head">
         <div class="min-w-0">
           <h2 v-if="places.isDrafts" id="people-dialog-title" class="window-title">{{ t('account.computers') }}</h2>
-          <template v-else>
-            <h2 id="people-dialog-title" class="window-title" :aria-label="t('people.title', { name: openPlace.name })">{{ t('people.menu') }}</h2>
-            <p class="truncate text-[13px] text-muted">{{ openPlace.name }}</p>
-          </template>
+          <h2 v-else id="people-dialog-title" class="window-title truncate" :title="openPlace.name" :aria-label="t('people.title', { name: openPlace.name })">{{ openPlace.name }}</h2>
         </div>
         <button id="people-close" type="button" autofocus class="window-icon" :aria-label="t('places.close')" :title="t('places.close')" @click="closeDialog()"><X class="h-4 w-4" aria-hidden="true" /></button>
       </div>
 
-      <div class="window-body">
-        <p v-if="problem" role="alert" class="mb-4 text-[13px] text-red-600 dark:text-red-400">{{ problem }}</p>
+      <div v-if="!places.isDrafts" role="tablist" class="window-tabs" :aria-label="openPlace.name" @keydown="onTabKey">
+        <button
+          v-for="one in tabs"
+          :id="`people-tab-${one.name}`"
+          :key="one.name"
+          type="button"
+          role="tab"
+          :aria-selected="tab === one.name"
+          :aria-controls="`people-panel-${one.name}`"
+          :tabindex="tab === one.name ? 0 : -1"
+          @click="tab = one.name"
+        >
+          <component :is="one.name === 'people' ? Users : Laptop" class="h-4 w-4 shrink-0 max-sm:hidden" aria-hidden="true" /><span class="truncate">{{ t(one.label) }}</span>
+        </button>
+      </div>
 
-        <template v-if="!places.isDrafts">
+      <div class="window-body">
+        <div v-if="!places.isDrafts" v-show="tab === 'people'" id="people-panel-people" role="tabpanel" aria-labelledby="people-tab-people">
+          <p v-if="problem" role="alert" class="mb-4 text-[13px] text-red-600 dark:text-red-400">{{ problem }}</p>
           <section v-if="access.owner" class="window-panel" aria-labelledby="people-invite-title">
             <form @submit.prevent="addInvite">
               <div class="flex flex-wrap items-center gap-x-2 gap-y-3">
@@ -197,12 +222,14 @@ function leave(): void { closeDialog(); askLeave(); }
               <button type="button" class="window-icon" :aria-label="t('people.end')" :title="t('people.end')" :disabled="busy === open.id" @click="run(open.id, () => endInvite(open.id))"><X class="h-4 w-4" aria-hidden="true" /></button>
             </li>
           </ul>
-        </template>
 
-        <p v-if="account.problem" role="alert" class="my-3 px-2 text-[13px] text-red-600 dark:text-red-400">{{ t(account.problem.key, account.problem.vars) }}</p>
-        <ConnectedComputers :is-titled="!places.isDrafts" :class="!places.isDrafts && 'mt-3'" />
+          <button v-if="!access.owner" id="people-leave" type="button" class="round-action mt-4 w-full" @click="leave()"><LogOut class="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" /><span>{{ t('places.leave') }}</span></button>
+        </div>
 
-        <button v-if="!places.isDrafts && !access.owner" id="people-leave" type="button" class="round-action w-full" @click="leave()"><LogOut class="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" /><span>{{ t('places.leave') }}</span></button>
+        <div v-show="tab === 'computers'" id="people-panel-computers" :role="places.isDrafts ? undefined : 'tabpanel'" :aria-labelledby="places.isDrafts ? undefined : 'people-tab-computers'">
+          <p v-if="account.problem" role="alert" class="my-3 px-2 text-[13px] text-red-600 dark:text-red-400">{{ t(account.problem.key, account.problem.vars) }}</p>
+          <ConnectedComputers :is-titled="false" />
+        </div>
       </div>
     </template>
   </Dialog>

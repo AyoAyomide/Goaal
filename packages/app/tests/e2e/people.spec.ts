@@ -96,6 +96,22 @@ test('a member changes their own name and leaves', async ({ context, page, baseU
   const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
   await expect(dialog.locator('[data-person]')).toHaveCount(2);
   await expect(dialog.locator('.access-button')).toHaveCount(0);
+  // The arrow keys go from one tab to the other.
+  const tab = (name: string) => dialog.getByRole('tab', { name });
+  await tab('People').focus();
+  const top = async (): Promise<number> => Math.round((await tab('People').boundingBox())!.y);
+  // After it opened.
+  await expect.poll(() => dialog.evaluate(one => one.getAnimations().length)).toBe(0);
+  const before = await top();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab('Your computers')).toBeFocused();
+  await expect(tab('Your computers')).toHaveAttribute('aria-selected', 'true');
+  // They stay where they are, also when the other tab is longer or shorter.
+  expect(await top()).toBe(before);
+  await expect(dialog.locator('#people')).toBeHidden();
+  await page.keyboard.press('Home');
+  await expect(tab('People')).toBeFocused();
+  await expect(dialog.locator('#people')).toBeVisible();
   // Escape keeps the old name, and the window.
   await page.locator('#people-rename').click();
   await page.locator('#people-name').fill('Nobody');
