@@ -1,19 +1,17 @@
 <!-- For someone who may add to a workspace, but not read it: a form for a goal, or for a task by the ID of what it belongs
-     to. The server only answers with IDs, so this lists what was added since it opened. It is in
+     to. The server only answers with IDs, so this lists what was added since the page opened. It is in
      place of the map, and in the overview. -->
 <script setup lang="ts">
-import { nextTick, ref } from 'vue';
+import { nextTick, ref, toRefs } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
+import { adding } from '../../app/add-only.ts';
 import { askPlaces } from '../../app/places.ts';
 import { t } from '../../i18n/index.ts';
 
-const kind = ref<'goal' | 'task'>('goal');
-const title = ref('');
-const parentId = ref('');
+const { kind, title, parentId, added } = toRefs(adding);
 const busy = ref(false);
 const problem = ref('');
-const added = ref<string[]>([]);
 const field = ref<HTMLElement | null>(null);
 
 // The answer names the new goal or task with one of these.

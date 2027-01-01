@@ -26,13 +26,13 @@ watch(current, (item, before) => {
     if (item?.id !== before?.id) isTaken.value = false;
 }, { immediate: true });
 
-const WHY: Record<RefusedReason, MessageKey> = { 'no-write': 'refused.noWrite', 'no-read': 'refused.noRead', 'no-workspace': 'refused.gone' };
+const WHY: Record<RefusedReason, MessageKey> = { 'no-write': 'refused.noWrite', 'no-read': 'refused.noRead', 'no-workspace': 'refused.gone', 'gone-goal': 'refused.goneGoal' };
 
 async function download(): Promise<void> {
     const item = shown.value!;
     let workspace = item.goals;
     // Images can only come along while this person may read the open workspace.
-    if (item.reason === 'no-write' && item.id === person?.workspace) try { workspace = await inlineImages(item.goals); } catch { /* The goals without them. */ }
+    if (['no-write', 'gone-goal'].includes(item.reason) && item.id === (person?.workspace ?? '')) try { workspace = await inlineImages(item.goals); } catch { /* The goals without them. */ }
     saveJson('goaal-unsaved-goals.json', { version: 2, exportedAt: new Date().toISOString(), workspace });
     isTaken.value = true;
 }

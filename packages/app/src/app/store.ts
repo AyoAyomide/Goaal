@@ -494,7 +494,8 @@ export function saveWorkspace(field?: string): void {
 }
 
 function applyHistory(result: ReturnType<typeof history.undo>): void {
-    if (result) {
+    if (result === 'owner-only') showToast(t('access.ownerOnly'));
+    else if (result) {
         const { workspace, changedTabIds } = result;
         const last = new Map(state.workspace.tabs.map(tab => [tab.id, lastNumberOf(tab.tree)]));
         for (const { id, tree } of workspace.tabs) keepLastNumber(tree, last.get(id) ?? 0);
@@ -605,6 +606,7 @@ export async function startSync(): Promise<void> {
         canSave: () => canEdit.value,
         onHidden: hideGoals,
         onRefused: unsaved => keepRefused(unsaved, 'no-write'),
+        onDropped: unsaved => keepRefused(unsaved, 'gone-goal'),
         mayBeEmpty,
         // Legacy also listed an editing node ID, which was never set.
         isEditing: () => Boolean(state.ui.editingTabId || state.ui.panning),
@@ -1435,7 +1437,7 @@ export async function exportWorkspaceFile(): Promise<void> {
 }
 
 // Characters that a file name can't have on some computers become spaces.
-const fileName = (title: string): string =>
+export const fileName = (title: string): string =>
     Array.from(title.replace(/[\\/:*?"<>|\p{Cc}]/gu, ' ').replace(/\s+/g, ' ')).slice(0, 80).join('').replace(/^[. ]+|[. ]+$/g, '') || 'goal';
 
 // After a reload without the server, this page has the names of files but not their text.

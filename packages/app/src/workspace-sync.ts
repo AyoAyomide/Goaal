@@ -32,12 +32,21 @@ export function sharedWorkspace(workspace: Workspace): Workspace {
 // What the server or this page works out by itself, and how a branch is shown. Not something that someone typed.
 const NOT_TYPED = ['code', 'number', 'lastNumber', 'shortId', 'localId', 'formerIds', 'sharedIds', 'collapsed'];
 
+const typed = <T>(value: T): T => JSON.parse(JSON.stringify(value, (key: string, item: unknown) => NOT_TYPED.includes(key) ? undefined : item)) as T;
+
+// Goals that someone changed here since `before`, and that are not in `after` anymore: they were deleted or moved
+// somewhere else meanwhile. Null when there are none.
+export function droppedChanges(before: Workspace | null | undefined, local: Workspace, after: Workspace): Workspace | null {
+  const was = new Map((before?.tabs ?? []).map(tab => [tab.id, tab]));
+  const left = new Set(after.tabs.map(({ id }) => id));
+  const tabs = local.tabs.filter(({ id, tree }) => was.has(id) && !left.has(id) && !equal(typed(was.get(id)!.tree), typed(tree)));
+  return tabs.length ? { tabs } : null;
+}
+
 // What someone changed since the last saved copy, when it can't be saved anymore: the goals as they are here. Null when
 // nothing was changed. `goals` is empty when they only deleted or moved something.
 export function unsavedChanges(base: Workspace | null | undefined, local: Workspace): Workspace | null {
-  const typed = (workspace: Workspace | null | undefined): Workspace =>
-    JSON.parse(JSON.stringify(workspace ?? { tabs: [] }, (key: string, value: unknown) => NOT_TYPED.includes(key) ? undefined : value)) as Workspace;
-  const [before, after] = [typed(base), typed(local)];
+  const [before, after] = [typed(base ?? { tabs: [] }), typed(local)];
   const { goals, order, folders } = goalChanges(before, after);
   if (!goals.length && !order && !(folders && (base?.folders || local.folders?.length))) return null;
   return { tabs: local.tabs.filter(({ id }) => goals.includes(id)), ...(local.folders ? { folders: local.folders } : {}) };
@@ -102,6 +111,8 @@ export interface WorkspaceSyncOptions {
   canSave?: () => boolean;
   // Changes that were made here, and that the server does not take anymore.
   onRefused?: (unsaved: Workspace) => void;
+  // Goals with changes that were made here, and that someone deleted or moved before those were saved.
+  onDropped?: (unsaved: Workspace) => void;
   // The server says that this person may not read the goals.
   onHidden?: () => void;
   // An older server refuses to save no goals at all.
@@ -167,7 +178,7 @@ export function readSyncCache(text = localStorage.getItem(SYNC_KEY)): SyncCache 
 }
 
 export function createWorkspaceSync({
-  getWorkspace, applyWorkspace, onStatus, isEditing, hasLocalData, canRead = () => true, canSave = () => true, onRefused, onHidden, mayBeEmpty = () => true,
+  getWorkspace, applyWorkspace, onStatus, isEditing, hasLocalData, canRead = () => true, canSave = () => true, onRefused, onDropped, onHidden, mayBeEmpty = () => true,
   key = SYNC_KEY, ask = apiFetch,
 }: WorkspaceSyncOptions): WorkspaceSync {
   const cached = readSyncCache(localStorage.getItem(key));
@@ -297,6 +308,9 @@ export function createWorkspaceSync({
       if (remote.workspace) merged = withSavedContent(merged, remote.workspace);
       if (remote.workspace && base && !equal(current, base)) settleSavedIds(merged, remote.workspace, current);
       if (isEditing()) return;
+      // First, so that they are safe when anything after this fails.
+      const dropped = droppedChanges(base, current, merged);
+      if (dropped) onDropped?.(dropped);
       base = remote.workspace;
       heard = settled;
       revision = remote.revision;
@@ -448,6 +462,8 @@ export function createWorkspaceSync({
             const next = mergeWorkspace(current, heard ?? theirs, theirs);
             // Without news there is no answer, or tabs would answer each other without end.
             if (equal(next, heard) && equal(merged, current)) return;
+            const dropped = droppedChanges(heard, current, merged);
+            if (dropped) onDropped?.(dropped);
             heard = next;
             heardAt = Date.now();
             if ((merged.tabs.length || mayBeEmpty()) && !equal(merged, current)) applyWorkspace(merged);

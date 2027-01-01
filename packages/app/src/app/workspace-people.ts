@@ -2,7 +2,7 @@
 // People window does (PeopleDialog.vue). Drafts and Goaal on a computer have none. The people of a goal that is shared by
 // code are in sharing.ts.
 import { reactive } from 'vue';
-import { person } from '../local-api.ts';
+import { mayKeepCopy, person } from '../local-api.ts';
 import { access } from './access.ts';
 import { askPlaces, places } from './places.ts';
 import { names } from './people-names.ts';
@@ -22,24 +22,40 @@ function show({ me, people, invites }: Answer): void {
   names.byId = Object.fromEntries(people.map(({ id, name }) => [id, name]));
 }
 
-export async function readTeam(): Promise<void> { show(await askPlaces<Answer>(path('/people'))); }
+// Counts the changes made here, and the questions. An answer from before a change, or older than what shows, would bring
+// back what was there before.
+let changes = 0;
+let asked = 0;
+let shown = 0;
 
-export async function changePerson(id: string, change: { read?: boolean; write?: boolean; name?: string }): Promise<void> {
-  show(await askPlaces<Answer>(path(`/people/${encodeURIComponent(id)}`), { method: 'PUT', body: change }));
-  if (id === team.me && change.name) keepName(change.name);
+export async function readTeam(): Promise<void> {
+  const [change, number] = [changes, ++asked];
+  const answer = await askPlaces<Answer>(path('/people'));
+  if (change !== changes || number < shown) return;
+  shown = number;
+  show(answer);
+}
+async function change<T>(rest: string, options: { method: string; body?: object }): Promise<T> {
+  changes++;
+  try { return await askPlaces<T>(path(rest), options); } finally { changes++; }
+}
+
+export async function changePerson(id: string, body: { read?: boolean; write?: boolean; name?: string }): Promise<void> {
+  show(await change<Answer>(`/people/${encodeURIComponent(id)}`, { method: 'PUT', body }));
+  if (id === team.me && body.name) keepName(body.name);
 }
 export async function removePerson(id: string): Promise<void> {
-  await askPlaces(path(`/people/${encodeURIComponent(id)}`), { method: 'DELETE' });
+  await change(`/people/${encodeURIComponent(id)}`, { method: 'DELETE' });
   await readTeam();
 }
 export async function makeInvite(invite: { read: boolean; write: boolean; name: string }): Promise<{ id: string; code: string; expiresAt: string }> {
-  const made = await askPlaces<{ id: string; code: string; expiresAt: string }>(path('/invites'), { method: 'POST', body: invite });
+  const made = await change<{ id: string; code: string; expiresAt: string }>('/invites', { method: 'POST', body: invite });
   keepName(invite.name);
   await readTeam().catch(() => {});
   return made;
 }
 export async function endInvite(id: string): Promise<void> {
-  await askPlaces(path(`/invites/${encodeURIComponent(id)}`), { method: 'DELETE' });
+  await change(`/invites/${encodeURIComponent(id)}`, { method: 'DELETE' });
   await readTeam();
 }
 
@@ -49,7 +65,7 @@ export function lastName(): string {
   try { return (NAME_KEY && localStorage.getItem(NAME_KEY)) || ''; } catch { return ''; }
 }
 export function keepName(name: string): void {
-  try { if (NAME_KEY) localStorage.setItem(NAME_KEY, name); } catch { /* They type it again. */ }
+  try { if (NAME_KEY && mayKeepCopy()) localStorage.setItem(NAME_KEY, name); } catch { /* They type it again. */ }
 }
 
 // After the first sync.

@@ -2,17 +2,17 @@
 // AccountDialog.vue shows it, and SignInCard.vue the cards about deleting.
 import { reactive, watch } from 'vue';
 import { apiFetch, person } from '../local-api.ts';
-import { saveWaiting } from './copies.ts';
+import { saveWaiting, unsavedCopies, waitingGoals } from './copies.ts';
 import { guest } from './guest.ts';
 import { t } from '../i18n/index.ts';
 import type { AccountWorkspace } from './open-account.ts';
 import { refused } from './refused.ts';
-import { askService, copiesOf, readSession, removeSession, revoke, updateSession } from './session.ts';
+import { askService, readSession, removeSession, revoke, updateSession } from './session.ts';
 import type { Tokens } from './session.ts';
 import { busy, FAILED, OFFLINE, reopen, show, signIn } from './sign-in.ts';
 import type { Problem } from './sign-in.ts';
 import { card } from './start-page.ts';
-import { closeDialog, flushGoalChanges, state } from './store.ts';
+import { areChangesKept, closeDialog, exportWorkspaceFile, fileName, flushGoalChanges, saveJson, state } from './store.ts';
 
 export interface Computer { id: string; label: string; createdAt: number; lastUsedAt: number }
 
@@ -23,8 +23,9 @@ export const account = reactive({
   // The goals of the guest wait in this browser, because there was no room.
   guestLater: false,
   working: false,
-  // Signing out would lose changes.
+  // Signing out would lose changes, in these workspaces.
   unsaved: false,
+  unsavedIn: [] as string[],
   problem: null as Problem | null,
   // After a delete: whether the goals are gone from the server already.
   goalsDeleted: true,
@@ -93,12 +94,11 @@ async function saveAll(): Promise<boolean> {
   try { await flushGoalChanges(); return true; } catch { return false; }
 }
 
-// Whether this browser has changes of this person that the server did not get, in any workspace.
-function hasUnsaved(): boolean {
-  return refused.list.length > 0 || Object.keys(localStorage).some(key => {
-    if (!key.startsWith(copiesOf(person!.id)) || !key.endsWith('goal_organogram_file_sync_v1')) return false;
-    try { return !(JSON.parse(localStorage.getItem(key)!) as { baseIsLocal?: boolean }).baseIsLocal; } catch { return false; }
-  });
+// Downloads the goals of a workspace with unsaved changes. Of one that is not open, this browser only has its copy.
+export async function downloadUnsaved(id: string, name: string): Promise<void> {
+  if (id === person!.workspace) return exportWorkspaceFile();
+  const workspace = waitingGoals(id);
+  if (workspace) saveJson(`${fileName(name)}.json`, { version: 2, exportedAt: new Date().toISOString(), workspace });
 }
 
 // Every copy in this browser goes. The page has to open again after this.
@@ -113,9 +113,13 @@ export async function signOut({ anyway = false } = {}): Promise<void> {
   Object.assign(account, { working: true, unsaved: false, problem: null });
   try {
     if (!anyway) {
-      await saveAll();
+      const isSaved = await saveAll();
       await saveWaiting();
-      if (hasUnsaved()) { account.unsaved = true; return; }
+      const ids = new Set(unsavedCopies());
+      // Without room in this browser, they are only on this page.
+      if (!isSaved && !areChangesKept()) ids.add(person!.workspace);
+      account.unsavedIn = [...ids];
+      if (ids.size || refused.list.length) { account.unsaved = true; return; }
     }
     await revoke(await clear());
     reopen();

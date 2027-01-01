@@ -107,6 +107,7 @@ async function save(id: string): Promise<void> {
     canRead: () => mayRead,
     canSave: () => mayRead && mayWrite,
     onRefused: unsaved => keepRefused(unsaved, 'no-write', id),
+    onDropped: unsaved => keepRefused(unsaved, 'gone-goal', id),
     onStatus: () => {},
     isEditing: () => false,
   });
@@ -134,6 +135,19 @@ export async function saveWaiting(): Promise<void> {
     running = false;
     readWaiting();
   }
+}
+
+// What waits in a copy, for a download. Files that are only on the server are not in it.
+export function waitingGoals(id: string): Workspace | null {
+  const goals = readSyncCache(localStorage.getItem(syncKey(id)))?.local;
+  return goals ? sharedWorkspace(goals) : null;
+}
+
+// Every workspace with changes that the server does not have yet, also the open one.
+export function unsavedCopies(): string[] {
+  const start = copiesOf(person!.id);
+  const end = `.${SYNC_NAME}`;
+  return Object.keys(localStorage).filter(key => key.startsWith(start) && key.endsWith(end) && !isSaved(localStorage.getItem(key) ?? '')).map(key => key.slice(start.length, -end.length));
 }
 
 export function readWaiting(): void {

@@ -1,13 +1,13 @@
-// Changes that someone made in a workspace, and that the server does not take anymore: their access changed before the
-// changes were saved. They stay in this browser until the person downloads or drops them (RefusedDialog.vue), also when
+// Changes that someone made, and that the server does not take anymore: their access changed before the changes were
+// saved, or the goal was deleted or moved meanwhile. They stay in this browser until the person downloads or drops them (RefusedDialog.vue), also when
 // the page opens another workspace. They go when the person signs out.
 import { reactive } from 'vue';
-import { person } from '../local-api.ts';
+import { mayKeepCopy, person, storageKey } from '../local-api.ts';
 import type { Workspace } from '../../../server/src/shared/types.ts';
 import { knownPlaces } from './access.ts';
 import { copiesOf } from './session.ts';
 
-export type RefusedReason = 'no-write' | 'no-read' | 'no-workspace';
+export type RefusedReason = 'no-write' | 'no-read' | 'no-workspace' | 'gone-goal';
 export interface Refused {
   // The workspace where they were made.
   id: string;
@@ -17,11 +17,11 @@ export interface Refused {
   goals: Workspace;
 }
 
-const KEY = person ? `${copiesOf(person.id)}refused` : '';
+const KEY = person ? `${copiesOf(person.id)}refused` : storageKey('goaal_refused');
 
 function stored(): Refused[] {
   try {
-    const found = KEY ? JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown : [];
+    const found = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown;
     return Array.isArray(found) ? found as Refused[] : [];
   } catch { return []; }
 }
@@ -29,7 +29,8 @@ function stored(): Refused[] {
 export const refused = reactive({ list: stored(), isStored: true });
 
 function write(): void {
-  if (!KEY) return;
+  // Not after this person signed out in another tab.
+  if (!mayKeepCopy()) { refused.isStored = false; return; }
   try {
     if (refused.list.length) localStorage.setItem(KEY, JSON.stringify(refused.list));
     else localStorage.removeItem(KEY);
@@ -37,7 +38,7 @@ function write(): void {
   } catch { refused.isStored = false; }
 }
 
-if (KEY) addEventListener('storage', event => { if (event.key === KEY) refused.list = stored(); });
+addEventListener('storage', event => { if (event.key === KEY) refused.list = stored(); });
 
 export function keepRefused(goals: Workspace, reason: RefusedReason, id = person?.workspace ?? ''): void {
   const before = refused.list.find(item => item.id === id);

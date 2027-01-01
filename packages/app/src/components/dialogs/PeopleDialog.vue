@@ -21,6 +21,8 @@ import ConnectedComputers from './ConnectedComputers.vue';
 const visible = computed(() => state.ui.dialog === 'people');
 const problem = ref('');
 const busy = ref('');
+// The first question for the people. Nothing has to wait for it.
+const isReading = ref(false);
 const me = computed(() => team.people.find(({ id }) => id === team.me));
 const myName = ref('');
 const invite = ref({ read: true, write: true });
@@ -78,7 +80,8 @@ watch(visible, open => {
     invite.value = { read: true, write: true };
     myName.value = me.value?.name || lastName();
     // Not over what someone typed while this was on its way.
-    void run('read', readTeam).then(() => { myName.value ||= me.value?.name ?? ''; });
+    isReading.value = true;
+    readTeam().then(() => { myName.value ||= me.value?.name ?? ''; }, (error: Error) => { problem.value = error.message; }).finally(() => { isReading.value = false; });
     timer = setInterval(() => { if (!busy.value && !document.hidden) void readTeam().catch(() => {}); }, pollEvery(3000));
 }, { immediate: true });
 onBeforeUnmount(() => clearInterval(timer));
@@ -182,8 +185,8 @@ function leave(): void { closeDialog(); askLeave(); }
             </form>
           </section>
 
-          <p v-if="!team.loaded && busy === 'read'" role="status" class="py-3 text-[13px] text-muted">{{ t('signIn.wait') }}</p>
-          <ul id="people" :aria-label="t('people.menu')" :aria-busy="busy === 'read'">
+          <p v-if="!team.loaded && isReading" role="status" class="py-3 text-[13px] text-muted">{{ t('signIn.wait') }}</p>
+          <ul id="people" :aria-label="t('people.menu')" :aria-busy="isReading">
             <li v-for="person in team.people" :key="person.id" :data-person="person.id" class="window-row">
               <span class="window-mark" :style="{ background: gradientOf(person.id) }" aria-hidden="true">{{ avatar(person.name, person.id).initials }}</span>
               <form v-if="isMe(person) && isNaming" class="flex min-w-0 flex-1 items-center gap-1.5" @submit.prevent="saveName" @keydown.esc.stop.prevent="rename(false)">
@@ -202,7 +205,7 @@ function leave(): void { closeDialog(); askLeave(); }
                   :label="t('people.accessOf', { name: person.name })"
                   can-remove
                   :busy="busy === person.id"
-                  :disabled="Boolean(busy) && busy !== 'read'"
+                  :disabled="Boolean(busy)"
                   @change="change => run(person.id, () => changePerson(person.id, change))"
                   @remove="askRemove(person)"
                   @open="onMenu"

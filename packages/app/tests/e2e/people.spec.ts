@@ -82,6 +82,41 @@ test('a name stays when it was typed before the people were there', async ({ con
   await expect(page.locator('#make-invite')).toBeEnabled();
 });
 
+test('a change counts at once, also while an older answer is on its way', async ({ context, page, baseURL }) => {
+  const team = server.add('w_team', 'Team', [fakeGoal('Team goal')], { ownerName: 'Sam', members: [{ id: KIM, name: 'Kim' }] });
+  await server.open(context, baseURL!);
+  await page.goto(at('w_team'));
+  await expect(tabs(page)).toHaveCount(1);
+  await openOverview(page);
+  const old = JSON.stringify({ me: SAM, people: team.members, invites: [] });
+  let goOn = (): void => {};
+  const held = new Promise<void>(resolve => { goOn = resolve; });
+  let isHeld = false;
+  // The first question of the window gets its answer late, with what was there before.
+  await page.route('**/people', async route => {
+    if (isHeld || route.request().method() !== 'GET') return route.fallback();
+    isHeld = true;
+    await held;
+    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': SITE }, body: old });
+  });
+  await page.locator('#btn-people').click();
+  await expect.poll(() => isHeld).toBe(true);
+  const access = page.getByRole('button', { name: 'Access of Kim' });
+  await access.click();
+  await page.getByRole('menuitemradio', { name: 'but can’t change them' }).click();
+  await expect.poll(() => team.members[1]!.write).toBe(false);
+  await expect(access).toHaveText('Read');
+  await page.locator('#make-invite').click();
+  await expect(page.locator('#invite-link')).toBeVisible();
+  const answer = page.waitForResponse(response => response.url().endsWith('/people') && response.request().method() === 'GET');
+  goOn();
+  await answer;
+  await expect(page.locator('#people')).toHaveAttribute('aria-busy', 'false');
+  await expect(access).toHaveText('Read');
+  await expect(page.locator('#invite-link')).toBeVisible();
+  await expect(page.locator('#open-invites li')).toHaveCount(1);
+});
+
 test('a member changes their own name and leaves', async ({ context, page, baseURL }) => {
   server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
   const team = server.add('w_team', 'Team', [fakeGoal('Team goal')], { owner: KIM, ownerName: 'Kim', members: [{ id: SAM, name: 'Sam', write: false }] });

@@ -93,12 +93,15 @@ test('a member with read and write can change goals, but not delete, move or sha
   await page.keyboard.press('Escape');
   await expect(tool(page, 'close_goal', { tabId: team.workspace.tabs[0]!.id })).rejects.toThrow(/Only the owner/);
 
-  // Undoing a new goal would delete it, so that is left out.
+  // Undoing a new goal would delete it. Nothing older is undone in its place.
   await tool(page, 'create_goal', { title: 'Mine' });
   await expect.poll(() => server.titles(team)).toContain('Mine');
   await page.locator('#btn-undo').click();
+  await expect(page.getByText('Only the owner of this workspace can do that.')).toBeVisible();
+  await expect(page.locator('#btn-undo')).toBeEnabled();
   await openOverview(page);
   await expect(page.locator('[data-open-goal]')).toHaveText(['Second goal', 'Mine']);
+  expect(server.titles(team)).toEqual(['Team goal 2', 'Second goal', 'Mine']);
   await page.locator('#workspace-menu summary').click();
   await expect(page.locator('#btn-share')).toHaveCount(0);
   await page.locator('#btn-settings').click();
@@ -191,6 +194,11 @@ test('with only write there is a form to add goals and tasks', async ({ page }) 
   ]);
   expect(server.asked.filter(line => line.startsWith('PUT'))).toEqual([]);
   await expect(page.locator('#btn-templates')).toHaveCount(0);
+  // The IDs show nowhere else, so they stay when the overview opens, with what was half typed.
+  await page.locator('#add-title').fill('Half ty');
+  await openOverview(page);
+  await expect(page.locator('#overview #added li')).toHaveCount(2);
+  await expect(page.locator('#overview #add-title')).toHaveValue('Half ty');
 });
 
 test('someone who was removed goes to Drafts, with what was not saved', async ({ page }) => {

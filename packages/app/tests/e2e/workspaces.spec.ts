@@ -1,4 +1,5 @@
 // Drafts and workspaces: the overview, switching, moving goals, and that no change gets into another place.
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 import { clientIdOf } from '../../../server/src/shared/app-request.ts';
@@ -78,6 +79,90 @@ test('changes made offline only reach the workspace where they were made', async
   expect(server.titles(drafts)).toEqual(['My draft']);
   await expect.poll(async () => Object.keys(await copies(page)).filter(key => key.includes('w_team'))).toEqual([]);
   await expect(page.locator('[data-place="w_team"]')).not.toContainText('not saved yet');
+});
+
+for (const isOpen of [true, false]) test(`changes in a goal that is gone come back to you, ${isOpen ? 'in the open workspace' : 'from a workspace that is not open'}`, async ({ context, page, baseURL }) => {
+  const team = server.add('w_team', 'Team', [fakeGoal('Team goal'), fakeGoal('Other goal'), fakeGoal('Third goal')]);
+  await server.open(context, baseURL!);
+  await page.goto(at('w_team'));
+  await expect(tabs(page)).toHaveCount(3);
+  await expect(page.locator('#save-status')).toHaveText('Saved');
+  server.down = true;
+  await tool(page, 'rename_goal', { title: 'Hours of work' });
+  await expect(page.locator('#save-status')).not.toHaveText('Saved');
+  if (!isOpen) {
+    await page.goto(at());
+    await expect(page.locator('#btn-places')).toHaveText('Drafts');
+  }
+  // Someone deletes that goal, and one that was not changed here.
+  server.change(team, { ...team.workspace, tabs: team.workspace.tabs.slice(2) });
+  server.down = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const dialog = page.getByRole('dialog', { name: 'Some changes were not saved' });
+  await expect(dialog).toContainText('Someone deleted or moved these goals');
+  await expect(dialog.locator('li')).toHaveText(['Hours of work']);
+  expect(server.titles(team)).toEqual(['Third goal']);
+  const download = page.waitForEvent('download');
+  await dialog.locator('#refused-download').click();
+  expect(await readFile(await (await download).path(), 'utf8')).toContain('Hours of work');
+  await dialog.locator('#refused-drop').click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain('Hours of work');
+});
+
+test('signing out says where changes wait, and each can be downloaded', async ({ context, page, baseURL }) => {
+  server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
+  server.add('w_team', 'Team', [fakeGoal('Team goal')]);
+  await server.open(context, baseURL!);
+  await page.goto(at('w_team'));
+  await expect(page.locator('#save-status')).toHaveText('Saved');
+  server.downFor = /^\/api\/workspace$/;
+  await tool(page, 'create_goal', { title: 'Waits in Team' });
+  await page.goto(at());
+  await expect(page.locator('#btn-places')).toHaveText('Drafts');
+  await page.locator('#btn-account').click();
+  await page.locator('#sign-out').click();
+  await expect(page.locator('#sign-out-unsaved')).toBeVisible({ timeout: 20_000 });
+  const copy = page.locator('[data-download="w_team"]');
+  await expect(copy).toHaveText('Download “Team”');
+  const download = page.waitForEvent('download');
+  await copy.click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('Team.json');
+  expect(JSON.parse(await readFile(await file.path(), 'utf8')).workspace.tabs.map(({ tree }: any) => tree.title)).toEqual(['Team goal', 'Waits in Team']);
+});
+
+test('signing out does not lose changes that this browser has no room for', async ({ context, page, baseURL }) => {
+  server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
+  await server.open(context, baseURL!);
+  await page.goto(at());
+  await expect(page.locator('#save-status')).toHaveText('Saved');
+  server.downFor = /^\/api\/workspace$/;
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) { if (key.includes('file_sync')) throw new DOMException('Full', 'QuotaExceededError'); set.call(this, key, value); };
+  });
+  await tool(page, 'create_goal', { title: 'Only on this page' });
+  await page.locator('#btn-account').click();
+  await page.locator('#sign-out').click();
+  await expect(page.locator('#sign-out-unsaved')).toBeVisible({ timeout: 20_000 });
+  const download = page.waitForEvent('download');
+  await page.locator('[data-download]').click();
+  expect(await readFile(await (await download).path(), 'utf8')).toContain('Only on this page');
+});
+
+test('workspaces come when the server answers after all', async ({ context, page, baseURL }) => {
+  server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
+  server.add('w_team', 'Team', [fakeGoal('Team goal')]);
+  server.downFor = /^\/api\/info$/;
+  await server.open(context, baseURL!);
+  await page.goto(at());
+  await expect(tabs(page)).toHaveText(['My draft']);
+  await expect(page.locator('#btn-places')).toHaveCount(0);
+  server.downFor = null;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await openOverview(page);
+  await expect(page.locator('#places a')).toHaveText([/Drafts$/, /Team$/]);
 });
 
 test('two tabs can have two workspaces open', async ({ context, page, baseURL }) => {

@@ -47,14 +47,16 @@ export function createHistory(goals: SavedGoals) {
     const keepsAll = (before: SavedGoals, after: SavedGoals): boolean => ([[before.tabs, after.tabs], [before.folders ?? [], after.folders ?? []]] as const)
         .every(([had, has]) => { const ids = new Set(has.map(({ id }) => id)); return had.every(({ id }) => ids.has(id)); });
 
-    // `mayDelete`: only the owner of a workspace can delete goals and folders, so for others a step never does.
-    function step(from: Step[], to: Step[], undoing: boolean, mayDelete: boolean): { workspace: Workspace; changedTabIds: string[] } | null {
+    // `mayDelete`: only the owner of a workspace can delete goals and folders. For others, a step that would do so stays
+    // where it is ('owner-only'). Going on to the step before it would undo something else than they asked for.
+    function step(from: Step[], to: Step[], undoing: boolean, mayDelete: boolean): { workspace: Workspace; changedTabIds: string[] } | 'owner-only' | null {
         for (let entry = from.pop(); entry; entry = from.pop()) {
             const [base, target] = undoing ? [entry.after, entry.before] : [entry.before, entry.after];
             const merged = mergeWorkspace<SavedGoals>(base, current, target);
             const result = snapshot(merged);
             // Skip a step with nothing left to change.
-            if (same(result, current) || (!mayDelete && !keepsAll(current, result))) continue;
+            if (same(result, current)) continue;
+            if (!mayDelete && !keepsAll(current, result)) { from.push(entry); return 'owner-only'; }
             to.push(undoing ? { before: result, after: current, at: 0 } : { before: current, after: result, at: 0 });
             const old = new Map(current.tabs.map(tab => [tab.id, tab]));
             const changedTabIds = result.tabs.filter(tab => !same(tab, old.get(tab.id))).map(tab => tab.id);

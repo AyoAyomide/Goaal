@@ -2,7 +2,7 @@
 // owner can change it at any time, so the page follows each answer. In Drafts, as a guest, and in Goaal on a computer,
 // everything belongs to the person.
 import { computed, reactive } from 'vue';
-import { inDrafts, person, whenAnswered } from '../local-api.ts';
+import { inDrafts, mayKeepCopy, person, whenAnswered } from '../local-api.ts';
 import { copiesOf } from './session.ts';
 
 export interface Place {
@@ -28,7 +28,7 @@ export function knownPlaces(): Place[] {
   } catch { return []; }
 }
 export function keepPlaces(list: Place[]): void {
-  try { if (LIST_KEY) localStorage.setItem(LIST_KEY, JSON.stringify(list)); } catch { /* The list comes again with the next start. */ }
+  try { if (LIST_KEY && mayKeepCopy()) localStorage.setItem(LIST_KEY, JSON.stringify(list)); } catch { /* The list comes again with the next start. */ }
 }
 
 const known = knownPlaces().find(({ id }) => id === person?.workspace);

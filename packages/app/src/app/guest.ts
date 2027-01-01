@@ -12,6 +12,7 @@ import {
 import { formatDate } from '../i18n/index.ts';
 
 const HOUR = 60 * 60 * 1000;
+const ASK_AGAIN_MS = 15_000;
 const hasGuest = (): boolean => { try { return Boolean(localStorage.getItem(GUEST_KEY)); } catch { return false; } };
 const NO_STORAGE = 'This browser doesn’t let Goaal save anything, so you can’t start here. Allow site data, or use another browser.';
 
@@ -45,6 +46,13 @@ export async function askCloud(): Promise<void> {
     guest.mcp = info.mcp ?? '';
     if (response.ok && info.app === 'goaal') guest.workspaces = info.workspaces === true;
   } catch { /* It can't be reached: the page only says how to install Goaal. */ }
+}
+
+// Without an answer the page does not know what this server can do, such as workspaces. So it asks until there is one.
+export function askCloudUntilAnswered(): void {
+  const ask = (): void => { if (guest.workspaces === null && !document.hidden) void askCloud(); };
+  const timer = setInterval(() => { if (guest.workspaces === null) ask(); else clearInterval(timer); }, ASK_AGAIN_MS);
+  addEventListener('online', ask);
 }
 
 // Makes a guest and opens the app. If another tab did so meanwhile, it opens those goals.

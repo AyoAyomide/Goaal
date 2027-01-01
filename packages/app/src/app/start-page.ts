@@ -3,7 +3,7 @@
 //
 // The site doesn't look for Goaal on this computer. It only says how to install it, and links to its address.
 import { computed, reactive } from 'vue';
-import { askCloud, guest } from './guest.ts';
+import { askCloud, askCloudUntilAnswered, guest } from './guest.ts';
 import { connecting, showConnect } from './connect-app.ts';
 import { isOnlineInvite, showInvite, shownInvite, takeInvite } from './invite.ts';
 import { signIn } from './sign-in.ts';
@@ -105,6 +105,7 @@ export async function openSite(): Promise<boolean> {
   followWorkspaceInvites();
   if (inCloud) {
     const asked = askCloud();
+    askCloudUntilAnswered();
     if (shownInvite.value || connecting.request) await asked;
     return true;
   }

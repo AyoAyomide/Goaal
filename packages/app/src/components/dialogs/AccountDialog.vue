@@ -3,16 +3,18 @@
 import { computed, watch } from 'vue';
 import Dialog from 'primevue/dialog';
 import { LoaderCircle, LogOut, X } from '@lucide/vue';
-import { closeDialog, exportWorkspaceFile, state } from '../../app/store.ts';
-import { account, askDelete, readAccount, signOut, workspaceName } from '../../app/account.ts';
+import { closeDialog, state } from '../../app/store.ts';
+import { account, askDelete, downloadUnsaved, readAccount, signOut, workspaceName } from '../../app/account.ts';
 import { gradientOf } from '../../app/colors.ts';
-import { hasPlaces, openPlaceById, places } from '../../app/places.ts';
+import { hasPlaces, openPlaceById, placeNameOf, places } from '../../app/places.ts';
 import { guest } from '../../app/guest.ts';
 import { addGuestGoals } from '../../app/open-account.ts';
 import { person } from '../../local-api.ts';
 import { t } from '../../i18n/index.ts';
 import ConnectedComputers from './ConnectedComputers.vue';
 
+// The place of unsaved changes.
+const nameOf = (id: string): string => placeNameOf(id) ?? t(id === person!.drafts ? 'places.drafts' : 'places.unknown');
 const visible = computed(() => state.ui.dialog === 'account');
 watch(visible, open => {
     if (!open) return;
@@ -74,7 +76,7 @@ function onVisible(value: boolean): void {
         <div v-if="account.unsaved" id="sign-out-unsaved" role="alert" class="window-note">
           <p>{{ t('signOut.unsaved') }}</p>
           <div class="mt-3 flex flex-wrap gap-2">
-            <button type="button" class="round-action" @click="exportWorkspaceFile()">{{ t('guest.downloadCopy') }}</button>
+            <button v-for="id in account.unsavedIn" :key="id" type="button" class="round-action max-w-full" :data-download="id" @click="downloadUnsaved(id, nameOf(id))"><span class="truncate">{{ id === person!.workspace && account.unsavedIn.length === 1 ? t('guest.downloadCopy') : t('signOut.copyOf', { name: nameOf(id) }) }}</span></button>
             <button id="sign-out-anyway" type="button" class="round-action is-danger" :disabled="account.working" @click="signOut({ anyway: true })">{{ t('signOut.anyway') }}</button>
           </div>
         </div>

@@ -201,18 +201,35 @@ test('a database from before folders gets them when it is opened', async t => {
   assert.equal(database.all('SELECT * FROM goal_folders').length, 1);
 });
 
+const goalsOf = (result: ReturnType<ReturnType<typeof createHistory>['undo']>) => result && result !== 'owner-only' ? result.workspace : result;
 test('undo in the web app brings a folder back with its goals', () => {
   const start: Workspace = { tabs: [goal('a', 'f1'), goal('b')], folders: [folder('f1')] };
   const history = createHistory(start);
   const next = structuredClone(start);
   deleteFolder(next, 'f1');
   history.record(next);
-  assert.deepEqual(history.undo()!.workspace, start);
-  assert.deepEqual(history.redo()!.workspace, next);
+  assert.deepEqual(goalsOf(history.undo()), start);
+  assert.deepEqual(goalsOf(history.redo()), next);
   // Undoing something else leaves folders from others alone.
   const typed = structuredClone(next);
   typed.tabs[0]!.tree.title = 'B';
   history.record(typed);
   history.follow({ ...typed, tabs: [{ ...typed.tabs[0]!, folderId: 'f2' }], folders: [folder('f2')] });
-  assert.deepEqual(history.undo()!.workspace, { tabs: [goal('b', 'f2')], folders: [folder('f2')] });
+  assert.deepEqual(goalsOf(history.undo()), { tabs: [goal('b', 'f2')], folders: [folder('f2')] });
+});
+
+test('undo stops at a step that only the owner can take back', () => {
+  const start: Workspace = { tabs: [goal('a')], folders: [] };
+  const history = createHistory(start);
+  const renamed = structuredClone(start);
+  renamed.tabs[0]!.tree.title = 'Renamed';
+  history.record(renamed);
+  const added = { ...structuredClone(renamed), tabs: [...structuredClone(renamed.tabs), goal('b')] };
+  history.record(added);
+  for (let time = 0; time < 2; time++) assert.equal(history.undo(false), 'owner-only');
+  assert.ok(history.canUndo());
+  assert.equal(history.canRedo(), false);
+  // Someone deleted the new goal, so nothing is left to undo there.
+  history.follow(renamed);
+  assert.deepEqual(goalsOf(history.undo(false)), start);
 });
