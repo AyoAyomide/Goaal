@@ -59,7 +59,7 @@ function crates(): Library[] {
 
 // Of the AI library, the server has only a small part, without most of what it needs itself. scripts/build-server.ts
 // refuses to pack a library that is not named here.
-const SERVER = ['@modelcontextprotocol/sdk', 'ajv', 'ajv-formats', 'content-type', 'hono', 'jose', 'proper-lockfile', 'zod', 'zod-to-json-schema'];
+const SERVER = ['@modelcontextprotocol/sdk', 'ajv', 'ajv-formats', 'content-type', 'hono', 'jose', 'proper-lockfile', 'ws', 'zod', 'zod-to-json-schema'];
 // The npm libraries in the server and the web app, with everything they need themselves.
 function npm(): Library[] {
   const found = new Map<string, Library>();

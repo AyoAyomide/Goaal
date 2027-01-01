@@ -105,7 +105,7 @@ const areTokens = (data: Partial<Tokens> | undefined): data is Tokens =>
 
 // A token of this person that works now, or null when they are not signed in here anymore. Throws when the service can't
 // be reached: that says nothing about the session. `refused`: a token that did not work.
-async function accessToken(id: string, refused = ''): Promise<string | null> {
+export async function accessToken(id: string, refused = ''): Promise<string | null> {
   const works = ({ access, until }: Session): boolean => access !== refused && until - Date.now() > EARLY;
   const isTheirs = (session: Session | null): session is Session => {
     if (session?.user.id !== id) return false;

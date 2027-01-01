@@ -9,6 +9,7 @@ use base64::prelude::BASE64_STANDARD;
 use goaal_base::{Json, Object, Text, object, random_uuid};
 
 use crate::command_line::Call;
+use crate::hook;
 use crate::output::{plain, print_json, write};
 use crate::{App, Error};
 
@@ -236,6 +237,13 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
             object! { "nodeId": arg(0), "tabId"?: tab, "assignee": assignee }
         }
         "task rename" => object! { "nodeId": arg(0), "title": arg(1), "tabId"?: tab },
+        "task move" => {
+            let position = given
+                .filled("position")
+                .map(|position| whole_number(position, 9_007_199_254_740_991.0, "--position must be a whole number, 1 or more."))
+                .transpose()?;
+            object! { "nodeId": arg(0), "parentId": arg(1), "position"?: position, "tabId"?: tab }
+        }
         "task toggle" => object! { "nodeId": arg(0), "tabId"?: tab, "completed"?: given.completion()?, "by"?: given.person()? },
         "task review" => {
             if given.get("reason").is_some() && !given.is_on("back") {
@@ -261,6 +269,24 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "task delete" => object! { "nodeId": arg(0), "tabId"?: tab },
         "deadline set" => object! { "deadline": arg(0), "tabId"?: tab },
         "deadline clear" => object! { "deadline": Json::Null, "tabId"?: tab },
+        "playbook list" => object! {},
+        "playbook save" => {
+            let mut input = object! {
+                "playbookId"?: given.get("id"),
+                "title"?: Some(arg(0)).filter(|value| value.as_str().is_some_and(|s| !s.is_empty())),
+                "notes"?: given.get("notes"),
+                "fromTaskId"?: given.get("from"),
+            };
+            if let Some(steps) = given.get("step") {
+                let items: Vec<Json> = steps.items().iter().filter_map(Json::as_str).map(|title| object! { "title": title }).collect();
+                input.set("steps", items);
+            }
+            given.rules(&mut input);
+            input
+        }
+        "playbook attach" => object! { "playbookId": arg(0), "taskId": arg(1), "update": given.is_on("update"), "tabId"?: tab },
+        "playbook remove" => object! { "playbookId": arg(0), "taskId": arg(1), "tabId"?: tab },
+        "playbook delete" => object! { "playbookId": arg(0) },
         "import" => {
             let file = arg(0);
             let file = file.as_str().unwrap_or_default();
@@ -282,6 +308,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "task add" => "add_task",
         "task assign" => "assign_task",
         "task rename" => "rename_node",
+        "task move" => "move_task",
         "task toggle" => "toggle_task",
         "task review" => "set_task_state",
         "task collapse" => "set_collapsed",
@@ -293,6 +320,11 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "task note set" => "set_notes",
         "task delete" => "delete_node",
         "deadline set" | "deadline clear" => "set_deadline",
+        "playbook list" => "list_playbooks",
+        "playbook save" => "save_playbook",
+        "playbook attach" => "attach_playbook",
+        "playbook remove" => "remove_playbook",
+        "playbook delete" => "delete_playbook",
         _ => "import_workspace",
     };
     let result = app.call(tool, &input)?;
@@ -420,7 +452,18 @@ fn work(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         }
         _ => return Ok(false),
     };
-    print_json(&app.call(tool, &input)?)?;
+    let result = app.call(tool, &input)?;
+    if app.place.online.is_none() {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        if tool == "claim_task" {
+            if let Some(claim) = hook::claim_from_result(&result) {
+                hook::record_cli_claim(app.directory(), &cwd, claim);
+            }
+        } else if matches!(tool, "finish_task" | "hand_off_task" | "set_work_status") {
+            hook::clear_cli_claim(app.directory(), result["task"]["taskId"].as_str(), input["taskId"].as_str());
+        }
+    }
+    print_json(&result)?;
     Ok(true)
 }
 
@@ -529,7 +572,20 @@ fn chat(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         "on-call list" => ("on_call", object! { "action": "list", "goalId"?: get("goal") }),
         _ => return Ok(false),
     };
-    print_json(&app.call(&format!("goaal_chat_{tool}"), &input)?)?;
+    let full = format!("goaal_chat_{tool}");
+    let result = app.call(&full, &input)?;
+    if app.place.online.is_none() {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        if tool == "claim_task" {
+            if let Some(claim) = hook::claim_from_result(&result) {
+                hook::record_cli_claim(app.directory(), &cwd, claim);
+            }
+        } else if matches!(tool, "complete_task" | "release_task" | "pause_task" | "cancel_task") {
+            let resolved = result["task"]["node"]["id"].as_str().or_else(|| result["task"]["taskId"].as_str());
+            hook::clear_cli_claim(app.directory(), resolved, input["taskId"].as_str());
+        }
+    }
+    print_json(&result)?;
     Ok(true)
 }
 

@@ -39,7 +39,7 @@ const items = computed<MenuItem[]>(() => {
             ],
         }] : []),
         ...(isOwner.value && (person || canCloseTabs.value) ? [{ separator: true }] : []),
-        ...(isOwner.value && person ? [{ label: t('move.action'), command: () => askMove(tab.id) }] : []),
+        ...(isOwner.value && person ? [{ label: t('moveGoal.action'), command: () => askMove(tab.id) }] : []),
         ...(canCloseTabs.value ? [{ label: t('goal.delete'), command: () => closeTab(tab.id) }] : []),
     ];
 });

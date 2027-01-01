@@ -3,7 +3,8 @@
 //
 //   node scripts/with-relay.ts node --test 'packages/server/tests/*.test.ts'
 //
-// The command finds it at GOAAL_TEST_RELAY_URL. A relay that is already set there is used as it is.
+// The command finds it at GOAAL_TEST_RELAY_URL. A server that wants to hear from the relay when a shared goal changed
+// listens on GOAAL_TEST_SERVER_PORT. A relay that is already set there is used as it is.
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -30,13 +31,18 @@ if (!existsSync(join(RELAY, 'node_modules/wrangler'))) {
 }
 const data = mkdtempSync(join(tmpdir(), 'goaal-relay-'));
 
-async function start(): Promise<{ relay: ChildProcess; url: string } | null> {
+async function freePort(): Promise<number> {
   const server = createServer().listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address() as AddressInfo;
   await new Promise(done => server.close(done));
+  return port;
+}
+
+async function start(): Promise<{ relay: ChildProcess; url: string; serverPort: number } | null> {
+  const [port, serverPort] = [await freePort(), await freePort()];
   const relay = spawn(process.execPath, [join(RELAY, 'scripts/start.mjs'), '--port', String(port), '--data', data], {
-    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CREATE_LIMIT_PER_HOUR: '1000000' },
+    stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CREATE_LIMIT_PER_HOUR: '1000000', SERVER_URL: `http://127.0.0.1:${serverPort}` },
   });
   let errors = '';
   relay.stderr!.on('data', text => { errors += text; });
@@ -45,7 +51,7 @@ async function start(): Promise<{ relay: ChildProcess; url: string } | null> {
     once(relay, 'exit').then(() => false),
     new Promise<boolean>(done => setTimeout(done, 60_000, false).unref()),
   ]);
-  if (isUp) return { relay, url: `http://127.0.0.1:${port}` };
+  if (isUp) return { relay, url: `http://127.0.0.1:${port}`, serverPort };
   console.error(`The relay did not start.\n${errors}`);
   await stop(relay);
   return null;
@@ -65,7 +71,7 @@ try {
   // Another program may take the free port first.
   const started = await start() ?? await start() ?? await start();
   if (started) {
-    try { code = await run({ ...process.env, GOAAL_TEST_RELAY_URL: started.url }); } finally { await stop(started.relay); }
+    try { code = await run({ ...process.env, GOAAL_TEST_RELAY_URL: started.url, GOAAL_TEST_SERVER_PORT: String(started.serverPort) }); } finally { await stop(started.relay); }
   }
 } finally {
   try { rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (error) { console.error(`Could not delete ${data}: ${(error as Error).message}`); }

@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import RefusedError from '../errors/refusedError.ts';
 import { validAttachments } from '../shared/attachments.ts';
 import { keepFolders, validFolders } from '../shared/folders.ts';
+import { MAX_LEVELS } from '../shared/move-task.ts';
+import { isPlaybookTab, validPlaybook } from '../shared/playbooks.ts';
 import { adoptIds, assignShortIds, isSafeId, keepLastNumber, lastNumberOf } from '../shared/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
 import { MAX_NOTES_LENGTH } from '../shared/task-notes.ts';
@@ -81,6 +83,7 @@ export interface Before {
   index: GoalIndex | null;
   ids: Set<string>;
   shared: Set<string>;
+  playbooks: Set<string>;
   // Goal -> the highest task number it gave out.
   lastNumbers: Map<string, number>;
   order: string[];
@@ -104,10 +107,10 @@ export function validWorkspace(value: unknown): value is Workspace {
   const ids = new Set<unknown>();
   let count = 0;
   function nodeValid(node: Untrusted, depth = 0): boolean {
-    if (!node || depth > 100 || ++count > 20000 || !isSafeId(node.id) ||
+    if (!node || depth > MAX_LEVELS || ++count > 20000 || !isSafeId(node.id) ||
       typeof node.title !== 'string' || node.title.length > 10000 || ids.has(node.id) ||
       (node.notes !== undefined && (typeof node.notes !== 'string' || node.notes.length > MAX_NOTES_LENGTH))) return false;
-    if (!validPeople(node) || !validReview(node) || !validRules(node)) return false;
+    if (!validPeople(node) || !validReview(node) || !validRules(node) || !validPlaybook(node)) return false;
     if (node.attachments !== undefined && !validAttachments(node.attachments)) return false;
     ids.add(node.id);
     return node.children === undefined || (Array.isArray(node.children) && node.children.every((child: Untrusted) => nodeValid(child, depth + 1)));
@@ -136,6 +139,7 @@ export function snapshot(state: GoalState): Before {
   return {
     revision: state.revision, index: state.index,
     shared: new Set(tabs.filter(tab => tab.tree.sharedIds).map(tab => tab.id)),
+    playbooks: new Set(tabs.filter(isPlaybookTab).map(tab => tab.id)),
     lastNumbers: new Map(tabs.map(tab => [tab.id, lastNumberOf(tab.tree)])),
     ids: nodeIds(state.workspace), order: tabs.map(tab => tab.id),
     goals: new Map(tabs.map(tab => [tab.id, goalJson(tab)])),

@@ -343,6 +343,16 @@ impl Online {
         shown(&self.server)
     }
 
+    pub fn uri(&self) -> &Uri {
+        &self.server
+    }
+
+    /// For the one request that does not go through `request`: a socket. A token goes with it in another way.
+    /// `last`: the token that the server did not accept, if any.
+    pub async fn socket_token(&self, last: Option<&str>) -> Result<String, Error> {
+        self.token(last).await
+    }
+
     /// The same account in another place.
     pub fn at(&self, workspace: Option<Workspace>) -> Self {
         Self { workspace, ..self.clone() }

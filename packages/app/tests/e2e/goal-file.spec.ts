@@ -78,9 +78,16 @@ test('a whole workspace in Import goal changes nothing, and leads to Settings', 
   expect(await workspace()).toEqual(before);
 
   await page.locator('#input-import').setInputFiles(json({ nothing: true }));
-  await expect(page.locator('#toast')).toContainText('Unrecognized JSON format');
+  const problem = confirm(page, 'Import failed');
+  await expect(problem).toContainText('Your goals have not changed. Unrecognized JSON format');
+  // Longer than a toast: it stays until it is closed.
+  await page.waitForTimeout(3000);
+  await expect(problem).toBeVisible();
+  await expect(problem.getByRole('button')).toHaveText(['OK']);
+  await problem.getByRole('button', { name: 'OK' }).click();
+  await expect(problem).toBeHidden();
   await page.locator('#input-import').setInputFiles(json({ title: 'Broken', attachments: [{ id: 'x' }] }));
-  await expect(page.locator('#toast')).toContainText('Invalid imported attachments');
+  await expect(problem).toContainText('Invalid imported attachments');
   expect(await workspace()).toEqual(before);
 });
 
@@ -168,8 +175,10 @@ test('a file with a goal that can not be saved is refused, and one from Windows 
   const before = await workspace();
   for (const tree of [{ children: [] }, { title: 7 }, { title: 'Fine', children: [{ children: [] }] }, { title: 'x'.repeat(10001) }]) {
     await page.locator('#input-import').setInputFiles(json({ tree }));
-    await expect(page.locator('#toast')).toContainText('without a title');
-    await expect(page.locator('#toast')).toHaveClass(/opacity-0/);
+    const problem = confirm(page, 'Import failed');
+    await expect(problem).toContainText('without a title');
+    await problem.getByRole('button', { name: 'OK' }).click();
+    await expect(problem).toBeHidden();
   }
   expect(await workspace()).toEqual(before);
   await page.locator('#input-import').setInputFiles({ name: 'goal.json', mimeType: 'application/json', buffer: Buffer.from(`\uFEFF${JSON.stringify({ title: 'Zoë 👍' })}`, 'utf16le') });
@@ -192,7 +201,7 @@ test('a goal is not exported without the text of its files', async ({ page }) =>
   let downloads = 0;
   page.on('download', () => { downloads += 1; });
   await menu(page, 'Export goal');
-  await expect(page.locator('#toast')).toContainText('plan.md is not loaded');
+  await expect(confirm(page, 'Goal not exported')).toContainText('plan.md is not loaded');
   expect(downloads).toBe(0);
 });
 

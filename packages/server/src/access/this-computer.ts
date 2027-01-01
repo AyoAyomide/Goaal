@@ -2,9 +2,11 @@
 import type { Hono, MiddlewareHandler } from 'hono';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Who } from '../models/sqlite/control-tables.ts';
+import { isSocket, ROUTE_PREFIX, routePath } from '../routes/path.ts';
 
 // Node's own request and answer, and who asks (with sign-in).
-export interface AppEnv { Bindings: { req: IncomingMessage; res: ServerResponse }; Variables: { who?: Who; maxBytes?: number } }
+// `fromRelay`: Cloudflare says that this is the relay of the same account.
+export interface AppEnv { Bindings: { req: IncomingMessage; res: ServerResponse; fromRelay?: boolean }; Variables: { who?: Who; maxBytes?: number } }
 type AppMiddleware = MiddlewareHandler<AppEnv>;
 
 export interface Computer {
@@ -12,9 +14,11 @@ export interface Computer {
   // Serves /api/events when given; otherwise that route answers 503.
   events?: { handle(req: IncomingMessage, res: ServerResponse): void };
   answer(request: Request): Response | Promise<Response>;
+  // Opens a socket that tells the page about changes: models/news.ts.
+  listen?(): Promise<Response>;
 }
 
-export function thisComputer(app: Hono<AppEnv>, { port, events, answer }: Computer): void {
+export function thisComputer(app: Hono<AppEnv>, { port, events, answer, listen }: Computer): void {
   const allowedHosts = new Set<string | undefined>(['localhost', '127.0.0.1', '[::1]'].map(host => `${host}:${port}`));
   const json = (status: number, value: unknown): Response => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
@@ -39,6 +43,8 @@ export function thisComputer(app: Hono<AppEnv>, { port, events, answer }: Comput
     events.handle(req, res);
     return new Response(null);
   });
+
+  app.get(ROUTE_PREFIX + routePath.news, c => listen && isSocket(c.req.raw) ? listen() : json(404, { error: 'Not found.' }));
 
   app.all('/api/*', c => answer(c.req.raw));
 

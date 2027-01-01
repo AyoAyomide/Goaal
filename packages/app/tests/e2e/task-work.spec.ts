@@ -1,8 +1,15 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+
+// These answers are made up, so the server has no news about them: without a socket, the page asks on a timer.
+// guests.spec.ts has a real agent, and a socket.
+async function answerWork(page: Page, work: () => object[]): Promise<void> {
+  await page.routeWebSocket(/\/api\/news$/, socket => { void socket.close(); });
+  await page.route('**/api/work?*', route => route.fulfill({ json: { work: work(), lookAgainMs: null } }));
+}
 
 test('a card says who is working on it, until the task is done', async ({ page }) => {
   let work: object[] = [];
-  await page.route('**/api/work?*', route => route.fulfill({ json: { work } }));
+  await answerWork(page, () => work);
   await page.goto('/');
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Work goal"'));
@@ -20,7 +27,7 @@ test('a card says who is working on it, until the task is done', async ({ page }
 
 test('the icon on a card is of the agent that works on it, not of the one it is for', async ({ page }) => {
   let work: object[] = [];
-  await page.route('**/api/work?*', route => route.fulfill({ json: { work } }));
+  await answerWork(page, () => work);
   await page.goto('/');
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Icon goal"'));
@@ -45,7 +52,7 @@ test('a touch screen shows the name of the agent that is working', async ({ brow
   const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   let work: object[] = [];
-  await page.route('**/api/work?*', route => route.fulfill({ json: { work } }));
+  await answerWork(page, () => work);
   await page.goto('/');
   await expect(page.locator('#save-status')).toHaveText('Saved to file');
   await page.evaluate(() => window.GoalOrganogramAgent.execCLI('goaal goal create "Touch goal"'));
@@ -61,6 +68,6 @@ test('a touch screen shows the name of the agent that is working', async ({ brow
 test('the server says who is working', async ({ page, request }) => {
   await page.goto('/');
   const answer = await request.get('/api/work?goalId=none');
-  expect(await answer.json()).toEqual({ work: [] });
+  expect(await answer.json()).toEqual({ work: [], lookAgainMs: null });
   expect((await request.get('/api/work')).status()).toBe(400);
 });

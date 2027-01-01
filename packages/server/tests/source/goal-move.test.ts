@@ -42,7 +42,7 @@ async function setUp(t: TestContext, values: object = {}) {
   let around: (step: string, run: () => Promise<unknown>) => Promise<unknown> = (_, run) => run();
   const shard = (id: string) => new Proxy(real(id), { get: (target, name: keyof Shard) => (STEPS as readonly string[]).includes(name)
     ? (...args: unknown[]) => around(name, async () => (target[name] as (...args: unknown[]) => unknown)(...args)) : target[name] });
-  const gateway = createGateway({ control: () => control, shard });
+  const gateway = createGateway({ control: () => control, shard, listen: (id, access, until) => shard(id).listen(access, id, until) });
   const ask = async (who: object, method: string, path: string, body?: unknown, workspaceId?: string) => {
     const isBytes = body instanceof Uint8Array;
     const response = await gateway.answer(who as never, new Request(`http://goaal.test/api/${path}`, {

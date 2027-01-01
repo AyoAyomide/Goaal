@@ -1,5 +1,6 @@
-import { apiFetch, inCloud, mayKeepCopy, pollEvery, refusalCode, storageKey } from './local-api.ts';
+import { apiFetch, inCloud, mayKeepCopy, person, pollEvery, refusalCode, storageKey } from './local-api.ts';
 import { isTimeout } from './app/connection-problem.ts';
+import { news, newsOf, onNews, startNews } from './news.ts';
 import { mergeWorkspace } from '../../server/src/shared/merge.ts';
 import { isSampleGoal } from '../../server/src/shared/templates.ts';
 import { settleSavedIds } from '../../server/src/shared/short-ids.ts';
@@ -208,6 +209,9 @@ export function createWorkspaceSync({
   let turn = 0;
   let stopped = false;
   let kept = true;
+  // The revision that the server last gave this page, and whether it has said since that there is another.
+  let seen: number | undefined;
+  let behind = false;
 
   // `typed`: after a change made in this tab.
   function persist(typed = false) {
@@ -284,11 +288,16 @@ export function createWorkspaceSync({
   async function syncOnce() {
     const started = turn;
     try {
+      behind = false;
       const remote = await read();
       if (started !== turn || stopped || !canRead()) return;
+      seen = remote.revision;
+      // There is a server, so it can say when something changes.
+      startNews();
       if (!canSave()) {
         // Not in the middle of something: the next question comes soon.
-        if (!isEditing()) adopt(remote);
+        if (isEditing()) behind = true;
+        else adopt(remote);
         return;
       }
       // A first-time visitor adopts the server file. Existing browser goals migrate once.
@@ -307,7 +316,8 @@ export function createWorkspaceSync({
       }
       if (remote.workspace) merged = withSavedContent(merged, remote.workspace);
       if (remote.workspace && base && !equal(current, base)) settleSavedIds(merged, remote.workspace, current);
-      if (isEditing()) return;
+      // What came is not on the page yet.
+      if (isEditing()) { behind = true; return; }
       // First, so that they are safe when anything after this fails.
       const dropped = droppedChanges(base, current, merged);
       if (dropped) onDropped?.(dropped);
@@ -346,7 +356,7 @@ export function createWorkspaceSync({
         base = sent;
         // What another tab said during the save is still not from here.
         heard = mergeWorkspace(settled, snapshot, heard);
-        revision = result.data.revision;
+        revision = seen = result.data.revision;
         persist();
         const answer = result.data.workspace;
         answered = answer && !equal(answer, sent) ? { sent, kept: answer } : undefined;
@@ -367,7 +377,7 @@ export function createWorkspaceSync({
       }
       migrateLocal = true;
       persist();
-      failed = true;
+      failed = behind = true;
       // Goaal may come back with other goals, such as from a backup.
       known = undefined;
       if (!navigator.onLine) onStatus('Offline — saved on this device', 'offline');
@@ -405,7 +415,7 @@ export function createWorkspaceSync({
         if (result.conflict || !result.data.workspace) throw new Error(stale);
         base = result.data.workspace;
         heard = base;
-        revision = result.data.revision;
+        revision = seen = result.data.revision;
         applyWorkspace(mergeWorkspace(current, getWorkspace(), base), true);
         persist();
         if (!equal(getWorkspace(), base)) schedule();
@@ -440,9 +450,23 @@ export function createWorkspaceSync({
     async start() {
       await sync();
       setInterval(() => {
-        // A page in the background still saves, but does not ask for news.
-        if (!inCloud || !document.hidden || !equal(getWorkspace(), base)) void sync();
+        // A page that hears about changes only asks when there are some. One in the background still saves, but does
+        // not ask for news.
+        if (news.open ? behind || !equal(getWorkspace(), base) : !inCloud || !document.hidden || !equal(getWorkspace(), base)) void sync();
       }, pollEvery(2000));
+      let wasOpen = news.open;
+      onNews(async () => {
+        // The server ends the socket when the access of this person changes. Only an answer about the goals says what it
+        // is now.
+        const isBack = person !== null && news.open && !wasOpen;
+        wasOpen = news.open;
+        // The message about a save of this page can be here before the answer to it.
+        await running;
+        if (!news.open || (!isBack && newsOf.goals() === seen)) return;
+        // Stays true while something is being typed. Then the timer above does it.
+        behind = true;
+        void sync();
+      });
       window.addEventListener('online', sync);
       window.addEventListener('focus', sync);
       window.addEventListener('storage', event => {

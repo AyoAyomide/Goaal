@@ -6,7 +6,7 @@ import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import { createPlace, deletePlace, openPlace, placeDialog, readPlaces, renamePlace } from '../../app/places.ts';
-import { closeDialog, state } from '../../app/store.ts';
+import { closeDialog, goalTabs, state } from '../../app/store.ts';
 import { t } from '../../i18n/index.ts';
 
 const visible = computed(() => state.ui.dialog === 'workspace');
@@ -16,7 +16,7 @@ const text = ref('');
 const problem = ref('');
 const busy = ref(false);
 // The page knows the goals of the open workspace better than the list, which can be some minutes old.
-const count = computed(() => state.workspace.tabs.length);
+const count = computed(() => goalTabs.value.length);
 // The texts stay while the dialog fades out.
 const shownName = ref('');
 

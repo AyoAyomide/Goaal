@@ -5,16 +5,18 @@ import type { ChatHistory, GoalNode, TaskWorkState } from '../shared/types.ts';
 import { hasChat } from './chat-schema.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import { emptyShared, memberOf, startedByMember, statusView } from './chat-shared.ts';
-import { chatAgents, emptyTeam, missingSkills, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
+import { chatAgents, emptyTeam, missingSkills, nextOnCallChange, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
 import type { GoalRepository } from './goal-rules.ts';
 import type { MessagePage } from './sqlite/chat-tables.ts';
 
 // Who works on the goal's tasks, with or without a chat. Finished work is only there when it
-// answered rules; cancelled work is left out.
-export async function goalWork(chats: ChatRepository, goalId: string): Promise<TaskWorkState[]> {
+// answered rules; cancelled work is left out. `lookAgainMs`: after this, an agent that says nothing counts as gone.
+export async function goalWork(chats: ChatRepository, goalId: string): Promise<{ work: TaskWorkState[]; lookAgainMs: number | null }> {
   const threads = await chats.readGoal(goalId);
   const shared = await chats.readGoalShared(goalId);
-  return threads.flatMap((thread): TaskWorkState[] => {
+  const now = chats.now();
+  const ends = threads.map(({ lease }) => lease ? Date.parse(lease.expiresAt) - now : 0).filter(ms => ms > 0);
+  const work = threads.flatMap((thread): TaskWorkState[] => {
     const status = hasChat(thread) ? statusView(thread, shared).status : thread.status;
     const { rules } = thread.checkpoint;
     if (status === 'done' && rules?.length) return [{ taskId: thread.taskId, status, agent: null, active: false, rules }];
@@ -22,8 +24,9 @@ export async function goalWork(chats: ChatRepository, goalId: string): Promise<T
     // Another member's agent has no claim here; its name is in the chat.
     if (status === 'in_progress' && !thread.lease) return [];
     const { lease } = thread;
-    return [{ taskId: thread.taskId, status, agent: lease ? parseAnyAgent(lease.agentId)?.name ?? lease.agentId : null, active: Boolean(lease && Date.parse(lease.expiresAt) > chats.now()) }];
+    return [{ taskId: thread.taskId, status, agent: lease ? parseAnyAgent(lease.agentId)?.name ?? lease.agentId : null, active: Boolean(lease && Date.parse(lease.expiresAt) > now) }];
   });
+  return { work, lookAgainMs: ends.length ? Math.min(...ends) + 1000 : null };
 }
 
 // Which part of the history to read (see MessagePage). Without a limit, all of it.
@@ -63,5 +66,6 @@ export async function readChatHistory(chats: ChatRepository, repository: GoalRep
     found: [...saved?.found ?? []],
     more: saved?.more ?? false,
     onCall: onCallView(team, now),
+    lookAgainMs: nextOnCallChange(team, now),
   };
 }

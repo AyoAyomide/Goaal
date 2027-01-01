@@ -3,10 +3,10 @@
 //   Online: the page came from the hosted site (goaal.app), and asks the server for goals online, as a guest who
 //     has nothing installed (src/app/guest.ts), or as someone who signed in (src/app/session.ts).
 // The hosted site never talks to the goaal app on someone's computer.
-import { copiesOf, personFetch, readSession } from './app/session.ts';
+import { accessToken, copiesOf, personFetch, readSession } from './app/session.ts';
 import { cloudUrl } from './site.ts';
 
-export { cloudUrl, hosted, signInUrl, siteRelay, website } from './site.ts';
+export { cloudUrl, hosted, popularPlaybooksUrl, signInUrl, siteRelay, website } from './site.ts';
 export const DEFAULT_LOCAL_PORT = 4317;
 export const GUEST_KEY = 'goaal.guest.token';
 
@@ -64,6 +64,15 @@ export const apiUrl = (path: string): string => inCloud ? cloudUrl + path : path
 
 export const ACCESS_HEADER = 'Goaal-Access';
 export const PLACE_HEADER = 'Goaal-Workspace';
+
+// The socket that says when something changed: src/news.ts. A browser can't send headers with it, and a token in the
+// address would end up in logs, so the token and the workspace are in the list of protocols. Null: not signed in anymore.
+export async function newsSocket(): Promise<WebSocket | null> {
+  const token = person ? await accessToken(person.id) : openGuest;
+  if (inCloud && !token) return null;
+  return new WebSocket(new URL(apiUrl('/api/news'), location.href).href.replace(/^http/, 'ws'),
+    ['goaal-v1', ...(token ? [`goaal-auth.${token}`] : []), ...(person ? [`goaal-workspace.${person.workspace}`] : [])]);
+}
 
 let onAnswer: ((access: string | null, code: string, ok: boolean) => void) | null = null;
 // src/app/access.ts asks to hear what each answer about the goals of this page says about the access of this person.

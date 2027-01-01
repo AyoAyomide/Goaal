@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { resolveTabId } from '../shared/short-ids.ts';
 import { agentSessionId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
 import { calledNames } from '../shared/known-agents.ts';
-import { isAssignedTo } from '../shared/task-people.ts';
+import { isAssignedTo, personLabel } from '../shared/task-people.ts';
 import { taskStates } from '../shared/task-state.ts';
 import { withTaskHint } from '../tools/goal-tools.ts';
 import {
@@ -21,6 +21,7 @@ import type { GoalNode, Workspace } from '../shared/types.ts';
 const MINUTE = 60_000;
 const LOOK_BACK_MS = 24 * 3600_000;
 const SNIPPET = 300;
+const RECENT_COMPLETED_LIMIT = 10;
 const OPEN = new Set(['ready', 'in_progress', 'blocked']);
 
 const SIGN_OFF = 'Remove your schedule and post a short "signing off" message in the chats you worked in.';
@@ -139,13 +140,37 @@ async function goalInbox(repository: ChatRepository, goalId: string, agentId: st
     const addressed = threads.flatMap(posts);
     const handoffs = addressed.filter(post => post.type === 'handoff');
     const mentioned = addressed.filter(post => post.type !== 'handoff');
-    const empty = !ready.length && !assigned.length && !addressed.length;
+    // Compact completions since the last check (excluding tasks this agent finished itself).
+    const threadByTask = new Map(threads.map(thread => [thread.taskId, thread]));
+    const completed: { goalId: string; taskId: string; shortId: string | null; title: string; state: 'complete' | 'review'; by?: string; completedAt: string }[] = [];
+    const collectCompleted = (node: GoalNode): void => {
+      const st = states.get(node.id);
+      if (st === 'complete' || st === 'review') {
+        const doneWorkers = [...node.workers ?? []].filter(worker => worker.doneAt).sort((a, b) => b.doneAt!.localeCompare(a.doneAt!));
+        const topWorker = doneWorkers[0];
+        const thread = threadByTask.get(node.id);
+        const threadDoneAt = thread?.status === 'done' ? (thread.statusAt ?? thread.updatedAt) : undefined;
+        const completedAt = [topWorker?.doneAt, threadDoneAt].filter((value): value is string => Boolean(value)).sort().at(-1);
+        const bySelf = Boolean(topWorker && identity && isAssignedTo(topWorker.id, identity));
+        if (completedAt && Date.parse(completedAt) >= since && !bySelf) {
+          completed.push({
+            goalId, taskId: node.id, shortId: node.shortId ?? null, title: node.title, state: st,
+            ...(topWorker ? { by: personLabel(topWorker.id) } : {}), completedAt,
+          });
+        }
+      }
+      node.children?.forEach(collectCompleted);
+    };
+    if (goal) collectCompleted(goal);
+    completed.sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+    const recentlyCompleted = completed.slice(0, RECENT_COMPLETED_LIMIT);
+    const empty = !ready.length && !assigned.length && !addressed.length && !recentlyCompleted.length;
     const openWork = assigned.length > 0 || threads.some(thread => OPEN.has(thread.status) && OPEN.has(statusView(thread, shared).status) && known.has(thread.taskId) && !settled(thread.taskId));
     if (entry && !tooSoon) {
       entry.lastCheckAt = iso(now);
       entry.emptyChecks = empty ? entry.emptyChecks + 1 : 0;
     }
-    return { goalId, ended: false as const, onCall: Boolean(entry), tooSoon, ready, assigned, handoffs, mentions: mentioned, empty, openWork, emptyChecks: entry?.emptyChecks ?? 0 };
+    return { goalId, ended: false as const, onCall: Boolean(entry), tooSoon, ready, assigned, handoffs, mentions: mentioned, recentlyCompleted, empty, openWork, emptyChecks: entry?.emptyChecks ?? 0 };
   });
 }
 
@@ -170,6 +195,7 @@ export async function inbox(repository: ChatRepository, args: { agentId?: string
   const ready = live.flatMap(result => result.ready);
   const handoffs = live.flatMap(result => result.handoffs);
   const mentioned = live.flatMap(result => result.mentions);
+  const recentlyCompleted = live.flatMap(result => result.recentlyCompleted).sort((a, b) => b.completedAt.localeCompare(a.completedAt)).slice(0, RECENT_COMPLETED_LIMIT);
   const noWork = live.every(result => !result.openWork);
   const tired = onCall.length > 0 && onCall.every(result => result.emptyChecks >= ON_CALL_LIMITS.emptyChecksBeforeLeave);
   const leave = (!live.length) || (live.every(result => result.empty) && (noWork || tired));
@@ -177,7 +203,7 @@ export async function inbox(repository: ChatRepository, args: { agentId?: string
   else if (tired && live.every(result => result.empty)) notes.push(`Nothing new for ${ON_CALL_LIMITS.emptyChecksBeforeLeave} checks in a row. Leave on-call (goaal_chat_on_call action leave). ${SIGN_OFF}`);
   const assigned = live.flatMap(result => result.assigned);
   if (assigned.length) notes.push('assignedTasks are assigned to you and nobody has started them. Start one with claim_task.');
-  if (!ready.length && !assigned.length && !handoffs.length && !mentioned.length) {
+  if (!ready.length && !assigned.length && !handoffs.length && !mentioned.length && !recentlyCompleted.length) {
     return { nothingNew: true, ...(leave ? { leave: true } : {}), note: notes.join(' ') || 'Nothing new.' };
   }
   notes.push('This is a signal to look, not permission. Look at each task first (get_task_work, and goaal_chat_get_thread if it has a chat), and only claim tasks you have the skills for.');
@@ -187,6 +213,7 @@ export async function inbox(repository: ChatRepository, args: { agentId?: string
     ...(assigned.length ? { assignedTasks: assigned } : {}),
     ...(handoffs.length ? { handoffs } : {}),
     ...(mentioned.length ? { mentions: mentioned } : {}),
+    ...(recentlyCompleted.length ? { recentlyCompleted } : {}),
     note: notes.join(' '),
   };
 }

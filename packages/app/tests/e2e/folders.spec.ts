@@ -9,6 +9,8 @@ test('the page keeps folders when it saves, undoes, exports and imports', async 
   // As the server gives them, so that the page has nothing to add.
   const codes: Record<string, object> = { a: { code: 'xnc', shortId: 'gl_xnc' }, b: { code: 'gyn', shortId: 'gl_gyn' } };
   const goal = (id: string, folderId?: string) => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title: `Goal ${id}`, children: [], ...codes[id] }, ...(folderId ? { folderId } : {}) });
+  // These answers are made up, so the server has no news about them: without a socket, the page asks on a timer.
+  await page.routeWebSocket(/\/api\/news$/, socket => { void socket.close(); });
   let saved: any = { revision: 1, workspace: { tabs: [goal('a', 'folder_1'), goal('b')], folders: [{ id: 'folder_1', name: 'Work' }] } };
   const hints: any[] = [];
   await page.route('**/api/workspace*', route => {

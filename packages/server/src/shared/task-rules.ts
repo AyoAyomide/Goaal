@@ -86,7 +86,8 @@ export function agreeToRule(node: GoalNode, id: string): TaskRule {
 
 export interface PlacedRule { rule: TaskRule; node: GoalNode }
 
-// The rules of a task: those of the goal first, then of each task above it, then its own.
+// The rules of a task: those of the goal first, then of each task above it, then its own,
+// plus any rules inside playbooks attached to this task or its ancestors.
 export function rulesFor(root: GoalNode, nodeId: string): PlacedRule[] {
   const path = (node: GoalNode): GoalNode[] | null => {
     if (node.id === nodeId) return [node];
@@ -96,7 +97,20 @@ export function rulesFor(root: GoalNode, nodeId: string): PlacedRule[] {
     }
     return null;
   };
-  return (path(root) ?? []).flatMap(node => (node.rules ?? []).map(rule => ({ rule, node })));
+  const chain = path(root) ?? [];
+  const onPath = new Set(chain);
+  const placed: PlacedRule[] = [];
+  const collectSubtree = (node: GoalNode): void => {
+    for (const rule of node.rules ?? []) placed.push({ rule, node });
+    for (const child of node.children ?? []) collectSubtree(child);
+  };
+  for (const node of chain) {
+    for (const rule of node.rules ?? []) placed.push({ rule, node });
+    for (const child of node.children ?? []) {
+      if (child.playbookCopy && !onPath.has(child)) collectSubtree(child);
+    }
+  }
+  return placed;
 }
 
 // The rules as an agent gets them with a task. Nothing when there are none.

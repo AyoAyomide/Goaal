@@ -9,11 +9,13 @@ export const SETTING_NAMES = [
   'GOAAL_HOST', 'GOAAL_APP_PORT',
   'GOAAL_AUTH', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS_URL', 'GOAAL_AUTH_KEYS', 'GOAAL_AUTH_NAME', 'GOAAL_AUTH_URL',
   'GOAAL_ALLOWED_ORIGINS', 'GOAAL_SHARDS', 'GOAAL_FILES',
-  'GOAAL_MAX_GOALS', 'GOAAL_MAX_FOLDERS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_FILE_MB', 'GOAAL_MAX_UPLOAD_LINKS', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_PEOPLE', 'GOAAL_INVITE_DAYS', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
-  'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
+  'GOAAL_MAX_GOALS', 'GOAAL_MAX_FOLDERS', 'GOAAL_MAX_PLAYBOOKS', 'GOAAL_MAX_TASKS', 'GOAAL_MAX_DATA_MB', 'GOAAL_MAX_HISTORY_MB', 'GOAAL_MAX_FILES_MB', 'GOAAL_MAX_FILE_MB', 'GOAAL_MAX_UPLOAD_LINKS', 'GOAAL_MAX_WORKSPACES', 'GOAAL_MAX_PEOPLE', 'GOAAL_INVITE_DAYS', 'GOAAL_MAX_BODY_MB', 'GOAAL_LOG_REQUESTS',
+  'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_PLAYBOOKS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
   'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS', 'GOAAL_HISTORY_DELAY_MINUTES',
   'GOAAL_BACKUPS', 'GOAAL_RELAY_URL', 'GOAAL_SHARE_SYNC_SECONDS', 'GOAAL_MAX_SHARE_MB', 'GOAAL_BACKGROUND_SYNC',
+  'GOAAL_SOCKETS', 'GOAAL_MAX_TABS', 'GOAAL_SOCKET_HOURS', 'GOAAL_NEWS_WAIT_MS', 'GOAAL_NEWS_LONGEST_WAIT_SECONDS', 'GOAAL_NEWS_CHECK_SECONDS', 'GOAAL_PING_SECONDS', 'GOAAL_HIDDEN_TAB_SECONDS',
   'GOAAL_MCP_URL', 'GOAAL_APP_ACCESS_MINUTES', 'GOAAL_APP_DAYS', 'GOAAL_MAX_APPS', 'GOAAL_MAX_CONNECTION_LIMITS', 'GOAAL_AGENT_DAYS', 'GOAAL_MAX_AGENTS',
+  'GOAAL_POPULAR_PLAYBOOKS',
 ] as const;
 export type SettingName = typeof SETTING_NAMES[number];
 const SIGN_IN_NAMES = SETTING_NAMES.filter(name => name.startsWith('GOAAL_AUTH_'));
@@ -31,7 +33,7 @@ export interface SignIn { issuer: string; audience: string; name: string; keysUr
 // For each workspace. `goalBytes`: all goals as they are now. `dataBytes`: what is in the database: goals, chats,
 // and history that is not in files yet. `historyBytes`: all history, in files or not. `fileBytes`: all stored files.
 // `maxFileBytes`: largest single attached file. `folders`: 0 where there can be none, which is in Drafts.
-export interface GoalLimits { goals: number; folders: number; tasks: number; goalBytes: number; dataBytes: number; historyBytes: number; fileBytes: number; maxFileBytes: number }
+export interface GoalLimits { goals: number; folders: number; playbooks: number; tasks: number; goalBytes: number; dataBytes: number; historyBytes: number; fileBytes: number; maxFileBytes: number }
 // Someone at a limit can still edit, tick off and finish work. That may take this much more, as a part of the limit.
 export const RESERVE = 0.05;
 // How much of the past stays: earlier versions of each goal, and deleted goals in each workspace, for how many days.
@@ -51,6 +53,12 @@ export interface AgentLimits { days: number; max: number }
 
 // The people in each workspace. `max`: with the owner and the open invites. `inviteDays`: how long an invite works.
 export interface PeopleLimits { max: number; inviteDays: number }
+
+// The sockets that tell open pages about changes: models/news.ts. Times are in milliseconds. `maxTabs`: for each
+// workspace. `maxAge`: after this, a page must connect again, and its access is checked again. `wait`: changes within
+// this time become one message. `longestWait`: while changes keep coming, the wait doubles up to this. `ping`: how often a page checks its connection. `check`: how often it asks if it missed
+// something. `hidden`: how long a page in the background keeps its socket.
+export interface NewsLimits { maxTabs: number; maxAge: number; wait: number; longestWait: number; ping: number; check: number; hidden: number }
 
 export interface Settings {
   // Links to upload a file that one person can have open in one workspace.
@@ -102,6 +110,10 @@ export interface Settings {
   shareSync: number;
   // With sign-in: the largest shared goal, with its images. The server has it in memory as a whole.
   maxShareBytes: number;
+  // Missing: no sockets, and pages ask for news themselves.
+  news?: NewsLimits;
+  // With sign-in: serve GET /api/playbooks/popular when enabled via GOAAL_POPULAR_PLAYBOOKS=1.
+  popularPlaybooks: boolean;
 }
 
 export function parsePort(value: unknown): number {
@@ -166,7 +178,7 @@ export function readSettings(values: object): Settings {
   // The web app sends all goals when it saves. If agents could add more than fits in that, the person could not
   // even delete anymore. A part is left for the reserve, and for what is sent around the goals.
   const goalBytes = auth === 'openid' ? maxBodyBytes * 0.9 : Infinity;
-  const limits = { goalBytes, goals: limit('GOAAL_MAX_GOALS', 100), folders: limit('GOAAL_MAX_FOLDERS', 100), tasks: limit('GOAAL_MAX_TASKS', 5000), dataBytes: limit('GOAAL_MAX_DATA_MB', 100) * MB, historyBytes: limit('GOAAL_MAX_HISTORY_MB', 100) * MB, fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB, maxFileBytes };
+  const limits = { goalBytes, goals: limit('GOAAL_MAX_GOALS', 100), folders: limit('GOAAL_MAX_FOLDERS', 100), playbooks: limit('GOAAL_MAX_PLAYBOOKS', 50), tasks: limit('GOAAL_MAX_TASKS', 5000), dataBytes: limit('GOAAL_MAX_DATA_MB', 100) * MB, historyBytes: limit('GOAAL_MAX_HISTORY_MB', 100) * MB, fileBytes: limit('GOAAL_MAX_FILES_MB', 100) * MB, maxFileBytes };
   const guestDays = Number(text('GOAAL_GUEST_DAYS') ?? 7);
   if (!Number.isSafeInteger(guestDays) || guestDays < 0) throw new Error('GOAAL_GUEST_DAYS must be a whole number of days, or 0 for no guests.');
   const guests: Guests = {
@@ -178,10 +190,11 @@ export function readSettings(values: object): Settings {
       goals: Math.min(limits.goals, number('GOAAL_GUEST_MAX_GOALS', 20)),
       // All goals of a guest are drafts.
       folders: 0,
+      playbooks: Math.min(limits.playbooks, number('GOAAL_GUEST_MAX_PLAYBOOKS', 10)),
       tasks: Math.min(limits.tasks, number('GOAAL_GUEST_MAX_TASKS', 1000)),
       dataBytes: Math.min(limits.dataBytes, number('GOAAL_GUEST_MAX_DATA_MB', 2) * MB),
       historyBytes: Math.min(limits.historyBytes, number('GOAAL_GUEST_MAX_HISTORY_MB', 5) * MB),
-      fileBytes: Math.min(limits.fileBytes, number('GOAAL_GUEST_MAX_FILES_MB', 10) * MB),
+      fileBytes: Math.min(limits.fileBytes, number('GOAAL_GUEST_MAX_FILES_MB', 100) * MB),
       maxFileBytes,
     },
   };
@@ -234,5 +247,10 @@ export function readSettings(values: object): Settings {
     relay,
     shareSync: number('GOAAL_SHARE_SYNC_SECONDS', 8) * 1000,
     maxShareBytes,
+    popularPlaybooks: text('GOAAL_POPULAR_PLAYBOOKS') === '1',
+    ...(text('GOAAL_SOCKETS') === '0' ? {} : { news: {
+      maxTabs: whole('GOAAL_MAX_TABS', 50), maxAge: number('GOAAL_SOCKET_HOURS', 12) * 60 * 60_000, wait: number('GOAAL_NEWS_WAIT_MS', 300), longestWait: number('GOAAL_NEWS_LONGEST_WAIT_SECONDS', 5) * 1000,
+      ping: number('GOAAL_PING_SECONDS', 60) * 1000, check: number('GOAAL_NEWS_CHECK_SECONDS', 300) * 1000, hidden: number('GOAAL_HIDDEN_TAB_SECONDS', 300) * 1000,
+    } }),
   };
 }

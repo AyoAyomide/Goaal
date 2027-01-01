@@ -11,14 +11,17 @@ import { canEdit } from '../../app/access.ts';
 import { isOverviewShown, toggleOverview } from '../../app/overview.ts';
 import { hasPlaces, openPlace, placeName, places } from '../../app/places.ts';
 import {
-    canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, goalGroups, moveTabBy, openDialog, selectTab, startRenameTab, state,
+    canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, editingPlaybook, goalGroups, goalTabs, moveTabBy, openDialog, selectTab,
+    startRenameTab, state,
 } from '../../app/store.ts';
 import { t } from '../../i18n/index.ts';
 import GoalMenu from './GoalMenu.vue';
 
-const activeId = computed(() => state.workspace.activeTabId ?? state.workspace.tabs[0]?.id);
+const openId = computed(() => state.workspace.activeTabId ?? goalTabs.value[0]?.id);
+// A playbook on the map is in no folder, and not in the row.
+const activeId = computed(() => editingPlaybook.value ? null : openId.value);
 // Without the overview, such as in Goaal on a computer, the row is the only way to a goal, so it has all of them.
-const group = computed(() => hasPlaces.value ? goalGroups.value.find(({ tabs }) => tabs.some(({ id }) => id === activeId.value)) : undefined);
+const group = computed(() => hasPlaces.value ? goalGroups.value.find(({ tabs }) => tabs.some(({ id }) => id === openId.value)) : undefined);
 const folder = computed(() => group.value?.folder ?? null);
 const shownTabs = computed(() => hasPlaces.value ? group.value?.tabs ?? [] : goalGroups.value.flatMap(({ tabs }) => tabs));
 const place = computed(() => placeName(openPlace.value) || '…');

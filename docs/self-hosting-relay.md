@@ -37,6 +37,9 @@ web app in the `goaal-server` package has no relay set, so there the window asks
 - **Back up the data folder** while the relay is stopped.
 - To update: `git pull && npm ci`, then start it again.
 
+- **If you run a Goaal server with sign-in too**, start the relay with `SERVER_URL=https://goals.example.com npm start`. The
+  relay then tells that server at once when a shared goal changed. Without it, the server asks every few seconds.
+
 ## On your own Cloudflare account
 
 It needs Node.js 22 or newer, Git and a Cloudflare account with R2 turned on. Check Cloudflare's prices and limits for

@@ -36,6 +36,7 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
                 t('manual.tasks.1'),
                 t('manual.tasks.2'),
                 t('manual.tasks.3'),
+                t('manual.tasks.4'),
             ],
         },
         {

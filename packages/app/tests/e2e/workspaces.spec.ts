@@ -284,7 +284,7 @@ test('moving a goal to another place', async ({ context, page, baseURL }) => {
   await openOverview(page);
   await page.getByRole('button', { name: 'Menu of the goal Goes' }).click();
   await page.getByRole('menuitem', { name: 'Move to…' }).click();
-  const dialog = page.locator('#move-dialog');
+  const dialog = page.locator('#move-goal-dialog');
   await expect(page.getByRole('dialog', { name: 'Move “Goes”' })).toBeVisible();
   // Not the open place, and not where Sam may only look.
   await expect(dialog.getByRole('radio')).toHaveCount(2);

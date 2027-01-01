@@ -15,7 +15,7 @@ import ProblemLine from '../shell/ProblemLine.vue';
 import MemberIdentity from './MemberIdentity.vue';
 import MemberProfileFields from './MemberProfileFields.vue';
 import { inCloud, siteRelay } from '../../local-api.ts';
-import { activeShare, copyInvite, createShare, leaveShare, listShareMembers, memberLabel, profileDraft, removeShareMember, saveProfile, setShareChats, SHARE_TEXT, sharing, shortMemberId, stopShare } from '../../app/sharing.ts';
+import { activeShare, copyInvite, createShare, lastSync, leaveShare, listShareMembers, memberLabel, profileDraft, removeShareMember, saveProfile, setShareChats, SHARE_TEXT, sharing, shortMemberId, stopShare } from '../../app/sharing.ts';
 import type { ShareMember } from '../../app/sharing.ts';
 import { isConnectionProblem, TOO_SLOW } from '../../app/connection-problem.ts';
 import { inviteLink } from '../../app/invite.ts';
@@ -73,7 +73,7 @@ const asksRelay = computed(() => !inCloud && (!savedRelay.value || (!siteRelay &
 // Re-read on every clock tick so "just now" / "N min ago" stays current.
 const lastSynced = computed(() => {
   void state.ui.now;
-  return SHARE_TEXT.lastSynced(share.value?.lastSyncAt);
+  return SHARE_TEXT.lastSynced(share.value && lastSync(share.value));
 });
 
 // What the last sync ran into. Shown once.

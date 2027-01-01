@@ -13,6 +13,7 @@ import { GOAL_TOOLS } from './goal-tools.ts';
 import { checkTool, hiddenError, mayOnlyWrite, onlyIds } from './rights.ts';
 import type { Rights } from './rights.ts';
 import { callWorkTool, isWorkToolName, WORK_TOOLS } from './work-tools.ts';
+import { touchActiveClaim } from '../models/task-work.ts';
 
 export const TOOLS = { ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS };
 // `agent`: who asks, as far as the connection shows it. Without it, an agent is taken at its word. `rights`: what the person may
@@ -83,10 +84,20 @@ async function run(env: ToolEnv, name: string, input: Record<string, unknown>): 
   const args = IDENTIFIES.has(name) ? await withIdentity(env, input) : withWorker(env, input);
   // One that says who it is gets its ID checked with its name.
   if (!IDENTIFIES.has(name) || args.providerHandle === undefined) requireOwnId(env, args);
-  if (isWorkToolName(name)) return callWorkTool(chats, name, args);
+  if (isWorkToolName(name)) return callWorkTool(chats, name, args, env.agent);
   if (Object.hasOwn(CHAT_TOOLS, name)) return callChatTool(chats, name, args);
-  if (Object.hasOwn(ATTACHMENT_TOOLS, name)) return callAttachmentTool(repository, name, args, { maxFileBytes, createUpload, fileFetch });
-  return await callGoalToolWithChats(chats, name, args) as Record<string, unknown>;
+  if (Object.hasOwn(ATTACHMENT_TOOLS, name)) {
+    const result = await callAttachmentTool(repository, name, args, { maxFileBytes, createUpload, fileFetch });
+    if (name === 'add_attachment' && typeof result.nodeId === 'string') {
+      await touchActiveClaim(chats, result.nodeId, env.agent).catch(() => {});
+    }
+    return result;
+  }
+  const result = await callGoalToolWithChats(chats, name, args) as Record<string, unknown>;
+  const touched = (name === 'check_note' || name === 'set_notes') && typeof result.nodeId === 'string' ? result.nodeId
+    : name === 'add_task' && typeof result.parentId === 'string' ? result.parentId : null;
+  if (touched) await touchActiveClaim(chats, touched, env.agent).catch(() => {});
+  return result;
 }
 
 // Says so when an ID from an old note or message has changed. Ask before the call: it may delete the task.

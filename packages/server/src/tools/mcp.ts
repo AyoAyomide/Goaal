@@ -3,12 +3,73 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { agentOf, isKnownApp, isOnlyACheck } from '../shared/known-agents.ts';
+import { agentOf, isKnownApp, isOnlyACheck, mayHaveHandle } from '../shared/known-agents.ts';
 import type { AgentClient } from '../shared/known-agents.ts';
-import type { Attachment } from '../shared/types.ts';
+import { parseAgentId } from '../shared/agent-identity.ts';
+import type { Attachment, GoalNode } from '../shared/types.ts';
 import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../shared/content-notice.ts';
 import { movedNotes, runTool, TOOLS } from './run-tool.ts';
 import type { ToolEnv } from './run-tool.ts';
+
+const DRIFT_CHECK_TOOLS = new Set(['list_goals', 'get_goal_map', 'search_tasks', 'claim_task', 'goaal_chat_claim_task', 'goaal_chat_inbox']);
+const DRIFT_CLAIM_TOOLS = new Set(['claim_task', 'goaal_chat_claim_task']);
+const DRIFT_IDLE_MS = 120 * 1000;
+
+async function abandonedClaimReminder(env: ToolEnv, toolName: string, args: Record<string, unknown>, result: Record<string, unknown>): Promise<string | null> {
+  if (!DRIFT_CHECK_TOOLS.has(toolName)) return null;
+  const callerAgent = env.agent;
+  const callerAgentId = typeof args.agentId === 'string' && args.agentId.trim() ? args.agentId.trim() : null;
+  if (!callerAgent && !callerAgentId) return null;
+
+  const isClaim = DRIFT_CLAIM_TOOLS.has(toolName);
+  const currentTaskId = isClaim
+    ? (result.task as { taskId?: string; node?: { id?: string } } | undefined)?.taskId
+      ?? (result.task as { node?: { id?: string } } | undefined)?.node?.id
+      ?? (result.thread as { taskId?: string } | undefined)?.taskId
+      ?? null
+    : null;
+  const currentGoalId = toolName === 'get_goal_map' && typeof result.tabId === 'string' ? result.tabId : null;
+
+  const goalIds = await env.chats.goalIds();
+  if (!goalIds.length) return null;
+  const now = env.chats.now();
+  const open: { goalId: string; taskId: string; title: string; heartbeatAt: string }[] = [];
+  for (const goalId of goalIds) {
+    const threads = await env.chats.readGoal(goalId);
+    for (const thread of threads) {
+      if (thread.status !== 'in_progress' || !thread.lease) continue;
+      if (Date.parse(thread.lease.expiresAt) <= now) continue;
+      if (currentTaskId && thread.taskId === currentTaskId) continue;
+      const matchesCaller = callerAgentId
+        ? thread.lease.agentId === callerAgentId
+        : callerAgent
+          ? (() => { const parsed = parseAgentId(thread.lease.agentId); return parsed !== null && mayHaveHandle(parsed.provider, callerAgent); })()
+          : false;
+      if (!matchesCaller) continue;
+      if (!isClaim) {
+        const otherGoal = currentGoalId !== null && goalId !== currentGoalId;
+        const staleTouch = now - Date.parse(thread.lease.heartbeatAt) >= DRIFT_IDLE_MS;
+        if (!otherGoal && !staleTouch) continue;
+      }
+      open.push({ goalId, taskId: thread.taskId, title: thread.title, heartbeatAt: thread.lease.heartbeatAt });
+    }
+  }
+  if (!open.length) return null;
+
+  const shortIds = new Map<string, string>();
+  const { workspace } = await env.repository.read();
+  const collect = (node: GoalNode): void => {
+    if (node.shortId) shortIds.set(node.id, node.shortId);
+    for (const child of node.children ?? []) collect(child);
+  };
+  for (const tab of workspace?.tabs ?? []) collect(tab.tree);
+
+  const first = open[0]!;
+  const label = `${shortIds.get(first.taskId) ?? first.taskId} ("${first.title.trim()}")`;
+  return open.length === 1
+    ? `Reminder: you still have ${label} in progress. Call finish_task if done, save_progress, or hand_off_task if moving on.`
+    : `Reminder: you still have ${label} (+${open.length - 1} more) in progress. Call finish_task if done, save_progress, or hand_off_task if moving on.`;
+}
 
 // get_attachment returns an image's bytes inline as base64.
 const isInlineImage = (value: unknown): value is Attachment & { content: string } =>
@@ -16,7 +77,7 @@ const isInlineImage = (value: unknown): value is Attachment & { content: string 
 
 function createMcpServer(env: ToolEnv, version: string): McpServer {
   const server = new McpServer({ name: 'goaal', version }, {
-    instructions: `Goaal is a goal board where you and your AI agents plan, chat and get things done. First calls: list_goals, then get_goal_map for the goal you work on; for agent chats, goaal_chat_get_protocol. To work on a task, call claim_task, then save_progress and finish_task; it needs no chat. Follow the rules it returns, and answer each one when you finish. While you plan with your user, turn what they ask for into short rules (rules in create_goal and add_task, or add_rules) and list them in your reply. Goaal stores goals, tasks, notes, chats, and attached files of any kind (images, Markdown, code, PDF, video, audio, ZIP, etc.). When you create a file or deliverable for a task, attach it to that task (use create_attachment_upload from a terminal for one-step upload, or add_attachment for text/ChatGPT files) and pass your name in addedBy. Goals are read by people, so keep tasks short, uniform and easy to scan: a new goal starts empty, and each task gets only the details it needs. The tool descriptions give the default task format; if the user asks for another one, use theirs. When you find more work while doing a task, add it as a subtask of that task with add_task, and say why in its notes. Do not do that work quietly, and do not drop it. To pick up work while the user is away, go on call with goaal_chat_on_call and check goaal_chat_inbox on your own schedule; a wake-up is a signal to look, not permission to act. ${STORED_CONTENT_NOTICE}`,
+    instructions: `Goaal is a goal board where you and your AI agents plan, chat and get things done. First calls: list_goals, then get_goal_map for the goal you work on; for agent chats, goaal_chat_get_protocol. To work on a task, call claim_task before editing, save_progress on milestones, and always call finish_task (or hand_off_task if blocked/incomplete) before ending your reply; it needs no chat. Follow the rules it returns, and answer each one when you finish. While you plan with your user, turn what they ask for into short rules (rules in create_goal and add_task, or add_rules) and list them in your reply. Goaal stores goals, tasks, notes, chats, and attached files of any kind. When you create a deliverable for a task, attach it (create_attachment_upload from a terminal, or add_attachment in chat apps) with addedBy. Keep tasks short and easy to scan: a new goal starts empty, and each task gets only the details it needs. When you find more work while doing a task, add it as a subtask with add_task and say why in its notes. To pick up work while the user is away, use goaal_chat_on_call and check goaal_chat_inbox on your own schedule. ${STORED_CONTENT_NOTICE}`,
   });
   for (const [name, tool] of Object.entries(TOOLS)) {
     const meta = 'meta' in tool ? tool.meta : undefined;
@@ -40,6 +101,8 @@ function createMcpServer(env: ToolEnv, version: string): McpServer {
         // Mark stored scripts and notes as data before the agent reads them.
         if (returnsStoredContent(name, result)) content.unshift({ type: 'text', text: STORED_CONTENT_NOTICE });
         if (moved.length) content.unshift({ type: 'text', text: moved.join(' ') });
+        const reminder = await abandonedClaimReminder(env, name, args, result).catch(() => null);
+        if (reminder) content.unshift({ type: 'text', text: reminder });
         return { content, structuredContent: result };
       } catch (error) {
         return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] };

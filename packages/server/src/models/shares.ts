@@ -77,6 +77,8 @@ export interface ShareEntry {
   pastIds?: string[];
   lastSyncAt?: string;
   error?: string;
+  // The relay says it when someone else changed this goal, so nobody has to keep asking.
+  live?: boolean;
 }
 
 // Why a shared goal stopped syncing, shown once in the app.
@@ -107,6 +109,7 @@ export interface RelayData {
   list?: RelayMember[];
   sockets?: boolean;
   removed?: boolean;
+  follows?: boolean;
 }
 
 // One person who joined a goal you host, as the relay lists them (the Cloudflare relay and
@@ -162,6 +165,7 @@ export interface ShareSummary {
   code: string;
   lastSyncAt: string | null;
   error: string | null;
+  live?: boolean;
   members?: { joined?: number; online?: number };
 }
 
@@ -187,6 +191,9 @@ export interface ShareOptions {
   // Saved with chats that come from others. Only on a person's own computer.
   directory?: string;
   fetch?: typeof globalThis.fetch;
+  // On a server with sign-in: the code that the relay sends back when others changed this goal, or null while nobody
+  // looks at it here. The relay shows who looks as online.
+  follow?: (shareId: string) => string | null;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object';
@@ -277,7 +284,7 @@ function canonical(value: unknown): string {
 }
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
-export function createShares({ repository, chats: chatStore, store, name: nameSetting, relay: setRelayAddress, onlyRelay = false, maxBytes = MAX_RELAY_BYTES, directory, fetch: request = globalThis.fetch }: ShareOptions) {
+export function createShares({ repository, chats: chatStore, store, name: nameSetting, relay: setRelayAddress, onlyRelay = false, maxBytes = MAX_RELAY_BYTES, directory, fetch: request = globalThis.fetch, follow }: ShareOptions) {
   const maxText = maxBytes - ENVELOPE_BYTES;
   const words = onlyRelay ? SERVER_RELAY_TEXT : RELAY_TEXT;
   const mayUse = (address: string): boolean => onlyRelay ? address === setRelayAddress
@@ -488,11 +495,14 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
       return true;
     }
     const { tab } = found;
-    const got = await relay(entry, 'read', { shareId: entry.shareId, memberId: entry.memberId, knownVersion: rebuild ? 0 : entry.version, ...await nameField(entry, name) });
+    const got = await relay(entry, 'read', { shareId: entry.shareId, memberId: entry.memberId, knownVersion: rebuild ? 0 : entry.version, ...await nameField(entry, name), ...(follow ? { follow: follow(entry.shareId) } : {}) });
     if (got.status === 404) { end(state, entry, tab.tree.title, entry.role === 'host' ? 'Sharing was stopped.' : 'The host stopped sharing this goal. Your copy is kept.'); return true; }
     if (wasRemoved(got)) { end(state, entry, tab.tree.title, REMOVED_NOTICE); return true; }
     if (got.status !== 200) throw relayError(got.status, got.data);
     if (entry.role === 'member') entry.sentName = name;
+    if (got.data.follows) entry.live = true;
+    // Null only says that nobody looks now. The next page that opens follows again.
+    else if (entry.live) delete entry.live;
 
     let target = found.sent();
     let sendChats = Boolean(chats) && chats!.digest !== (entry.chatsSent ?? 'none');
@@ -558,7 +568,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     tabId: entry.tabId, title, role: entry.role, relay: entry.relay,
     chats: entry.chats ?? false, ...(entry.chatsTrimmed ? { chatsTrimmed: true } : {}),
     ...(entry.role === 'member' ? { memberId: entry.memberId } : {}), profile: entry.profile,
-    code: makeCode(entry, HOSTED_RELAY_URL), lastSyncAt: entry.lastSyncAt || null, error: (mayUse(entry.relay) ? entry.error : words[entry.role]) || null,
+    code: makeCode(entry, HOSTED_RELAY_URL), lastSyncAt: entry.lastSyncAt || null, error: (mayUse(entry.relay) ? entry.error : words[entry.role]) || null, ...(entry.live ? { live: true } : {}),
   });
 
   return {

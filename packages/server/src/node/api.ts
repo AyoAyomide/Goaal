@@ -51,7 +51,7 @@ function bodyOf(req: IncomingMessage): ReadableStream<Uint8Array> {
   }, { highWaterMark: 0 });
 }
 
-function toRequest(req: IncomingMessage): Request {
+export function toRequest(req: IncomingMessage): Request {
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) for (const item of [value ?? []].flat()) headers.append(name, item);
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';

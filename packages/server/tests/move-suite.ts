@@ -16,9 +16,9 @@ const other = (shardId: string): string => SHARDS.find(id => id !== shardId)!;
 const goal = (id: string, title = id, notes = '') => ({ id: `tab_${id}`, tree: { id: `node_${id}`, title, notes, children: [{ id: `task_${id}`, title: `Task of ${title}`, notes: 'Bring apples', assignee: 'Zoë 👍' }] } });
 
 // Every call to a database goes through `around`.
-function watched({ control, shard }: Databases, around: Around): Databases {
+function watched({ control, shard, listen }: Databases, around: Around): Databases {
   const watch = (target: any): any => new Proxy({}, { get: (_, method: string) => async (...args: any[]) => around(method, (...parts) => target[method](...parts), args) });
-  return { control: () => watch(control()), shard: id => watch(shard(id)) };
+  return { control: () => watch(control()), shard: id => watch(shard(id)), listen };
 }
 
 // Like a server that ends after `count` calls to a database.

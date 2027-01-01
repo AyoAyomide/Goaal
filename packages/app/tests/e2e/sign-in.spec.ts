@@ -880,7 +880,7 @@ test.describe('workspaces on the server', () => {
     await isSaved(page);
     await page.getByRole('button', { name: 'Menu of the goal Goes along' }).click();
     await page.getByRole('menuitem', { name: 'Move to…' }).click();
-    await page.locator('#move-dialog').getByText('Team', { exact: true }).click();
+    await page.locator('#move-goal-dialog').getByText('Team', { exact: true }).click();
     await page.locator('#move-submit').click();
     await expect(page.locator('#tabs-container')).not.toContainText('Goes along');
     await expect.poll(() => titlesIn(email, id)).toEqual(['Goes along', 'Team goal']);

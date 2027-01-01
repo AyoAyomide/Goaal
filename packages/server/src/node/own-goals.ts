@@ -38,6 +38,8 @@ export interface OwnGoals {
   open(): Promise<void>;
   // Numbers that rise with every save. Fails while the goals can't be opened.
   changes(): Promise<ReturnType<Place['changes']>>;
+  // Opens a socket that tells a page about changes: models/news.ts.
+  listen(): Promise<Response>;
   close(): void;
 }
 export interface OwnGoalsOptions {
@@ -170,6 +172,10 @@ export function createOwnGoals(folder?: string, { settings = readSettings({}), s
       if (await signature() !== tried) await open();
       if (!databases || seen === undefined) throw new Error('The goals are not open.');
       return onOwn(databases, async place => place.changes());
+    },
+    async listen() {
+      await open();
+      return databases!.gateway.listen(OWNER);
     },
   };
 }

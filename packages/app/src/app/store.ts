@@ -40,10 +40,12 @@
  *                                           newest sits on top: z-index 30 + index). Many can be open.
  *   state.ui.editingTabId: string | null    tab whose title is being renamed inline.
  *   state.ui.dialog: DialogName | null      'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' |
- *                                           'history' | 'settings' | 'guest' | 'account' | 'workspace' | 'people' | 'move'.
+ *                                           'history' | 'settings' | 'guest' | 'account' | 'workspace' | 'people' | 'move' (a task) |
+ *                                           'move-goal' | 'playbooks'.
  *   state.ui.deadlineTabId: string | null   the goal the deadline dialog edits (captured on open).
- *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel, danger } — show a confirm dialog;
- *                                           call confirmAccept() / confirmCancel().
+ *   state.ui.moveNodeId: string | null      the task the move dialog is for.
+ *   state.ui.confirm: ConfirmRequest | null { id, title, message, confirmLabel, danger, notice } — show a confirm dialog;
+ *                                           call confirmAccept() / confirmCancel(). `notice`: only an OK button.
  *   state.ui.toast: Toast | null            { id, message } — the single toast (#toast); auto-clears after
  *                                           2200 ms, a new message replaces the old one. Also onNotify().
  *   state.ui.saveStatus: { message, state } #save-status text; state 'connecting' | 'saved' | 'pending' | 'offline' | 'error'.
@@ -53,6 +55,7 @@
  *   state.ui.attachingNodeIds: string[]     nodes with an attach in progress (button shows 'Attaching…').
  *   state.ui.viewportSize: { width, height } size of the map viewport; the canvas must keep it updated
  *                                           (setViewportSize) — centerTree() fits the tree into it.
+ *   state.ui.wire: WireDrag | null         a wire is being dragged to another card (wires.ts; pauses the file sync).
  *   state.ui.panning: boolean               a mouse/touch pan is in progress (pauses the file sync).
  *   state.ui.now: number                    Date.now(), ticking every second (for live countdowns).
  *   state.ui.theme: 'light' | 'dark'        current theme (class "dark" on <html>).
@@ -92,6 +95,7 @@
  *   onNotify(listener) -> unsubscribe         listen to every toast message (e.g. to mirror into PrimeVue Toast).
  *   copyText(text, label = 'Copied')          clipboard with execCommand fallback; toasts label or failure text.
  *   requestConfirm(title, message, onConfirm, confirmLabel?, danger?)   ask before a destructive action.
+ *   showProblem(title, message)               say what went wrong, in a dialog that stays until it is closed.
  *   confirmAccept() / confirmCancel()         answer the pending confirm.
  *   openDialog(name) / closeDialog()          show/hide a dialog (only one at a time).
  *   toggleTheme()                             flip light/dark, persisted in localStorage 'goal_organogram_theme'.
@@ -126,6 +130,9 @@
  *   assignNode(nodeId, assignee | null)       say who should do it (see task-people.ts).
  *   addChildTask(parentId) -> string | null   adds 'New Action Item', expands parent, opens its editor; returns
  *                                             the new id (focus + select its title field).
+ *   openMoveDialog(nodeId)                    choose where a task goes.
+ *   moveNode(nodeId, parentId, view?)         puts a task under another one of its goal. The map goes to the task,
+ *                                             or with 'stay' the new parent stays where it is on the screen.
  *   deleteNode(nodeId)                        confirm 'Delete Branch' when it has sub-tasks; toast 'Task removed'.
  *   toggleCollapsed(nodeId)                   collapse / expand a branch.
  *   copyShortId(nodeId)                       copies e.g. 'gl_kfm12', toast 'gl_kfm12 copied'.
@@ -167,7 +174,15 @@ import { MAX_NOTES_LENGTH, setCheck } from '../../../server/src/shared/task-note
 import { recordWorker } from '../../../server/src/shared/task-people.ts';
 import { saveChoice, THEME } from '../choice.ts';
 import { apiFetch, inCloud } from '../local-api.ts';
-import { markSubtree, setReviewStep, setTaskState, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
+import { moveTask } from '../../../server/src/shared/move-task.ts';
+import {
+    attachPlaybook, buildPlaybookFromTask, isPlaybookTab, playbookTabs, regularTabs,
+    removeAttachedPlaybook, updateAttachedPlaybook,
+} from '../../../server/src/shared/playbooks.ts';
+import { popularTabId } from '../../../server/src/shared/popular-playbooks.ts';
+import type { PopularPlaybook } from '../../../server/src/shared/popular-playbooks.ts';
+import { addRules, RULE_USER } from '../../../server/src/shared/task-rules.ts';
+import { keepOwnWork, markSubtree, setReviewStep, setTaskState, settleEmptied, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../server/src/shared/attachments.ts';
 import { deleteFolder, MAX_FOLDER_NAME, settleFolders, validFolders } from '../../../server/src/shared/folders.ts';
 import { goalFile, openGoalFile } from '../../../server/src/shared/goal-file.ts';
@@ -190,12 +205,13 @@ import type { AppNode, AppTab, AppWorkspace, CloneSource, Countdown, FoundNode, 
 import { cachedWorkspace, loadInitialWorkspace, mergeSharedWorkspace, saveViewState, startWorkspaceSync } from './sync.ts';
 import { createHistory } from './history.ts';
 import { inlineImages, readAttachment, storeImages } from './attachments-view.ts';
+import type { WireDrag } from './wires.ts';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest' | 'account' | 'workspace' | 'people' | 'move';
+export type DialogName = 'templates' | 'deadline' | 'agent' | 'manual' | 'share' | 'join' | 'history' | 'settings' | 'guest' | 'account' | 'workspace' | 'people' | 'move' | 'move-goal' | 'playbooks';
 
 export interface ConfirmRequest {
     id: number;
@@ -204,6 +220,8 @@ export interface ConfirmRequest {
     confirmLabel: string;
     // A red button, for an action that removes something.
     danger: boolean;
+    // Nothing to choose: the dialog only says something, and stays until it is closed.
+    notice: boolean;
 }
 
 export interface Toast {
@@ -227,6 +245,11 @@ export interface UiState {
     editingTabId: string | null;
     dialog: DialogName | null;
     deadlineTabId: string | null;
+    playbookTargetNodeId: string | null;
+    editingPlaybookId: string | null;
+    playbookReturnNodeId: string | null;
+    viewingPlaybookCopy: { taskId: string; copyId: string } | null;
+    moveNodeId: string | null;
     confirm: ConfirmRequest | null;
     toast: Toast | null;
     saveStatus: { message: string; state: SaveState };
@@ -234,6 +257,7 @@ export interface UiState {
     attachingNodeIds: string[];
     viewportSize: { width: number; height: number };
     panning: boolean;
+    wire: WireDrag | null;
     wheelZoom: boolean;
     hideGridDots: boolean;
     now: number;
@@ -309,6 +333,11 @@ export const state: AppState = reactive<AppState>({
         editingTabId: null,
         dialog: null,
         deadlineTabId: null,
+        playbookTargetNodeId: null,
+        editingPlaybookId: null,
+        playbookReturnNodeId: null,
+        viewingPlaybookCopy: null,
+        moveNodeId: null,
         confirm: null,
         toast: null,
         saveStatus: { message: 'Connecting to saved goals…', state: 'connecting' },
@@ -316,6 +345,7 @@ export const state: AppState = reactive<AppState>({
         attachingNodeIds: [],
         viewportSize: { width: window.innerWidth, height: window.innerHeight },
         panning: false,
+        wire: null,
         wheelZoom: initialWheelZoom(),
         hideGridDots: initialHideGridDots(),
         now: Date.now(),
@@ -344,13 +374,16 @@ let workspaceSync: WorkspaceSync | undefined;
 // Stands in for the open goal where there is none. It is in no list, so nothing done to it is ever saved.
 const NO_GOAL: AppTab = reactive({ id: '', tree: { id: '', title: '', completed: false, collapsed: false, children: [] }, viewport: { x: 0, y: 0, scale: 1, initialized: true } });
 
-export const hasGoal = computed(() => state.workspace.tabs.length > 0);
+// Without the playbooks, which are stored as goals too.
+export const goalTabs = computed<AppTab[]>(() => regularTabs(state.workspace.tabs));
 
-export const activeTab = computed<AppTab>(() =>
-    state.workspace.tabs.find((tab) => tab.id === state.workspace.activeTabId) || state.workspace.tabs[0] || NO_GOAL);
+export const hasGoal = computed(() => goalTabs.value.length > 0);
+// A playbook can be on the map in a place without goals.
+export const hasMap = computed(() => hasGoal.value || editingPlaybook.value !== null);
 
 export const goalGroups = computed<GoalGroup[]>(() => {
-    const { tabs, folders = [] } = state.workspace;
+    const { folders = [] } = state.workspace;
+    const tabs = goalTabs.value;
     const ids = new Set(folders.map(({ id }) => id));
     return [
         ...folders.map(folder => ({ folder, tabs: tabs.filter(tab => tab.folderId === folder.id) })),
@@ -358,18 +391,41 @@ export const goalGroups = computed<GoalGroup[]>(() => {
     ];
 });
 
-export const activeLayout = computed<TreeLayout>(() => layoutTree(activeTab.value.tree));
+export const playbookLibrary = computed<AppTab[]>(() => playbookTabs(state.workspace.tabs));
+
+export const editingPlaybook = computed<AppTab | null>(() =>
+    state.ui.editingPlaybookId ? playbookLibrary.value.find(tab => tab.id === state.ui.editingPlaybookId) ?? null : null);
+
+export const activePlaybookCopy = computed<{ tab: AppTab; task: AppNode; copy: AppNode } | null>(() => {
+    const viewing = state.ui.viewingPlaybookCopy;
+    if (!viewing || editingPlaybook.value) return null;
+    const taskFound = findNode(viewing.taskId);
+    const tab = findTabOf(viewing.taskId);
+    const copy = taskFound?.node.children?.find(child => child.id === viewing.copyId && Boolean(child.playbookCopy));
+    return tab && taskFound && copy ? { tab, task: taskFound.node, copy } : null;
+});
+
+export const inPlaybookGraph = computed<boolean>(() => Boolean(editingPlaybook.value || activePlaybookCopy.value));
+
+export const activeTab = computed<AppTab>(() => {
+    if (editingPlaybook.value) return editingPlaybook.value;
+    const goals = goalTabs.value;
+    return goals.find((t) => t.id === state.workspace.activeTabId) || goals[0] || NO_GOAL;
+});
+
+export const activeLayout = computed<TreeLayout>(() => layoutTree(activePlaybookCopy.value?.copy ?? activeTab.value.tree));
 
 export const activeStats = computed<ProgressStats>(() => {
-    const root = activeTab.value.tree;
+    const root = activePlaybookCopy.value?.copy ?? activeTab.value.tree;
     return { progress: root._progress ?? 0, completedLeaves: root._completedLeaves ?? 0, totalLeaves: root._totalLeaves ?? 0 };
 });
 
-export const rootCountdown = computed<Countdown | null>(() => formatCountdown(activeTab.value.tree.deadline, state.ui.now));
+export const rootCountdown = computed<Countdown | null>(() =>
+    inPlaybookGraph.value ? null : formatCountdown(activeTab.value.tree.deadline, state.ui.now));
 
 // Goaal on a computer comes with its own page. Only an older server online refuses to save no goals at all.
 const mayBeEmpty = (): boolean => !inCloud || guest.workspaces !== false;
-export const canCloseTabs = computed(() => canEdit.value && isOwner.value && (state.workspace.tabs.length > 1 || mayBeEmpty()));
+export const canCloseTabs = computed(() => canEdit.value && isOwner.value && (goalTabs.value.length > 1 || mayBeEmpty()));
 
 export const zoomLabel = computed(() => `${Math.round(activeTab.value.viewport.scale * 100)}%`);
 
@@ -402,12 +458,14 @@ export function detailsLayer(nodeId: string): number {
     return index < 0 ? 0 : 30 + index;
 }
 
-// The active tab, repairing activeTabId if it points nowhere (legacy getActiveTab).
+// The active tab, repairing activeTabId if it points nowhere or at a playbook (legacy getActiveTab).
 export function getActiveTab(): AppTab {
-    const found = state.workspace.tabs.find((tab) => tab.id === state.workspace.activeTabId);
+    if (editingPlaybook.value) return editingPlaybook.value;
+    const goals = goalTabs.value;
+    const found = goals.find((t) => t.id === state.workspace.activeTabId);
     if (found) return found;
-    state.workspace.activeTabId = state.workspace.tabs[0]?.id;
-    return state.workspace.tabs[0] ?? NO_GOAL;
+    state.workspace.activeTabId = goals[0]?.id;
+    return goals[0] ?? NO_GOAL;
 }
 
 // ---------------------------------------------------------------------------
@@ -500,9 +558,10 @@ function applyHistory(result: ReturnType<typeof history.undo>): void {
         const last = new Map(state.workspace.tabs.map(tab => [tab.id, lastNumberOf(tab.tree)]));
         for (const { id, tree } of workspace.tabs) keepLastNumber(tree, last.get(id) ?? 0);
         showGoals(workspace);
-        // Show the goal that changed.
-        if (changedTabIds.length && !changedTabIds.includes(state.workspace.activeTabId ?? '')) {
-            state.workspace.activeTabId = changedTabIds[0];
+        // Show the regular goal that changed (never switch the map to a hidden playbook tab).
+        const changedGoal = changedTabIds.find(id => state.workspace.tabs.some(tab => tab.id === id && !isPlaybookTab(tab)));
+        if (changedGoal && !changedTabIds.includes(state.workspace.activeTabId ?? '')) {
+            state.workspace.activeTabId = changedGoal;
         }
         refreshDerived();
         keepView();
@@ -541,7 +600,7 @@ function hideGoals(): void {
     history.follow(toRaw(state.workspace));
     history.clear();
     refreshHistoryState();
-    Object.assign(state.ui, { openDetailIds: [], editingTabId: null, attachRequestNodeId: null, highlightNodeId: null, folderDialog: null, movingTabId: null, panning: false });
+    Object.assign(state.ui, { openDetailIds: [], editingTabId: null, attachRequestNodeId: null, highlightNodeId: null, folderDialog: null, movingTabId: null, panning: false, wire: null, moveNodeId: null, editingPlaybookId: null, playbookReturnNodeId: null, viewingPlaybookCopy: null });
     closeDialog();
     confirmCancel();
     void removeOpenCopy();
@@ -556,8 +615,8 @@ function followAccess(): void {
             if (folds.size) { applySharedWorkspace(goalsAsKept()); }
             return;
         }
-        Object.assign(state.ui, { editingTabId: null, folderDialog: null, movingTabId: null });
-        if (state.ui.dialog && ['templates', 'deadline', 'move', 'join'].includes(state.ui.dialog)) closeDialog();
+        Object.assign(state.ui, { editingTabId: null, folderDialog: null, movingTabId: null, wire: null });
+        if (state.ui.dialog && ['templates', 'deadline', 'move', 'move-goal', 'join'].includes(state.ui.dialog)) closeDialog();
         confirmCancel();
         // Finds what was not saved yet: see onRefused.
         workspaceSync?.changed();
@@ -609,7 +668,7 @@ export async function startSync(): Promise<void> {
         onDropped: unsaved => keepRefused(unsaved, 'gone-goal'),
         mayBeEmpty,
         // Legacy also listed an editing node ID, which was never set.
-        isEditing: () => Boolean(state.ui.editingTabId || state.ui.panning),
+        isEditing: () => Boolean(state.ui.editingTabId || state.ui.panning || state.ui.wire),
         onStatus: (message, syncState) => {
             state.ui.saveStatus = { message, state: syncState };
         },
@@ -671,7 +730,13 @@ let pendingConfirm: (() => void) | null = null;
 
 export function requestConfirm(title: string, message: string, onConfirm: () => void, confirmLabel = 'Confirm', danger = true): void {
     pendingConfirm = onConfirm;
-    state.ui.confirm = { id: ++confirmId, title, message, confirmLabel, danger };
+    state.ui.confirm = { id: ++confirmId, title, message, confirmLabel, danger, notice: false };
+}
+
+// For a problem that the user must be able to read in full. A toast is gone after a moment.
+export function showProblem(title: string, message: string): void {
+    pendingConfirm = null;
+    state.ui.confirm = { id: ++confirmId, title, message, confirmLabel: 'OK', danger: false, notice: true };
 }
 
 export function confirmAccept(): void {
@@ -687,13 +752,20 @@ export function confirmCancel(): void {
 }
 
 export function openDialog(name: DialogName): void {
+    if (name !== 'playbooks') state.ui.playbookTargetNodeId = null;
     state.ui.dialog = name;
+}
+
+export function openPlaybooksDialog(targetNodeId: string | null = null): void {
+    state.ui.playbookTargetNodeId = targetNodeId;
+    state.ui.dialog = 'playbooks';
 }
 
 export function closeDialog(): void {
     state.ui.dialog = null;
     state.ui.deadlineTabId = null;
     state.ui.movingTabId = null;
+    state.ui.playbookTargetNodeId = null;
 }
 
 let themePreference: string | null = null;
@@ -838,11 +910,20 @@ export function ensureViewInitialized(): void {
 // Goal tabs
 // ---------------------------------------------------------------------------
 
+// Whether a playbook was on the map.
+function leavePlaybook(): boolean {
+    const isLeaving = Boolean(state.ui.editingPlaybookId || state.ui.viewingPlaybookCopy);
+    Object.assign(state.ui, { editingPlaybookId: null, playbookReturnNodeId: null, viewingPlaybookCopy: null });
+    if (isLeaving) closeAllNodeDetails();
+    return isLeaving;
+}
+
 // Activates a tab (agent switch_goal and tab clicks). Returns the tab, or undefined if unknown.
 export function activateTab(tabId: string | undefined): AppTab | undefined {
     const target = state.workspace.tabs.find((t) => t.id === tabId);
     if (!target) return undefined;
     hideOverview();
+    leavePlaybook();
     state.workspace.activeTabId = target.id;
     state.ui.editingTabId = null;
     saveWorkspace();
@@ -852,7 +933,7 @@ export function activateTab(tabId: string | undefined): AppTab | undefined {
 
 export function selectTab(tabId: string): void {
     hideOverview();
-    if (state.workspace.activeTabId === tabId) return;
+    if (!leavePlaybook() && state.workspace.activeTabId === tabId) return;
     activateTab(tabId);
 }
 
@@ -926,7 +1007,7 @@ export function removeTab(tabId: string | undefined): boolean {
     if (!state.workspace.tabs.some((tab) => tab.id === tabId)) return false;
     state.workspace.tabs = state.workspace.tabs.filter((tab) => tab.id !== tabId);
     if (state.workspace.activeTabId === tabId) {
-        state.workspace.activeTabId = state.workspace.tabs[0]?.id;
+        state.workspace.activeTabId = goalTabs.value[0]?.id;
     }
     saveWorkspace();
     ensureViewInitialized();
@@ -935,7 +1016,7 @@ export function removeTab(tabId: string | undefined): boolean {
 
 export function closeTab(tabId: string): void {
     const tab = state.workspace.tabs.find((goal) => goal.id === tabId);
-    if (!tab || !canCloseTabs.value) return;
+    if (!tab || isPlaybookTab(tab) || !canCloseTabs.value) return;
     requestConfirm(
         'Close Goal Tab',
         `Remove "${tab.tree.title}" and all of its tasks from your workspace?`,
@@ -957,6 +1038,7 @@ export function createGoal(args: CreateGoalArgs, folderId?: string): CreateGoalR
     setFolder(newTab, folderId);
     state.workspace.tabs.push(newTab);
     hideOverview();
+    leavePlaybook();
     state.workspace.activeTabId = newTab.id;
     saveWorkspace();
     centerTree(true);
@@ -1230,11 +1312,42 @@ export function addChildTask(parentId: string): string | null {
         collapsed: false,
         children: []
     };
+    keepOwnWork(found.node);
     if (!found.node.children) found.node.children = [];
     found.node.children.push(newChild);
     openNodeDetails(newChild.id);
     saveWorkspace();
     return newChild.id;
+}
+
+export function openMoveDialog(nodeId: string): void {
+    if (!mayChange()) return;
+    state.ui.moveNodeId = nodeId;
+    openDialog('move');
+}
+
+export function moveNode(nodeId: string, parentId: string, view: 'show' | 'stay' = 'show'): void {
+    if (!mayChange()) return;
+    const goal = findTabOf(nodeId);
+    const task = goal && findNodeAndParent(goal.tree, nodeId)?.node;
+    const parent = goal && findNodeAndParent(goal.tree, parentId)?.node;
+    if (!goal || !task || !parent) return;
+    const placeOf = (id: string) => layoutTree(goal.tree).nodes.find(item => item.node.id === id);
+    const before = placeOf(parentId);
+    try {
+        moveTask(goal.tree, task, parent);
+    } catch (error) {
+        showToast((error as Error).message);
+        return;
+    }
+    // Open the way to it now, so that one undo takes everything back.
+    for (let above = findNodeAndParent(goal.tree, parentId); above; above = findNodeAndParent(goal.tree, above.parent?.id)) above.node.collapsed = false;
+    const after = placeOf(parentId);
+    if (view === 'stay' && before && after) panBy((before.x - after.x) * goal.viewport.scale, (before.y - after.y) * goal.viewport.scale);
+    saveWorkspace();
+    if (view === 'stay') highlight(nodeId);
+    else revealNode(nodeId);
+    showToast('Task moved');
 }
 
 export function deleteNode(nodeId: string): void {
@@ -1246,6 +1359,7 @@ export function deleteNode(nodeId: string): void {
     const performDelete = () => {
         if (!mayChange()) return;
         parent.children = (parent.children || []).filter((c) => c.id !== nodeId);
+        settleEmptied(parent);
         saveWorkspace();
         showToast('Task removed');
     };
@@ -1274,6 +1388,12 @@ export function copyShortId(nodeId: string): void {
 
 const HIGHLIGHT_MS = 1800;
 let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+function highlight(nodeId: string): void {
+    state.ui.highlightNodeId = nodeId;
+    if (highlightTimer) clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => { state.ui.highlightNodeId = null; }, HIGHLIGHT_MS);
+}
 
 // Shows a task wherever it is: opens its goal, expands the collapsed tasks above it, pans the map
 // so it sits in the middle, and highlights its card for a moment. Returns false if it does not exist.
@@ -1305,9 +1425,7 @@ export function revealNode(nodeId: string): boolean {
         vp.initialized = true;
         keepView();
     }
-    state.ui.highlightNodeId = nodeId;
-    if (highlightTimer) clearTimeout(highlightTimer);
-    highlightTimer = setTimeout(() => { state.ui.highlightNodeId = null; }, HIGHLIGHT_MS);
+    highlight(nodeId);
     return true;
 }
 
@@ -1395,7 +1513,7 @@ export async function attachFiles(nodeId: string, files: File[]): Promise<void> 
         commitAttachments(nodeId, [...(current.attachments || []), ...attachments]);
         showToast(`${files.length === 1 ? 'File' : 'Files'} attached`);
     } catch (error) {
-        showToast((error as Error).message);
+        showProblem(files.length === 1 ? 'File not attached' : 'Files not attached', (error as Error).message);
     } finally {
         const index = state.ui.attachingNodeIds.indexOf(nodeId);
         if (index >= 0) state.ui.attachingNodeIds.splice(index, 1);
@@ -1429,7 +1547,7 @@ export async function exportWorkspaceFile(): Promise<void> {
     try {
         payload = { version: 2, exportedAt: new Date().toISOString(), workspace: await inlineImages(state.workspace) };
     } catch (error) {
-        showToast((error as Error).message);
+        showProblem('Workspace not exported', (error as Error).message);
         return;
     }
     saveJson('goaal-workspace.json', payload);
@@ -1457,7 +1575,7 @@ export async function exportGoalFile(): Promise<void> {
         saveJson(`${fileName(tree.title)}.json`, file);
         showToast(file.missingImages ? `Goal exported, but without missing files: ${file.missingImages.join(', ')}` : 'Goal exported as JSON');
     } catch (error) {
-        showToast((error as Error).message);
+        showProblem('Goal not exported', (error as Error).message);
     }
 }
 
@@ -1506,8 +1624,9 @@ async function openWorkspaceBackup(workspace: AppWorkspace): Promise<void> {
     showToast(`Workspace imported${withoutImages(missing)}`);
 }
 
-const orToast = (action: () => Promise<void>): void => {
-    action().catch((error: Error) => showToast(error.message));
+const importProblem = (error: unknown): void => showProblem('Import failed', `Your goals have not changed. ${(error as Error).message}`);
+const orProblem = (action: () => Promise<void>): void => {
+    action().catch(importProblem);
 };
 
 // Adds the goal in a file next to the others. A backup of the whole workspace belongs in Settings.
@@ -1518,7 +1637,7 @@ export async function importGoalFile(file: File): Promise<void> {
         if (opened.kind === 'goal') return await addImportedGoal(opened.tree);
         requestConfirm('This is a whole workspace', 'This file is a backup of a whole workspace, not one goal. To import it, choose Import workspace in Settings.', () => openDialog('settings'), 'Open Settings', false);
     } catch (error) {
-        showToast((error as Error).message);
+        importProblem(error);
     }
 }
 
@@ -1530,7 +1649,7 @@ export async function importWorkspaceFile(file: File): Promise<void> {
     try {
         const opened = await openImport(file);
         if (opened.kind === 'goal') {
-            requestConfirm('This is one goal', 'This file has one goal, not a whole workspace. Add it next to your other goals?', () => orToast(async () => { await addImportedGoal(opened.tree); closeDialog(); }), 'Add goal', false);
+            requestConfirm('This is one goal', 'This file has one goal, not a whole workspace. Add it next to your other goals?', () => orProblem(async () => { await addImportedGoal(opened.tree); closeDialog(); }), 'Add goal', false);
             return;
         }
         const workspace = opened.workspace as unknown as AppWorkspace;
@@ -1545,10 +1664,291 @@ export async function importWorkspaceFile(file: File): Promise<void> {
             // A backup from the goaal command or an agent has none.
             tab.viewport ??= { x: 0, y: 0, scale: 1, initialized: false };
         }
-        requestConfirm('Replace all your goals?', `This removes what you have now (${goalCount(state.workspace.tabs.length)}) and opens what is in the file (${goalCount(workspace.tabs.length)}).`, () => orToast(() => openWorkspaceBackup(workspace)), 'Replace all goals');
+        requestConfirm('Replace all your goals?', `This removes what you have now (${goalCount(state.workspace.tabs.length)}) and opens what is in the file (${goalCount(workspace.tabs.length)}).`, () => orProblem(() => openWorkspaceBackup(workspace)), 'Replace all goals');
+    } catch (error) {
+        importProblem(error);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Playbooks (library + attached task copies)
+// ---------------------------------------------------------------------------
+
+export interface PlaybookStepDraft {
+    id?: string;
+    title: string;
+    notes?: string;
+}
+
+export function saveLibraryPlaybook(draft: { id?: string; title: string; notes?: string; steps: PlaybookStepDraft[]; rules?: string[] }): AppTab | null {
+    if (!mayChange()) return null;
+    const title = singleLine(draft.title).trim();
+    if (!title) return null;
+    const steps: AppNode[] = draft.steps
+        .map(step => ({ id: step.id, title: singleLine(step.title).trim(), notes: step.notes?.trim() ?? '' }))
+        .filter(step => step.title.length > 0)
+        .map(step => ({
+            id: step.id || generateId(),
+            title: step.title,
+            completed: false,
+            ...(step.notes ? { notes: step.notes.slice(0, MAX_NOTES_LENGTH) } : {}),
+            collapsed: false,
+            deadline: null,
+            children: [],
+        }));
+    const existing = draft.id ? playbookLibrary.value.find(tab => tab.id === draft.id) : undefined;
+    if (existing) {
+        existing.tree.title = title;
+        if (draft.notes?.trim()) existing.tree.notes = draft.notes.trim().slice(0, MAX_NOTES_LENGTH);
+        else delete existing.tree.notes;
+        existing.tree.children = steps;
+        if (draft.rules !== undefined) {
+            existing.tree.rules = [];
+            const cleaned = draft.rules.map(rule => rule.trim()).filter(Boolean);
+            if (cleaned.length) addRules(existing.tree, cleaned, RULE_USER);
+            if (!existing.tree.rules.length) delete existing.tree.rules;
+        }
+        saveWorkspace();
+        showToast('Playbook updated');
+        return existing;
+    }
+    const tree: AppNode = {
+        id: generateId(),
+        title,
+        completed: false,
+        playbook: true,
+        ...(draft.notes?.trim() ? { notes: draft.notes.trim().slice(0, MAX_NOTES_LENGTH) } : {}),
+        collapsed: false,
+        deadline: null,
+        children: steps,
+    };
+    const cleanedRules = (draft.rules ?? []).map(rule => rule.trim()).filter(Boolean);
+    if (cleanedRules.length) addRules(tree, cleanedRules, RULE_USER);
+    const tab = createTabObject(tree, true);
+    state.workspace.tabs.push(tab);
+    saveWorkspace();
+    showToast('Playbook saved');
+    return tab;
+}
+
+export function openPlaybookEditor(playbookId: string, returnNodeId: string | null = null): boolean {
+    const tab = playbookLibrary.value.find(item => item.id === playbookId);
+    if (!tab) return false;
+    hideOverview();
+    closeDialog();
+    closeAllNodeDetails();
+    state.ui.viewingPlaybookCopy = null;
+    state.ui.editingPlaybookId = tab.id;
+    state.ui.playbookReturnNodeId = returnNodeId;
+    centerTree(true);
+    return true;
+}
+
+export function createAndEditPlaybook(returnNodeId: string | null = null): AppTab | null {
+    if (!mayChange()) return null;
+    const tree: AppNode = {
+        id: generateId(),
+        title: 'New Playbook',
+        completed: false,
+        playbook: true,
+        collapsed: false,
+        deadline: null,
+        children: [],
+    };
+    const tab = createTabObject(tree, false);
+    state.workspace.tabs.push(tab);
+    saveWorkspace();
+    hideOverview();
+    closeDialog();
+    closeAllNodeDetails();
+    state.ui.viewingPlaybookCopy = null;
+    state.ui.editingPlaybookId = tab.id;
+    state.ui.playbookReturnNodeId = returnNodeId;
+    centerTree(true);
+    openNodeDetails(tab.tree.id);
+    return tab;
+}
+
+export function openAttachedPlaybookGraph(taskId: string, copyId: string): boolean {
+    const taskFound = findNode(taskId);
+    const copy = taskFound?.node.children?.find(child => child.id === copyId && Boolean(child.playbookCopy));
+    if (!taskFound || !copy) return false;
+    closeDialog();
+    closeAllNodeDetails();
+    state.ui.editingPlaybookId = null;
+    state.ui.playbookReturnNodeId = null;
+    state.ui.viewingPlaybookCopy = { taskId, copyId };
+    centerTree(true);
+    return true;
+}
+
+export function closeAttachedPlaybookGraph(): void {
+    const taskId = state.ui.viewingPlaybookCopy?.taskId ?? null;
+    state.ui.viewingPlaybookCopy = null;
+    closeAllNodeDetails();
+    centerTree(true);
+    if (taskId) openNodeDetails(taskId);
+}
+
+export function closePlaybookEditor(attachToReturnTask = false): void {
+    const playbookId = state.ui.editingPlaybookId;
+    const returnNodeId = state.ui.playbookReturnNodeId;
+    state.ui.editingPlaybookId = null;
+    state.ui.playbookReturnNodeId = null;
+    closeAllNodeDetails();
+    if (attachToReturnTask && playbookId && returnNodeId) {
+        attachPlaybookToTask(returnNodeId, playbookId);
+    }
+    ensureViewInitialized();
+    if (returnNodeId) {
+        openNodeDetails(returnNodeId);
+    }
+}
+
+export function deleteLibraryPlaybook(playbookId: string): void {
+    const tab = playbookLibrary.value.find(item => item.id === playbookId);
+    if (!tab || !mayChange()) return;
+    // Like a goal: only the owner of the workspace can delete one.
+    if (!isOwner.value) { showToast(t('access.ownerOnly')); return; }
+    requestConfirm(
+        'Delete Playbook',
+        `Delete "${tab.tree.title}" from your library? Tasks that already have a copy will keep it.`,
+        () => {
+            if (!mayChange() || !isOwner.value) return;
+            if (state.ui.editingPlaybookId === playbookId) {
+                state.ui.editingPlaybookId = null;
+                state.ui.playbookReturnNodeId = null;
+                closeAllNodeDetails();
+            }
+            state.workspace.tabs = state.workspace.tabs.filter(item => item.id !== playbookId);
+            saveWorkspace();
+            showToast('Playbook deleted');
+        },
+        'Delete',
+        true,
+    );
+}
+
+export function saveSubtasksAsPlaybook(nodeId: string, title?: string): AppTab | null {
+    if (!mayChange()) return null;
+    const found = findNode(nodeId);
+    if (!found) return null;
+    try {
+        const tree = buildPlaybookFromTask(found.node, generateId, title) as AppNode;
+        const tab = createTabObject(tree, true);
+        state.workspace.tabs.push(tab);
+        saveWorkspace();
+        showToast(`Saved "${tree.title}" to Playbooks`);
+        return tab;
+    } catch (error) {
+        showToast((error as Error).message);
+        return null;
+    }
+}
+
+export function attachPlaybookToTask(nodeId: string, playbookId: string): boolean {
+    if (!mayChange()) return false;
+    const found = findNode(nodeId);
+    const playbook = playbookLibrary.value.find(tab => tab.id === playbookId);
+    if (!found || !playbook) return false;
+    try {
+        attachPlaybook(found.node, playbook, generateId);
+        saveWorkspace();
+        showToast(`Attached "${playbook.tree.title}"`);
+        return true;
+    } catch (error) {
+        showToast((error as Error).message);
+        return false;
+    }
+}
+
+export function importPopularPlaybook(popular: PopularPlaybook, attachToNodeId: string | null = null): AppTab | null {
+    if (!mayChange()) return null;
+    const tabId = popularTabId(popular.id);
+    let tab = playbookLibrary.value.find(item => item.id === tabId);
+    if (!tab) {
+        const children: AppNode[] = popular.steps.map(step => {
+            const node: AppNode = {
+                id: generateId(),
+                title: step.title,
+                completed: false,
+                ...(step.notes ? { notes: step.notes.slice(0, MAX_NOTES_LENGTH) } : {}),
+                collapsed: false,
+                deadline: null,
+                children: [],
+            };
+            if (step.rules?.length) addRules(node, step.rules, RULE_USER);
+            return node;
+        });
+        const tree: AppNode = {
+            id: generateId(),
+            title: popular.title,
+            completed: false,
+            playbook: true,
+            ...(popular.notes ? { notes: popular.notes.slice(0, MAX_NOTES_LENGTH) } : {}),
+            collapsed: false,
+            deadline: null,
+            children,
+        };
+        if (popular.rules?.length) addRules(tree, popular.rules, RULE_USER);
+        tab = createTabObject(tree, true);
+        tab.id = tabId;
+        state.workspace.tabs.push(tab);
+        saveWorkspace();
+    }
+    if (attachToNodeId) {
+        const found = findNode(attachToNodeId);
+        const existingCopy = found?.node.children?.find(child => child.playbookCopy?.sourceId === tab!.id);
+        if (!existingCopy) {
+            attachPlaybookToTask(attachToNodeId, tab.id);
+        } else {
+            showToast(`"${tab.tree.title}" is already attached`);
+        }
+        closeDialog();
+    } else {
+        openPlaybookEditor(tab.id);
+        showToast(`Added "${tab.tree.title}" to Playbooks`);
+    }
+    return tab;
+}
+
+export function updateTaskPlaybook(nodeId: string, copyNodeId: string): boolean {
+    if (!mayChange()) return false;
+    const found = findNode(nodeId);
+    const copy = found?.node.children?.find(child => child.id === copyNodeId);
+    const playbook = copy?.playbookCopy ? playbookLibrary.value.find(tab => tab.id === copy.playbookCopy!.sourceId) : undefined;
+    if (!found || !copy || !playbook) return false;
+    updateAttachedPlaybook(found.node, copyNodeId, playbook, generateId);
+    saveWorkspace();
+    showToast(`Updated "${playbook.tree.title}"`);
+    return true;
+}
+
+export function removePlaybookFromTask(nodeId: string, copyNodeId: string): void {
+    if (!mayChange()) return;
+    const found = findNode(nodeId);
+    if (!found) return;
+    try {
+        const removed = removeAttachedPlaybook(found.node, copyNodeId);
+        if (state.ui.viewingPlaybookCopy?.copyId === copyNodeId) {
+            state.ui.viewingPlaybookCopy = null;
+        }
+        saveWorkspace();
+        showToast(`Removed "${removed.title}"`);
     } catch (error) {
         showToast((error as Error).message);
     }
+}
+
+export function togglePlaybookStep(nodeId: string, stepId: string, done: boolean): void {
+    if (!mayChange()) return;
+    const found = findNode(stepId);
+    if (!found) return;
+    markSubtree(found.node, done);
+    if (done) recordWorker(found.node, 'person:user', new Date().toISOString(), true);
+    const parentTab = findTabOf(nodeId);
+    if (parentTab) computeProgress(parentTab.tree);
+    saveWorkspace();
 }
 
 // Exposed for the layout constants some components need.

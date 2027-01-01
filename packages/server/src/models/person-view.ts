@@ -15,6 +15,7 @@ import { ownerOnly } from '../tools/rights.ts';
 import type { Rights } from '../tools/rights.ts';
 import { isPersonId, MEMBER_PREFIX, parseMemberAuthor } from '../shared/agent-identity.ts';
 import { cleanName } from '../shared/member-profile.ts';
+import { playbookTabs } from '../shared/playbooks.ts';
 import { assignShortIds } from '../shared/short-ids.ts';
 import { eachPerson, MAX_WORKERS, parsePerson } from '../shared/task-people.ts';
 import type { Attachment, GoalNode, Tab, TaskRule, TaskWorker, Workspace } from '../shared/types.ts';
@@ -217,11 +218,12 @@ export function viewGoals(repository: GoalRepository, viewer: Viewer, rights: Ri
     },
     update: (mutator, options) => repository.update(async workspace => {
       const before = beforeOf(workspace.tabs);
-      const [goals, folders] = [workspace.tabs.map(tab => tab.id), (workspace.folders ?? []).map(folder => folder.id)];
+      const [goals, playbooks, folders] = [workspace.tabs.map(tab => tab.id), new Set(playbookTabs(workspace.tabs).map(tab => tab.id)), (workspace.folders ?? []).map(folder => folder.id)];
       const result = await mutator(seen(workspace));
       if (!mayDelete) {
         const [goalsNow, foldersNow] = [new Set(workspace.tabs.map(tab => tab.id)), new Set(workspace.folders?.map(folder => folder.id))];
-        if (goals.some(id => !goalsNow.has(id))) throw ownerOnly('delete goals', rights);
+        const gone = goals.filter(id => !goalsNow.has(id));
+        if (gone.length) throw ownerOnly(gone.every(id => playbooks.has(id)) ? 'delete playbooks' : 'delete goals', rights);
         if (folders.some(id => !foldersNow.has(id))) throw ownerOnly('delete folders', rights);
       }
       // The answer can hold parts of the goals, and those are changed back now. New tasks get their short IDs before that.

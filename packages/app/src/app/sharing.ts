@@ -7,7 +7,7 @@
 //   { text, title } or null when hidden).
 // Actions (all throw Error with a user-facing message; show it in the dialog's role="alert" line):
 //   openShare() / openJoin()       open the 'share' / 'join' dialog (openShare also refreshes).
-//   refreshSharing()               poll now (also every 5 s; notices become toasts, then dismissed).
+//   refreshSharing()               ask now (also after news, and every 5 s while the server can't give any; notices become toasts, then dismissed).
 //   createShare(tabId, relay)      'Create invite link'.
 //   stopShare(tabId)               'Stop sharing' (the UI asks twice: first click shows
 //                                  'Click again to stop for everyone').
@@ -23,6 +23,7 @@ import { memberProfile } from '../../../server/src/shared/member-profile.ts';
 import type { MemberProfile } from '../../../server/src/shared/member-profile.ts';
 import { apiFetch, inCloud } from '../local-api.ts';
 import { canOnlyAdd, isOwner } from './access.ts';
+import { news, newsOf, onNews } from '../news.ts';
 import { computed, reactive } from 'vue';
 import { APP_OFFLINE, isConnectionProblem, isTimeout, TOO_SLOW } from './connection-problem.ts';
 import { inviteCode, isOnlineInvite, showInvite, takeInvite } from './invite.ts';
@@ -46,6 +47,8 @@ export interface ShareInfo {
   code: string;
   lastSyncAt?: string | null;
   error?: string | null;
+  // The server hears about changes of the others by itself.
+  live?: boolean;
   members?: { joined: number; online: number };
 }
 
@@ -198,6 +201,10 @@ export function memberLabel(member: Pick<ShareMember, 'memberId' | 'name'>): str
   return name || SHARE_TEXT.memberName(member.memberId);
 }
 
+// A goal that the server hears about is in sync for as long as the server answers this page.
+export const lastSync = ({ live, error, lastSyncAt }: ShareInfo): string | null | undefined =>
+  live && !error && news.open && news.heardAt > Date.parse(lastSyncAt ?? '') ? new Date(news.heardAt).toISOString() : lastSyncAt;
+
 export function shareFor(tabId: string | undefined): ShareInfo | undefined {
   return sharing.status?.shares?.find(share => share.tabId === tabId);
 }
@@ -212,7 +219,7 @@ export const shareIndicator = computed<{ text: string; title: string } | null>((
     text: share.role === 'host'
       ? share.members ? `Shared · ${share.members.joined} joined · ${share.members.online} online` : 'Shared'
       : 'Shared with you',
-    title: share.error && !isConnectionProblem(share.error) ? `Sync problem: ${share.error}` : `Last synced ${ago(share.lastSyncAt)}`,
+    title: share.error && !isConnectionProblem(share.error) ? `Sync problem: ${share.error}` : `Last synced ${ago(lastSync(share))}`,
   };
 });
 
@@ -225,13 +232,15 @@ export const syncState = computed<{ state: 'syncing' | 'offline'; title: string 
   if (canOnlyAdd.value) return null;
   if (save.state === 'offline') return { state: 'offline', title: `${APP_OFFLINE} Your changes are saved in this browser. Trying again…` };
   if (share && (sharing.stale || isConnectionProblem(share.error))) {
-    return { state: 'offline', title: `Not connected to the other members. Last synced ${ago(share.lastSyncAt)}. Trying again…` };
+    return { state: 'offline', title: `Not connected to the other members. Last synced ${ago(lastSync(share))}. Trying again…` };
   }
   if (save.state === 'connecting' || save.state === 'pending' || (share && !share.lastSyncAt && !share.error)) return { state: 'syncing', title: 'Syncing…' };
   return null;
 });
 
+let askedAt = 0;
 export async function refreshSharing(): Promise<void> {
+  askedAt = Date.now();
   // In the workspace of someone else, only they share goals by code.
   if (!isOwner.value) { sharing.status = null; return; }
   try {
@@ -349,6 +358,17 @@ export function startSharing(): void {
   started = true;
   openInvite();
   addEventListener('hashchange', openInvite);
+  let known = newsOf.sharing();
   void refreshSharing();
-  setInterval(() => { if (!inCloud || !document.hidden) void refreshSharing(); }, POLL_MS);
+  onNews(() => {
+    if (!news.open || newsOf.sharing() === known) return;
+    known = newsOf.sharing();
+    void refreshSharing();
+  });
+  // While the server hears about every shared goal by itself, there is nothing to ask for. Except in the Members window:
+  // someone can get another name, or connect an app, and nothing says so.
+  const isLive = (): boolean => inCloud && news.open && state.ui.dialog !== 'share' && !sharing.stale && sharing.status?.shares?.every(share => share.live && !share.error) === true;
+  // Nobody says when someone who just vanished stops being online.
+  const isDue = (): boolean => Boolean(sharing.status?.shares?.length) && Date.now() - askedAt >= news.checkMs;
+  setInterval(() => { if ((!isLive() || isDue()) && (!inCloud || !document.hidden)) void refreshSharing(); }, POLL_MS);
 }

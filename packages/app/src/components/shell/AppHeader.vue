@@ -6,11 +6,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import Button from 'primevue/button';
-import { CalendarClock, CircleHelp, Download, Ellipsis, Eye, History, Link, LogIn, Redo2, Search, Settings, Undo2, Upload, UserRound, Users } from '@lucide/vue';
+import { ArrowLeft, BookOpen, CalendarClock, CircleHelp, Download, Ellipsis, Eye, History, Link, LogIn, Redo2, RefreshCw, Search, Settings, Undo2, Upload, UserRound, Users } from '@lucide/vue';
 import {
-    activeStats, exportGoalFile, hasGoal, importGoalFile, openDeadlineDialog, openDialog, redo, rootCountdown, state, undo,
+    activePlaybookCopy, activeStats, closeAttachedPlaybookGraph, closePlaybookEditor, editingPlaybook, exportGoalFile, findNode,
+    hasMap, importGoalFile, inPlaybookGraph, openDeadlineDialog, openDialog, playbookLibrary, redo, rootCountdown, state, undo,
+    updateTaskPlaybook,
 } from '../../app/store.ts';
 import { canEdit, canOnlyAdd, canOnlyLook, isOwner } from '../../app/access.ts';
+import { attachedPlaybooks, playbookHasUpdate } from '../../../../server/src/shared/playbooks.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
 import { deleteDate, guest } from '../../app/guest.ts';
 import { canSignIn, openSignIn } from '../../app/sign-in.ts';
@@ -22,7 +25,15 @@ import { openSearch, taskSearch } from '../../app/task-search.ts';
 import { t } from '../../i18n/index.ts';
 
 // What is about the open goal is not shown over the overview.
-const showsGoal = computed(() => hasGoal.value && !isOverviewShown.value);
+const showsMap = computed(() => hasMap.value && !isOverviewShown.value);
+const showsGoal = computed(() => showsMap.value && !editingPlaybook.value);
+// It has buttons of its own. On a phone, they take the place of some others.
+const isPlaybookShown = computed(() => showsMap.value && inPlaybookGraph.value);
+const returnTask = computed(() => findNode(state.ui.playbookReturnNodeId)?.node ?? null);
+const canAttachEditedPlaybook = computed(() => Boolean(
+    canEdit.value && editingPlaybook.value && returnTask.value && !attachedPlaybooks(returnTask.value).some(copy => copy.playbookCopy?.sourceId === editingPlaybook.value!.id),
+));
+
 const menu = ref<HTMLDetailsElement | null>(null);
 const importInput = ref<HTMLInputElement | null>(null);
 
@@ -78,7 +89,25 @@ function onImportChange(event: Event): void {
 
       <div class="header-row flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
         <div class="header-info min-w-0 flex items-center gap-2 sm:gap-3">
-          <h1 class="header-name text-sm font-semibold text-ink">Goaal</h1>
+          <button
+            v-if="showsMap && activePlaybookCopy"
+            id="btn-playbook-back"
+            type="button"
+            class="h-7 px-2.5 rounded-lg text-xs font-semibold border border-line bg-card/90 text-ink hover:bg-subtle inline-flex items-center gap-1.5 shrink-0 transition-colors"
+            @click="closeAttachedPlaybookGraph()"
+          >
+            <ArrowLeft class="w-3.5 h-3.5" aria-hidden="true" />Back
+          </button>
+          <button
+            v-else-if="showsMap && editingPlaybook"
+            id="btn-playbook-done"
+            type="button"
+            class="h-7 px-2.5 rounded-lg text-xs font-semibold border border-line bg-card/90 text-ink hover:bg-subtle inline-flex items-center gap-1.5 shrink-0 transition-colors"
+            @click="closePlaybookEditor(false)"
+          >
+            <ArrowLeft class="w-3.5 h-3.5" aria-hidden="true" /><span :class="canAttachEditedPlaybook && 'max-sm:sr-only'">Back</span>
+          </button>
+          <h1 class="header-name text-sm font-semibold text-ink" :class="showsMap && canAttachEditedPlaybook && 'max-sm:sr-only'">{{ isPlaybookShown ? 'Playbook' : 'Goaal' }}</h1>
           <span v-if="showsGoal" id="header-stats" class="text-xs text-muted whitespace-nowrap" :class="(person || isGuest) && 'min-w-0 truncate'">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
           <span v-if="canOnlyLook" id="only-look" role="status" class="inline-flex shrink-0 items-center gap-1 rounded-md bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-muted" :title="t('access.look')">
             <Eye class="h-3 w-3 shrink-0" aria-hidden="true" /><span class="max-sm:sr-only">{{ t('access.look') }}</span>
@@ -99,6 +128,7 @@ function onImportChange(event: Event): void {
             v-if="isGuest"
             id="btn-guest"
             type="button"
+            :class="isPlaybookShown && 'max-sm:hidden'"
             class="shrink-0 rounded-md border border-line px-2 py-0.5 text-[11px] font-medium text-muted whitespace-nowrap hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
             aria-haspopup="dialog"
             title="When your goals are deleted, and how to keep them"
@@ -108,6 +138,7 @@ function onImportChange(event: Event): void {
             v-else-if="person"
             id="btn-account"
             type="button"
+            :class="isPlaybookShown && 'max-sm:hidden'"
             class="shrink-0 sm:shrink sm:min-w-0 rounded-md border border-slate-200 dark:border-neutral-700 px-1.5 sm:px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-neutral-300 whitespace-nowrap hover:bg-slate-100 dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
             aria-haspopup="dialog"
             :aria-label="`${t('account.title')}: ${person.email}`"
@@ -117,6 +148,23 @@ function onImportChange(event: Event): void {
           <SyncIcon />
         </div>
         <div class="header-actions flex items-center gap-1 shrink-0">
+          <button
+            v-if="showsMap && canEdit && activePlaybookCopy && playbookHasUpdate(activePlaybookCopy.copy, playbookLibrary)"
+            id="btn-playbook-copy-update"
+            type="button"
+            class="h-7 px-2.5 mr-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 inline-flex items-center gap-1 transition-colors"
+            title="Update from library (keeps ticks on unchanged steps)"
+            @click="updateTaskPlaybook(activePlaybookCopy.task.id, activePlaybookCopy.copy.id)"
+          >
+            <RefreshCw class="w-3 h-3" aria-hidden="true" />Update
+          </button>
+          <button
+            v-else-if="showsMap && canAttachEditedPlaybook && returnTask"
+            id="btn-playbook-done-attach"
+            type="button"
+            class="h-7 px-2.5 mr-1 rounded-lg text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors"
+            @click="closePlaybookEditor(true)"
+          >Done &amp; attach</button>
           <button
             v-if="!canOnlyAdd"
             id="btn-search"
@@ -164,7 +212,19 @@ function onImportChange(event: Event): void {
             </summary>
             <div class="workspace-menu-panel absolute right-0 top-full mt-2 w-52 p-1.5 bg-card border border-line rounded-2xl shadow-lg z-10">
               <Button
-                v-if="showsGoal"
+                v-if="!canOnlyAdd"
+                id="btn-playbooks"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                aria-haspopup="dialog"
+                title="Create and edit reusable playbooks"
+                @click="openDialog('playbooks')"
+              >
+                <BookOpen class="w-3.5 h-3.5" aria-hidden="true" /><span>Playbooks</span>
+              </Button>
+              <Button
+                v-if="showsMap"
                 id="btn-history"
                 text
                 severity="secondary"
@@ -210,7 +270,7 @@ function onImportChange(event: Event): void {
                 <Link class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.joinSharedGoal') }}</span>
               </Button>
               <Button
-                v-if="showsGoal"
+                v-if="showsMap"
                 id="btn-export"
                 text
                 severity="secondary"

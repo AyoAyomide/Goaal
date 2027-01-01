@@ -6,7 +6,8 @@ import { COMMANDS_VERSION, API_VERSION } from '../constants/index.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { privateLogger } from '../helpers/@logger.ts';
 import Echo from '../helpers/@response.ts';
-import { CALL_PATH, MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
+import { CALL_PATH, isSocket, MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
+import { POPULAR_PLAYBOOKS } from '../shared/popular-playbooks.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
 import { ACCESS_HEADER } from '../models/gateway.ts';
 import type { Gateway } from '../models/gateway.ts';
@@ -15,11 +16,11 @@ import { addressOf } from './address.ts';
 import { APP_PATHS, appRoutes, APPS_PATH, askForAccess, mcpAddress } from './apps.ts';
 import type { AppUsers } from './apps.ts';
 import type { AppEnv } from './this-computer.ts';
-import { identityOf } from './token.ts';
+import { endOf, identityOf, socketWorkspace } from './token.ts';
 import { WORKSPACE_HEADER, WORKSPACE_PATHS, workspaceRoutes } from './workspaces.ts';
 import type { WorkspaceUsers } from './workspaces.ts';
 
-export interface Users extends AppUsers, WorkspaceUsers, Pick<Gateway, 'answer' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteAccount' | 'agentsSince' | 'addAgents' | 'endAgents'> {
+export interface Users extends AppUsers, WorkspaceUsers, Pick<Gateway, 'answer' | 'listen' | 'sharesChanged' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteAccount' | 'agentsSince' | 'addAgents' | 'endAgents'> {
   // False: too many requests.
   mayAsk(who: Who): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
@@ -32,20 +33,40 @@ const INFO_PATH = ROUTE_PREFIX + routePath.info;
 // Only a server with sign-in has these.
 const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH] = ['account', 'guest', 'guest/keep', 'agents'].map(path => `${ROUTE_PREFIX}/${path}`) as [string, string, string, string];
 
+const NEWS_PATH = ROUTE_PREFIX + routePath.news;
+const SHARES_CHANGED_PATH = ROUTE_PREFIX + routePath.sharesChanged;
+const POPULAR_PLAYBOOKS_PATH = ROUTE_PREFIX + routePath.popularPlaybooks;
+// A relay allows some hundred members in one share, and each code is about 50 letters.
+const MAX_CODES_BYTES = 256 * 1024;
 const UPLOAD_PATH = ROUTE_PREFIX + routePath.attachmentUpload;
 // The route as the log shows it: `:sha256`, and not which file.
-const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...WORKSPACE_PATHS, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const LOGGED = [INFO_PATH, POPULAR_PLAYBOOKS_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...WORKSPACE_PATHS, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, NEWS_PATH, SHARES_CHANGED_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, users: Users): void {
-  const { allowedOrigins, maxBodyBytes, maxFileBytes, logRequests, guests, addressHeader, relay, mcpUrl, signInUrl } = settings;
+  const { allowedOrigins, maxBodyBytes, maxFileBytes, logRequests, guests, addressHeader, relay, mcpUrl, signInUrl, news, popularPlaybooks } = settings;
   const tooMany = () => new RefusedError(429, 'Too many requests. Wait a minute and try again.');
+
+  const isPublicCatalog = (path: string, method: string): boolean =>
+    popularPlaybooks && path === POPULAR_PLAYBOOKS_PATH && (method === 'GET' || method === 'OPTIONS');
 
   // Lets the allowed web apps read the answers, also the refused ones, and writes one line to the log.
   const answerMD: MiddlewareHandler<AppEnv> = async (c, next) => {
     const started = Date.now();
     await next();
     const { method, path } = c.req;
+    const log = (): void => { if (logRequests) console.log(JSON.stringify({ route: loggedRoute(path), method, status: c.res.status, ms: Date.now() - started })); };
+    // An open socket: this answer can't be changed anymore.
+    if (c.res.status === 101) return log();
+    if (isPublicCatalog(path, method)) {
+      c.header('Access-Control-Allow-Origin', '*');
+      if (method === 'OPTIONS') {
+        c.header('Access-Control-Allow-Methods', 'GET');
+        c.header('Access-Control-Max-Age', '86400');
+      }
+      log();
+      return;
+    }
     const origin = c.req.header('origin');
     c.header('Vary', 'Origin', { append: true });
     if (origin && allowedOrigins.includes(origin)) {
@@ -58,10 +79,15 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
       }
     }
     if (mcpUrl && path === MCP_PATH && c.res.status === 401) c.header('WWW-Authenticate', askForAccess(mcpUrl));
-    if (logRequests) console.log(JSON.stringify({ route: loggedRoute(path), method, status: c.res.status, ms: Date.now() - started }));
+    log();
   };
 
   const originMD: MiddlewareHandler<AppEnv> = async (c, next) => {
+    if (isPublicCatalog(c.req.path, c.req.method)) {
+      if (c.req.method === 'OPTIONS') return new Response(null, { status: 204 });
+      await next();
+      return;
+    }
     const origin = c.req.header('origin');
     if (origin && !allowedOrigins.includes(origin)) return Echo.Error(403, 'Origin not allowed.');
     if (c.req.method === 'OPTIONS') return new Response(null, { status: 204 });
@@ -69,12 +95,13 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   };
 
   const tryMD: MiddlewareHandler<AppEnv> = async (c, next) => {
-    if (users.mayTry && !await users.mayTry(addressOf(c, addressHeader), c.req.path === MCP_PATH || APP_PATHS.includes(c.req.path))) throw tooMany();
+    // The relay speaks for many people at once, and has limits of its own.
+    if (users.mayTry && !c.env?.fromRelay && !await users.mayTry(addressOf(c, addressHeader), c.req.path === MCP_PATH || APP_PATHS.includes(c.req.path))) throw tooMany();
     await next();
   };
 
   const signedInMD: MiddlewareHandler<AppEnv> = async (c, next) => {
-    const who = await identityOf(c.req.raw, signIn);
+    const who = await identityOf(c.req.raw, signIn, c.req.path === NEWS_PATH);
     if (!await users.mayAsk(who)) throw tooMany();
     c.set('who', who);
     await next();
@@ -96,6 +123,17 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   if (mcpUrl) for (const path of APP_PATHS) app.use(path, answerMD, tryMD);
 
   app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, maxFileBytes, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null, mcp: mcpAddress(settings), signInUrl: signInUrl ?? null, workspaces: true }));
+
+  if (popularPlaybooks) {
+    app.get(POPULAR_PLAYBOOKS_PATH, () => new Response(JSON.stringify({ playbooks: POPULAR_PLAYBOOKS, source: 'hosted' }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'public, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    }));
+  }
 
   const isoTime = (time: number | null): string | null => time === null ? null : new Date(time).toISOString();
   app.post(GUEST_PATH, async c => {
@@ -130,6 +168,20 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
 
   workspaceRoutes(app, settings, users, signedInMD);
   if (mcpUrl) appRoutes(app, settings, mcpUrl, users, signedInMD);
+
+  if (news) {
+    const socketMD: MiddlewareHandler<AppEnv> = async (c, next) => isSocket(c.req.raw) ? next() : Echo.Error(426, 'This address is for a WebSocket.');
+    app.get(NEWS_PATH, socketMD, signedInMD, c => users.listen(c.get('who')!, endOf(c.req.raw, true), c.req.header(WORKSPACE_HEADER) || socketWorkspace(c.req.raw) || undefined));
+  }
+  // Needs no sign-in: whoever has a code can only make this server ask the relay again.
+  if (relay) app.post(SHARES_CHANGED_PATH, async c => {
+    const bytes = await readBytes(c.req.raw, MAX_CODES_BYTES);
+    let said: { goals?: unknown; members?: unknown } | null = null;
+    try { said = JSON.parse(new TextDecoder().decode(bytes ?? undefined)); } catch { /* Not JSON. */ }
+    const codes = (list: unknown): string[] => Array.isArray(list) ? list.filter(code => typeof code === 'string') : [];
+    await users.sharesChanged(codes(said?.goals), codes(said?.members));
+    return Echo.Passed({ heard: true });
+  });
 
   app.put(UPLOAD_PATH, sizeMD, c => users.upload(c.req.param('token') ?? '', c.req.raw, c.get('maxBytes')));
 

@@ -8,6 +8,8 @@
 //                  name is the member's display name, encrypted by them: an opaque blob that
 //                  only the host's members list returns.
 //   removed:<id>   { at } for members the host removed
+//   follow:<id>    { code, until } while someone looks at the goal on a Goaal server, which then hears about changes
+//   untold         true while the server can't be told anything, so that it asks by itself
 //
 // Every call first checks the room proof (see helpers/@crypto.ts). A wrong proof and a
 // share that does not exist get the same NOT_FOUND answer.
@@ -18,6 +20,7 @@ import { ID, SUBPROTOCOL } from '../../constants/index.ts';
 import { serviceConfig } from '../../constants/config.ts';
 import { proofMatches, tokenMatches } from '../../helpers/@crypto.ts';
 import Echo from '../../helpers/@response.ts';
+import { tellServer, tellsServer } from '../../helpers/@server.ts';
 import { deletePrefix, payloadPrefix } from '../goals/goalStore.ts';
 
 // The same answer for a share that does not exist and for a wrong room proof, so a caller
@@ -39,6 +42,11 @@ export interface ShareMeta {
 
 interface SocketInfo {
   memberId: string;
+}
+
+interface FollowRecord {
+  code: string;
+  until: number;
 }
 
 interface MemberRecord {
@@ -76,11 +84,36 @@ export class ShareRoom extends DurableObject<Env> {
     return this.ctx.getWebSockets(memberId).filter(ws => ws.readyState === WebSocket.READY_STATE_OPEN);
   }
 
+  private follower(memberId: string): FollowRecord | undefined {
+    const record = this.kv.get<FollowRecord>(`follow:${memberId}`);
+    return record && record.until > Date.now() ? record : undefined;
+  }
+
+  // The codes of everyone who looks at this goal now.
+  private followers(except?: string): string[] {
+    return [...this.kv.list<FollowRecord>({ prefix: 'follow:' })].filter(([key, { until }]) => key !== `follow:${except}` && until > Date.now()).map(([, { code }]) => code);
+  }
+
+  private follow(memberId: string, code: string | null | undefined): void {
+    if (code) this.kv.put(`follow:${memberId}`, { code, until: Date.now() + this.limits().lookingMs } satisfies FollowRecord);
+    else if (code === null && this.kv.delete(`follow:${memberId}`)) this.seen.delete(memberId);
+  }
+
+  // The server answers at once, and works on it later.
+  private tellServer(said: { goals?: string[]; members?: string[] }): void {
+    if (!tellsServer(this.env) || !(said.goals?.length || said.members?.length)) return;
+    this.ctx.waitUntil(tellServer(this.env, said).then(arrived => {
+      // Not in a share that was just deleted.
+      if (!arrived && this.meta()) this.kv.put('untold', true);
+      else if (arrived) this.kv.delete('untold');
+    }));
+  }
+
   private counts(meta: ShareMeta, closing?: WebSocket) {
     const now = Date.now();
     const connected = new Set(this.sockets().filter(ws => ws !== closing).map(ws => (ws.deserializeAttachment() as SocketInfo).memberId));
     const members = this.memberIds(meta);
-    const online = (id: string): boolean => connected.has(id) || now - (this.seen.get(id) ?? 0) < this.limits().onlineMs;
+    const online = (id: string): boolean => connected.has(id) || this.follower(id) !== undefined || now - (this.seen.get(id) ?? 0) < this.limits().onlineMs;
     const list = members.map((id): MemberInfo => {
       const record = this.kv.get<MemberRecord>(`member:${id}`)!;
       return { memberId: id, joinedAt: record.joinedAt, online: online(id), ...(record.name ? { name: record.name } : {}) };
@@ -106,6 +139,9 @@ export class ShareRoom extends DurableObject<Env> {
   private announceMembers(meta: ShareMeta, closing?: WebSocket): void {
     const { joined, online } = this.counts(meta, closing);
     this.send({ type: 'members', joined, online }, { socket: closing });
+    // Only the host sees how many there are.
+    const host = this.follower(meta.hostMemberId);
+    if (host) this.tellServer({ members: [host.code] });
   }
 
   private touch(meta: ShareMeta, now: number): void {
@@ -144,23 +180,27 @@ export class ShareRoom extends DurableObject<Env> {
   }
 
   // Returns the R2 key of the current version, or null when the caller has it already.
-  async read(input: { proof: unknown; memberId: string; knownVersion: number; name?: EncryptedPayload | null }): Promise<RoomResult & { ref?: string | null }> {
+  async read(input: { proof: unknown; memberId: string; knownVersion: number; name?: EncryptedPayload | null; follow?: string | null }): Promise<RoomResult & { ref?: string | null }> {
     const meta = await this.proven(input.proof);
     if (!meta) return NOT_FOUND;
     const now = Date.now();
-    const before = this.counts(meta).online;
+    const before = this.counts(meta);
     const refused = this.ctx.storage.transactionSync(() => {
       const answer = this.admit(meta, input.memberId, now);
-      if (!answer) this.rename(meta, input.memberId, input.name);
+      if (!answer) {
+        this.rename(meta, input.memberId, input.name);
+        this.follow(input.memberId, input.follow);
+      }
       return answer;
     });
     if (refused) return refused;
     if (input.memberId !== meta.hostMemberId) {
-      this.seen.set(input.memberId, now);
-      if (this.counts(meta).online !== before) this.announceMembers(meta);
+      if (input.follow !== null) this.seen.set(input.memberId, now);
+      const after = this.counts(meta);
+      if (after.online !== before.online || after.joined !== before.joined) this.announceMembers(meta);
     }
     this.touch(meta, now);
-    return { status: 200, data: { version: meta.version }, ref: input.knownVersion === meta.version ? null : meta.ref };
+    return { status: 200, data: { version: meta.version, follows: Boolean(input.follow) && tellsServer(this.env) && !this.kv.get('untold') }, ref: input.knownVersion === meta.version ? null : meta.ref };
   }
 
   // A quick check before the Worker uploads a new version, so strangers cannot fill R2.
@@ -189,6 +229,7 @@ export class ShareRoom extends DurableObject<Env> {
       await this.ctx.storage.setAlarm(now + this.limits().inactiveMs);
       if (input.memberId !== this.meta()!.hostMemberId) this.seen.set(input.memberId, now);
       this.send({ type: 'version', version: result.data!.version }, { memberId: input.memberId });
+      this.tellServer({ goals: this.followers(input.memberId) });
     }
     return result;
   }
@@ -203,7 +244,7 @@ export class ShareRoom extends DurableObject<Env> {
   async leave(input: { proof: unknown; memberId: string }): Promise<RoomResult> {
     const meta = await this.proven(input.proof);
     if (!meta) return NOT_FOUND;
-    this.kv.delete(`member:${input.memberId}`);
+    for (const kind of ['member', 'follow']) this.kv.delete(`${kind}:${input.memberId}`);
     this.seen.delete(input.memberId);
     for (const ws of this.sockets(input.memberId)) this.end(ws, CLOSE.left, 'left');
     this.announceMembers(meta);
@@ -219,8 +260,11 @@ export class ShareRoom extends DurableObject<Env> {
     if (!(await tokenMatches(input.hostToken, meta.hostTokenHash))) return { status: 403, errors: 'only the host can do this' };
     if (!ID.test(input.memberId) || input.memberId === meta.hostMemberId) return { status: 400, errors: 'invalid member' };
     const known = this.kv.get(`member:${input.memberId}`) !== undefined;
+    // Their next question says why it ended.
+    const looking = this.follower(input.memberId);
+    if (looking) this.tellServer({ goals: [looking.code] });
     this.ctx.storage.transactionSync(() => {
-      this.kv.delete(`member:${input.memberId}`);
+      for (const kind of ['member', 'follow']) this.kv.delete(`${kind}:${input.memberId}`);
       this.kv.put(`removed:${input.memberId}`, { at: Date.now() });
     });
     this.seen.delete(input.memberId);
@@ -240,9 +284,12 @@ export class ShareRoom extends DurableObject<Env> {
 
   private async wipe(meta: ShareMeta): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) this.end(ws, CLOSE.stopped, 'stopped');
+    const codes = this.followers(meta.hostMemberId);
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.seen.clear();
+    // Only now, so that whoever asks finds that it ended.
+    this.tellServer({ goals: codes });
     await deletePrefix(this.env.GOALS, payloadPrefix(meta.shareId));
   }
 

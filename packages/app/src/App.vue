@@ -9,7 +9,7 @@ import StartPage from './components/shell/StartPage.vue';
 import { chat, closeChat } from './app/chat.ts';
 import { card } from './app/start-page.ts';
 import { pwaBadge } from './app/pwa.ts';
-import { closeAllNodeDetails, hasGoal, hideOverview, redo, state, undo } from './app/store.ts';
+import { closeAllNodeDetails, hasMap, hideOverview, redo, state, undo } from './app/store.ts';
 import { access, canEdit, canOnlyAdd } from './app/access.ts';
 import { refused } from './app/refused.ts';
 import AppNotice from './components/shell/AppNotice.vue';
@@ -23,7 +23,9 @@ import { openSearch, taskSearch } from './app/task-search.ts';
 // so it can still animate out when it closes.
 const AppConfirm = defineAsyncComponent(() => import('./components/shell/AppConfirm.vue'));
 const TemplatesDialog = defineAsyncComponent(() => import('./components/dialogs/TemplatesDialog.vue'));
+const PlaybooksDialog = defineAsyncComponent(() => import('./components/dialogs/PlaybooksDialog.vue'));
 const DeadlineDialog = defineAsyncComponent(() => import('./components/dialogs/DeadlineDialog.vue'));
+const MoveDialog = defineAsyncComponent(() => import('./components/dialogs/MoveDialog.vue'));
 const AgentDialog = defineAsyncComponent(() => import('./components/dialogs/AgentDialog.vue'));
 const ManualDialog = defineAsyncComponent(() => import('./components/dialogs/ManualDialog.vue'));
 const SettingsDialog = defineAsyncComponent(() => import('./components/dialogs/SettingsDialog.vue'));
@@ -32,7 +34,7 @@ const GuestDialog = defineAsyncComponent(() => import('./components/dialogs/Gues
 const AccountDialog = defineAsyncComponent(() => import('./components/dialogs/AccountDialog.vue'));
 const WorkspaceDialog = defineAsyncComponent(() => import('./components/dialogs/WorkspaceDialog.vue'));
 const FolderDialog = defineAsyncComponent(() => import('./components/dialogs/FolderDialog.vue'));
-const MoveDialog = defineAsyncComponent(() => import('./components/dialogs/MoveDialog.vue'));
+const MoveGoalDialog = defineAsyncComponent(() => import('./components/dialogs/MoveGoalDialog.vue'));
 const PeopleDialog = defineAsyncComponent(() => import('./components/dialogs/PeopleDialog.vue'));
 const RefusedDialog = defineAsyncComponent(() => import('./components/dialogs/RefusedDialog.vue'));
 const AddOnly = defineAsyncComponent(() => import('./components/shell/AddOnly.vue'));
@@ -93,7 +95,7 @@ function onKeydown(event: KeyboardEvent): void {
     if (chat.open) return closeChat();
     if (isOverviewShown.value) {
         // An open menu closes first.
-        if (event.defaultPrevented || !hasGoal.value || document.querySelector('.p-menu-overlay')) return;
+        if (event.defaultPrevented || !hasMap.value || document.querySelector('.p-menu-overlay')) return;
         hideOverview();
         // The button is hidden while the overview is open.
         void nextTick(() => document.getElementById('btn-places')?.focus());
@@ -121,7 +123,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
       <main v-if="canOnlyAdd && !access.gone" class="fixed inset-0 overflow-y-auto bg-canvas px-4 pb-10 pt-36">
         <AddOnly v-if="!isOverviewShown" class="mx-auto" />
       </main>
-      <main v-else-if="state.ui.ready && !hasGoal" class="fixed inset-0 flex items-center justify-center overflow-y-auto bg-canvas px-6 pb-10 pt-36">
+      <main v-else-if="state.ui.ready && !hasMap" class="fixed inset-0 flex items-center justify-center overflow-y-auto bg-canvas px-6 pb-10 pt-36">
         <EmptyPlace v-if="!isOverviewShown" />
       </main>
       <GoalMap v-else />
@@ -130,7 +132,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     <AppHeader />
     <ChatHistory v-if="opened.idle || opened.chat" />
     <TemplatesDialog v-if="shown('templates')" />
+    <PlaybooksDialog v-if="shown('playbooks')" />
     <DeadlineDialog v-if="shown('deadline')" />
+    <MoveDialog v-if="shown('move')" />
     <AgentDialog v-if="shown('agent')" />
     <!-- The offline status stays in the page while the agent console is closed (tests read it). -->
     <span v-if="state.ui.dialog !== 'agent'" id="pwa-status-badge" hidden :title="pwaBadge.title">{{ pwaBadge.text }}</span>
@@ -143,7 +147,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     <JoinDialog v-if="shown('join')" />
     <SearchDialog v-if="opened.idle || opened.search" />
     <WorkspaceDialog v-if="state.ui.dialog === 'workspace' || opened.dialogs.has('workspace')" />
-    <MoveDialog v-if="state.ui.dialog === 'move' || opened.dialogs.has('move')" />
+    <MoveGoalDialog v-if="state.ui.dialog === 'move-goal' || opened.dialogs.has('move-goal')" />
     <PeopleDialog v-if="state.ui.dialog === 'people' || opened.dialogs.has('people')" />
     <FolderDialog v-if="state.ui.folderDialog || opened.folder" />
     <RefusedDialog v-if="refused.list.length || opened.refused" />

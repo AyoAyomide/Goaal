@@ -78,7 +78,7 @@ export async function askPlaces<T>(path: string, { method = 'GET', body }: { met
   const data = await response.json().catch(() => ({})) as T & { error?: string; code?: string };
   if (response.ok) return data;
   const known: Partial<Record<string, MessageKey>> = {
-    'no-write': 'access.look', 'owner-only': 'access.ownerOnly', 'no-workspace': 'places.gone', name: 'places.wrongName', shared: 'move.shared', taken: 'move.taken', both: 'move.both', 'too-many': 'people.full', invite: 'invite.over', already: 'invite.already', 'sign-in': 'places.signIn',
+    'no-write': 'access.look', 'owner-only': 'access.ownerOnly', 'no-workspace': 'places.gone', name: 'places.wrongName', shared: 'moveGoal.shared', taken: 'moveGoal.taken', both: 'moveGoal.both', 'too-many': 'people.full', invite: 'invite.over', already: 'invite.already', 'sign-in': 'places.signIn',
   };
   const key = known[data.code ?? ''];
   throw new PlaceError(key ? t(key) : data.error || t('problem.failed'), response.status, data.code);
@@ -197,17 +197,17 @@ async function leavePlace(): Promise<void> {
 // MoveDialog.vue asks where to.
 export function askMove(tabId: string): void {
   state.ui.movingTabId = tabId;
-  openDialog('move');
+  openDialog('move-goal');
 }
 
 export async function moveGoal(tabId: string, to: Place): Promise<void> {
   const title = state.workspace.tabs.find(tab => tab.id === tabId)?.tree.title ?? '';
   // The server moves what it has.
-  if (!await saveAll()) throw new PlaceError(t('move.saveFirst'));
+  if (!await saveAll()) throw new PlaceError(t('moveGoal.saveFirst'));
   await askPlaces('/api/goals/move', { method: 'POST', body: { from: person!.workspace, to: to.id, goals: [tabId] } });
   // The next answer comes without the goal.
   await saveAll();
-  showToast(t('move.done', { title, name: placeName(to) }));
+  showToast(t('moveGoal.done', { title, name: placeName(to) }));
   void readPlaces();
 }
 

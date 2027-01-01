@@ -33,7 +33,7 @@ async function setUp(t: TestContext, { drafts = false } = {}) {
   const control = createControlTables(open('control'), settings);
   const shards: Record<string, Shard> = {};
   const shard = (id: string) => shards[id] ??= createShard(open(id), settings, createFileFolder(join(path, 'files')));
-  const gateway = createGateway({ control: () => control, shard });
+  const gateway = createGateway({ control: () => control, shard, listen: (id, access, until) => shard(id).listen(access, id, until) });
   const identity: Identity = { provider: 'https://sign-in.test', subject: 'sam' };
   let workspaceId: string | undefined;
   const call = async (method: string, body?: object, query = '') => {

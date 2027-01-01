@@ -14,15 +14,17 @@ async function setup(t: TestContext) {
   return { ...one, command: mcpServers.goaal, files: {
     code: join(one.home, '.claude.json'), desktop: join(one.home, ...desktop, 'Claude', 'claude_desktop_config.json'),
     cursor: join(one.home, '.cursor', 'mcp.json'), codex: join(one.home, '.codex', 'config.toml'),
+    gemini: join(one.home, '.gemini', 'settings.json'),
   } };
 }
 
 test('connect adds goaal to every agent found and keeps their other settings', async t => {
-  const { run, command, files } = await setup(t);
+  const { run, command, files, home } = await setup(t);
   assert.equal(command.args.at(-1), 'mcp');
-  for (const file of [files.desktop, files.cursor, files.codex]) await mkdir(dirname(file), { recursive: true });
+  for (const file of [files.desktop, files.cursor, files.codex, files.gemini]) await mkdir(dirname(file), { recursive: true });
   await writeFile(files.code, JSON.stringify({ theme: 'dark', mcpServers: { other: { command: 'x' }, goaal: { command: 'node', args: ['/old/server/mcp.js'] } } }));
   await writeFile(files.codex, 'model = "o"\n\n[mcp_servers.goaal]\ncommand = "old"\n\n[mcp_servers.goaal.env]\nA = "1"\n\n[mcp_servers.other]\ncommand = "z"\n');
+  await writeFile(files.gemini, JSON.stringify({ theme: 'light' }));
 
   assert.equal((await run(['connect'])).code, 0);
   const code = await json(files.code);
@@ -32,9 +34,108 @@ test('connect adds goaal to every agent found and keeps their other settings', a
   assert.deepEqual((await json(files.cursor)).mcpServers.goaal, command);
   const quoted = `command = ${JSON.stringify(command.command)}\nargs = ${JSON.stringify(command.args)}\n`;
   assert.equal(await readFile(files.codex, 'utf8'), `model = "o"\n\n[mcp_servers.other]\ncommand = "z"\n\n[mcp_servers.goaal]\n${quoted}`);
+  const claudeSettings = join(home, '.claude', 'settings.json');
+  const cursorHooks = join(home, '.cursor', 'hooks.json');
+  const codexHooks = join(home, '.codex', 'hooks.json');
+  assert.match((await json(claudeSettings)).hooks.Stop[0].hooks[0].command, /hook stop$/);
+  assert.match((await json(cursorHooks)).hooks.stop[0].command, /hook stop --client cursor$/);
+  assert.equal((await json(cursorHooks)).hooks.stop[0].loop_limit, 1);
+  assert.match((await json(codexHooks)).hooks.Stop[0].hooks[0].command, /hook stop --client codex$/);
+  const geminiSettings = await json(files.gemini);
+  assert.equal(geminiSettings.theme, 'light');
+  assert.deepEqual(geminiSettings.mcpServers.goaal, command);
+  assert.match(geminiSettings.hooks.AfterAgent[0].hooks[0].command, /hook stop --client gemini$/);
+
+  // Stop hooks fail open cleanly when no task is claimed.
+  const quiet = await run(['hook', 'stop']);
+  assert.equal(quiet.code, 0);
+  assert.equal(quiet.out.trim(), '');
+  const quietCursor = await run(['hook', 'stop', '--client', 'cursor']);
+  assert.equal(quietCursor.code, 0);
+  assert.equal(quietCursor.out.trim(), '{}');
+  const quietGemini = await run(['hook', 'stop', '--client', 'gemini']);
+  assert.equal(quietGemini.code, 0);
+  assert.equal(quietGemini.out.trim(), '');
 
   assert.equal((await run(['disconnect'])).code, 0);
   assert.deepEqual((await json(files.code)).mcpServers, { other: { command: 'x' } });
   assert.equal((await json(files.cursor)).mcpServers?.goaal, undefined);
+  assert.equal((await json(claudeSettings)).hooks, undefined);
+  assert.equal((await json(cursorHooks)).hooks, undefined);
+  assert.equal((await json(codexHooks)).hooks, undefined);
+  assert.equal((await json(files.gemini)).mcpServers?.goaal, undefined);
+  assert.equal((await json(files.gemini)).hooks, undefined);
+  assert.equal((await json(files.gemini)).theme, 'light');
   assert.equal(await readFile(files.codex, 'utf8'), 'model = "o"\n\n[mcp_servers.other]\ncommand = "z"\n');
+});
+
+test('goaal CLI tracks started tasks for hook stop and finishes without repeating agent/claim IDs', async t => {
+  const one = goaal(t, { name: 'cli-work-hook' });
+  const { rootId } = await one.cli<{ rootId: string }>('goal', 'create', 'CLI hook goal');
+  const { added } = await one.cli<{ added: { id: string; shortId: string } }>('task', 'add', 'Ship CLI fix', '--parent', rootId);
+
+  // Start via CLI -> hook stop emits the right dialect for Claude, Cursor, Codex, and Gemini.
+  await one.cli('task', 'start', added.shortId, '--provider', 'claude-code', '--name', 'Claude');
+  const blocked = await one.run(['hook', 'stop']);
+  assert.equal(blocked.code, 0);
+  const decision = JSON.parse(blocked.out);
+  assert.equal(decision.decision, 'block');
+  assert.match(decision.reason, new RegExp(added.shortId));
+
+  const cursorBlocked = await one.run(['hook', 'stop', '--client', 'cursor'], { stdin: JSON.stringify({ workspace_roots: [one.home], loop_count: 0 }) });
+  assert.equal(cursorBlocked.code, 0);
+  assert.match(JSON.parse(cursorBlocked.out).followup_message, new RegExp(added.shortId));
+  // Cursor loop_count > 0 fails open with {}.
+  const cursorLoop = await one.run(['hook', 'stop', '--client', 'cursor'], { stdin: JSON.stringify({ workspace_roots: [one.home], loop_count: 1 }) });
+  assert.equal(cursorLoop.code, 0);
+  assert.equal(cursorLoop.out.trim(), '{}');
+
+  const geminiBlocked = await one.run(['hook', 'stop', '--client', 'gemini']);
+  assert.equal(geminiBlocked.code, 2);
+  assert.match(geminiBlocked.err, new RegExp(added.shortId));
+
+  // Progress and finish work via CLI without passing --agent or --claim.
+  const progress = await one.cli<{ workingNow: string }>('task', 'progress', added.shortId, '--summary', 'Halfway', '--next', 'Finish up');
+  assert.equal(progress.workingNow, 'Claude');
+  const finished = await one.cli<{ task: { state: string } }>('task', 'finish', added.shortId, '--summary', 'All done');
+  assert.equal(finished.task.state, 'complete');
+
+  // Once finished, hook stop emits 0 bytes again.
+  const clear = await one.run(['hook', 'stop']);
+  assert.equal(clear.code, 0);
+  assert.equal(clear.out.trim(), '');
+});
+
+test('goaal mcp auto-releases unfinished claims on stdio EOF and piggybacks drift reminders', async t => {
+  const one = goaal(t, { name: 'mcp-drift-eof', agent: 'Cursor' });
+  const { tabId, rootId } = await one.tool<{ tabId: string; rootId: string }>('create_goal', { title: 'Drift goal' });
+  const { added: taskA } = await one.tool<{ added: { id: string; shortId: string } }>('add_task', { title: 'Build auth', parentId: rootId });
+  const { added: taskB } = await one.tool<{ added: { id: string; shortId: string } }>('add_task', { title: 'Build billing', parentId: rootId });
+
+  const client = await one.mcp();
+  await client.call('claim_task', { taskId: taskA.shortId, providerHandle: 'cursor', agentName: 'Cursor' });
+  await client.call('save_progress', { taskId: taskA.shortId, summary: 'OAuth wired', nextStep: 'Add refresh token' });
+
+  // Reading the same goal right after claiming stays clean (no reminder noise).
+  const sameGoal = await client.call('get_goal_map', { tabId });
+  assert.equal(sameGoal.result!.content.some(part => part.text.startsWith('Reminder:')), false);
+
+  // Claiming a second task while holding taskA piggybacks a 1-line reminder without changing structuredContent.
+  const secondClaim = await client.call('claim_task', { taskId: taskB.shortId, providerHandle: 'cursor', agentName: 'Cursor' });
+  const reminderPart = secondClaim.result!.content.find(part => part.text.startsWith('Reminder:'));
+  assert.ok(reminderPart, 'expected drift reminder when claiming a second task');
+  assert.match(reminderPart.text, new RegExp(taskA.shortId));
+  assert.equal(secondClaim.result!.structuredContent.task.taskId, taskB.id);
+
+  // Finish taskB cleanly, leave taskA open, then close the MCP stdio pipe (EOF).
+  await client.call('finish_task', { taskId: taskB.shortId, summary: 'Billing done' });
+  await client.close();
+
+  // After EOF, taskA should have been auto-released back to ready with its saved progress intact.
+  const workA = await one.cli<{ status: string; workingNow: string | null; progress: { summary: string; nextStep: string } }>('task', 'work', taskA.shortId);
+  assert.equal(workA.status, 'ready');
+  assert.equal(workA.workingNow, null);
+  assert.match(workA.progress.summary, /OAuth wired/);
+  assert.match(workA.progress.summary, /Agent session ended/);
+  assert.equal(workA.progress.nextStep, 'Add refresh token');
 });

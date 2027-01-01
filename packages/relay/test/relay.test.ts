@@ -376,3 +376,70 @@ describe('room proof', () => {
     expect(await roomProof('A'.repeat(43), 'AbCdEfGhIjKlMnOpQrStUvWx')).toBe('3nZCjw418XVRdzFZiVVUHJj-yM8coqxON8PDD_q7TsQ');
   });
 });
+
+describe('news for the Goaal server', () => {
+  const told = async (): Promise<{ goals?: string[]; members?: string[] }[]> => (await env.SERVER!.fetch('https://goaal-server/')).json();
+  const code = (): string => `shard_0.${randomId(32)}`;
+  const hears = async (what: string): Promise<{ goals: boolean; members: boolean }> => {
+    await settle(100);
+    const all = await told();
+    return { goals: all.some(said => said.goals?.includes(what)), members: all.some(said => said.members?.includes(what)) };
+  };
+
+  it('says when others saved, to everyone who looks, and not to who saved', async () => {
+    const { shareId, proof, hostId, hostToken } = await newShare();
+    const [host, ben, zoe] = [code(), code(), code()];
+    const [benId, zoeId] = [randomId(), randomId()];
+    const read = (memberId: string, follow?: string | null) => call('read', { shareId, memberId, knownVersion: 1, follow }, { proof });
+    expect((await read(hostId, host)).body.data.follows).toBe(true);
+    expect((await read(benId, ben)).body.data.follows).toBe(true);
+    // Zoe has the goal, but nobody looks at it there.
+    expect((await read(zoeId)).body.data.follows).toBe(false);
+    expect(await hears(host)).toEqual({ goals: false, members: true });
+
+    await call('update', { shareId, memberId: benId, baseVersion: 1, payload: payload('v2') }, { proof });
+    expect((await hears(host)).goals).toBe(true);
+    expect(await hears(ben)).toEqual({ goals: false, members: false });
+    expect(await hears(zoe)).toEqual({ goals: false, members: false });
+
+    // Online for as long as someone looks.
+    const online = async () => (await call('members', { shareId }, { proof, hostToken })).body.data.list.find((member: any) => member.memberId === benId).online;
+    expect(await online()).toBe(true);
+    await read(benId, null);
+    expect(await online()).toBe(false);
+    await call('update', { shareId, memberId: hostId, baseVersion: 2, payload: payload('v3') }, { proof });
+    expect((await hears(ben)).goals).toBe(false);
+
+    // Whoever is removed hears it, and so does everyone when it ends.
+    await read(benId, ben);
+    await read(zoeId, zoe);
+    await call('remove', { shareId, memberId: benId }, { proof, hostToken });
+    expect((await hears(ben)).goals).toBe(true);
+    await call('stop', { shareId }, { proof, hostToken });
+    expect((await hears(zoe)).goals).toBe(true);
+  });
+
+  it('does not promise news while the server can not be told', async () => {
+    const { shareId, proof, hostId } = await newShare();
+    const read = async (follow: string) => (await call('read', { shareId, memberId: hostId, knownVersion: 1, follow }, { proof })).body.data.follows;
+    const other = randomId();
+    await call('read', { shareId, memberId: other, knownVersion: 1 }, { proof });
+    const change = async (baseVersion: number) => expect((await call('update', { shareId, memberId: other, baseVersion, payload: payload('new') }, { proof })).status).toBe(200);
+    const lost = `shard_999.${randomId(32)}`;
+    expect(await read(lost)).toBe(true);
+    await change(1);
+    await settle(100);
+    expect(await read(lost)).toBe(false);
+    // The next message that arrives makes it good again.
+    const good = code();
+    await read(good);
+    await change(2);
+    await settle(100);
+    expect(await read(good)).toBe(true);
+  });
+
+  it('takes only codes of a server', async () => {
+    const { shareId, proof } = await newShare();
+    for (const follow of ['https://evil.test', 'shard_0.short', 5, {}]) expect((await call('read', { shareId, memberId: randomId(), knownVersion: 0, follow }, { proof })).status).toBe(400);
+  });
+});

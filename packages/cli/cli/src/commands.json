@@ -401,7 +401,7 @@
       "group": "Goals and tasks:",
       "group_of_commands": true,
       "usage": "[options] [command]",
-      "after": "\nExamples:\n  goaal task add \"Book a class\" --parent gl_kfm                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_kfm --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task assign gl_kfm2 --agent claude-code:max                                              Say who should do it\n  goaal task toggle gl_kfm2 --done                                                               Finish it\n  goaal task review gl_kfm2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_kfm2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n",
+      "after": "\nExamples:\n  goaal task add \"Book a class\" --parent gl_kfm                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_kfm --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task move gl_kfm5 gl_kfm2                                                                Put it under another task\n  goaal task assign gl_kfm2 --agent claude-code:max                                              Say who should do it\n  goaal task toggle gl_kfm2 --done                                                               Finish it\n  goaal task review gl_kfm2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_kfm2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n",
       "commands": [
         {
           "name": "add",
@@ -533,6 +533,37 @@
               "flags": "--tab <id>",
               "long": "--tab",
               "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "move",
+          "description": "Put a task under another task, with everything under it",
+          "usage": "[options] <nodeId> <parentId>",
+          "arguments": [
+            {
+              "name": "nodeId",
+              "required": true
+            },
+            {
+              "name": "parentId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            },
+            {
+              "name": "position",
+              "flags": "--position <n>",
+              "long": "--position",
+              "description": "Its place among the tasks there: 1 is first (default: last)",
               "value": true
             }
           ]
@@ -1001,7 +1032,7 @@
         },
         {
           "name": "renew",
-          "description": "Keep your claim for 120 more seconds; call about every 30 seconds",
+          "description": "Keep your claim for 15 more minutes",
           "usage": "[options] <taskId>",
           "arguments": [
             {
@@ -1015,16 +1046,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             }
           ]
         },
@@ -1044,16 +1073,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "summary",
@@ -1119,16 +1146,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "summary",
@@ -1217,16 +1242,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "summary",
@@ -1374,6 +1397,158 @@
               "description": "User who asked",
               "value": true,
               "default": "user"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "playbook",
+      "description": "Save, list, attach, update or remove reusable playbooks",
+      "summary": "Manage reusable playbooks and attach them to tasks",
+      "group": "Goals and tasks:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal playbook list                                                        List saved playbooks\n  goaal playbook save \"Export\" --step \"Check scale\" --step \"Check UVs\"      Create a playbook\n  goaal playbook attach gl_pb1 gl_kfm12                                      Attach it to a task\n  goaal playbook attach gl_pb1 gl_kfm12 --update                             Update an older copy\n  goaal playbook remove gl_pb1 gl_kfm12                                      Remove it from a task\n",
+      "commands": [
+        {
+          "name": "list",
+          "description": "List saved playbooks in the library",
+          "usage": "[options]"
+        },
+        {
+          "name": "save",
+          "description": "Create or update a playbook, or save a task's subtasks as one (--from)",
+          "usage": "[options] [title]",
+          "arguments": [
+            {
+              "name": "title",
+              "required": false
+            }
+          ],
+          "options": [
+            {
+              "name": "id",
+              "flags": "--id <playbookId>",
+              "long": "--id",
+              "description": "Existing playbook ID to update",
+              "value": true
+            },
+            {
+              "name": "step",
+              "flags": "--step <title>",
+              "long": "--step",
+              "description": "A step in the playbook; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "notes",
+              "flags": "--notes <text>",
+              "long": "--notes",
+              "description": "Optional notes for the playbook",
+              "value": true
+            },
+            {
+              "name": "from",
+              "flags": "--from <taskId>",
+              "long": "--from",
+              "description": "Save this task's subtasks as a playbook",
+              "value": true
+            },
+            {
+              "name": "rule",
+              "flags": "--rule <text>",
+              "long": "--rule",
+              "description": "A rule agents must follow when this playbook is attached; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "by",
+              "flags": "--by <person>",
+              "long": "--by",
+              "description": "Who adds the rules, such as agent:claude-code:max",
+              "value": true,
+              "default": "person:user"
+            }
+          ]
+        },
+        {
+          "name": "attach",
+          "description": "Attach a playbook to a task, or update an existing copy with --update",
+          "usage": "[options] <playbookId> <taskId>",
+          "arguments": [
+            {
+              "name": "playbookId",
+              "required": true
+            },
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "update",
+              "flags": "--update",
+              "long": "--update",
+              "description": "Update an existing copy while keeping ticks on unchanged steps"
+            },
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "description": "Remove an attached playbook from a task",
+          "usage": "[options] <playbookId> <taskId>",
+          "arguments": [
+            {
+              "name": "playbookId",
+              "required": true
+            },
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "delete",
+          "description": "Delete a playbook from the library (attached copies stay on tasks)",
+          "usage": "[options] <playbookId>",
+          "arguments": [
+            {
+              "name": "playbookId",
+              "required": true
             }
           ]
         },
@@ -3059,8 +3234,8 @@
     },
     {
       "name": "events",
-      "description": "Listen for JSON file writes; print one JSON event per line",
-      "summary": "Print a line each time goals or chats change",
+      "description": "Listen for goal and task events; print one JSON event per line",
+      "summary": "Print a line each time goals or tasks change",
       "group": "Advanced:",
       "usage": "[options]",
       "options": [
@@ -3068,7 +3243,44 @@
           "name": "once",
           "flags": "--once",
           "long": "--once",
-          "description": "Exit after the first file-change tick"
+          "description": "Exit after the first matching event"
+        },
+        {
+          "name": "type",
+          "flags": "--type <types>",
+          "long": "--type",
+          "description": "Only print these event types, comma-separated (such as task.completed,task.review)",
+          "value": true,
+          "read": "list"
+        }
+      ]
+    },
+    {
+      "name": "wait",
+      "description": "Wait on push events until a task completes or enters Review",
+      "summary": "Wait until a task completes or enters Review",
+      "group": "Advanced:",
+      "usage": "[options] <taskId>",
+      "arguments": [
+        {
+          "name": "taskId",
+          "required": true
+        }
+      ],
+      "options": [
+        {
+          "name": "state",
+          "flags": "--state <state>",
+          "long": "--state",
+          "description": "Target state: complete or review (default: either)",
+          "value": true
+        },
+        {
+          "name": "timeout",
+          "flags": "--timeout <seconds>",
+          "long": "--timeout",
+          "description": "Stop waiting after this many seconds",
+          "value": true
         }
       ]
     }

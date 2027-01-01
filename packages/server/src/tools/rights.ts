@@ -26,7 +26,7 @@ export function checkTool(tool: { readOnly: boolean }, rights: Rights): void {
 }
 
 // Only these, and only as text, numbers or true: everything else in an answer can hold what others wrote.
-const IDS = ['tabId', 'goalId', 'rootId', 'nodeId', 'taskId', 'parentId', 'shortId', 'threadId', 'messageId', 'folderId', 'agentId', 'attachmentId', 'uploadUrl', 'expiresAt', 'maxBytes', 'deletedNodeId', 'removedAttachmentId', 'closedTabId', 'tabCount', 'revision'];
+const IDS = ['tabId', 'goalId', 'rootId', 'nodeId', 'taskId', 'parentId', 'shortId', 'threadId', 'messageId', 'folderId', 'agentId', 'attachmentId', 'uploadUrl', 'expiresAt', 'maxBytes', 'deletedNodeId', 'removedAttachmentId', 'closedTabId', 'playbookId', 'deletedPlaybookId', 'removedPlaybookId', 'tabCount', 'revision'];
 const pick = (value: unknown, names: string[]): Record<string, unknown> => Object.fromEntries(names.flatMap(name => {
   const found = (Object(value) as Record<string, unknown>)[name];
   return typeof found === 'number' || (typeof found === 'string' && found.length <= 500) ? [[name, found]] : [];

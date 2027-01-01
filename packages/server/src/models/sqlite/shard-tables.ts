@@ -208,8 +208,8 @@ export interface ShardTables {
   reopenSample(workspaceId: string): void;
   // The same for one whose goals are all gone. False: there are some.
   closeEmpty(workspaceId: string): boolean;
-  // Deleted ones do not count.
-  countGoals(workspaceId: string): number;
+  // Deleted ones do not count. `withPlaybooks`: these are kept like goals, but nobody calls them that.
+  countGoals(workspaceId: string, withPlaybooks?: boolean): number;
   goalIds(workspaceId: string): string[];
   // Nobody can use it from now on.
   closeWorkspace(workspaceId: string): void;
@@ -419,7 +419,9 @@ export function createShardTables(database: SqlDatabase, { deletedGoals, deleted
       return true;
     }),
     goalIds: workspaceId => database.all<{ id: string }>('SELECT id FROM goals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY position, id', workspaceId).map(row => row.id),
-    countGoals: workspaceId => database.all<{ count: number }>('SELECT count(*) AS count FROM goals WHERE workspace_id = ? AND deleted_at IS NULL', workspaceId)[0]!.count,
+    // The text is searched first, because reading the JSON of every goal is slow.
+    countGoals: (workspaceId, withPlaybooks = true) => database.all<{ count: number }>(`SELECT count(*) AS count FROM goals WHERE workspace_id = ? AND deleted_at IS NULL
+      ${withPlaybooks ? '' : `AND (instr(data, '"playbook":true') = 0 OR json_extract(data, '$.playbook') IS NOT 1)`}`, workspaceId)[0]!.count,
     closeWorkspace: workspaceId => database.run("UPDATE shard_workspaces SET status = 'deleting' WHERE workspace_id = ?", workspaceId),
     workspace,
     history: createHistoryTables(database),

@@ -5,14 +5,16 @@ import RefusedError from '../errors/refusedError.ts';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
 import { dropSampleGoal, TEMPLATES } from '../shared/templates.ts';
+import { moveTask } from '../shared/move-task.ts';
 import { relinkCopies } from '../shared/task-links.ts';
-import { resolveIdArgs } from '../shared/short-ids.ts';
+import { resolveIdArgs, resolveNodeId } from '../shared/short-ids.ts';
+import { attachPlaybook, buildPlaybookFromTask, isInsideAttachedPlaybook, isPlaybookTab, keptPlaybookMarks, playbookFingerprint, playbookOwner, playbookTabs, regularTabs, removeAttachedPlaybook } from '../shared/playbooks.ts';
 import { editNotes, MAX_NOTES_LENGTH, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../shared/task-notes.ts';
 import type { NoteCheck } from '../shared/task-notes.ts';
 import { cloneAttachments } from '../shared/attachments.ts';
 import { keptWorkers, parsePerson, PERSON_FORMAT, readPerson, recordWorker } from '../shared/task-people.ts';
 import { addRules, agreeToRule, changeRule, hasRules, importedRules, MAX_RULE_LENGTH, MAX_RULES, removeRule, ruleApplies, ruleAuthor, RULES_FORMAT } from '../shared/task-rules.ts';
-import { markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
+import { keepOwnWork, markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleEmptied, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
 import type { TaskStanding, TaskState } from '../shared/task-state.ts';
 import { SEARCH_LIMIT, searchTasks } from '../shared/search.ts';
 import { deleteFolder, MAX_FOLDER_NAME, validFolders } from '../shared/folders.ts';
@@ -92,6 +94,10 @@ export const GOAL_TOOLS = {
     tabId, nodeId: nodeRef, item: z.number().int().min(1), done: z.boolean().optional(),
   }),
   rename_node: definition('Rename a task by ID.', { tabId, nodeId: nodeRef, title }),
+  move_task: definition('Put a task, with everything under it, under another task of the same goal, or in another place in its list. It keeps its ID, notes, files, chats and rules, so never delete a task and add it again to move it.', {
+    tabId, nodeId: nodeRef, parentId: nodeRef.describe('The task to put it under, or the goal itself (gl_kfm) for the top level.'),
+    position: z.number().int().min(1).optional().describe('Its place among the tasks there: 1 is first. Leave out to put it last.'),
+  }),
   set_collapsed: definition('Collapse or expand a branch. Omitting collapsed toggles it.', { tabId, nodeId: nodeRef, collapsed: z.boolean().optional() }),
   toggle_task: definition('Complete or reopen a task and all its children. Omitting completed toggles it. If the goal has a review step (reviewStep in get_goal_map), send finished work to Review with set_task_state instead, and complete a task only when your user asks.', { tabId, nodeId: nodeRef, completed: z.boolean().optional(), by: person.optional().describe('Who finished it: you, as agent:<provider>:<name>, such as agent:claude-code:max. Shown on the task. Not needed after goaal_chat_complete_task. On a task with rules, pass person:<name> when your user finished it or wants it complete anyway.') }),
   set_task_state: definition('Move a task to open, review or complete. In a goal with a review step (reviewStep in get_goal_map), set review when you finish, and complete only when your user asks. open sends a task in Review back: its assignee, notes and checkboxes stay, and its finished chat can be claimed again. review and open are refused in goals without the step.', {
@@ -106,6 +112,34 @@ export const GOAL_TOOLS = {
   import_workspace: definition('Import an exported workspace, a goal from export_goal, a single goal.json file from a deleted goal folder or an older Goaal, or a goal tree. Append creates fresh IDs; replace overwrites the workspace (the previous one is backed up).', {
     data: z.record(z.string(), z.unknown()), mode: z.enum(['append_tab', 'replace']).default('append_tab'),
   }, false, true),
+  list_playbooks: definition('List saved playbooks in the library with their IDs, steps, and rule counts.', {}, true),
+  save_playbook: definition('Create or update a reusable playbook in the library, or save an existing task\'s subtasks as a playbook (fromTaskId). Editing a playbook never changes tasks that already have a copy.', {
+    playbookId: id.optional().describe('Existing playbook ID (tabId or shortId) to update. Leave out to create a new playbook.'),
+    title: title.optional().describe('Playbook name. Required unless fromTaskId is given.'),
+    notes: notes.optional(),
+    steps: z.array(z.object({
+      title: title.describe(TITLE_FORMAT),
+      notes: notes.optional(),
+      rules: rules.optional(),
+    }).strict()).max(100).optional().describe('Ordered steps in the playbook.'),
+    rules: rules.optional(),
+    by: rulesBy,
+    fromTaskId: nodeRef.optional().describe('Create a playbook by copying the regular subtasks of this task.'),
+  }),
+  delete_playbook: definition('Delete a playbook from the library. Existing copies attached to tasks stay intact.', {
+    playbookId: id.describe('Playbook ID (tabId or shortId) from list_playbooks.'),
+  }, false, true),
+  attach_playbook: definition('Attach a fixed copy of a library playbook to a task as marked steps (or update an already-attached copy with update: true, keeping ticks on unchanged steps).', {
+    tabId,
+    playbookId: id.describe('Playbook ID (tabId or shortId) from list_playbooks.'),
+    taskId: nodeRef.describe('Task ID to attach the playbook to.'),
+    update: z.boolean().default(false).describe('Update an already-attached copy from the latest library playbook while keeping ticks on unchanged steps.'),
+  }),
+  remove_playbook: definition('Remove an attached playbook copy from a task.', {
+    tabId,
+    playbookId: id.describe('Attached playbook copy ID, short ID, or source library playbook ID.'),
+    taskId: nodeRef.describe('Task ID to remove the playbook from.'),
+  }, false, true),
 };
 
 export type GoalToolName = keyof typeof GOAL_TOOLS;
@@ -115,7 +149,7 @@ type MergedArgs<U> = { [K in AllKeys<U>]?: U extends unknown ? (K extends keyof 
 // Every field any goal tool accepts; each tool's schema decides which are present.
 type GoalArgs = MergedArgs<Exclude<GoalToolInput<GoalToolName>, Record<string, never>>>;
 
-export type GoalSummary = Omit<GoalNode, 'children' | 'review' | 'rules'> & TaskStanding & {
+export type GoalSummary = Omit<GoalNode, 'children' | 'review' | 'rules' | 'ownWorkDone'> & TaskStanding & {
   // needsAgreement: from another member or a file, so not a rule until the user agrees.
   rules?: { ruleId: string; text: string; addedBy: string; needsAgreement?: true }[];
   // The checkboxes in its notes.
@@ -158,19 +192,29 @@ function selectGoal(workspace: Workspace, args: GoalArgs): Tab {
     if (!goal) throw new Error(`Task not found: ${nodeId}. ${FIND_TASK_HINT}`);
     return goal;
   }
-  if (workspace.tabs.length === 1) return workspace.tabs[0];
-  throw new Error(workspace.tabs.length ? `Several goals exist. Specify tabId (--tab in the CLI). ${LIST_GOALS_HINT}` : 'No goals yet. Call create_goal (goaal goal create in the CLI) first.');
+  const goals = regularTabs(workspace.tabs);
+  if (goals.length === 1) return goals[0]!;
+  throw new Error(goals.length ? `Several goals exist. Specify tabId (--tab in the CLI). ${LIST_GOALS_HINT}` : 'No goals yet. Call create_goal (goaal goal create in the CLI) first.');
+}
+
+function findPlaybookTab(workspace: Workspace, ref: string): Tab {
+  const wanted = ref.trim();
+  const lower = wanted.toLowerCase();
+  const tab = playbookTabs(workspace.tabs).find(item => item.id === wanted || item.tree.id === wanted || item.tree.shortId?.toLowerCase() === lower);
+  if (!tab) throw new Error(`Playbook not found: ${ref}. Call list_playbooks (goaal playbook list in the CLI) to see saved playbooks.`);
+  return tab;
 }
 
 function freshTree(node: unknown, depth = 0): GoalNode {
   if (!isRecord(node) || depth > 100 || typeof node.title !== 'string' || !node.title.trim() ||
       (node.children !== undefined && !Array.isArray(node.children))) throw new Error('Invalid imported task tree.');
   return {
-    id: `node_${randomUUID()}`, title: title.parse(node.title), completed: Boolean(node.completed),
+    id: `node_${randomUUID()}`, title: title.parse(node.title), completed: Boolean(node.completed), ...(typeof node.ownWorkDone === 'boolean' ? { ownWorkDone: node.ownWorkDone } : {}),
     ...(node.notes ? { notes: notes.parse(String(node.notes)) } : {}),
     ...(parsePerson(node.assignee) ? { assignee: String(node.assignee) } : {}),
     ...keptWorkers(node.workers),
     ...importedRules(node.rules),
+    ...keptPlaybookMarks(node),
     ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments) } : {}),
     ...(node.review && validReview(node) ? { review: node.review as GoalNode['review'] } : {}), ...(node.reviewStep === true ? { reviewStep: true } : {}),
     collapsed: Boolean(node.collapsed), deadline: node.deadline ? new Date(deadline.unwrap().parse(node.deadline)).toISOString() : null,
@@ -180,7 +224,7 @@ function freshTree(node: unknown, depth = 0): GoalNode {
 
 function summary(node: GoalNode, standings: Map<string, TaskStanding>): GoalSummary {
   const items = noteChecks(node.notes);
-  const { localId, formerIds, code, number, lastNumber, sharedIds, review, rules, ...task } = node;
+  const { localId, formerIds, code, number, lastNumber, sharedIds, review, rules, ownWorkDone, ...task } = node;
   const standing = standings.get(node.id)!;
   return { ...task, ...(standing.state === 'review' ? { completed: false } : {}), ...standing, ...(items.length ? { items } : {}),
     ...(rules?.length ? { rules: rules.map(rule => ({ ruleId: rule.id, text: rule.text, addedBy: ruleAuthor(rule), ...(ruleApplies(rule) ? {} : { needsAgreement: true as const }) })) } : {}),
@@ -195,7 +239,10 @@ function ruleWriter(by: string | undefined): string {
 }
 
 // An agent answers the rules with finish_task. Ticking the task off must not be a way around that.
+// Ticking an individual playbook step is allowed without answering the parent task's rules each time;
+// the agent answers all task + playbook rules once on finish_task.
 function requireAnswers(root: GoalNode, node: GoalNode, by: string | undefined): void {
+  if (isInsideAttachedPlaybook(root, node.id)) return;
   if (by && parsePerson(by)?.kind === 'agent' && hasRules(root, node)) {
     throw new Error('This task has rules, and you must answer each one before it is finished. Call claim_task, then finish_task with rules. If you already answered them with goaal_chat_complete_task, leave out by.');
   }
@@ -204,7 +251,112 @@ function requireAnswers(root: GoalNode, node: GoalNode, by: string | undefined):
 function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
   const args: GoalArgs = withTaskHint(() => resolveIdArgs(workspace, input));
   if (name === 'list_goals') {
-    return { ...(workspace.folders ? { folders: workspace.folders.map(({ id, name }) => ({ folderId: id, name })) } : {}), goals: workspace.tabs.map(tab => ({ tabId: tab.id, ...(tab.folderId ? { folderId: tab.folderId } : {}), shortId: tab.tree.shortId, rootId: tab.tree.id, title: tab.tree.title, deadline: tab.tree.deadline || null, ...(usesReview(tab.tree) ? { reviewStep: true } : {}), ...progress(tab.tree) })) };
+    return { ...(workspace.folders ? { folders: workspace.folders.map(({ id, name }) => ({ folderId: id, name })) } : {}), goals: regularTabs(workspace.tabs).map(tab => ({ tabId: tab.id, ...(tab.folderId ? { folderId: tab.folderId } : {}), shortId: tab.tree.shortId, rootId: tab.tree.id, title: tab.tree.title, deadline: tab.tree.deadline || null, ...(usesReview(tab.tree) ? { reviewStep: true } : {}), ...progress(tab.tree) })) };
+  }
+  if (name === 'list_playbooks') {
+    return {
+      playbooks: playbookTabs(workspace.tabs).map(tab => ({
+        playbookId: tab.id,
+        shortId: tab.tree.shortId ?? null,
+        title: tab.tree.title,
+        version: playbookFingerprint(tab.tree),
+        ...(tab.tree.notes ? { notes: tab.tree.notes } : {}),
+        rulesCount: (tab.tree.rules ?? []).length + (tab.tree.children ?? []).reduce((n, step) => n + (step.rules ?? []).length, 0),
+        steps: (tab.tree.children ?? []).map(step => ({ id: step.id, shortId: step.shortId ?? null, title: step.title, ...(step.notes ? { notes: step.notes } : {}) })),
+      })),
+    };
+  }
+  if (name === 'save_playbook') {
+    const freshId = (): string => `node_${randomUUID()}`;
+    if (args.fromTaskId) {
+      const taskId = withTaskHint(() => resolveNodeId(workspace, args.fromTaskId!));
+      const sourceTab = workspace.tabs.find(tab => find(tab.tree, taskId));
+      const sourceNode = sourceTab && find(sourceTab.tree, taskId)?.node;
+      if (!sourceNode) throw new Error(`Task not found: ${args.fromTaskId}. ${FIND_TASK_HINT}`);
+      const tree = buildPlaybookFromTask(sourceNode, freshId, args.title);
+      if (args.rules) addRules(tree, args.rules, ruleWriter(args.by));
+      const tab: Tab = { id: `tab_${randomUUID()}`, tree };
+      workspace.tabs.push(tab);
+      return { playbookId: tab.id, title: tree.title, version: playbookFingerprint(tree), stepCount: tree.children?.length ?? 0 };
+    }
+    const buildSteps = (existing?: GoalNode[]): GoalNode[] => {
+      const prevByTitle = new Map((existing ?? []).map(step => [step.title, step]));
+      return (args.steps ?? []).map(step => {
+        const prev = prevByTitle.get(step.title);
+        const node: GoalNode = {
+          id: prev?.id ?? freshId(),
+          title: step.title,
+          completed: false,
+          ...(step.notes ? { notes: step.notes } : {}),
+          collapsed: false,
+          deadline: null,
+          children: [],
+        };
+        if (step.rules) addRules(node, step.rules, ruleWriter(args.by));
+        return node;
+      });
+    };
+    if (args.playbookId) {
+      const tab = findPlaybookTab(workspace, args.playbookId);
+      if (args.title) tab.tree.title = args.title;
+      if (args.notes !== undefined) {
+        if (args.notes) tab.tree.notes = args.notes;
+        else delete tab.tree.notes;
+      }
+      if (args.steps !== undefined) tab.tree.children = buildSteps(tab.tree.children);
+      if (args.rules) {
+        tab.tree.rules = [];
+        addRules(tab.tree, args.rules, ruleWriter(args.by));
+      }
+      return { playbookId: tab.id, shortId: tab.tree.shortId ?? null, title: tab.tree.title, version: playbookFingerprint(tab.tree), stepCount: tab.tree.children?.length ?? 0 };
+    }
+    if (!args.title) throw new Error('Pass title (or fromTaskId) to save a new playbook.');
+    const tree: GoalNode = {
+      id: freshId(),
+      title: args.title,
+      completed: false,
+      playbook: true,
+      ...(args.notes ? { notes: args.notes } : {}),
+      collapsed: false,
+      deadline: null,
+      children: buildSteps(),
+    };
+    if (args.rules) addRules(tree, args.rules, ruleWriter(args.by));
+    const tab: Tab = { id: `tab_${randomUUID()}`, tree };
+    workspace.tabs.push(tab);
+    return { playbookId: tab.id, title: tree.title, version: playbookFingerprint(tree), stepCount: tree.children?.length ?? 0 };
+  }
+  if (name === 'delete_playbook') {
+    const tab = findPlaybookTab(workspace, args.playbookId!);
+    workspace.tabs = workspace.tabs.filter(item => item.id !== tab.id);
+    return { deletedPlaybookId: tab.id, title: tab.tree.title };
+  }
+  if (name === 'attach_playbook') {
+    const playbook = findPlaybookTab(workspace, args.playbookId!);
+    const taskId = withTaskHint(() => resolveNodeId(workspace, args.taskId!, args.tabId));
+    const targetTab = selectGoal(workspace, { ...args, nodeId: taskId });
+    if (isPlaybookTab(targetTab)) throw new Error('Cannot attach a playbook to another playbook.');
+    const target = find(targetTab.tree, taskId);
+    if (!target) throw new Error(`Task not found: ${args.taskId}. ${FIND_TASK_HINT}`);
+    const before = workLeft(targetTab.tree, target.node);
+    const { copy, updated } = attachPlaybook(target.node, playbook, () => `node_${randomUUID()}`, { update: args.update });
+    target.node.collapsed = false;
+    reviewAfterEdit(targetTab.tree, target.node, before);
+    return {
+      tabId: targetTab.id, taskId: target.node.id, shortId: target.node.shortId ?? null,
+      playbookId: copy.id, sourceId: playbook.id, title: copy.title, updated,
+      steps: (copy.children ?? []).map(step => ({ taskId: step.id, title: step.title, completed: Boolean(step.completed) })),
+    };
+  }
+  if (name === 'remove_playbook') {
+    const taskId = withTaskHint(() => resolveNodeId(workspace, args.taskId!, args.tabId));
+    const targetTab = selectGoal(workspace, { ...args, nodeId: taskId });
+    const target = find(targetTab.tree, taskId);
+    if (!target) throw new Error(`Task not found: ${args.taskId}. ${FIND_TASK_HINT}`);
+    const before = workLeft(targetTab.tree, target.node);
+    const removed = removeAttachedPlaybook(target.node, args.playbookId!);
+    reviewAfterEdit(targetTab.tree, target.node, before);
+    return { tabId: targetTab.id, taskId: target.node.id, removedPlaybookId: removed.id, title: removed.title };
   }
   if (name === 'search_tasks') {
     if (!args.query && !args.assignee && !args.state) throw new Error('Pass query, assignee or state.');
@@ -284,6 +436,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     return { tabId: tab.id, title: tab.tree.title };
   }
   if (name === 'put_in_folder') {
+    if (isPlaybookTab(tab)) throw new Error('Playbooks are in no folder.');
     if (args.folderId === null) delete tab.folderId;
     else tab.folderId = folderNamed(workspace.folders, args.folderId!).id;
     return { tabId: tab.id, title: tab.tree.title, folderId: tab.folderId ?? null };
@@ -301,6 +454,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     if (!found) throw new Error(`Parent task not found: ${args.parentId}. ${FIND_TASK_HINT}`);
     const node = freshTree({ title: args.title, completed: args.completed, notes: args.notes, assignee: args.assignee });
     if (args.rules) addRules(node, args.rules, ruleWriter(args.by));
+    keepOwnWork(found.node);
     found.node.children ??= [];
     found.node.children.push(node);
     found.node.collapsed = false;
@@ -340,8 +494,11 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     // Reopening a task in Review sends it back, which keeps its checkboxes.
     const sentBack = !completed && state === 'review';
     if (completed) requireAnswers(tab.tree, found.node, args.by);
+    const owner = playbookOwner(tab.tree, found.node.id);
+    const ownerBefore = owner ? workLeft(tab.tree, owner) : null;
     if (sentBack) setTaskState(tab.tree, found.node, 'open');
     else markSubtree(found.node, completed);
+    if (owner && ownerBefore) reviewAfterEdit(tab.tree, owner, ownerBefore);
     if (completed && args.by) recordWorker(found.node, args.by, new Date().toISOString(), true);
     return { tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, completed, ...(sentBack ? { sentBack } : {}), goalProgress: progress(tab.tree).progress };
   }
@@ -359,10 +516,24 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
       ...(wanted === 'open' ? { sentBack: true } : {}), taskProgress, goalProgress: progress(tab.tree).progress,
     };
   }
+  if (name === 'move_task') {
+    // The schema requires parentId.
+    const to = find(tab.tree, args.parentId)?.node;
+    if (!to) throw new Error(`The new parent is not in the same goal: ${args.parentId}. ${FIND_TASK_HINT}`);
+    if (!found.parent) throw new Error('A goal cannot be moved, only the tasks in it.');
+    const parents = [...new Set([found.parent, to])].map(node => ({ node, before: workLeft(tab.tree, node) }));
+    moveTask(tab.tree, found.node, to, args.position);
+    for (const { node, before } of parents) reviewAfterEdit(tab.tree, node, before);
+    return {
+      tabId: tab.id, nodeId: found.node.id, shortId: found.node.shortId, title: found.node.title, fromParentId: found.parent.id,
+      parentId: to.id, parentShortId: to.shortId, position: to.children!.indexOf(found.node) + 1, goalProgress: progress(tab.tree).progress,
+    };
+  }
   if (name === 'delete_node') {
     if (!found.parent) throw new Error('Cannot delete a goal root; use close_goal.');
     const before = workLeft(tab.tree, found.parent);
     found.parent.children = (found.parent.children || []).filter(child => child.id !== args.nodeId);
+    settleEmptied(found.parent);
     reviewAfterEdit(tab.tree, found.parent, before);
     return { tabId: tab.id, deletedNodeId: args.nodeId, deletedShortId: found.node.shortId, parentId: found.parent.id };
   }

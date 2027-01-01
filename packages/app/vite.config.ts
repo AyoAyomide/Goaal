@@ -25,6 +25,10 @@ const websiteUrl = settings.GOAAL_WEBSITE_URL?.trim() ? new URL(settings.GOAAL_W
 const website = websiteUrl ? `${websiteUrl.origin}${websiteUrl.pathname.replace(/\/$/, '')}` : '';
 // The page never calls the relay itself: Goaal's server on the computer does. So it is not in the CSP.
 const relay = settings.GOAAL_RELAY_URL?.trim() ? relayUrl(settings.GOAAL_RELAY_URL) : '';
+// Popular playbooks catalog URL: only shown when configured via GOAAL_POPULAR_PLAYBOOKS_URL.
+const popularPlaybooksUrl = settings.GOAAL_POPULAR_PLAYBOOKS_URL?.trim() ? new URL(settings.GOAAL_POPULAR_PLAYBOOKS_URL.trim()) : null;
+const popularPlaybooks = popularPlaybooksUrl ? popularPlaybooksUrl.href : '';
+const popularOrigin = popularPlaybooksUrl && popularPlaybooksUrl.origin !== cloud ? ` ${popularPlaybooksUrl.origin}` : '';
 const addresses = (): Plugin => ({
   name: 'goaal-addresses',
   transformIndexHtml: html => html
@@ -32,12 +36,13 @@ const addresses = (): Plugin => ({
     .replace('<meta name="goaal-sign-in" content="">', `<meta name="goaal-sign-in" content="${signIn}">`)
     .replace('<meta name="goaal-relay" content="">', `<meta name="goaal-relay" content="${relay}">`)
     .replace('<meta name="goaal-website" content="">', `<meta name="goaal-website" content="${website}">`)
+    .replace('<meta name="goaal-popular-playbooks" content="">', `<meta name="goaal-popular-playbooks" content="${popularPlaybooks}">`)
     // The text for search engines, before the app starts.
     .replace(/ · <a href="https:\/\/www\.goaal\.app\/(privacy|terms)\/">(\w+)<\/a>/g, (_, page, name) => website && ` · <a href="${website}/${page}/">${name}</a>`),
 });
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud}`}${signIn && ` ${signIn}`}`,
+  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud} ${cloud.replace(/^http/, 'ws')}`}${signIn && ` ${signIn}`}${popularOrigin}`,
   "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 const contentSecurityPolicy = (): Plugin => ({

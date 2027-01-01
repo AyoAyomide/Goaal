@@ -20,9 +20,10 @@ pub enum Agent {
     ClaudeDesktop,
     Cursor,
     Codex,
+    Gemini,
 }
 
-pub const AGENTS: [Agent; 4] = [Agent::ClaudeCode, Agent::ClaudeDesktop, Agent::Cursor, Agent::Codex];
+pub const AGENTS: [Agent; 5] = [Agent::ClaudeCode, Agent::ClaudeDesktop, Agent::Cursor, Agent::Codex, Agent::Gemini];
 
 impl Agent {
     pub fn name(self) -> &'static str {
@@ -31,6 +32,7 @@ impl Agent {
             Self::ClaudeDesktop => "claude-desktop",
             Self::Cursor => "cursor",
             Self::Codex => "codex",
+            Self::Gemini => "gemini",
         }
     }
 }
@@ -44,7 +46,11 @@ pub fn agents_named(name: Option<&str>) -> Result<Vec<Agent>, Error> {
         "claude-desktop" => Ok(vec![Agent::ClaudeDesktop]),
         "cursor" => Ok(vec![Agent::Cursor]),
         "codex" => Ok(vec![Agent::Codex]),
-        _ => Err(format!("Unknown agent \"{name}\". Use one of: claude, claude-code, claude-desktop, cursor, codex; or --print for any other agent.").into()),
+        "gemini" | "gemini-cli" => Ok(vec![Agent::Gemini]),
+        _ => {
+            Err(format!("Unknown agent \"{name}\". Use one of: claude, claude-code, claude-desktop, cursor, codex, gemini; or --print for any other agent.")
+                .into())
+        }
     }
 }
 
@@ -67,6 +73,23 @@ impl McpCommand {
 
     fn json(&self) -> Json {
         object! { "command": &self.command, "args": self.args.clone() }
+    }
+
+    /// Command string for an agent's Stop hook: `"<goaal>" [--data-dir "<dir>"] hook stop [--client <name>]`.
+    fn stop_hook_command(&self, client: Option<&str>) -> String {
+        let quote = |value: &str| format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""));
+        let mut parts = vec![quote(&self.command)];
+        if self.args.len() >= 3 && self.args[0] == "--data-dir" {
+            parts.push("--data-dir".into());
+            parts.push(quote(&self.args[1]));
+        }
+        parts.push("hook".into());
+        parts.push("stop".into());
+        if let Some(client) = client {
+            parts.push("--client".into());
+            parts.push(client.into());
+        }
+        parts.join(" ")
     }
 
     /// What to paste into the settings of any other agent.
@@ -163,7 +186,187 @@ fn settings_file(agent: Agent) -> PathBuf {
             folder.join("Claude").join("claude_desktop_config.json")
         }
         Agent::Cursor => home.join(".cursor").join("mcp.json"),
-        Agent::Codex => variable("CODEX_HOME").map_or_else(|| home.join(".codex"), PathBuf::from).join("config.toml"),
+        Agent::Codex => codex_dir().join("config.toml"),
+        Agent::Gemini => home.join(".gemini").join("settings.json"),
+    }
+}
+
+fn codex_dir() -> PathBuf {
+    variable("CODEX_HOME").map_or_else(|| env::home_dir().unwrap_or_default().join(".codex"), PathBuf::from)
+}
+
+fn claude_hooks_file() -> PathBuf {
+    env::home_dir().unwrap_or_default().join(".claude").join("settings.json")
+}
+
+fn cursor_hooks_file() -> PathBuf {
+    env::home_dir().unwrap_or_default().join(".cursor").join("hooks.json")
+}
+
+fn codex_hooks_file() -> PathBuf {
+    codex_dir().join("hooks.json")
+}
+
+fn matches_stop_hook_cmd(cmd: &str, only: Option<(&McpCommand, Option<&str>)>) -> bool {
+    let is_ours = cmd.to_lowercase().contains("goaal") && (cmd.ends_with(" hook stop") || cmd.contains(" hook stop "));
+    match only {
+        Some((command, client)) => cmd == command.stop_hook_command(client),
+        None => is_ours,
+    }
+}
+
+fn is_grouped_stop_hook(entry: &Json, only: Option<(&McpCommand, Option<&str>)>) -> bool {
+    entry["hooks"].items().iter().any(|hook| hook["command"].as_str().is_some_and(|cmd| matches_stop_hook_cmd(cmd, only)))
+}
+
+fn is_cursor_stop_hook(entry: &Json, only: Option<&McpCommand>) -> bool {
+    entry["command"].as_str().is_some_and(|cmd| matches_stop_hook_cmd(cmd, only.map(|command| (command, Some("cursor")))))
+}
+
+/// Adds or removes a grouped Stop/AfterAgent hook entry in a JSON settings/hooks file
+/// (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/settings.json`) without touching
+/// other user hooks or settings.
+fn change_grouped_stop_hook(
+    file: &Path,
+    event: &str,
+    client: Option<&str>,
+    matcher: Option<&str>,
+    name: Option<&str>,
+    change: &Change<'_>,
+) -> Result<bool, Error> {
+    let make_entry = |command: &McpCommand| {
+        let mut hook = Object::new();
+        if let Some(name) = name {
+            hook.set("name", name);
+        }
+        hook.set("type", "command");
+        hook.set("command", command.stop_hook_command(client));
+        let mut group = Object::new();
+        if let Some(matcher) = matcher {
+            group.set("matcher", matcher);
+        }
+        group.set("hooks", Json::List(vec![Json::Object(hook)]));
+        Json::Object(group)
+    };
+    let Some(text) = read(file)? else {
+        let Change::Add(command) = change else { return Ok(false) };
+        let mut hooks = Object::new();
+        hooks.set(event, Json::List(vec![make_entry(command)]));
+        let config = object! { "hooks": Json::Object(hooks) };
+        write(file, &(config.to_pretty() + "\n"))?;
+        return Ok(true);
+    };
+    let mut config = if text.trim().is_empty() {
+        Object::new()
+    } else {
+        match text.parse() {
+            Ok(Json::Object(config)) => config,
+            // Never overwrite malformed user settings.
+            _ => return Ok(false),
+        }
+    };
+    let mut hooks = config.get("hooks").and_then(Json::as_object).cloned().unwrap_or_default();
+    let existing = hooks.get(event).map(Json::items).unwrap_or(&[]);
+    let only = match change {
+        Change::RemoveOnly(command) => Some((*command, client)),
+        _ => None,
+    };
+    let mut kept: Vec<Json> = existing.iter().filter(|entry| !is_grouped_stop_hook(entry, only)).cloned().collect();
+    let removed = kept.len() != existing.len();
+    match change {
+        Change::Add(command) => {
+            kept.push(make_entry(command));
+            hooks.set(event, Json::List(kept));
+            config.set("hooks", Json::Object(hooks));
+            write(file, &(Json::Object(config).to_pretty() + "\n"))?;
+            Ok(true)
+        }
+        Change::Remove | Change::RemoveOnly(_) => {
+            if !removed {
+                return Ok(false);
+            }
+            if kept.is_empty() {
+                hooks.remove(event);
+            } else {
+                hooks.set(event, Json::List(kept));
+            }
+            if hooks.is_empty() {
+                config.remove("hooks");
+            } else {
+                config.set("hooks", Json::Object(hooks));
+            }
+            write(file, &(Json::Object(config).to_pretty() + "\n"))?;
+            Ok(true)
+        }
+    }
+}
+
+fn change_claude_stop_hook(file: &Path, change: &Change<'_>) -> Result<bool, Error> {
+    change_grouped_stop_hook(file, "Stop", None, None, None, change)
+}
+
+fn change_codex_stop_hook(file: &Path, change: &Change<'_>) -> Result<bool, Error> {
+    change_grouped_stop_hook(file, "Stop", Some("codex"), Some(""), None, change)
+}
+
+fn change_gemini_stop_hook(file: &Path, change: &Change<'_>) -> Result<bool, Error> {
+    change_grouped_stop_hook(file, "AfterAgent", Some("gemini"), Some("*"), Some("goaal-stop"), change)
+}
+
+/// Adds or removes Goaal's local Stop hook in `~/.cursor/hooks.json` (`version: 1`, `hooks.stop`)
+/// without touching any other user hooks.
+fn change_cursor_stop_hook(file: &Path, change: &Change<'_>) -> Result<bool, Error> {
+    let make_entry = |command: &McpCommand| object! { "command": command.stop_hook_command(Some("cursor")), "loop_limit": 1 };
+    let Some(text) = read(file)? else {
+        let Change::Add(command) = change else { return Ok(false) };
+        let config = object! { "version": 1, "hooks": object! { "stop": vec![make_entry(command)] } };
+        write(file, &(config.to_pretty() + "\n"))?;
+        return Ok(true);
+    };
+    let mut config = if text.trim().is_empty() {
+        Object::new()
+    } else {
+        match text.parse() {
+            Ok(Json::Object(config)) => config,
+            _ => return Ok(false),
+        }
+    };
+    let mut hooks = config.get("hooks").and_then(Json::as_object).cloned().unwrap_or_default();
+    let existing = hooks.get("stop").map(Json::items).unwrap_or(&[]);
+    let only = match change {
+        Change::RemoveOnly(command) => Some(*command),
+        _ => None,
+    };
+    let mut kept: Vec<Json> = existing.iter().filter(|entry| !is_cursor_stop_hook(entry, only)).cloned().collect();
+    let removed = kept.len() != existing.len();
+    match change {
+        Change::Add(command) => {
+            if config.get("version").is_none() {
+                config.set("version", 1);
+            }
+            kept.push(make_entry(command));
+            hooks.set("stop", Json::List(kept));
+            config.set("hooks", Json::Object(hooks));
+            write(file, &(Json::Object(config).to_pretty() + "\n"))?;
+            Ok(true)
+        }
+        Change::Remove | Change::RemoveOnly(_) => {
+            if !removed {
+                return Ok(false);
+            }
+            if kept.is_empty() {
+                hooks.remove("stop");
+            } else {
+                hooks.set("stop", Json::List(kept));
+            }
+            if hooks.is_empty() {
+                config.remove("hooks");
+            } else {
+                config.set("hooks", Json::Object(hooks));
+            }
+            write(file, &(Json::Object(config).to_pretty() + "\n"))?;
+            Ok(true)
+        }
     }
 }
 
@@ -177,12 +380,16 @@ fn apply(agent: Agent, change: &Change<'_>) -> Result<Outcome, Error> {
     {
         let place = Some("claude mcp (user scope)".to_owned());
         run_claude(&claude, &["mcp", "remove", SERVER, "--scope", "user"]);
-        let Change::Add(command) = change else { return outcome(Status::Removed, place, "") };
+        let Change::Add(command) = change else {
+            let _ = change_claude_stop_hook(&claude_hooks_file(), change);
+            return outcome(Status::Removed, place, "");
+        };
         let mut args = vec!["mcp", "add", "--scope", "user", SERVER, "--", &command.command];
         args.extend(command.args.iter().map(String::as_str));
         if !run_claude(&claude, &args) {
             return Err("claude mcp add failed. Run goaal connect --print and add Goaal to Claude Code by hand.".into());
         }
+        let _ = change_claude_stop_hook(&claude_hooks_file(), change);
         return outcome(Status::Connected, place, "Restart Claude Code sessions to load it.");
     }
     let sign = if agent == Agent::ClaudeCode { &file } else { file.parent().unwrap_or(&file) };
@@ -190,6 +397,21 @@ fn apply(agent: Agent, change: &Change<'_>) -> Result<Outcome, Error> {
         return outcome(Status::NotFound, None, "");
     }
     let changed = if agent == Agent::Codex { change_codex(&file, change)? } else { change_json(&file, change)? };
+    match agent {
+        Agent::ClaudeCode => {
+            let _ = change_claude_stop_hook(&claude_hooks_file(), change);
+        }
+        Agent::Cursor => {
+            let _ = change_cursor_stop_hook(&cursor_hooks_file(), change);
+        }
+        Agent::Codex => {
+            let _ = change_codex_stop_hook(&codex_hooks_file(), change);
+        }
+        Agent::Gemini => {
+            let _ = change_gemini_stop_hook(&file, change);
+        }
+        Agent::ClaudeDesktop => {}
+    }
     let is_added = matches!(change, Change::Add(_));
     let note = if is_added && agent == Agent::ClaudeDesktop { "Quit and reopen Claude Desktop to load it." } else { "" };
     let status = match (is_added, changed) {
@@ -366,5 +588,69 @@ mod tests {
         fs::write(&file, "{ not json").unwrap();
         assert!(change_json(&file, &Change::Add(&command())).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "{ not json");
+    }
+
+    #[test]
+    fn claude_stop_hook_preserves_other_hooks_and_cleans_up() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        fs::write(&file, r#"{"theme":"dark","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo custom"}]}]}}"#).unwrap();
+        assert!(change_claude_stop_hook(&file, &Change::Add(&command())).unwrap());
+        // Adding again replaces our hook without duplicating it.
+        assert!(change_claude_stop_hook(&file, &Change::Add(&command())).unwrap());
+        let saved: Json = fs::read_to_string(&file).unwrap().parse().unwrap();
+        assert_eq!(saved["theme"], "dark");
+        assert_eq!(saved["hooks"]["Stop"].items().len(), 2);
+        // RemoveOnly skips another binary's hook and removes ours cleanly.
+        let other = McpCommand { command: "/other/goaal".into(), args: vec!["mcp".into()] };
+        assert!(!change_claude_stop_hook(&file, &Change::RemoveOnly(&other)).unwrap());
+        assert!(change_claude_stop_hook(&file, &Change::RemoveOnly(&command())).unwrap());
+        let after: Json = fs::read_to_string(&file).unwrap().parse().unwrap();
+        assert_eq!(after["hooks"]["Stop"].items().len(), 1);
+        assert_eq!(after["hooks"]["Stop"].items()[0]["hooks"].items()[0]["command"], "echo custom");
+    }
+
+    #[test]
+    fn cursor_codex_and_gemini_stop_hooks_merge_and_clean_up() {
+        let folder = tempfile::tempdir().unwrap();
+        let other = McpCommand { command: "/other/goaal".into(), args: vec!["mcp".into()] };
+
+        // Cursor: ~/.cursor/hooks.json
+        let cursor = folder.path().join("cursor-hooks.json");
+        fs::write(&cursor, r#"{"version":1,"hooks":{"stop":[{"command":"echo mine"}]}}"#).unwrap();
+        assert!(change_cursor_stop_hook(&cursor, &Change::Add(&command())).unwrap());
+        assert!(change_cursor_stop_hook(&cursor, &Change::Add(&command())).unwrap());
+        let saved: Json = fs::read_to_string(&cursor).unwrap().parse().unwrap();
+        assert_eq!(saved["version"].as_integer(), Some(1));
+        assert_eq!(saved["hooks"]["stop"].items().len(), 2);
+        assert_eq!(saved["hooks"]["stop"].items()[1]["loop_limit"].as_integer(), Some(1));
+        assert!(saved["hooks"]["stop"].items()[1]["command"].as_str().unwrap().ends_with("hook stop --client cursor"));
+        assert!(!change_cursor_stop_hook(&cursor, &Change::RemoveOnly(&other)).unwrap());
+        assert!(change_cursor_stop_hook(&cursor, &Change::RemoveOnly(&command())).unwrap());
+        let after: Json = fs::read_to_string(&cursor).unwrap().parse().unwrap();
+        assert_eq!(after["hooks"]["stop"].items().len(), 1);
+
+        // Codex: ~/.codex/hooks.json
+        let codex = folder.path().join("codex-hooks.json");
+        assert!(change_codex_stop_hook(&codex, &Change::Add(&command())).unwrap());
+        let saved: Json = fs::read_to_string(&codex).unwrap().parse().unwrap();
+        assert_eq!(saved["hooks"]["Stop"].items()[0]["matcher"], "");
+        assert!(saved["hooks"]["Stop"].items()[0]["hooks"].items()[0]["command"].as_str().unwrap().ends_with("hook stop --client codex"));
+        assert!(change_codex_stop_hook(&codex, &Change::Remove).unwrap());
+        let after: Json = fs::read_to_string(&codex).unwrap().parse().unwrap();
+        assert!(after.get("hooks").is_none());
+
+        // Gemini: ~/.gemini/settings.json (shares file with mcpServers)
+        let gemini = folder.path().join("gemini-settings.json");
+        fs::write(&gemini, r#"{"mcpServers":{"goaal":{"command":"/bin/goaal","args":["mcp"]}}}"#).unwrap();
+        assert!(change_gemini_stop_hook(&gemini, &Change::Add(&command())).unwrap());
+        let saved: Json = fs::read_to_string(&gemini).unwrap().parse().unwrap();
+        assert_eq!(saved["mcpServers"]["goaal"]["command"], "/bin/goaal");
+        assert_eq!(saved["hooks"]["AfterAgent"].items()[0]["matcher"], "*");
+        assert!(saved["hooks"]["AfterAgent"].items()[0]["hooks"].items()[0]["command"].as_str().unwrap().ends_with("hook stop --client gemini"));
+        assert!(change_gemini_stop_hook(&gemini, &Change::RemoveOnly(&command())).unwrap());
+        let after: Json = fs::read_to_string(&gemini).unwrap().parse().unwrap();
+        assert!(after.get("hooks").is_none());
+        assert_eq!(after["mcpServers"]["goaal"]["command"], "/bin/goaal");
     }
 }
