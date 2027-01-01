@@ -1409,6 +1409,158 @@
       ]
     },
     {
+      "name": "playbook",
+      "description": "Save, list, attach, update or remove reusable playbooks",
+      "summary": "Manage reusable playbooks and attach them to tasks",
+      "group": "Goals and tasks:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal playbook list                                                        List saved playbooks\n  goaal playbook save \"Export\" --step \"Check scale\" --step \"Check UVs\"      Create a playbook\n  goaal playbook attach gl_pb1 gl_kfm12                                      Attach it to a task\n  goaal playbook attach gl_pb1 gl_kfm12 --update                             Update an older copy\n  goaal playbook remove gl_pb1 gl_kfm12                                      Remove it from a task\n",
+      "commands": [
+        {
+          "name": "list",
+          "description": "List saved playbooks in the library",
+          "usage": "[options]"
+        },
+        {
+          "name": "save",
+          "description": "Create or update a playbook, or save a task's subtasks as one (--from)",
+          "usage": "[options] [title]",
+          "arguments": [
+            {
+              "name": "title",
+              "required": false
+            }
+          ],
+          "options": [
+            {
+              "name": "id",
+              "flags": "--id <playbookId>",
+              "long": "--id",
+              "description": "Existing playbook ID to update",
+              "value": true
+            },
+            {
+              "name": "step",
+              "flags": "--step <title>",
+              "long": "--step",
+              "description": "A step in the playbook; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "notes",
+              "flags": "--notes <text>",
+              "long": "--notes",
+              "description": "Optional notes for the playbook",
+              "value": true
+            },
+            {
+              "name": "from",
+              "flags": "--from <taskId>",
+              "long": "--from",
+              "description": "Save this task's subtasks as a playbook",
+              "value": true
+            },
+            {
+              "name": "rule",
+              "flags": "--rule <text>",
+              "long": "--rule",
+              "description": "A rule agents must follow when this playbook is attached; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "by",
+              "flags": "--by <person>",
+              "long": "--by",
+              "description": "Who adds the rules, such as agent:claude-code:max",
+              "value": true,
+              "default": "person:user"
+            }
+          ]
+        },
+        {
+          "name": "attach",
+          "description": "Attach a playbook to a task, or update an existing copy with --update",
+          "usage": "[options] <playbookId> <taskId>",
+          "arguments": [
+            {
+              "name": "playbookId",
+              "required": true
+            },
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "update",
+              "flags": "--update",
+              "long": "--update",
+              "description": "Update an existing copy while keeping ticks on unchanged steps"
+            },
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "description": "Remove an attached playbook from a task",
+          "usage": "[options] <playbookId> <taskId>",
+          "arguments": [
+            {
+              "name": "playbookId",
+              "required": true
+            },
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "delete",
+          "description": "Delete a playbook from the library (attached copies stay on tasks)",
+          "usage": "[options] <playbookId>",
+          "arguments": [
+            {
+              "name": "playbookId",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "deadline",
       "description": "Set or clear a goal deadline",
       "group": "Goals and tasks:",

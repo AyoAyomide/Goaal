@@ -7,6 +7,7 @@ import { openVersion } from './goal-versions.ts';
 import type { WorkspaceTables } from './sqlite/shard-tables.ts';
 import type { WorkspaceFiles } from './workspace-files.ts';
 import { MAX_GOAL_BYTES } from '../shared/attachments.ts';
+import { playbookTabs, regularTabs } from '../shared/playbooks.ts';
 import type { GoalNode, Tab, Workspace } from '../shared/types.ts';
 import { RESERVE } from '../config.ts';
 import type { GoalLimits, Kept } from '../config.ts';
@@ -65,9 +66,12 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
 
   // Someone over a limit can still edit and delete, but not add.
   function checkLimits(workspace: Workspace, before: Before): void {
-    const goalCount = workspace.tabs.length;
-    if (goalCount > limits.goals && goalCount > before.order.length) throw new RefusedError(413, `You can have ${limits.goals} goals here. Delete one to add another.`);
-    const taskCount = nodeIds(workspace).size - goalCount;
+    const goalCount = regularTabs(workspace.tabs).length;
+    const beforeGoals = before.order.length - before.playbooks.size;
+    if (goalCount > limits.goals && goalCount > beforeGoals) throw new RefusedError(413, `You can have ${limits.goals} goals here. Delete one to add another.`);
+    const playbookCount = playbookTabs(workspace.tabs).length;
+    if (playbookCount > limits.playbooks && playbookCount > before.playbooks.size) throw new RefusedError(413, `You can have ${limits.playbooks} playbooks here. Delete one to add another.`);
+    const taskCount = nodeIds(workspace).size - workspace.tabs.length;
     if (taskCount > limits.tasks && taskCount > before.ids.size - before.order.length) throw new RefusedError(413, `You can have ${limits.tasks} tasks here. Delete some to add more.`);
   }
 

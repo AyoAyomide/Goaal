@@ -6,12 +6,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
-import { CalendarClock, CircleHelp, Download, Ellipsis, History, Link, Plus, Redo2, Search, Settings, Undo2, Upload, Users, X } from '@lucide/vue';
+import { ArrowLeft, BookOpen, CalendarClock, CircleHelp, Download, Ellipsis, History, Link, Plus, Redo2, RefreshCw, Search, Settings, Undo2, Upload, Users, X } from '@lucide/vue';
 import {
-    activeStats, canCloseTabs, cancelRenameTab, closeTab, commitRenameTab, dropTab, exportGoalFile,
-    importGoalFile, moveTabBy, openDeadlineDialog, openDialog, redo, rootCountdown, selectTab,
-    startRenameTab, state, undo,
+    activePlaybookCopy, activeStats, canCloseTabs, cancelRenameTab, closeAttachedPlaybookGraph, closePlaybookEditor,
+    closeTab, commitRenameTab, dropTab, editingPlaybook, exportGoalFile, findNode, goalTabs, importGoalFile,
+    inPlaybookGraph, moveTabBy, openDeadlineDialog, openDialog, playbookLibrary, redo, rootCountdown, selectTab,
+    startRenameTab, state, undo, updateTaskPlaybook,
 } from '../../app/store.ts';
+import { attachedPlaybooks, playbookHasUpdate } from '../../../../server/src/shared/playbooks.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
 import { deleteDate, guest } from '../../app/guest.ts';
 import { inCloud } from '../../local-api.ts';
@@ -19,8 +21,12 @@ import SyncIcon from './SyncIcon.vue';
 import { openSearch, taskSearch } from '../../app/task-search.ts';
 import { t } from '../../i18n/index.ts';
 
-const tabs = computed(() => state.workspace.tabs);
-const activeId = computed(() => state.workspace.activeTabId ?? state.workspace.tabs[0]?.id);
+const tabs = computed(() => goalTabs.value);
+const activeId = computed(() => editingPlaybook.value ? null : (state.workspace.activeTabId ?? goalTabs.value[0]?.id));
+const returnTask = computed(() => findNode(state.ui.playbookReturnNodeId)?.node ?? null);
+const canAttachEditedPlaybook = computed(() => Boolean(
+    editingPlaybook.value && returnTask.value && !attachedPlaybooks(returnTask.value).some(copy => copy.playbookCopy?.sourceId === editingPlaybook.value!.id),
+));
 
 const tabsContainer = ref<HTMLElement | null>(null);
 const menu = ref<HTMLDetailsElement | null>(null);
@@ -40,7 +46,7 @@ function onTabClick(event: MouseEvent, tabId: string): void {
 
 function onTabKeydown(event: KeyboardEvent, tabId: string): void {
     if (!(event.target as Element).matches('[data-select-tab]')) return;
-    const list = state.workspace.tabs;
+    const list = goalTabs.value;
     const index = list.findIndex(tab => tab.id === tabId);
     if (event.altKey && event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
         event.preventDefault();
@@ -281,8 +287,26 @@ function onImportChange(event: Event): void {
 
       <div class="flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
         <div class="min-w-0 flex items-center gap-2 sm:gap-3">
-          <h1 class="text-sm font-semibold text-ink">Goaal</h1>
-          <span id="header-stats" class="text-xs text-muted whitespace-nowrap">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
+          <button
+            v-if="activePlaybookCopy"
+            id="btn-playbook-back"
+            type="button"
+            class="h-7 px-2.5 rounded-lg text-xs font-semibold border border-line bg-card/90 text-ink hover:bg-subtle inline-flex items-center gap-1.5 shrink-0 transition-colors"
+            @click="closeAttachedPlaybookGraph()"
+          >
+            <ArrowLeft class="w-3.5 h-3.5" aria-hidden="true" />Back
+          </button>
+          <button
+            v-else-if="editingPlaybook"
+            id="btn-playbook-done"
+            type="button"
+            class="h-7 px-2.5 rounded-lg text-xs font-semibold border border-line bg-card/90 text-ink hover:bg-subtle inline-flex items-center gap-1.5 shrink-0 transition-colors"
+            @click="closePlaybookEditor(false)"
+          >
+            <ArrowLeft class="w-3.5 h-3.5" aria-hidden="true" />Back
+          </button>
+          <h1 class="text-sm font-semibold text-ink">{{ inPlaybookGraph ? 'Playbook' : 'Goaal' }}</h1>
+          <span v-if="!editingPlaybook" id="header-stats" class="text-xs text-muted whitespace-nowrap">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
           <span
             v-if="rootCountdown"
             class="header-countdown hidden sm:inline-block text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap"
@@ -307,6 +331,23 @@ function onImportChange(event: Event): void {
           <SyncIcon />
         </div>
         <div class="flex items-center gap-1 shrink-0">
+          <button
+            v-if="activePlaybookCopy && playbookHasUpdate(activePlaybookCopy.copy, playbookLibrary)"
+            id="btn-playbook-copy-update"
+            type="button"
+            class="h-7 px-2.5 mr-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 inline-flex items-center gap-1 transition-colors"
+            title="Update from library (keeps ticks on unchanged steps)"
+            @click="updateTaskPlaybook(activePlaybookCopy.task.id, activePlaybookCopy.copy.id)"
+          >
+            <RefreshCw class="w-3 h-3" aria-hidden="true" />Update
+          </button>
+          <button
+            v-else-if="editingPlaybook && canAttachEditedPlaybook && returnTask"
+            id="btn-playbook-done-attach"
+            type="button"
+            class="h-7 px-2.5 mr-1 rounded-lg text-[11px] font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors"
+            @click="closePlaybookEditor(true)"
+          >Done &amp; attach</button>
           <button
             id="btn-search"
             type="button"
@@ -350,6 +391,17 @@ function onImportChange(event: Event): void {
               <Ellipsis class="w-4 h-4" aria-hidden="true" />
             </summary>
             <div class="workspace-menu-panel absolute right-0 top-full mt-2 w-52 p-1.5 bg-card border border-line rounded-2xl shadow-lg z-10">
+              <Button
+                id="btn-playbooks"
+                text
+                severity="secondary"
+                class="workspace-menu-action"
+                aria-haspopup="dialog"
+                title="Create and edit reusable playbooks"
+                @click="openDialog('playbooks')"
+              >
+                <BookOpen class="w-3.5 h-3.5" aria-hidden="true" /><span>Playbooks</span>
+              </Button>
               <Button
                 id="btn-history"
                 text

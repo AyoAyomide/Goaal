@@ -87,7 +87,7 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
   const { cli, mcp, read } = fixture(t);
   const client = await mcp();
   const { result: { tools } } = await client.request<{ result: { tools: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; _meta?: Record<string, unknown> }[] } }>('tools/list');
-  assert.equal(tools.length, 55);
+  assert.equal(tools.length, 60);
   assert.deepEqual(tools.find(tool => tool.name === 'add_attachment')!._meta?.['openai/fileParams'], ['file']);
   assert.ok(tools.some(tool => tool.name === 'create_attachment_upload'));
   assert.equal(tools.find(tool => tool.name === 'list_goals')!.annotations!.readOnlyHint, true);

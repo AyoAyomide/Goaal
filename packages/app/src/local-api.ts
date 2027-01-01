@@ -20,6 +20,8 @@ export const cloudUrl: string = hosted ? setting('goaal-cloud') : '';
 export const siteRelay: string = setting('goaal-relay');
 // The website with this site's landing page, privacy and terms: GOAAL_WEBSITE_URL. Empty: the app shows no links to them.
 export const website: string = setting('goaal-website');
+// Popular playbooks catalog URL: GOAAL_POPULAR_PLAYBOOKS_URL. Empty on local/self-hosted builds: Popular tab is hidden.
+export const popularPlaybooksUrl = (): string => setting('goaal-popular-playbooks');
 export const GUEST_KEY = 'goaal.guest.token';
 
 function stored(key: string): string | null {

@@ -7,6 +7,7 @@ import RefusedError from '../errors/refusedError.ts';
 import { privateLogger } from '../helpers/@logger.ts';
 import Echo from '../helpers/@response.ts';
 import { CALL_PATH, isSocket, MCP_PATH, ROUTE_PREFIX, routePath } from '../routes/path.ts';
+import { POPULAR_PLAYBOOKS } from '../shared/popular-playbooks.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
 import type { Gateway } from '../models/gateway.ts';
 import type { Who } from '../models/sqlite/control-tables.ts';
@@ -33,16 +34,20 @@ const WORKSPACE_HEADER = 'Goaal-Workspace';
 
 const NEWS_PATH = ROUTE_PREFIX + routePath.news;
 const SHARES_CHANGED_PATH = ROUTE_PREFIX + routePath.sharesChanged;
+const POPULAR_PLAYBOOKS_PATH = ROUTE_PREFIX + routePath.popularPlaybooks;
 // A relay allows some hundred members in one share, and each code is about 50 letters.
 const MAX_CODES_BYTES = 256 * 1024;
 const UPLOAD_PATH = ROUTE_PREFIX + routePath.attachmentUpload;
 // The route as the log shows it: `:sha256`, and not which file.
-const LOGGED = [INFO_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, NEWS_PATH, SHARES_CHANGED_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const LOGGED = [INFO_PATH, POPULAR_PLAYBOOKS_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, NEWS_PATH, SHARES_CHANGED_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, users: Users): void {
-  const { allowedOrigins, maxBodyBytes, maxFileBytes, logRequests, guests, addressHeader, relay, mcpUrl, news } = settings;
+  const { allowedOrigins, maxBodyBytes, maxFileBytes, logRequests, guests, addressHeader, relay, mcpUrl, news, popularPlaybooks } = settings;
   const tooMany = () => new RefusedError(429, 'Too many requests. Wait a minute and try again.');
+
+  const isPublicCatalog = (path: string, method: string): boolean =>
+    popularPlaybooks && path === POPULAR_PLAYBOOKS_PATH && (method === 'GET' || method === 'OPTIONS');
 
   // Lets the allowed web apps read the answers, also the refused ones, and writes one line to the log.
   const answerMD: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -52,6 +57,15 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
     const log = (): void => { if (logRequests) console.log(JSON.stringify({ route: loggedRoute(path), method, status: c.res.status, ms: Date.now() - started })); };
     // An open socket: this answer can't be changed anymore.
     if (c.res.status === 101) return log();
+    if (isPublicCatalog(path, method)) {
+      c.header('Access-Control-Allow-Origin', '*');
+      if (method === 'OPTIONS') {
+        c.header('Access-Control-Allow-Methods', 'GET');
+        c.header('Access-Control-Max-Age', '86400');
+      }
+      log();
+      return;
+    }
     const origin = c.req.header('origin');
     c.header('Vary', 'Origin', { append: true });
     if (origin && allowedOrigins.includes(origin)) {
@@ -67,6 +81,11 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   };
 
   const originMD: MiddlewareHandler<AppEnv> = async (c, next) => {
+    if (isPublicCatalog(c.req.path, c.req.method)) {
+      if (c.req.method === 'OPTIONS') return new Response(null, { status: 204 });
+      await next();
+      return;
+    }
     const origin = c.req.header('origin');
     if (origin && !allowedOrigins.includes(origin)) return Echo.Error(403, 'Origin not allowed.');
     if (c.req.method === 'OPTIONS') return new Response(null, { status: 204 });
@@ -101,6 +120,17 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   if (mcpUrl) for (const path of APP_PATHS) app.use(path, answerMD, tryMD);
 
   app.all(INFO_PATH, () => Echo.Passed({ app: 'goaal', apiVersion: API_VERSION, commands: COMMANDS_VERSION, maxFileBytes, signIn: true, guests: guests.days > 0, guestDays: guests.days, relay: relay ?? null, mcp: mcpAddress(settings) }));
+
+  if (popularPlaybooks) {
+    app.get(POPULAR_PLAYBOOKS_PATH, () => new Response(JSON.stringify({ playbooks: POPULAR_PLAYBOOKS, source: 'hosted' }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'public, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    }));
+  }
 
   const isoTime = (time: number | null): string | null => time === null ? null : new Date(time).toISOString();
   app.post(GUEST_PATH, async c => {

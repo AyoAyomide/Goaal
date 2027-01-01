@@ -1,5 +1,6 @@
 // Task search, shared by the app's search box, the CLI (goaal search) and the MCP server
 // (search_tasks). Pure: it only reads the workspace it is given.
+import { isPlaybook } from './playbooks.ts';
 import { isShortId, shortIdMatch } from './short-ids.ts';
 import { isAssignedTo, parsePerson, samePerson } from './task-people.ts';
 import type { TaskState } from './task-state.ts';
@@ -91,6 +92,7 @@ export function searchTasks(workspace: Workspace | null | undefined, query: stri
   const stateOf = options.stateOf ?? ((node: GoalNode): TaskState => node.completed ? 'complete' : 'open');
   const found: SearchResult[] = [];
   for (const tab of workspace?.tabs || []) {
+    if (isPlaybook(tab.tree)) continue;
     const walk = (node: GoalNode | undefined, path: string[], depth: number): void => {
       if (!node || typeof node !== 'object' || depth > 200) return;
       const title = String(node.title ?? '');

@@ -17,6 +17,7 @@ import { openSearch, taskSearch } from './app/task-search.ts';
 // so it can still animate out when it closes.
 const AppConfirm = defineAsyncComponent(() => import('./components/shell/AppConfirm.vue'));
 const TemplatesDialog = defineAsyncComponent(() => import('./components/dialogs/TemplatesDialog.vue'));
+const PlaybooksDialog = defineAsyncComponent(() => import('./components/dialogs/PlaybooksDialog.vue'));
 const DeadlineDialog = defineAsyncComponent(() => import('./components/dialogs/DeadlineDialog.vue'));
 const MoveDialog = defineAsyncComponent(() => import('./components/dialogs/MoveDialog.vue'));
 const AgentDialog = defineAsyncComponent(() => import('./components/dialogs/AgentDialog.vue'));
@@ -98,6 +99,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     <AppHeader />
     <ChatHistory v-if="opened.idle || opened.chat" />
     <TemplatesDialog v-if="shown('templates')" />
+    <PlaybooksDialog v-if="shown('playbooks')" />
     <DeadlineDialog v-if="shown('deadline')" />
     <MoveDialog v-if="shown('move')" />
     <AgentDialog v-if="shown('agent')" />

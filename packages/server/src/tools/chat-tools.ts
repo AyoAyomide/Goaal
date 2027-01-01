@@ -4,6 +4,7 @@ import protocol from '../../protocol/chat-protocol.json' with { type: 'json' };
 import { STORED_CONTENT_NOTICE } from '../shared/content-notice.ts';
 import { resolveNodeId } from '../shared/short-ids.ts';
 import { calledNames } from '../shared/known-agents.ts';
+import { isInsideAttachedPlaybook } from '../shared/playbooks.ts';
 import { hasRules, rulesView } from '../shared/task-rules.ts';
 import { measure, usesReview } from '../shared/task-state.ts';
 import { callGoalTool, FIND_TASK_HINT, withTaskHint } from './goal-tools.ts';
@@ -158,7 +159,7 @@ async function requireRuleAnswers(repository: ChatRepository, name: string, args
   let task: ReturnType<typeof findTask>;
   // An ID that is not there is reported by the tool itself.
   try { task = findTask(workspace, resolveNodeId(workspace ?? { tabs: [] }, args.nodeId)); } catch { return; }
-  if (!task.exists || !hasRules(task.root, task.node)) return;
+  if (!task.exists || !hasRules(task.root, task.node) || isInsideAttachedPlaybook(task.root, task.node.id)) return;
   if (measure(task.node, usesReview(task.root)).state === 'complete') return;
   const { id } = task.node;
   const work = (await repository.readGoal(task.goalId)).find(thread => thread.taskId === id);

@@ -52,6 +52,14 @@ export interface RuleAnswer {
   note: string;
 }
 
+// Marks a playbook copy attached to a task as a child subtree.
+export interface PlaybookCopy {
+  // The library playbook tabId it was copied from.
+  sourceId: string;
+  // Deterministic content fingerprint of the playbook when copied or last updated.
+  version: string;
+}
+
 // One goal or task. The goal is the root of its tab's tree.
 export interface GoalNode {
   id: string;
@@ -70,6 +78,12 @@ export interface GoalNode {
   workers?: TaskWorker[];
   // Also count for everything under it.
   rules?: TaskRule[];
+  // Set on a goal root: this goal is a reusable playbook in the library, hidden from goal tabs and lists.
+  playbook?: boolean;
+  // Set on a marked child subtree of a task: a fixed copy of an attached playbook.
+  playbookCopy?: PlaybookCopy;
+  // Set on a step inside an attached playbook copy: source step node ID in the library playbook.
+  playbookStep?: string;
   // Used only while the goal's review step is on; see task-state.ts.
   review?: 'waiting' | 'sent-back';
   // Set on a goal root: finished tasks can wait in Review for the user's approval.

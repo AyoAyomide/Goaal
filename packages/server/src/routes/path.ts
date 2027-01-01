@@ -45,4 +45,5 @@ export const routePath = {
   shares: '/shares',
   news: '/news',
   sharesChanged: '/shares/changed',
+  popularPlaybooks: '/playbooks/popular',
 };

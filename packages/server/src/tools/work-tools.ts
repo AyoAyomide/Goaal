@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AGENT_NAME_PATTERN, MEMBER_PREFIX, parseAgentId, parseMemberAuthor, PROVIDER_PATTERN } from '../shared/agent-identity.ts';
 import { mayHaveHandle } from '../shared/known-agents.ts';
 import type { GroupedAgent } from '../shared/known-agents.ts';
+import { isAttachedPlaybook, openPlaybookSteps, playbooksView } from '../shared/playbooks.ts';
 import { resolveNodeId } from '../shared/short-ids.ts';
 import { measure, usesReview } from '../shared/task-state.ts';
 import { personLabel } from '../shared/task-people.ts';
@@ -117,9 +118,11 @@ function workView(repository: ChatRepository, task: FoundTask, thread: ChatThrea
   const active = lease && Date.parse(lease.expiresAt) > now ? parseAgentId(lease.agentId)?.name ?? lease.agentId : null;
   const needs = taskNeeds(team, node.id);
   const view = thread && hasChat(thread) ? statusView(thread, shared) : null;
+  const playbooks = playbooksView(node);
   return {
     task: { taskId: node.id, shortId: node.shortId ?? null, goalId, title: node.title, state: measure(node, usesReview(root)).state },
     ...rulesView(root, node.id),
+    ...(playbooks ? { playbooks } : {}),
     assignedTo: node.assignee ? personLabel(node.assignee) : null,
     workingNow: active,
     status: view?.status ?? thread?.status ?? 'not_started',
@@ -136,7 +139,7 @@ function workView(repository: ChatRepository, task: FoundTask, thread: ChatThrea
 function openParts({ node, root }: FoundTask): string[] {
   const reviewOn = usesReview(root);
   const { done, total } = checklistStats(node.notes);
-  const open = (node.children ?? []).filter(child => measure(child, reviewOn).state !== 'complete').map(child => `"${child.title}"`);
+  const open = (node.children ?? []).filter(child => !isAttachedPlaybook(child) && measure(child, reviewOn).state !== 'complete').map(child => `"${child.title}"`);
   return [
     ...(done < total ? [`${total - done} open checkbox${total - done === 1 ? '' : 'es'}`] : []),
     ...(open.length ? [`open subtasks: ${open.slice(0, 5).join(', ')}${open.length > 5 ? ` and ${open.length - 5} more` : ''}`] : []),
@@ -170,6 +173,10 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
   };
   if (action === 'claim') await checkSharedStart();
   if (action === 'resume' && state === 'complete') throw new Error('This task is complete. Reopen the task itself first, if your user asks: set_task_state, or toggle_task in goals without a review step.');
+  const openSteps = openPlaybookSteps(node);
+  if (action === 'finish' && openSteps.length) {
+    throw new Error(`Not finished yet: open playbook steps: ${openSteps.slice(0, 5).join(', ')}${openSteps.length > 5 ? ` and ${openSteps.length - 5} more` : ''}. Complete every playbook step (toggle_task) before finishing.`);
+  }
   const left = openParts(task);
   if (action === 'finish' && !usesReview(root) && left.length) throw new Error(`Not finished yet: ${left.join('; ')}. Do or tick them first, or hand the task off with hand_off_task.`);
 

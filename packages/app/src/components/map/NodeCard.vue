@@ -6,7 +6,7 @@
 import { computed, defineAsyncComponent, nextTick } from 'vue';
 import { CalendarClock, Check, Copy, Eye, ListChecks, Paperclip, Plus, Trash2 } from '@lucide/vue';
 import {
-    activeLayout, addChildTask, copyShortId, deleteNode, detailsLayer, isDetailsOpen, openDeadlineDialog, openMoveDialog,
+    activeLayout, addChildTask, copyShortId, deleteNode, detailsLayer, inPlaybookGraph, isDetailsOpen, openDeadlineDialog, openMoveDialog,
     requestAttach, rootCountdown, state, toggleCollapsed, toggleNodeCompletion, toggleNodeDetails,
 } from '../../app/store.ts';
 import { NODE_HEIGHT, NODE_WIDTH, getDepthTheme } from '../../app/model.ts';
@@ -17,6 +17,7 @@ import { parsePerson, personLabel } from '../../../../server/src/shared/task-peo
 import PersonAvatar from './PersonAvatar.vue';
 import AgentWorkIcon from './AgentWorkIcon.vue';
 import { checklistStats } from '../../../../server/src/shared/task-notes.ts';
+import { regularChildren } from '../../../../server/src/shared/playbooks.ts';
 
 // The editor (with attachments) loads in its own chunk the first time a card opens.
 const loadTaskEditor = () => import('./TaskEditor.vue');
@@ -28,7 +29,11 @@ const placed = computed(() => activeLayout.value.nodes.find(item => item.node.id
 const node = computed(() => placed.value?.node ?? null);
 const depth = computed(() => placed.value?.depth ?? 0);
 const isRoot = computed(() => depth.value === 0);
-const theme = computed(() => getDepthTheme(depth.value));
+const theme = computed(() => {
+    const base = getDepthTheme(depth.value);
+    if (!inPlaybookGraph.value) return base;
+    return { ...base, label: depth.value === 0 ? 'PLAYBOOK' : 'STEP' };
+});
 const pct = computed(() => node.value?._progress ?? 0);
 // Only in a goal whose review step is on: the check button then approves the task.
 const inReview = computed(() => node.value?._state === 'review');
@@ -37,7 +42,7 @@ const work = computed(() => node.value?._state === 'open' ? workLabel(props.node
 const shortId = computed(() => node.value?.shortId ?? '');
 // Names the task in button labels, so a screen reader can tell the cards apart.
 const taskLabel = computed(() => shortId.value || 'this task');
-const childCount = computed(() => node.value?.children?.length ?? 0);
+const childCount = computed(() => regularChildren(node.value).length);
 const checks = computed(() => checklistStats(node.value?.notes));
 // One face per card: who it is for, or else who worked on it last.
 const lastWorkers = computed(() => [...node.value?.workers ?? []].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).map(worker => worker.id));
@@ -162,7 +167,7 @@ async function addChild(): Promise<void> {
       </div>
       <div class="flex items-center gap-0.5">
         <button
-          v-if="isRoot"
+          v-if="isRoot && !inPlaybookGraph"
           type="button"
           :data-node-deadline="node.id"
           :class="iconButton"

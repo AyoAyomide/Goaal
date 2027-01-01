@@ -269,6 +269,24 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "task delete" => object! { "nodeId": arg(0), "tabId"?: tab },
         "deadline set" => object! { "deadline": arg(0), "tabId"?: tab },
         "deadline clear" => object! { "deadline": Json::Null, "tabId"?: tab },
+        "playbook list" => object! {},
+        "playbook save" => {
+            let mut input = object! {
+                "playbookId"?: given.get("id"),
+                "title"?: Some(arg(0)).filter(|value| value.as_str().is_some_and(|s| !s.is_empty())),
+                "notes"?: given.get("notes"),
+                "fromTaskId"?: given.get("from"),
+            };
+            if let Some(steps) = given.get("step") {
+                let items: Vec<Json> = steps.items().iter().filter_map(Json::as_str).map(|title| object! { "title": title }).collect();
+                input.set("steps", items);
+            }
+            given.rules(&mut input);
+            input
+        }
+        "playbook attach" => object! { "playbookId": arg(0), "taskId": arg(1), "update": given.is_on("update"), "tabId"?: tab },
+        "playbook remove" => object! { "playbookId": arg(0), "taskId": arg(1), "tabId"?: tab },
+        "playbook delete" => object! { "playbookId": arg(0) },
         "import" => {
             let file = arg(0);
             let file = file.as_str().unwrap_or_default();
@@ -302,6 +320,11 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "task note set" => "set_notes",
         "task delete" => "delete_node",
         "deadline set" | "deadline clear" => "set_deadline",
+        "playbook list" => "list_playbooks",
+        "playbook save" => "save_playbook",
+        "playbook attach" => "attach_playbook",
+        "playbook remove" => "remove_playbook",
+        "playbook delete" => "delete_playbook",
         _ => "import_workspace",
     };
     let result = app.call(tool, &input)?;

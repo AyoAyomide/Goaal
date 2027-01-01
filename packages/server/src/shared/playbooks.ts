@@ -1,0 +1,282 @@
+// Reusable playbooks that attach to tasks. Shared by the web app, local server, MCP server, and CLI.
+//
+// A playbook in the library is a saved goal tab whose root has `playbook: true`.
+// Attaching a playbook copies its steps, notes, files and rules onto the target task as a marked
+// child subtree (`playbookCopy`), so:
+//   - each attached playbook counts as one part of the task's progress (via task-state.ts)
+//   - its steps stay off the visual map (via childrenShown in model.ts)
+//   - older Goaal versions show library playbooks as normal goals and steps as normal subtasks
+//   - shared-goal merges and rule-agreement checks work automatically
+import { cloneAttachments } from './attachments.ts';
+import { isSafeId } from './short-ids.ts';
+import { setAllChecks } from './task-notes.ts';
+import { keepOwnWork, settleEmptied } from './task-state.ts';
+import type { GoalNode, PlaybookCopy, Tab, TaskRule } from './types.ts';
+
+const VERSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+export const isPlaybook = (node: Pick<GoalNode, 'playbook'> | null | undefined): boolean => node?.playbook === true;
+export const isPlaybookTab = (tab: Pick<Tab, 'tree'> | null | undefined): boolean => isPlaybook(tab?.tree);
+export const isAttachedPlaybook = (node: Pick<GoalNode, 'playbookCopy'> | null | undefined): boolean => Boolean(node?.playbookCopy);
+
+export const regularTabs = <T extends Pick<Tab, 'tree'>>(tabs: T[]): T[] => tabs.filter(tab => !isPlaybookTab(tab));
+export const playbookTabs = <T extends Pick<Tab, 'tree'>>(tabs: T[]): T[] => tabs.filter(tab => isPlaybookTab(tab));
+
+export const attachedPlaybooks = <N extends GoalNode>(node: N | null | undefined): N[] =>
+  ((node?.children ?? []) as N[]).filter(isAttachedPlaybook);
+
+export const regularChildren = <N extends GoalNode>(node: N | null | undefined): N[] =>
+  ((node?.children ?? []) as N[]).filter(child => !isAttachedPlaybook(child));
+
+// Checked before a workspace or backup is saved.
+export function validPlaybook(node: { playbook?: unknown; playbookCopy?: unknown; playbookStep?: unknown }): boolean {
+  if (node.playbook !== undefined && typeof node.playbook !== 'boolean') return false;
+  if (node.playbookStep !== undefined && !isSafeId(node.playbookStep)) return false;
+  if (node.playbookCopy !== undefined) {
+    if (!node.playbookCopy || typeof node.playbookCopy !== 'object') return false;
+    const copy = node.playbookCopy as Record<string, unknown>;
+    const keys = Object.keys(copy);
+    if (keys.some(key => key !== 'sourceId' && key !== 'version')) return false;
+    if (!isSafeId(copy.sourceId) || typeof copy.version !== 'string' || !VERSION_ID.test(copy.version)) return false;
+  }
+  return true;
+}
+
+// Preserves valid playbook markers when cloning or importing a node.
+export function keptPlaybookMarks(node: { playbook?: unknown; playbookCopy?: unknown; playbookStep?: unknown }): Partial<Pick<GoalNode, 'playbook' | 'playbookCopy' | 'playbookStep'>> {
+  const out: Partial<Pick<GoalNode, 'playbook' | 'playbookCopy' | 'playbookStep'>> = {};
+  if (node.playbook === true) out.playbook = true;
+  if (node.playbookCopy && validPlaybook({ playbookCopy: node.playbookCopy })) {
+    const copy = node.playbookCopy as PlaybookCopy;
+    out.playbookCopy = { sourceId: copy.sourceId, version: copy.version };
+  }
+  if (typeof node.playbookStep === 'string' && isSafeId(node.playbookStep)) out.playbookStep = node.playbookStep;
+  return out;
+}
+
+// Deterministic 64-bit hex fingerprint of a playbook's content (title, notes, rules, attachments, and steps).
+// Pure JS so browser, Node, and Cloudflare Workers always compute the exact same version string.
+export function playbookFingerprint(tree: GoalNode): string {
+  const canonical = (node: GoalNode): unknown => ({
+    t: node.title,
+    n: node.notes ?? '',
+    r: (node.rules ?? []).map(rule => rule.text),
+    a: (node.attachments ?? []).map(file => [file.name, file.size, file.sha256 ?? '']),
+    c: (node.children ?? []).map(canonical),
+  });
+  const text = JSON.stringify(canonical(tree));
+  let h1 = 0xdeadbeef ^ text.length;
+  let h2 = 0x41c6ce57 ^ text.length;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `v_${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+// Whether `nodeId` is an attached playbook wrapper or a step inside one.
+export function isInsideAttachedPlaybook(root: GoalNode, nodeId: string): boolean {
+  const walk = (node: GoalNode, inside: boolean): boolean => {
+    const here = inside || isAttachedPlaybook(node);
+    if (node.id === nodeId) return here;
+    return (node.children ?? []).some(child => walk(child, here));
+  };
+  return walk(root, false);
+}
+
+// The task that owns the attached playbook containing `nodeId`, or null if `nodeId` is not inside one.
+export function playbookOwner(root: GoalNode, nodeId: string): GoalNode | null {
+  const walk = (node: GoalNode, owner: GoalNode | null): GoalNode | null => {
+    if (node.id === nodeId) return owner;
+    for (const child of node.children ?? []) {
+      const nextOwner = owner ?? (isAttachedPlaybook(child) ? node : null);
+      const found = walk(child, nextOwner);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(root, null);
+}
+
+// Clones rules from a library playbook onto an attached copy (preserving local agreement or marking imported).
+function cloneRules(rules: TaskRule[] | undefined, existingAgreed?: Map<string, string>): TaskRule[] | undefined {
+  if (!rules?.length) return undefined;
+  return rules.map(rule => {
+    const copy: TaskRule = { id: rule.id, text: rule.text, by: rule.by };
+    if (rule.agreed === rule.text) copy.agreed = rule.agreed;
+    else if (existingAgreed?.get(rule.text) === rule.text) copy.agreed = rule.text;
+    if (rule.unconfirmed) copy.unconfirmed = true;
+    return copy;
+  });
+}
+
+function cloneStep(step: GoalNode, freshId: () => string, previous?: GoalNode): GoalNode {
+  const unchanged = Boolean(previous && previous.title === step.title && (previous.notes ?? '') === (step.notes ?? ''));
+  const agreed = new Map((previous?.rules ?? []).filter(r => r.agreed === r.text).map(r => [r.text, r.agreed!]));
+  const notes = unchanged && previous?.notes !== undefined ? previous.notes : step.notes ? setAllChecks(step.notes, false) : undefined;
+  const rules = cloneRules(step.rules, agreed);
+  const attachments = step.attachments?.length ? cloneAttachments(step.attachments) : undefined;
+  const prevChildren = new Map((previous?.children ?? []).map(child => [child.playbookStep ?? child.title, child]));
+  return {
+    id: unchanged && previous ? previous.id : freshId(),
+    title: step.title,
+    completed: unchanged ? Boolean(previous?.completed) : false,
+    playbookStep: step.id,
+    ...(notes ? { notes } : {}),
+    ...(rules ? { rules } : {}),
+    ...(attachments ? { attachments } : {}),
+    collapsed: false,
+    deadline: null,
+    children: (step.children ?? []).map(child => cloneStep(child, freshId, prevChildren.get(child.id) ?? prevChildren.get(child.title))),
+  };
+}
+
+// Builds a fresh attached playbook subtree from a library playbook tab.
+export function buildPlaybookCopy(playbookTab: Tab, freshId: () => string, previous?: GoalNode): GoalNode {
+  const root = playbookTab.tree;
+  const agreed = new Map((previous?.rules ?? []).filter(r => r.agreed === r.text).map(r => [r.text, r.agreed!]));
+  const prevByStep = new Map((previous?.children ?? []).map(child => [child.playbookStep ?? child.title, child]));
+  const notes = root.notes ? setAllChecks(root.notes, false) : undefined;
+  const rules = cloneRules(root.rules, agreed);
+  const attachments = root.attachments?.length ? cloneAttachments(root.attachments) : undefined;
+  const steps = (root.children ?? []).map(step => cloneStep(step, freshId, prevByStep.get(step.id) ?? prevByStep.get(step.title)));
+  return {
+    id: previous?.id ?? freshId(),
+    title: root.title,
+    completed: steps.length > 0 && steps.every(step => Boolean(step.completed)),
+    playbookCopy: { sourceId: playbookTab.id, version: playbookFingerprint(root) },
+    ...(notes ? { notes } : {}),
+    ...(rules ? { rules } : {}),
+    ...(attachments ? { attachments } : {}),
+    collapsed: false,
+    deadline: null,
+    children: steps,
+  };
+}
+
+// Attaches a fixed copy of `playbookTab` to `targetNode` (or updates it when `update` is true).
+export function attachPlaybook(
+  targetNode: GoalNode,
+  playbookTab: Tab,
+  freshId: () => string,
+  options: { update?: boolean } = {},
+): { copy: GoalNode; updated: boolean } {
+  targetNode.children ??= [];
+  const existingIndex = targetNode.children.findIndex(child => child.playbookCopy?.sourceId === playbookTab.id);
+  if (existingIndex >= 0) {
+    if (!options.update) throw new Error(`Playbook "${playbookTab.tree.title}" is already attached to this task. Pass update: true to update it.`);
+    const previous = targetNode.children[existingIndex]!;
+    const copy = buildPlaybookCopy(playbookTab, freshId, previous);
+    targetNode.children[existingIndex] = copy;
+    return { copy, updated: true };
+  }
+  keepOwnWork(targetNode);
+  const copy = buildPlaybookCopy(playbookTab, freshId);
+  targetNode.children.push(copy);
+  return { copy, updated: false };
+}
+
+// Updates an already-attached playbook copy on `targetNode`, keeping ticks on unchanged steps.
+export function updateAttachedPlaybook(targetNode: GoalNode, copyNodeId: string, playbookTab: Tab, freshId: () => string): GoalNode {
+  const index = (targetNode.children ?? []).findIndex(child => child.id === copyNodeId && isAttachedPlaybook(child));
+  if (index < 0) throw new Error('Attached playbook not found on this task.');
+  const copy = buildPlaybookCopy(playbookTab, freshId, targetNode.children![index]);
+  targetNode.children![index] = copy;
+  return copy;
+}
+
+// Removes an attached playbook copy from `targetNode` by copy node ID or library source ID.
+export function removeAttachedPlaybook(targetNode: GoalNode, refId: string): GoalNode {
+  const list = targetNode.children ?? [];
+  const found = list.find(child => isAttachedPlaybook(child) && (child.id === refId || child.shortId === refId || child.playbookCopy?.sourceId === refId));
+  if (!found) throw new Error(`Attached playbook not found on this task: ${refId}.`);
+  targetNode.children = list.filter(child => child !== found);
+  settleEmptied(targetNode);
+  return found;
+}
+
+// Whether an attached playbook copy differs from its current library playbook.
+export function playbookHasUpdate(copy: GoalNode, library: Tab[]): boolean {
+  if (!copy.playbookCopy) return false;
+  const source = library.find(tab => tab.id === copy.playbookCopy!.sourceId && isPlaybookTab(tab));
+  if (!source) return false;
+  return playbookFingerprint(source.tree) !== copy.playbookCopy.version;
+}
+
+// Turns a task's regular (non-playbook) subtasks into a fresh library playbook tree.
+export function buildPlaybookFromTask(taskNode: GoalNode, freshId: () => string, title?: string): GoalNode {
+  const sourceSteps = regularChildren(taskNode);
+  if (!sourceSteps.length) throw new Error('This task has no subtasks to save as a playbook.');
+  const cloneClean = (node: GoalNode): GoalNode => ({
+    id: freshId(),
+    title: node.title,
+    completed: false,
+    ...(node.notes ? { notes: setAllChecks(node.notes, false) } : {}),
+    ...(node.rules?.length ? { rules: cloneRules(node.rules) } : {}),
+    ...(node.attachments?.length ? { attachments: cloneAttachments(node.attachments) } : {}),
+    collapsed: false,
+    deadline: null,
+    children: regularChildren(node).map(cloneClean),
+  });
+  return {
+    id: freshId(),
+    title: (title?.trim() || taskNode.title).slice(0, 10000),
+    completed: false,
+    playbook: true,
+    ...(taskNode.notes ? { notes: setAllChecks(taskNode.notes, false) } : {}),
+    ...(taskNode.rules?.length ? { rules: cloneRules(taskNode.rules) } : {}),
+    collapsed: false,
+    deadline: null,
+    children: sourceSteps.map(cloneClean),
+  };
+}
+
+// Counts completed vs total steps in an attached playbook copy.
+export function playbookProgress(copy: GoalNode): { done: number; total: number } {
+  const steps = copy.children ?? [];
+  if (!steps.length) return { done: copy.completed ? 1 : 0, total: 1 };
+  return { done: steps.filter(step => Boolean(step.completed)).length, total: steps.length };
+}
+
+// Open playbook steps on `node` (used to block finish_task regardless of Review step).
+export function openPlaybookSteps(node: GoalNode): string[] {
+  const open: string[] = [];
+  for (const copy of attachedPlaybooks(node)) {
+    const steps = copy.children ?? [];
+    if (!steps.length) {
+      if (!copy.completed) open.push(`"${copy.title}"`);
+      continue;
+    }
+    for (const step of steps) {
+      if (!step.completed) open.push(`${copy.title}: "${step.title}"${step.shortId ? ` (${step.shortId})` : ''}`);
+    }
+  }
+  return open;
+}
+
+// Compact playbook step list returned to agents from claim_task and get_task_work.
+export function playbooksView(node: GoalNode) {
+  const copies = attachedPlaybooks(node);
+  if (!copies.length) return undefined;
+  return copies.map(copy => {
+    const { done, total } = playbookProgress(copy);
+    return {
+      playbookId: copy.id,
+      shortId: copy.shortId ?? null,
+      sourceId: copy.playbookCopy!.sourceId,
+      title: copy.title,
+      done,
+      total,
+      steps: (copy.children ?? []).map(step => ({
+        taskId: step.id,
+        shortId: step.shortId ?? null,
+        title: step.title,
+        completed: Boolean(step.completed),
+        ...(step.notes ? { notes: step.notes } : {}),
+      })),
+    };
+  });
+}
