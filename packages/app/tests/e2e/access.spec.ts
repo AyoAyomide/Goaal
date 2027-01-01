@@ -2,7 +2,7 @@
 // while the page is open.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { at, copies, fakeGoal, FakeServer, KIM, openMenu, SAM, tabs, tool } from './places-service.ts';
+import { at, copies, fakeGoal, FakeServer, KIM, openOverview, SAM, tabs, tool } from './places-service.ts';
 import type { FakePlace } from './places-service.ts';
 
 test.use({ serviceWorkers: 'block' });
@@ -24,19 +24,26 @@ test.beforeEach(async ({ context, baseURL }, { title }) => {
 });
 // A page asks for news every ten seconds, and when someone comes back to it.
 const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
-const isLoaded = (page: Page) => expect(tabs(page)).toHaveText(['Team goal', 'Second goal']);
+// The first goal is in a folder, so the row has only that one.
+const isLoaded = (page: Page) => expect(tabs(page)).toHaveText(['Team goal']);
 
 test('with only read nothing can be changed', async ({ page }) => {
   await page.goto(at('w_team'));
   await isLoaded(page);
   await expect(page.locator('#only-look')).toContainText('You can look, but not change');
   const before = JSON.stringify(team.workspace);
-  for (const attribute of ['data-close-tab', 'data-goal-menu', 'data-folder-menu', 'data-node-add', 'data-node-attach', 'data-node-delete', 'data-node-deadline', 'id="btn-templates"']) await expect(page.locator(`[${attribute}]`)).toHaveCount(0);
+  for (const attribute of ['data-close-tab', 'data-node-add', 'data-node-attach', 'data-node-delete', 'data-node-deadline', 'id="btn-templates"']) await expect(page.locator(`[${attribute}]`)).toHaveCount(0);
   await expect(page.locator('#btn-undo')).toBeDisabled();
   await page.locator('#workspace-menu summary').click();
-  for (const id of ['btn-new-folder', 'btn-share', 'btn-join-share', 'btn-import', 'btn-edit-deadline']) await expect(page.locator(`#${id}`)).toHaveCount(0);
+  for (const id of ['btn-share', 'btn-join-share', 'btn-import', 'btn-edit-deadline']) await expect(page.locator(`#${id}`)).toHaveCount(0);
   await expect(page.locator('#btn-export')).toBeVisible();
   await page.keyboard.press('Escape');
+  await openOverview(page);
+  await expect(page.locator('[data-open-folder], [data-open-goal]')).toHaveText(['Work', 'Second goal']);
+  for (const selector of ['[data-goal-menu]', '[data-folder-menu]', '#btn-new-folder', '#overview-new-goal', '[draggable="true"]']) await expect(page.locator(selector)).toHaveCount(0);
+  await page.locator('[data-open-folder]').click();
+  await page.locator('[data-open-goal]').click();
+  await expect(page.locator('#overview')).toHaveCount(0);
 
   // A task opens, but its fields are locked.
   await page.locator('[data-node-title="node_child"]').click();
@@ -75,6 +82,7 @@ test('a member with read and write can change goals, but not delete, move or sha
   await expect(page.locator('[data-close-tab]')).toHaveCount(0);
   await tool(page, 'rename_goal', { title: 'Team goal 2' });
   await expect.poll(() => server.titles(team)).toEqual(['Team goal 2', 'Second goal']);
+  await openOverview(page);
   await page.locator('[data-goal-menu]').click();
   await expect(page.getByRole('menuitem', { name: 'Rename goal' })).toBeVisible();
   for (const name of ['Delete goal', 'Move to…']) await expect(page.getByRole('menuitem', { name })).toHaveCount(0);
@@ -89,7 +97,8 @@ test('a member with read and write can change goals, but not delete, move or sha
   await tool(page, 'create_goal', { title: 'Mine' });
   await expect.poll(() => server.titles(team)).toContain('Mine');
   await page.locator('#btn-undo').click();
-  await expect(tabs(page).filter({ hasText: 'Mine' })).toHaveCount(1);
+  await openOverview(page);
+  await expect(page.locator('[data-open-goal]')).toHaveText(['Second goal', 'Mine']);
   await page.locator('#workspace-menu summary').click();
   await expect(page.locator('#btn-share')).toHaveCount(0);
   await page.locator('#btn-settings').click();
@@ -201,7 +210,7 @@ test('someone who was removed goes to Drafts, with what was not saved', async ({
   await page.locator('#refused-drop').click();
   await page.locator('#modal-confirm').click();
   await expect(dialog).toHaveCount(0);
-  await openMenu(page);
+  await openOverview(page);
   await expect(page.locator('#places a')).toHaveCount(1);
 });
 

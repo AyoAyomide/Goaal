@@ -1,5 +1,5 @@
-// The places of someone's goals: Drafts, and the workspaces that they are in (GET /api/workspaces). The menu in the header
-// shows them (PlaceMenu.vue). One page shows one place, and its address says which: see local-api.ts. Opening another one
+// The places of someone's goals: Drafts, and the workspaces that they are in (GET /api/workspaces). The overview
+// shows them (PlaceOverview.vue). One page shows one place, and its address says which: see local-api.ts. Opening another one
 // saves first and then loads the page again, so the goals of two places are never in memory together.
 import { computed, reactive, watch } from 'vue';
 import { t } from '../i18n/index.ts';

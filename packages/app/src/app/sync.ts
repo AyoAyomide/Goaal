@@ -34,7 +34,6 @@ interface LegacyWorkspace {
 export interface StoredView {
     activeTabId?: string;
     viewports?: Record<string, AppViewport>;
-    closedFolders?: string[];
 }
 
 // The workspace to start with: the old full cache, the even older single-tree cache, or the
@@ -101,13 +100,12 @@ export const storedView: StoredView = (() => {
     catch { return {}; }
 })();
 
-export function saveViewState(workspace: AppWorkspace, closedFolders: string[] = []): void {
+export function saveViewState(workspace: AppWorkspace): void {
     if (!mayKeepCopy()) return;
     try {
         localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify({
             activeTabId: workspace.activeTabId,
             viewports: Object.fromEntries(workspace.tabs.map(tab => [tab.id, tab.viewport])),
-            ...(closedFolders.length ? { closedFolders } : {}),
         }));
     } catch (err) {
         console.warn('Failed to save view state:', err);

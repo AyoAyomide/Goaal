@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { at, fakeGoal, FakeServer, tabs } from './places-service.ts';
+import { at, fakeGoal, FakeServer, openOverview, tabs } from './places-service.ts';
 import type { FakePlace } from './places-service.ts';
 
 // Goaal on a computer has no folders of its own yet. When they are there, it must never lose them.
@@ -32,7 +32,7 @@ test('the page keeps folders when it saves, undoes, exports and imports', async 
 
   // Someone else puts a goal in the folder.
   saved = { revision: saved.revision + 1, workspace: { ...saved.workspace, tabs: saved.workspace.tabs.map((tab: any) => ({ ...tab, folderId: 'folder_1' })) } };
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('goal_organogram_file_sync_v1')?.match(/folderId/g)?.length)).toBe(2);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('goal_organogram_file_sync_v1') ?? '{}').local?.tabs.map((tab: any) => tab.folderId))).toEqual(['folder_1', 'folder_1']);
 
   await page.locator('#workspace-menu summary').click();
   await page.locator('#btn-settings').click();
@@ -64,37 +64,85 @@ test.describe('folders in a workspace', () => {
     folders: team.workspace.folders!.map(({ name }) => name),
     goals: team.workspace.tabs.map(({ tree, folderId }) => `${tree.title}: ${team.workspace.folders!.find(({ id }) => id === folderId)?.name ?? '-'}`).sort(),
   });
-  const folder = (page: Page, name: string) => page.locator('.goal-folder', { hasText: name });
-  const toggle = (page: Page, name: string) => folder(page, name).locator('[data-toggle-folder]');
-  const goal = (page: Page, title: string) => tabs(page).filter({ hasText: title });
+  const folder = (page: Page, name: string) => page.locator('[data-folder]', { hasText: name });
+  const goal = (page: Page, title: string) => page.locator('[data-goal]', { hasText: title });
+  const goals = (page: Page) => page.locator('[data-open-goal]');
+  const inMenu = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true });
   async function withFolders(page: Page): Promise<void> {
     const [one, two, three] = team.workspace.tabs;
     server.change(team, { folders: [{ id: 'folder_a', name: 'Alpha' }, { id: 'folder_b', name: 'Beta' }], tabs: [{ ...one!, folderId: 'folder_a' }, two!, three!] });
     await page.goto(at('w_team'));
-    await expect(tabs(page)).toHaveText(['One', 'Two', 'Three']);
     await expect(page.locator('#save-status')).toHaveText('Saved');
+    await openOverview(page);
+    await expect(page.locator('[data-open-folder]')).toHaveText(['Alpha', 'Beta']);
+    await expect(goals(page)).toHaveText(['Two', 'Three']);
   }
 
-  test('without folders the goals look as before, and Drafts have nothing about folders', async ({ page }) => {
+  test('Drafts and the row of goals have nothing about folders', async ({ page }) => {
     await page.goto(at('w_team'));
     await expect(tabs(page)).toHaveCount(3);
-    await expect(page.locator('#tabs-container')).toHaveAttribute('role', 'tablist');
-    await expect(page.locator('.goal-folder')).toHaveCount(0);
+    await expect(page.locator('#btn-folder')).toHaveCount(0);
     await page.goto(at());
     await expect(tabs(page)).toHaveText(['My draft']);
-    await page.locator('#workspace-menu summary').click();
+    await openOverview(page);
+    await expect(goals(page)).toHaveText(['My draft']);
     await expect(page.locator('#btn-new-folder')).toHaveCount(0);
-    await page.keyboard.press('Escape');
     await page.locator('[data-goal-menu]').click();
-    await expect(page.getByRole('menuitem', { name: 'Rename goal' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'New folder…' })).toHaveCount(0);
+    await expect(inMenu(page, 'Rename goal')).toBeVisible();
+    await expect(inMenu(page, 'New folder…')).toHaveCount(0);
   });
 
-  test('make, rename, reorder and close folders', async ({ page }) => {
+  test('open a folder, a goal in it, and go back, as in a file manager', async ({ page }) => {
+    await withFolders(page);
+    await expect(folder(page, 'Alpha')).toContainText('Goals: 1');
+    await expect(folder(page, 'Alpha').getByRole('button', { name: 'Folder Alpha, goals: 1' })).toBeVisible();
+    // The whole card opens it.
+    await folder(page, 'Alpha').click({ position: { x: 12, y: 12 } });
+    await expect(page.locator('#overview-title')).toHaveText('Alpha');
+    await expect(page.locator('#overview-title')).toBeFocused();
+    await expect(goals(page)).toHaveText(['One']);
+    await page.reload();
+    await expect(page.locator('#overview-title')).toHaveText('Alpha');
+    await goals(page).click();
+
+    // The row says where the goal is, and has the goals next to it.
+    await expect(page.locator('#overview')).toHaveCount(0);
+    await expect(tabs(page)).toHaveText(['One']);
+    await expect(page.locator('#btn-folder')).toHaveText('Alpha');
+    await page.locator('#btn-folder').click();
+    await expect(page.locator('#overview-title')).toHaveText('Alpha');
+    await page.locator('#overview-up').click();
+    await expect(page.locator('#overview-title')).toHaveText('Team');
+    await goals(page).first().click();
+    await expect(tabs(page)).toHaveText(['Two', 'Three']);
+    await expect(page.locator('#btn-folder')).toHaveCount(0);
+
+    // A task that someone looks for opens, wherever it is.
+    await openOverview(page);
+    await page.locator('#btn-search').click();
+    await page.locator('#search-input').fill('One');
+    await expect(page.locator('[data-search-result]').first()).toContainText('Alpha › One');
+    await page.locator('[data-search-result]').first().click();
+    await expect(page.locator('#overview')).toHaveCount(0);
+    await expect(tabs(page)).toHaveText(['One']);
+  });
+
+  test('a new goal goes in the folder that is open', async ({ page }) => {
+    await withFolders(page);
+    await folder(page, 'Beta').click();
+    await expect(page.locator('#empty-place')).toContainText('This folder is empty');
+    await page.locator('#empty-new-goal').click();
+    await page.getByRole('button', { name: /Blank Goal/ }).click();
+    await expect(page.locator('#overview')).toHaveCount(0);
+    await expect(page.locator('#btn-folder')).toHaveText('Beta');
+    await expect.poll(() => shape().goals.filter(line => line.endsWith(': Beta'))).toHaveLength(1);
+  });
+
+  test('make, rename and reorder folders', async ({ page }) => {
     await page.goto(at('w_team'));
     await expect(tabs(page)).toHaveCount(3);
+    await openOverview(page);
     for (const name of ['Alpha', 'Beta']) {
-      await page.locator('#workspace-menu summary').click();
       await page.locator('#btn-new-folder').click();
       await page.getByLabel('Name of the folder').fill(name);
       await page.keyboard.press('Enter');
@@ -102,41 +150,47 @@ test.describe('folders in a workspace', () => {
     }
     await expect.poll(shape).toEqual({ folders: ['Alpha', 'Beta'], goals: ['One: -', 'Three: -', 'Two: -'] });
     await folder(page, 'Alpha').locator('[data-folder-menu]').click();
-    await page.getByRole('menuitem', { name: 'Rename folder' }).click();
+    await inMenu(page, 'Rename folder').click();
     await page.getByLabel('Name of the folder').fill('Gamma');
     await page.keyboard.press('Enter');
     await expect.poll(() => shape().folders).toEqual(['Gamma', 'Beta']);
-    // With the menu, with keys, and by dragging.
+    // With the menu, and by dragging.
     await folder(page, 'Gamma').locator('[data-folder-menu]').click();
-    await expect(page.getByRole('menuitem', { name: 'Move to the left' })).toHaveAttribute('aria-disabled', 'true');
-    await page.getByRole('menuitem', { name: 'Move to the right' }).click();
+    await expect(inMenu(page, 'Move to the left')).toHaveAttribute('aria-disabled', 'true');
+    await inMenu(page, 'Move to the right').click();
     await expect.poll(() => shape().folders).toEqual(['Beta', 'Gamma']);
-    await toggle(page, 'Gamma').press('Alt+Shift+ArrowLeft');
+    await folder(page, 'Gamma').dragTo(folder(page, 'Beta'), { targetPosition: { x: 8, y: 20 } });
     await expect.poll(() => shape().folders).toEqual(['Gamma', 'Beta']);
-    await expect(toggle(page, 'Gamma')).toBeFocused();
-    await folder(page, 'Beta').dragTo(folder(page, 'Gamma'), { targetPosition: { x: 5, y: 15 } });
-    await expect.poll(() => shape().folders).toEqual(['Beta', 'Gamma']);
   });
 
-  test('closing a folder hides its goals on this device', async ({ page }) => {
+  test('rename a goal on its card', async ({ page }) => {
     await withFolders(page);
-    await expect(toggle(page, 'Alpha')).toHaveAccessibleName('Folder Alpha, goals: 1');
-    await toggle(page, 'Alpha').press('Enter');
-    await expect(toggle(page, 'Alpha')).toHaveAttribute('aria-expanded', 'false');
-    await expect(tabs(page)).toHaveText(['Two', 'Three']);
-    await page.reload();
-    await expect(tabs(page)).toHaveText(['Two', 'Three']);
-    await toggle(page, 'Alpha').click();
-    await expect(tabs(page)).toHaveText(['One', 'Two', 'Three']);
+    for (const key of ['Enter', 'Escape']) {
+      await goal(page, 'Two').locator('[data-goal-menu]').click();
+      await inMenu(page, 'Rename goal').click();
+      await expect(page.getByRole('textbox', { name: 'Rename goal' })).toBeFocused();
+      await page.getByRole('textbox', { name: 'Rename goal' }).fill(key === 'Enter' ? 'Two again' : 'Not this');
+      await page.keyboard.press(key);
+      await expect(goals(page)).toHaveText(['Two again', 'Three']);
+      await expect(goals(page).first()).toBeFocused();
+      await expect(page.locator('#overview')).toBeVisible();
+    }
+    await expect.poll(() => shape().goals).toContain('Two again: -');
   });
 
   test('put a goal in a folder and out of it, with the menu and by dragging, and undo that', async ({ page }) => {
     await withFolders(page);
-    // The keyboard: the menu key on a goal.
-    await goal(page, 'Two').click();
-    await page.locator('[data-goal-menu]').focus();
+    // The keyboard: Escape closes only the menu.
+    const menuOfTwo = goal(page, 'Two').locator('[data-goal-menu]');
+    await menuOfTwo.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('menuitem', { name: 'No folder' })).toHaveAttribute('aria-current', 'true');
+    await expect(inMenu(page, 'No folder')).toHaveAttribute('aria-current', 'true');
+    await page.keyboard.press('Escape');
+    await expect(inMenu(page, 'No folder')).toHaveCount(0);
+    await expect(page.locator('#overview')).toBeVisible();
+    await expect(menuOfTwo).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(inMenu(page, 'No folder')).toBeVisible();
     // Rename, no folder, Alpha, Beta.
     for (let step = 0; step < 4; step++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
@@ -148,21 +202,20 @@ test.describe('folders in a workspace', () => {
 
     await goal(page, 'Three').dragTo(folder(page, 'Alpha'));
     await expect.poll(() => shape().goals).toEqual(['One: Alpha', 'Three: Alpha', 'Two: Beta']);
-    await expect(tabs(page)).toHaveText(['One', 'Three', 'Two']);
+    await expect(goals(page)).toHaveCount(0);
+    await folder(page, 'Alpha').click();
+    await expect(goals(page)).toHaveText(['One', 'Three']);
+    await goal(page, 'Three').dragTo(goal(page, 'One'), { targetPosition: { x: 8, y: 20 } });
+    await expect(goals(page)).toHaveText(['Three', 'One']);
 
-    // Out again, although there is no goal without a folder to drop it on.
-    await goal(page, 'Three').hover();
-    await page.mouse.down();
-    const box = (await folder(page, 'Alpha').boundingBox())!;
-    await page.mouse.move(box.x + 10, box.y + 10, { steps: 5 });
-    await page.locator('[data-drop-out]').hover();
-    await page.mouse.up();
+    // Out again, onto the name of the workspace.
+    await goal(page, 'Three').dragTo(page.locator('#overview-up'));
     await expect.poll(() => shape().goals).toEqual(['One: Alpha', 'Three: -', 'Two: Beta']);
-    await expect(page.locator('[data-drop-out]')).toHaveCount(0);
+    await page.locator('#overview-up').click();
 
     // A new folder with the goal in it.
     await goal(page, 'Three').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'New folder…' }).click();
+    await inMenu(page, 'New folder…').click();
     await page.getByLabel('Name of the folder').fill('Later');
     await page.keyboard.press('Enter');
     await expect.poll(shape).toEqual({ folders: ['Alpha', 'Beta', 'Later'], goals: ['One: Alpha', 'Three: Later', 'Two: Beta'] });
@@ -171,32 +224,27 @@ test.describe('folders in a workspace', () => {
   test('deleting a folder deletes its goals, and undo brings both back', async ({ page }) => {
     await withFolders(page);
     await folder(page, 'Alpha').locator('[data-folder-menu]').click();
-    await page.getByRole('menuitem', { name: 'Delete folder' }).click();
+    await inMenu(page, 'Delete folder').click();
     await expect(page.locator('.app-confirm')).toContainText('Goals in this folder: 1');
     await page.locator('#modal-cancel').click();
-    await expect(tabs(page)).toHaveCount(3);
-    await folder(page, 'Alpha').locator('[data-folder-menu]').click();
-    await page.getByRole('menuitem', { name: 'Delete folder' }).click();
+    await expect(folder(page, 'Alpha')).toBeVisible();
+    // Also from inside. What is left of the workspace shows then.
+    await folder(page, 'Alpha').click();
+    await page.locator('#overview [data-folder-menu]').click();
+    await inMenu(page, 'Delete folder').click();
     await page.locator('#modal-confirm').click();
-    await expect(tabs(page)).toHaveText(['Two', 'Three']);
+    await expect(page.locator('#overview-title')).toHaveText('Team');
+    await expect(goals(page)).toHaveText(['Two', 'Three']);
     await expect.poll(shape).toEqual({ folders: ['Beta'], goals: ['Three: -', 'Two: -'] });
     await page.locator('#btn-undo').click();
     await expect.poll(shape).toEqual({ folders: ['Alpha', 'Beta'], goals: ['One: Alpha', 'Three: -', 'Two: -'] });
   });
 
-  test('search says in which folder a goal is', async ({ page }) => {
-    await withFolders(page);
-    await page.locator('#btn-search').click();
-    await page.locator('#search-input').fill('One');
-    await expect(page.locator('[data-search-result]').first()).toContainText('Alpha › One');
-  });
-
   test('on a small phone, by touch', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 600 });
     await withFolders(page);
-    await goal(page, 'Two').click();
-    await page.locator('[data-goal-menu]').click();
-    const item = page.getByRole('menuitem', { name: 'Beta' });
+    await goal(page, 'Two').locator('[data-goal-menu]').click();
+    const item = inMenu(page, 'Beta');
     // A menu needs a background, or the goals show through.
     await expect(page.locator('.goal-menu')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     const box = (await item.boundingBox())!;
@@ -204,6 +252,10 @@ test.describe('folders in a workspace', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(320);
     await item.click();
     await expect.poll(() => shape().goals).toContain('Two: Beta');
+    await folder(page, 'Beta').click();
+    await goals(page).click();
+    await expect(page.locator('#btn-folder')).toBeVisible();
+    await expect(page.locator('#btn-templates')).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 });

@@ -813,6 +813,7 @@ test.describe('workspaces on the server', () => {
     expect(await workspacesOf(email)).toMatchObject([{ id, name: 'Team' }]);
 
     await addGoal(page, 'Team goal');
+    await page.locator('#btn-places').click();
     await page.locator('[data-goal-menu]').click();
     await page.getByRole('menuitem', { name: 'New folder…' }).click();
     await page.locator('#folder-name').fill('Spring');
@@ -821,12 +822,10 @@ test.describe('workspaces on the server', () => {
     await isSaved(page);
 
     // From Drafts to the workspace.
-    await page.locator('#btn-places').click();
     await page.locator('#places a', { hasText: 'Drafts' }).click();
     await expect(page.locator('#tabs-container')).toContainText('Goes along');
     await isSaved(page);
-    await page.locator('[data-tab-id]', { hasText: 'Goes along' }).click();
-    await page.locator('[data-goal-menu]').click();
+    await page.getByRole('button', { name: 'Menu of the goal Goes along' }).click();
     await page.getByRole('menuitem', { name: 'Move to…' }).click();
     await page.locator('#move-dialog').getByText('Team', { exact: true }).click();
     await page.locator('#move-submit').click();
@@ -836,7 +835,7 @@ test.describe('workspaces on the server', () => {
 
     // The folder goes with its goal, and comes back.
     await page.goto(`${SITE}/?w=${id}`);
-    await expect(page.locator('.goal-folder')).toHaveCount(1);
+    await expect(page.locator('[data-open-folder]')).toHaveText(['Spring']);
     await isSaved(page);
     await page.locator('[data-folder-menu]').click();
     await page.getByRole('menuitem', { name: 'Delete folder' }).click();
@@ -847,8 +846,8 @@ test.describe('workspaces on the server', () => {
     await expect.poll(() => titlesIn(email, id)).toEqual(['Goes along', 'Team goal']);
     await isSaved(page);
 
-    await page.locator('#btn-places').click();
-    await page.locator('#btn-delete-place').click();
+    await page.locator('#btn-place-menu').click();
+    await page.getByRole('menuitem', { name: 'Delete workspace' }).click();
     await page.locator('#workspace-name').fill('Team');
     await page.locator('#workspace-submit').click();
     await expect(page.locator('#app-notice')).toContainText('“Team” is deleted');
@@ -907,13 +906,14 @@ test.describe('workspaces on the server', () => {
       await isSaved(guest);
       await addGoal(guest, 'From Pia');
       // Only the owner deletes.
-      await guest.locator('[data-goal-menu]').click();
+      await guest.locator('#btn-places').click();
+      await guest.getByRole('button', { name: 'Menu of the goal From Pia' }).click();
       await expect(guest.getByRole('menuitem', { name: 'Rename goal' })).toBeVisible();
       await expect(guest.getByRole('menuitem', { name: 'Delete goal' })).toHaveCount(0);
       await guest.keyboard.press('Escape');
 
+      // The overview is still open under the window.
       await page.keyboard.press('Escape');
-      await page.locator('#btn-places').click();
       await page.locator('#btn-people').click();
       const access = page.getByRole('group', { name: 'Access of Pia' });
       await access.getByLabel('Write').click();

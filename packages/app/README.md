@@ -34,18 +34,21 @@ Goal rules that the server needs too are in `packages/server/src/shared/`.
 
 ## Workspaces
 
-Goals are in **Drafts**, or in a workspace. Without a sign-in, everything is in Drafts. The menu in the header shows only when
-the server has workspaces (`workspaces: true` in `GET /api/info`) and is online.
+Goals are in **Drafts**, or in a workspace. Without a sign-in, everything is in Drafts. The overview (`PlaceOverview.vue`) is
+there only when the server has workspaces (`workspaces: true` in `GET /api/info`) and is online.
 
 - **One page shows one place.** The address says which: `?w=<id>`. Without it: Drafts. So two tabs can show two workspaces.
 - Opening another place saves first, then loads the page again. Goals of two places are never in memory together.
 - **Each workspace has its own copy in the browser.** Changes made without a connection stay in the copy of their workspace,
   and only go there. Copies without unsaved changes go when another place is opened.
+- The overview covers the map, which stays as it was. Opening a goal closes it: see `showOverview` in `store.ts`.
+- The row of goals has only the goals of one folder. Without the overview it has all goals, or nobody could reach them.
 - A workspace can be empty: `{ tabs: [] }`. Do not assume that there is a goal. `hasGoal` in `store.ts` says so.
 
 | File in `src/app/` | What it does |
 | --- | --- |
 | `places.ts` | The list of places, and opening, making, renaming, deleting and leaving them, and moving goals |
+| `overview.ts` | Whether the overview is open, and which folder it shows |
 | `access.ts` | What the person may do: `canRead`, `canEdit`, `isOwner` |
 | `copies.ts` | The copies in the browser, and sending what waits in the ones that are not open |
 | `refused.ts` | Changes that the server did not take, because the access changed. The person can download them |

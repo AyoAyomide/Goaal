@@ -1,34 +1,38 @@
-// Drafts and workspaces: the menu before the goals, switching, moving goals, and that no change gets into another place.
+// Drafts and workspaces: the overview, switching, moving goals, and that no change gets into another place.
 import { expect, test } from '@playwright/test';
 import { clientIdOf } from '../../../server/src/shared/app-request.ts';
-import { at, copies, fakeGoal, FakeServer, KIM, openMenu, SAM, SITE, tabs, tool } from './places-service.ts';
+import { at, copies, fakeGoal, FakeServer, KIM, openOverview, placeAction, SAM, SITE, tabs, tool } from './places-service.ts';
 
 test.use({ serviceWorkers: 'block' });
 
 let server: FakeServer;
 test.beforeEach(() => { server = new FakeServer(); });
 
-test('the menu lists Drafts first, and opens another place after saving', async ({ context, page, baseURL }) => {
+test('the overview lists Drafts first, and opens another place after saving', async ({ context, page, baseURL }) => {
   server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
   const team = server.add('w_team', 'Team', [fakeGoal('Team goal')]);
   await server.open(context, baseURL!);
   await page.goto(at());
   await expect(tabs(page)).toHaveText(['My draft']);
   await expect(page.locator('#btn-places')).toHaveText('Drafts');
-  await openMenu(page);
+  await openOverview(page);
   await expect(page.locator('#places a')).toHaveText([/^Drafts/, /^Team/]);
   await expect(page.locator('#places a').first()).toHaveAttribute('aria-current', 'true');
   // Drafts can't be renamed, deleted or shared with people.
-  for (const id of ['btn-rename-place', 'btn-people', 'btn-delete-place', 'btn-leave-place']) await expect(page.locator(`#${id}`)).toHaveCount(0);
+  for (const id of ['btn-place-menu', 'btn-people']) await expect(page.locator(`#${id}`)).toHaveCount(0);
   await expect(page.locator('#btn-new-place')).toBeVisible();
 
   // The change of the last moment is saved in Drafts before the page goes.
   await page.keyboard.press('Escape');
+  await expect(page.locator('#overview')).toHaveCount(0);
   await expect(page.locator('#btn-places')).toBeFocused();
   await tool(page, 'create_goal', { title: 'Last moment' });
-  await openMenu(page);
+  await openOverview(page);
   await page.locator('[data-place="w_team"]').click();
   await expect(tabs(page)).toHaveText(['Team goal']);
+  // The other place opens with its overview too, and stays there after a reload.
+  await expect(page.locator('#overview-title')).toHaveText('Team');
+  await expect(page.locator('[data-open-goal]')).toHaveText(['Team goal']);
   expect(new URL(page.url()).search).toBe('?w=w_team');
   expect(server.titles(server.draftsOf())).toEqual(['My draft', 'Last moment']);
   expect(server.titles(team)).toEqual(['Team goal']);
@@ -37,9 +41,12 @@ test('the menu lists Drafts first, and opens another place after saving', async 
 
   await page.reload();
   await expect(tabs(page)).toHaveText(['Team goal']);
-  await openMenu(page);
+  await expect(page.locator('#overview')).toBeVisible();
   await page.locator('#places a').first().click();
-  await expect(tabs(page)).toHaveText(['My draft', 'Last moment']);
+  await expect(page.locator('[data-open-goal]')).toHaveText(['My draft', 'Last moment']);
+  await page.locator('[data-open-goal]').last().click();
+  await expect(page.locator('#overview')).toHaveCount(0);
+  await expect(page.locator('[role="tab"][aria-selected="true"]')).toHaveText('Last moment');
   expect(page.url()).toBe(`${SITE}/`);
 });
 
@@ -54,15 +61,13 @@ test('changes made offline only reach the workspace where they were made', async
 
   server.down = true;
   await tool(page, 'create_goal', { title: 'Made offline' });
-  await openMenu(page);
+  await openOverview(page);
   await page.locator('#places a').first().click();
   await expect(page.locator('.app-confirm')).toContainText('Open another place?');
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('#btn-places')).toHaveText('Drafts');
   await expect(page.locator('#empty-place')).toContainText('not loaded yet');
-  await openMenu(page);
   await expect(page.locator('[data-place="w_team"]')).toContainText('not saved yet');
-  await page.keyboard.press('Escape');
 
   // With a connection, the page of Drafts also saves what waits in Team, and only there.
   server.down = false;
@@ -71,7 +76,6 @@ test('changes made offline only reach the workspace where they were made', async
   await expect(tabs(page)).toHaveText(['My draft']);
   expect(server.titles(drafts)).toEqual(['My draft']);
   await expect.poll(async () => Object.keys(await copies(page)).filter(key => key.includes('w_team'))).toEqual([]);
-  await openMenu(page);
   await expect(page.locator('[data-place="w_team"]')).not.toContainText('not saved yet');
 });
 
@@ -118,7 +122,7 @@ test('making, renaming and deleting a workspace', async ({ context, page, baseUR
   await server.open(context, baseURL!);
   await page.goto(at());
   await expect(tabs(page)).toHaveText(['My draft']);
-  await openMenu(page);
+  await openOverview(page);
   await page.locator('#btn-new-place').click();
   await page.getByLabel('Name of the workspace').fill('Garden');
   await page.keyboard.press('Enter');
@@ -131,22 +135,20 @@ test('making, renaming and deleting a workspace', async ({ context, page, baseUR
   const garden = server.places.find(({ name }) => name === 'Garden')!;
   await expect.poll(() => garden.workspace.tabs.length).toBe(1);
 
-  await openMenu(page);
+  await openOverview(page);
   await page.locator('#btn-new-place').click();
   await page.getByLabel('Name of the workspace').fill('One more');
   await page.locator('#workspace-submit').click();
   await expect(page.locator('#workspace-problem')).toContainText('More are not possible here');
   await page.locator('#workspace-dialog').getByRole('button', { name: 'Cancel' }).click();
 
-  await openMenu(page);
-  await page.locator('#btn-rename-place').click();
+  await placeAction(page, 'Rename workspace');
   await expect(page.locator('#workspace-name')).toHaveValue('Garden');
   await page.locator('#workspace-name').fill('Big garden');
   await page.keyboard.press('Enter');
   await expect(page.locator('#btn-places')).toHaveText('Big garden');
 
-  await openMenu(page);
-  await page.locator('#btn-delete-place').click();
+  await placeAction(page, 'Delete workspace');
   const dialog = page.getByRole('dialog', { name: 'Delete “Big garden”?' });
   await expect(dialog).toContainText('Goals that are deleted: 1');
   await expect(dialog).toContainText('Nothing brings them back');
@@ -171,7 +173,8 @@ test('moving a goal to another place', async ({ context, page, baseURL }) => {
   await server.open(context, baseURL!);
   await page.goto(at());
   await tabs(page).filter({ hasText: 'Goes' }).click();
-  await page.locator('[data-goal-menu]').click();
+  await openOverview(page);
+  await page.getByRole('button', { name: 'Menu of the goal Goes' }).click();
   await page.getByRole('menuitem', { name: 'Move to…' }).click();
   const dialog = page.locator('#move-dialog');
   await expect(page.getByRole('dialog', { name: 'Move “Goes”' })).toBeVisible();
@@ -229,6 +232,7 @@ test('the last goal can be deleted, and undo brings it back', async ({ context, 
   await page.keyboard.press('Escape');
   await page.keyboard.press('ControlOrMeta+z');
   await expect(tabs(page)).toHaveText(['Only one']);
+  await expect(page.locator('#overview')).toHaveCount(0);
   await expect.poll(() => server.titles(drafts)).toEqual(['Only one']);
 });
 
@@ -238,7 +242,7 @@ test('a guest has Drafts, and hears that workspaces need a sign-in', async ({ co
   await page.getByRole('button', { name: 'Start now' }).click();
   // The sample goal, as always.
   await expect(tabs(page)).toHaveCount(1);
-  await openMenu(page);
+  await openOverview(page);
   await expect(page.locator('#places a')).toHaveText([/^Drafts/]);
   await expect(page.locator('#places-sign-in-note')).toHaveText('Workspaces need a sign-in.');
   await expect(page.locator('#btn-new-place')).toHaveCount(0);
@@ -257,7 +261,7 @@ test('the goals of a guest are in Drafts after a sign-in', async ({ context, pag
   // The server never got this one.
   server.downFor = /\/api\/workspace$/;
   await tool(page, 'create_goal', { title: 'Not saved yet' });
-  await openMenu(page);
+  await openOverview(page);
   await page.locator('#btn-places-sign-in').click();
   await page.getByLabel('Email', { exact: true }).fill('sam@example.com');
   await page.getByLabel('Password', { exact: true }).fill('a good password');
@@ -267,18 +271,18 @@ test('the goals of a guest are in Drafts after a sign-in', async ({ context, pag
   await expect(tabs(page).filter({ hasText: 'In the account' })).toHaveCount(1);
   await expect(page.locator('#app-notice')).toContainText('now in your Drafts');
   await expect.poll(() => server.titles(server.draftsOf()).sort()).toEqual(['As a guest', 'In the account', 'Not saved yet']);
-  await openMenu(page);
+  // The overview was open before the sign-in, and still is.
   await expect(page.locator('#places a')).toHaveCount(1);
 });
 
-test('without workspaces on the server there is no menu', async ({ context, page, baseURL }) => {
+test('without workspaces on the server there is no overview', async ({ context, page, baseURL }) => {
   server.hasWorkspaces = false;
   server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
   await server.open(context, baseURL!);
   await page.goto(at());
   await expect(tabs(page)).toHaveText(['My draft']);
   await expect(page.locator('#save-status')).toHaveText('Saved');
-  await expect(page.locator('#place-menu')).toHaveCount(0);
+  await expect(page.locator('#btn-places')).toHaveCount(0);
   // An older server needs one goal.
   await expect(page.locator('[data-close-tab]')).toHaveCount(0);
 });
@@ -318,10 +322,12 @@ test('on a small phone everything in the header is in reach', async ({ context, 
     }
   };
   await fits();
-  await openMenu(page);
-  const panel = (await page.locator('.place-menu-panel').boundingBox())!;
-  expect(panel.x).toBeGreaterThanOrEqual(0);
-  expect(panel.x + panel.width).toBeLessThanOrEqual(320);
+  await openOverview(page);
+  for (const card of await page.locator('.overview-card').all()) {
+    const box = (await card.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+  }
   await page.locator('#btn-new-place').click();
   await page.getByLabel('Name of the workspace').fill('A workspace with a name that is too long for a phone');
   await page.keyboard.press('Enter');

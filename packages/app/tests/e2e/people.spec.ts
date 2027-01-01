@@ -1,6 +1,6 @@
 // The people of a workspace: their access, invites before and after a sign-in, and their names on goals.
 import { expect, test } from '@playwright/test';
-import { at, fakeGoal, FakeServer, KIM, openMenu, SAM, SITE, tabs } from './places-service.ts';
+import { at, fakeGoal, FakeServer, KIM, openOverview, SAM, SITE, tabs } from './places-service.ts';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -15,7 +15,7 @@ test('the owner changes access, invites and removes people', async ({ context, p
   await server.open(context, baseURL!);
   await page.goto(at('w_team'));
   await expect(tabs(page)).toHaveCount(1);
-  await openMenu(page);
+  await openOverview(page);
   await page.locator('#btn-people').click();
   const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
   await expect(dialog.locator('[data-person]')).toHaveCount(2);
@@ -57,8 +57,10 @@ test('a member changes their own name and leaves', async ({ context, page, baseU
   await server.open(context, baseURL!);
   await page.goto(at('w_team'));
   await expect(tabs(page)).toHaveCount(1);
-  await openMenu(page);
-  for (const id of ['btn-rename-place', 'btn-delete-place']) await expect(page.locator(`#${id}`)).toHaveCount(0);
+  await openOverview(page);
+  await page.locator('#btn-place-menu').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Leave workspace']);
+  await page.keyboard.press('Escape');
   await page.locator('#btn-people').click();
   const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
   await expect(dialog.locator('[data-person]')).toHaveCount(2);

@@ -58,7 +58,7 @@
  *   state.ui.theme: 'light' | 'dark'        current theme (class "dark" on <html>).
  *   state.ui.canUndo / canRedo: boolean     whether undo() / redo() have a step to take.
  *   state.ui.highlightNodeId: string | null the card revealNode() just showed; cleared after a moment.
- *   state.ui.closedFolders: string[]        folders whose goals are hidden, on this device.
+ *   state.ui.overview                       whether the overview of this place is open, and in which folder (overview.ts).
  *   state.ui.folderDialog                   what the folder dialog asks for: a new folder (for a goal), or a new name.
  *   state.ui.movingTabId: string | null     the goal that the "Move to…" dialog moves.
  *   state.ui.notice: string | null          a message that stays until it is closed (Notice.vue).
@@ -115,7 +115,7 @@
  *   renameFolder(id, name) / moveFolderBy(id, delta) / dropFolder(draggedId, targetId, after)
  *   removeFolder(id)                          after a question: delete the folder with its goals (owner only).
  *   putInFolder(tabId, folderId | null)       into a folder, or out of it.
- *   toggleFolder(id)                          show or hide its goals on this device.
+ *   showOverview(folderId?) / hideOverview()  open the overview, or go back to the goal. Opening a goal closes it.
  * Deadline dialog
  *   openDeadlineDialog()                      open for the active goal (card calendar button / menu).
  *   saveDeadline(inputValue) / clearDeadline()   save from the datetime-local value or clear; closes + toasts.
@@ -187,7 +187,7 @@ import {
     markImportedRules, validateTreeIds, validateTreeTitles,
 } from './model.ts';
 import type { AppNode, AppTab, AppWorkspace, CloneSource, Countdown, FoundNode, ProgressStats, TreeLayout } from './model.ts';
-import { cachedWorkspace, loadInitialWorkspace, mergeSharedWorkspace, saveViewState, startWorkspaceSync, storedView } from './sync.ts';
+import { cachedWorkspace, loadInitialWorkspace, mergeSharedWorkspace, saveViewState, startWorkspaceSync } from './sync.ts';
 import { createHistory } from './history.ts';
 import { inlineImages, readAttachment, storeImages } from './attachments-view.ts';
 
@@ -241,7 +241,7 @@ export interface UiState {
     canUndo: boolean;
     canRedo: boolean;
     highlightNodeId: string | null;
-    closedFolders: string[];
+    overview: { open: boolean; folderId: string | null };
     folderDialog: { id?: string; tabId?: string } | null;
     movingTabId: string | null;
     notice: string | null;
@@ -292,6 +292,15 @@ function initialHideGridDots(): boolean {
     try { return localStorage.getItem(HIDE_GRID_DOTS_KEY) === 'true'; } catch { return false; }
 }
 
+// It stays open when the page loads again, also for another place: PlaceOverview.vue opens those.
+const OVERVIEW_KEY = 'goaal.overview';
+function storedOverview(): UiState['overview'] {
+    try {
+        const found = JSON.parse(sessionStorage.getItem(OVERVIEW_KEY) ?? 'null') as { folderId?: unknown } | null;
+        return { open: found !== null, folderId: typeof found?.folderId === 'string' ? found.folderId : null };
+    } catch { return { open: false, folderId: null }; }
+}
+
 export const state: AppState = reactive<AppState>({
     workspace: initialWorkspace(),
     ui: {
@@ -314,7 +323,7 @@ export const state: AppState = reactive<AppState>({
         canUndo: false,
         canRedo: false,
         highlightNodeId: null,
-        closedFolders: storedView.closedFolders ?? [],
+        overview: storedOverview(),
         folderDialog: null,
         movingTabId: null,
         notice: null,
@@ -460,8 +469,7 @@ function showGoals(incoming: Workspace): void {
 
 function keepView(): void {
     if (!access.read) return;
-    const ids = new Set(state.workspace.folders?.map(({ id }) => id));
-    saveViewState(state.workspace, state.ui.closedFolders.filter(id => ids.has(id)));
+    saveViewState(state.workspace);
 }
 
 // After every change: derived figures, undo history, view state, and the file sync.
@@ -832,6 +840,7 @@ export function ensureViewInitialized(): void {
 export function activateTab(tabId: string | undefined): AppTab | undefined {
     const target = state.workspace.tabs.find((t) => t.id === tabId);
     if (!target) return undefined;
+    hideOverview();
     state.workspace.activeTabId = target.id;
     state.ui.editingTabId = null;
     saveWorkspace();
@@ -840,6 +849,7 @@ export function activateTab(tabId: string | undefined): AppTab | undefined {
 }
 
 export function selectTab(tabId: string): void {
+    hideOverview();
     if (state.workspace.activeTabId === tabId) return;
     activateTab(tabId);
 }
@@ -933,7 +943,7 @@ export function closeTab(tabId: string): void {
     );
 }
 
-export function createGoal(args: CreateGoalArgs): CreateGoalResult {
+export function createGoal(args: CreateGoalArgs, folderId?: string): CreateGoalResult {
     if (!canEdit.value) throw new Error(t('access.look'));
     const tplKey = TEMPLATE_TREES[String(args.template)] ? String(args.template) : 'blank';
     const freshTree = cloneWithFreshIds(TEMPLATE_TREES[tplKey]);
@@ -942,7 +952,9 @@ export function createGoal(args: CreateGoalArgs): CreateGoalResult {
     }
     freshTree.deadline = normalizeDeadline(args.deadline);
     const newTab = createTabObject(freshTree, false);
+    setFolder(newTab, folderId);
     state.workspace.tabs.push(newTab);
+    hideOverview();
     state.workspace.activeTabId = newTab.id;
     saveWorkspace();
     centerTree(true);
@@ -957,7 +969,7 @@ export function createGoal(args: CreateGoalArgs): CreateGoalResult {
 export function createGoalFromTemplate(templateKey: string, deadlineInput: string): void {
     if (!mayChange()) return;
     const deadline = deadlineInput ? normalizeDeadline(deadlineInput) : null;
-    createGoal({ template: templateKey || 'blank', deadline });
+    createGoal({ template: templateKey || 'blank', deadline }, folderInView());
     closeDialog();
     showToast('New goal tab created');
 }
@@ -1041,10 +1053,28 @@ export function removeFolder(id: string): void {
     }, t('folder.delete'));
 }
 
-export function toggleFolder(id: string, open = state.ui.closedFolders.includes(id)): void {
-    state.ui.closedFolders = state.ui.closedFolders.filter(closed => closed !== id);
-    if (!open) state.ui.closedFolders.push(id);
-    keepView();
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+
+export function showOverview(folderId: string | null = null): void {
+    state.ui.editingTabId = null;
+    state.ui.overview = { open: true, folderId };
+    try { sessionStorage.setItem(OVERVIEW_KEY, JSON.stringify({ folderId })); } catch { /* It closes with a reload then. */ }
+}
+
+export function hideOverview(): void {
+    if (!state.ui.overview.open) return;
+    state.ui.editingTabId = null;
+    state.ui.overview = { open: false, folderId: null };
+    try { sessionStorage.removeItem(OVERVIEW_KEY); } catch { /* Nothing was stored. */ }
+}
+
+// A new goal goes where the person is: in the folder that the overview shows, or next to the open goal.
+function folderInView(): string | undefined {
+    const { open, folderId } = state.ui.overview;
+    const id = open ? folderId : activeTab.value.folderId;
+    return id ? folderById(id)?.id : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -1259,7 +1289,7 @@ export function revealNode(nodeId: string): boolean {
     walk(tab.tree);
     const hidden = above.filter(node => node.collapsed);
     for (const node of hidden) setCollapsed(node, false);
-    if (tab.folderId) toggleFolder(tab.folderId, true);
+    hideOverview();
     if (state.workspace.activeTabId !== tab.id) activateTab(tab.id);
     else if (hidden.length) saveWorkspace();
     const placed = layoutTree(tab.tree).nodes.find(item => item.node.id === nodeId);
@@ -1456,7 +1486,9 @@ async function addImportedGoal(tree: unknown): Promise<void> {
     // The access can have changed while the images were sent.
     if (!canEdit.value) throw new Error(t('access.look'));
     const imported = createTabObject(cloneWithFreshIds(tree as CloneSource), false);
+    setFolder(imported, folderInView());
     state.workspace.tabs.push(imported);
+    hideOverview();
     relinkCopies(state.workspace, [tree], [imported.tree]);
     state.workspace.activeTabId = imported.id;
     saveWorkspace();

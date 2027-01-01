@@ -229,6 +229,11 @@ export class FakeServer {
 export const at = (id = ''): string => `${SITE}/${id ? `?w=${id}` : ''}`;
 export const tabs = (page: Page) => page.locator('#tabs-container [data-select-tab]');
 export const tool = (page: Page, name: string, input: object = {}): Promise<unknown> => page.evaluate(([one, args]) => window.GoalOrganogramAgent.callTool(one as string, args), [name, input] as const);
-export const openMenu = (page: Page): Promise<void> => page.locator('#btn-places').click();
+// The overview of the place, like a file manager.
+export const openOverview = (page: Page): Promise<void> => page.locator('#btn-places').click();
+export const placeAction = async (page: Page, name: string): Promise<void> => {
+  await page.locator('#btn-place-menu').click();
+  await page.getByRole('menuitem', { name }).click();
+};
 // Every goal and folder text that this browser keeps, by the workspace in the name of its copy.
 export const copies = (page: Page): Promise<Record<string, string>> => page.evaluate(() => Object.fromEntries(Object.entries({ ...localStorage }).filter(([key]) => key.includes('file_sync'))));

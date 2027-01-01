@@ -1,26 +1,28 @@
 <!--
-  Floating workspace header: the place menu and the goal tabs (GoalTabs.vue),
+  Floating workspace header: the open place and the goal tabs (GoalTabs.vue),
   the title row (h1 'Goaal', progress, share and deadline chips, sync icon), undo and redo, and the "More options" menu.
   The menu stays a <details id="workspace-menu"> because tests open it via its <summary>.
 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import Button from 'primevue/button';
-import { CalendarClock, CircleHelp, Download, Ellipsis, Eye, FolderPlus, History, Link, LogIn, Redo2, Search, Settings, Undo2, Upload, UserRound, Users } from '@lucide/vue';
+import { CalendarClock, CircleHelp, Download, Ellipsis, Eye, History, Link, LogIn, Redo2, Search, Settings, Undo2, Upload, UserRound, Users } from '@lucide/vue';
 import {
-    activeStats, askFolder, exportGoalFile, hasGoal, importGoalFile, openDeadlineDialog, openDialog, redo, rootCountdown, state, undo,
+    activeStats, exportGoalFile, hasGoal, importGoalFile, openDeadlineDialog, openDialog, redo, rootCountdown, state, undo,
 } from '../../app/store.ts';
 import { canEdit, canOnlyAdd, canOnlyLook, isOwner } from '../../app/access.ts';
 import { openJoin, openShare, shareIndicator } from '../../app/sharing.ts';
 import { deleteDate, guest } from '../../app/guest.ts';
 import { canSignIn, openSignIn } from '../../app/sign-in.ts';
 import { isGuest, person } from '../../local-api.ts';
+import { isOverviewShown } from '../../app/overview.ts';
 import GoalTabs from './GoalTabs.vue';
 import SyncIcon from './SyncIcon.vue';
 import { openSearch, taskSearch } from '../../app/task-search.ts';
 import { t } from '../../i18n/index.ts';
 
-const hasFolders = computed(() => Boolean(state.workspace.folders));
+// What is about the open goal is not shown over the overview.
+const showsGoal = computed(() => hasGoal.value && !isOverviewShown.value);
 const menu = ref<HTMLDetailsElement | null>(null);
 const importInput = ref<HTMLInputElement | null>(null);
 
@@ -43,7 +45,9 @@ function onDocumentClick(event: MouseEvent): void {
 }
 
 function onDocumentKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && menu.value?.open) closeMenu(true);
+    if (event.key !== 'Escape' || !menu.value?.open) return;
+    event.preventDefault();
+    closeMenu(true);
 }
 
 onMounted(() => {
@@ -75,12 +79,12 @@ function onImportChange(event: Event): void {
       <div class="flex items-center justify-between gap-2 px-3 sm:px-4 py-2">
         <div class="min-w-0 flex items-center gap-2 sm:gap-3">
           <h1 class="text-sm font-semibold text-ink">Goaal</h1>
-          <span v-if="hasGoal" id="header-stats" class="text-xs text-muted whitespace-nowrap" :class="(person || isGuest) && 'min-w-0 truncate'">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
+          <span v-if="showsGoal" id="header-stats" class="text-xs text-muted whitespace-nowrap" :class="(person || isGuest) && 'min-w-0 truncate'">{{ t('header.complete', { progress: activeStats.progress }) }}</span>
           <span v-if="canOnlyLook" id="only-look" role="status" class="inline-flex shrink-0 items-center gap-1 rounded-md bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-muted" :title="t('access.look')">
             <Eye class="h-3 w-3 shrink-0" aria-hidden="true" /><span class="max-sm:sr-only">{{ t('access.look') }}</span>
           </span>
           <span
-            v-if="rootCountdown"
+            v-if="rootCountdown && showsGoal"
             class="header-countdown hidden sm:inline-block text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border whitespace-nowrap"
             :class="rootCountdown.badgeClass"
             :title="`Goal deadline: ${rootCountdown.label}`"
@@ -88,7 +92,7 @@ function onImportChange(event: Event): void {
           <span
             id="share-indicator"
             class="share-indicator truncate text-[11px] font-semibold text-emerald-600 dark:text-emerald-300 whitespace-nowrap"
-            :hidden="!shareIndicator"
+            :hidden="!shareIndicator || !showsGoal"
             :title="shareIndicator?.title"
           >{{ shareIndicator?.text }}</span>
           <button
@@ -158,18 +162,7 @@ function onImportChange(event: Event): void {
             </summary>
             <div class="workspace-menu-panel absolute right-0 top-full mt-2 w-52 p-1.5 bg-card border border-line rounded-2xl shadow-lg z-10">
               <Button
-                v-if="canEdit && hasFolders"
-                id="btn-new-folder"
-                text
-                severity="secondary"
-                class="workspace-menu-action"
-                aria-haspopup="dialog"
-                @click="askFolder({})"
-              >
-                <FolderPlus class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('folder.new') }}</span>
-              </Button>
-              <Button
-                v-if="hasGoal"
+                v-if="showsGoal"
                 id="btn-history"
                 text
                 severity="secondary"
@@ -181,7 +174,7 @@ function onImportChange(event: Event): void {
                 <History class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.goalHistory') }}</span>
               </Button>
               <Button
-                v-if="hasGoal && canEdit"
+                v-if="showsGoal && canEdit"
                 id="btn-edit-deadline"
                 text
                 severity="secondary"
@@ -192,7 +185,7 @@ function onImportChange(event: Event): void {
                 <CalendarClock class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.goalDeadline') }}</span>
               </Button>
               <Button
-                v-if="hasGoal && isOwner"
+                v-if="showsGoal && isOwner"
                 id="btn-share"
                 text
                 severity="secondary"
@@ -215,7 +208,7 @@ function onImportChange(event: Event): void {
                 <Link class="w-3.5 h-3.5" aria-hidden="true" /><span>{{ t('header.joinSharedGoal') }}</span>
               </Button>
               <Button
-                v-if="hasGoal"
+                v-if="showsGoal"
                 id="btn-export"
                 text
                 severity="secondary"

@@ -29,7 +29,7 @@ Online, there are two ways to work with others. goaal.app does not have workspac
 
 In a workspace:
 
-- **Invite someone** in the app: open the menu with the name of the workspace, then **People**. The link works once, for 7 days.
+- **Invite someone** in the app: click the name of the workspace at the top left, then **People**. The link works once, for 7 days.
 - **Read and write are separate.** Someone with only write can add goals and tasks, but can't see what is there.
 - **You can change it at any time.** It counts from their next request: in the app, for their agents and apps, and in the
   `goaal` command.

@@ -9,11 +9,13 @@ import StartPage from './components/shell/StartPage.vue';
 import { chat, closeChat } from './app/chat.ts';
 import { card } from './app/start-page.ts';
 import { pwaBadge } from './app/pwa.ts';
-import { closeAllNodeDetails, hasGoal, redo, state, undo } from './app/store.ts';
+import { closeAllNodeDetails, hasGoal, hideOverview, redo, state, undo } from './app/store.ts';
 import { access, canEdit, canOnlyAdd } from './app/access.ts';
 import { refused } from './app/refused.ts';
 import AppNotice from './components/shell/AppNotice.vue';
 import EmptyPlace from './components/shell/EmptyPlace.vue';
+import PlaceOverview from './components/shell/PlaceOverview.vue';
+import { isOverviewShown } from './app/overview.ts';
 import { openSearch, taskSearch } from './app/task-search.ts';
 
 // Dialogs and the chat panel are not needed for the first paint, so their code loads in
@@ -89,6 +91,13 @@ function onKeydown(event: KeyboardEvent): void {
     if (state.ui.dialog || state.ui.confirm || state.ui.editingTabId) return;
     if (document.querySelector('.p-dialog, [role="dialog"][aria-modal="true"]')) return;
     if (chat.open) return closeChat();
+    if (isOverviewShown.value) {
+        // An open menu closes first.
+        if (event.defaultPrevented || !hasGoal.value || document.querySelector('.p-menu-overlay')) return;
+        hideOverview();
+        document.getElementById('btn-places')?.focus();
+        return;
+    }
     if (state.ui.openDetailIds.length) closeAllNodeDetails();
 }
 
@@ -106,9 +115,17 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 <template>
   <!-- Behind the start page the app is out of reach for the keyboard and screen readers. -->
   <div class="contents" :inert="Boolean(card)">
-    <AddOnly v-if="canOnlyAdd && !access.gone" />
-    <EmptyPlace v-else-if="state.ui.ready && !hasGoal" />
-    <GoalMap v-else />
+    <!-- The overview covers the map, which keeps its place and zoom. -->
+    <div class="contents" :inert="isOverviewShown">
+      <main v-if="canOnlyAdd && !access.gone" class="fixed inset-0 overflow-y-auto bg-canvas px-4 pb-10 pt-36">
+        <AddOnly v-if="!isOverviewShown" class="mx-auto" />
+      </main>
+      <main v-else-if="state.ui.ready && !hasGoal" class="fixed inset-0 flex items-center justify-center overflow-y-auto bg-canvas px-6 pb-10 pt-36">
+        <EmptyPlace v-if="!isOverviewShown" />
+      </main>
+      <GoalMap v-else />
+    </div>
+    <PlaceOverview />
     <AppHeader />
     <ChatHistory v-if="opened.idle || opened.chat" />
     <TemplatesDialog v-if="shown('templates')" />

@@ -67,7 +67,7 @@ const list = 'mt-1.5 divide-y divide-slate-200 dark:divide-neutral-700 rounded-x
         <Button type="button" size="small" severity="secondary" class="mt-2" :label="t('signIn.tryAgain')" @click="addGuestGoals(person!.id)" />
       </div>
 
-      <!-- Other servers have the menu in the header: PlaceMenu.vue. -->
+      <!-- Other servers have the overview: PlaceOverview.vue. -->
       <section v-if="guest.workspaces === false && account.workspaces.length > 1" aria-labelledby="account-workspaces-title">
         <h3 id="account-workspaces-title" :class="heading">{{ t('account.workspaces') }}</h3>
         <ul id="account-workspaces" :class="list">
