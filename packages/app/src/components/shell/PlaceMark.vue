@@ -3,22 +3,16 @@
 import { computed } from 'vue';
 import { PenLine } from '@lucide/vue';
 import type { Place } from '../../app/access.ts';
+import { gradientOf } from '../../app/colors.ts';
 
 const { place } = defineProps<{ place: Pick<Place, 'id' | 'name' | 'kind'> }>();
 
-const COLORS = [['#34D399', '#047857'], ['#FBBF24', '#C2570C'], ['#7DD3FC', '#0369A1'], ['#C4B5FD', '#6D28D9'], ['#FDA4AF', '#BE123C'], ['#5EEAD4', '#0F766E']] as const;
 const letter = computed(() => Array.from(place.name.trim())[0]?.toLocaleUpperCase() ?? '');
-const background = computed(() => {
-    let sum = 0;
-    for (const sign of place.id) sum = (sum * 31 + sign.charCodeAt(0)) >>> 0;
-    const [from, to] = COLORS[sum % COLORS.length]!;
-    return `linear-gradient(145deg, ${from}, ${to} 78%)`;
-});
 </script>
 
 <template>
   <span v-if="place.kind === 'drafts'" class="place-mark is-drafts" aria-hidden="true"><PenLine /></span>
-  <span v-else class="place-mark" :style="{ background }" aria-hidden="true">{{ letter }}</span>
+  <span v-else class="place-mark" :style="{ background: gradientOf(place.id) }" aria-hidden="true">{{ letter }}</span>
 </template>
 
 <style>

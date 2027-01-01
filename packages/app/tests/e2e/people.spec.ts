@@ -19,36 +19,67 @@ test('the owner changes access, invites and removes people', async ({ context, p
   await page.locator('#btn-people').click();
   const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
   await expect(dialog.locator('[data-person]')).toHaveCount(2);
-  const access = dialog.getByRole('group', { name: 'Access of Kim' });
-  const [read, write] = [access.getByLabel('Read'), access.getByLabel('Write')];
-  await write.click();
-  await expect(write).not.toBeChecked();
-  await expect.poll(() => kim()!.write).toBe(false);
-  // One of the two stays on.
-  await expect(read).toBeDisabled();
-  await write.click();
-  await expect(write).toBeChecked();
+  const access = dialog.getByRole('button', { name: 'Access of Kim' });
+  const choice = (name: string) => page.getByRole('menuitemradio', { name });
+  await expect(access).toHaveText('Read and write');
+  // Each of the two alone, or both.
+  for (const [name, text, read, write] of [['Sees the goals, but can’t change them', 'Read', true, false], ['Adds goals and tasks', 'Write', false, true], ['Sees the goals and changes them', 'Read and write', true, true]] as const) {
+    await access.click();
+    await expect(page.getByRole('menuitemradio', { checked: true })).toHaveCount(1);
+    await choice(name).click();
+    await expect(access).toHaveText(text);
+    await expect.poll(() => [kim()!.read, kim()!.write]).toEqual([read, write]);
+  }
+  // Escape closes the menu and not the window.
+  await access.click();
+  await expect(choice('Adds goals')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(access).toBeFocused();
 
   await expect(page.locator('#make-invite')).toBeDisabled();
   await page.locator('#people-owner-name').fill('Sam');
-  await page.locator('#invite-read').uncheck();
-  await expect(dialog).toContainText('With write alone');
-  await page.locator('#invite-read').check();
-  await page.locator('#invite-write').uncheck();
+  await page.locator('#invite-access').click();
+  await choice('but can’t change them').click();
+  await expect(page.locator('#invite-access')).toHaveText('Read');
   await page.locator('#make-invite').click();
   await expect(page.locator('#invite-link')).toHaveValue(`${SITE}/#invite=code-1`);
   await expect(dialog).toContainText('It works once, until June 8, 2026');
-  await expect(page.locator('#open-invites li')).toHaveText([/^Read, until June 8, 2026/]);
+  await expect(page.locator('#open-invites li')).toHaveText([/Read, until June 8, 2026$/]);
   // The name is asked only once.
   await expect(page.locator('#people-owner-name')).toHaveCount(0);
-  await expect(page.locator('#people-name')).toHaveValue('Sam');
+  await expect(dialog.locator('[data-person]').first()).toContainText('Sam');
   await page.locator('#open-invites').getByRole('button', { name: 'End invite' }).click();
   await expect(page.locator('#open-invites')).toHaveCount(0);
+  // Its link does not work anymore, so nobody can copy it.
+  await expect(page.locator('#invite-link')).toHaveCount(0);
+  await expect(page.locator('#make-invite')).toBeEnabled();
 
-  await dialog.getByRole('button', { name: 'Remove: Kim' }).click();
+  await access.click();
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
   await page.locator('#modal-confirm').click();
   await expect(dialog.locator('[data-person]')).toHaveCount(1);
   expect(kim()).toBeUndefined();
+});
+
+test('a name stays when it was typed before the people were there', async ({ context, page, baseURL }) => {
+  server.add('w_team', 'Team', [fakeGoal('Team goal')]);
+  await server.open(context, baseURL!);
+  await page.goto(at('w_team'));
+  await expect(tabs(page)).toHaveCount(1);
+  await openOverview(page);
+  let goOn = (): void => {};
+  const held = new Promise<void>(resolve => { goOn = resolve; });
+  await page.route('**/people', async route => { await held; await route.fallback(); });
+  await page.locator('#btn-people').click();
+  await page.locator('#people-owner-name').fill('Sam');
+  const answer = page.waitForResponse('**/people');
+  goOn();
+  await answer;
+  await expect(page.locator('#people')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('#people-owner-name')).toHaveValue('Sam');
+  await expect(page.locator('#make-invite')).toBeEnabled();
 });
 
 test('a member changes their own name and leaves', async ({ context, page, baseURL }) => {
@@ -64,11 +95,19 @@ test('a member changes their own name and leaves', async ({ context, page, baseU
   await page.locator('#btn-people').click();
   const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
   await expect(dialog.locator('[data-person]')).toHaveCount(2);
-  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(dialog.locator('.access-button')).toHaveCount(0);
+  // Escape keeps the old name, and the window.
+  await page.locator('#people-rename').click();
+  await page.locator('#people-name').fill('Nobody');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#people-rename')).toBeFocused();
+  await expect(dialog).toContainText('Sam');
+  await page.locator('#people-rename').click();
   await expect(page.locator('#make-invite')).toHaveCount(0);
   await page.locator('#people-name').fill('Sammy');
   await page.locator('#people-save-name').click();
   await expect.poll(() => team.members[1]!.name).toBe('Sammy');
+  await expect(dialog.locator('[data-person]').nth(1)).toContainText('Sammy');
   await page.locator('#people-leave').click();
   await page.locator('#modal-confirm').click();
   await expect(page.locator('#app-notice')).toContainText('You left “Team”');

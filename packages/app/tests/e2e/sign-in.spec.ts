@@ -915,17 +915,17 @@ test.describe('workspaces on the server', () => {
       // The overview is still open under the window.
       await page.keyboard.press('Escape');
       await page.locator('#btn-people').click();
-      const access = page.getByRole('group', { name: 'Access of Pia' });
-      await access.getByLabel('Write').click();
-      await expect(access.getByLabel('Write')).not.toBeChecked();
+      const access = page.getByRole('button', { name: 'Access of Pia' });
+      await access.click();
+      await page.getByRole('menuitemradio', { name: 'but can’t change them' }).click();
+      await expect(access).toHaveText('Read');
       await comeBack(guest);
       await expect(guest.locator('#only-look')).toBeVisible();
       await expect(goal(guest, 'From Pia')).toBeVisible();
 
-      await access.getByLabel('Write').click();
-      await expect(access.getByLabel('Write')).toBeChecked();
-      await access.getByLabel('Read').click();
-      await expect(access.getByLabel('Read')).not.toBeChecked();
+      await access.click();
+      await page.getByRole('menuitemradio', { name: 'but sees none' }).click();
+      await expect(access).toHaveText('Write');
       await comeBack(guest);
       await expect(guest.locator('#add-only')).toBeVisible();
       await expect(goal(guest, 'From Pia')).toHaveCount(0);
@@ -943,7 +943,8 @@ test.describe('workspaces on the server', () => {
       expect(JSON.stringify((await inWorkspace(owner, id)).tabs.find(({ tree }) => tree.title === 'Sent in'))).toContain('A task inside');
       await expect.poll(() => titlesIn(owner, id)).toEqual(['From Pia', 'Sent in', 'Team goal']);
 
-      await page.getByRole('button', { name: 'Remove: Pia' }).click();
+      await access.click();
+      await page.getByRole('menuitem', { name: 'Remove' }).click();
       await page.locator('#modal-confirm').click();
       await expect(page.locator('[data-person]')).toHaveCount(1);
       await comeBack(guest);
