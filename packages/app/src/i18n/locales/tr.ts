@@ -221,6 +221,7 @@ const tr: Messages = {
   'account.open': 'Aç',
   'account.computers': 'Bağlı bilgisayarlar',
   'account.command': 'Bir bilgisayarı bağlamak için orada bu komutu çalıştırın. Komut tarayıcıyı açar.',
+  'account.copyCommand': 'Komutu kopyala',
   'account.used': 'Bağlanma: {since}, son kullanım: {used}',
   'account.remove': 'Kaldır',
   'account.removeTitle': '{name} kaldırılsın mı?',

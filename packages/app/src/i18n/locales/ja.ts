@@ -221,6 +221,7 @@ const ja: Messages = {
   'account.open': '開く',
   'account.computers': '接続中のパソコン',
   'account.command': 'パソコンを接続するには、そのパソコンでこのコマンドを実行してください。ブラウザが開きます。',
+  'account.copyCommand': 'コマンドをコピー',
   'account.used': '接続: {since}、最終使用: {used}',
   'account.remove': '削除',
   'account.removeTitle': '{name} を削除しますか？',

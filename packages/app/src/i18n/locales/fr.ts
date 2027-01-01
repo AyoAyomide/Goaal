@@ -221,6 +221,7 @@ const fr: Messages = {
   'account.open': 'Ouvrir',
   'account.computers': 'Ordinateurs connectés',
   'account.command': 'Pour connecter un ordinateur, lancez-y cette commande. Elle ouvre le navigateur.',
+  'account.copyCommand': 'Copier la commande',
   'account.used': 'Connecté le {since}, dernière utilisation le {used}',
   'account.remove': 'Retirer',
   'account.removeTitle': 'Retirer {name} ?',

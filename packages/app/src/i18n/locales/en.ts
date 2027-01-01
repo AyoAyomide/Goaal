@@ -229,6 +229,7 @@ const en = {
   'account.open': 'Open',
   'account.computers': 'Connected computers',
   'account.command': 'To connect a computer, run this command there. It opens the browser.',
+  'account.copyCommand': 'Copy command',
   'account.used': 'Connected {since}, last used {used}',
   'account.remove': 'Remove',
   'account.removeTitle': 'Remove {name}?',

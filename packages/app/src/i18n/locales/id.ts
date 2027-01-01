@@ -221,6 +221,7 @@ const id: Messages = {
   'account.open': 'Buka',
   'account.computers': 'Komputer yang terhubung',
   'account.command': 'Untuk menghubungkan komputer, jalankan perintah ini di sana. Perintah ini membuka browser.',
+  'account.copyCommand': 'Salin perintah',
   'account.used': 'Terhubung {since}, terakhir dipakai {used}',
   'account.remove': 'Hapus',
   'account.removeTitle': 'Hapus {name}?',

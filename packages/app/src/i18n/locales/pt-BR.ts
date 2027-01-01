@@ -221,6 +221,7 @@ const ptBR: Messages = {
   'account.open': 'Abrir',
   'account.computers': 'Computadores conectados',
   'account.command': 'Para conectar um computador, execute este comando nele. Ele abre o navegador.',
+  'account.copyCommand': 'Copiar comando',
   'account.used': 'Conectado em {since}, usado pela última vez em {used}',
   'account.remove': 'Remover',
   'account.removeTitle': 'Remover {name}?',

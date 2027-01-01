@@ -191,13 +191,13 @@ watch([dock, () => openPlace.value.id, list], () => {
           </div>
         </div>
         <div class="flex items-center gap-2">
-          <button v-if="!places.isDrafts && !access.gone && !overviewFolder" id="btn-people" type="button" class="overview-action" aria-haspopup="dialog" :aria-label="`${t('people.menu')}: ${openPlace.people}`" :title="t('people.menu')" @click="openDialog('people')">
+          <button v-if="!places.isDrafts && !access.gone && !overviewFolder" id="btn-people" type="button" class="round-action" aria-haspopup="dialog" :aria-label="`${t('people.menu')}: ${openPlace.people}`" :title="t('people.menu')" @click="openDialog('people')">
             <Users class="h-4 w-4" aria-hidden="true" /><span class="tabular-nums">{{ openPlace.people }}</span>
           </button>
-          <button v-if="canEdit && state.workspace.folders && !overviewFolder" id="btn-new-folder" type="button" class="overview-action" aria-haspopup="dialog" :aria-label="t('folder.new')" :title="t('folder.new')" @click="askFolder({})">
+          <button v-if="canEdit && state.workspace.folders && !overviewFolder" id="btn-new-folder" type="button" class="round-action" aria-haspopup="dialog" :aria-label="t('folder.new')" :title="t('folder.new')" @click="askFolder({})">
             <FolderPlus class="h-4 w-4" aria-hidden="true" />
           </button>
-          <button v-if="canEdit && (goals.length || folders.length)" id="overview-new-goal" type="button" class="overview-action is-main" aria-haspopup="dialog" @click="openDialog('templates')">
+          <button v-if="canEdit && (goals.length || folders.length)" id="overview-new-goal" type="button" class="round-action is-main" aria-haspopup="dialog" @click="openDialog('templates')">
             <Plus class="h-4 w-4" aria-hidden="true" /><span>{{ t('header.newGoal') }}</span>
           </button>
         </div>
@@ -318,7 +318,7 @@ watch([dock, () => openPlace.value.id, list], () => {
       </button>
       <div v-else class="flex min-w-0 items-center gap-3 pe-0.5 ps-2 text-xs leading-snug text-muted">
         <span id="places-sign-in-note" class="min-w-0">{{ t('places.signIn') }}</span>
-        <button v-if="canSignIn" id="btn-places-sign-in" type="button" class="overview-action is-main" @click="openSignIn()">
+        <button v-if="canSignIn" id="btn-places-sign-in" type="button" class="round-action is-main" @click="openSignIn()">
           <LogIn class="h-3.5 w-3.5" aria-hidden="true" /><span>{{ t('signIn.title') }}</span>
         </button>
       </div>
@@ -336,13 +336,7 @@ watch([dock, () => openPlace.value.id, list], () => {
 .overview-up:hover { background: var(--surface-subtle); color: var(--ink-primary); }
 .overview-up.drop-in { background: var(--goaal-indigo-soft); color: var(--accent-primary); box-shadow: 0 0 0 2px var(--accent-primary); }
 
-/* Round buttons: quiet ones, and one that stands out. */
-.overview-action { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; min-width: 40px; height: 40px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--ink-primary); background: var(--surface-subtle); transition: background var(--duration-fast), transform var(--duration-fast); }
-.overview-action:hover { background: color-mix(in srgb, var(--surface-subtle) 88%, var(--ink-primary)); }
-.overview-action:active { transform: scale(.97); }
-.overview-action.is-main { padding: 0 18px 0 14px; font-weight: 600; color: var(--surface-canvas); background: var(--ink-primary); }
-.overview-action.is-main:hover { background: color-mix(in srgb, var(--ink-primary) 86%, var(--surface-canvas)); }
-.overview-dock .overview-action { height: 34px; }
+.overview-dock .round-action { height: 34px; }
 
 .overview-grid { display: grid; gap: 2rem 1.5rem; margin-top: 2.5rem; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); }
 @media (max-width: 639px) { .overview-grid { gap: 1.5rem 1rem; margin-top: 2rem; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -398,11 +392,11 @@ watch([dock, () => openPlace.value.id, list], () => {
 .dock-unsaved { width: 7px; height: 7px; border-radius: 50%; background: var(--state-working-bar); }
 .dock-new { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 50%; color: var(--ink-muted); transition: background var(--duration-fast), color var(--duration-fast); }
 .dock-new:hover { color: var(--ink-primary); background: color-mix(in srgb, var(--ink-primary) 8%, transparent); }
-.overview-up:focus-visible, .overview-action:focus-visible, .overview-more:focus-visible, .dock-place:focus-visible, .dock-new:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.overview-up:focus-visible, .overview-more:focus-visible, .dock-place:focus-visible, .dock-new:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 #places .dock-place:focus-visible { outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
     .overview-item { animation: none; }
-    .overview-item *, .overview-action { transition: none !important; }
+    .overview-item *, .round-action { transition: none !important; }
     .overview-item:hover .overview-paper, .overview-item:hover .goal-preview, .overview-item:hover .folder-front { transform: none !important; }
 }
 </style>

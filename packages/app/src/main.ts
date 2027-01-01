@@ -17,6 +17,7 @@ import '@fontsource/jetbrains-mono/latin-400.css';
 import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-600.css';
 import './styles/app.css';
+import './styles/windows.css';
 import App from './App.vue';
 import { GoaalPreset } from './app/preset.ts';
 import { installAgentStub, removeDevelopmentWorkers, startApp } from './app/boot.ts';

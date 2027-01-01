@@ -221,6 +221,7 @@ const hi: Messages = {
   'account.open': 'खोलें',
   'account.computers': 'कनेक्ट किए गए कंप्यूटर',
   'account.command': 'कंप्यूटर कनेक्ट करने के लिए, उस पर यह कमांड चलाएं। यह ब्राउज़र खोलता है।',
+  'account.copyCommand': 'कमांड कॉपी करें',
   'account.used': '{since} को कनेक्ट हुआ, आखिरी उपयोग {used}',
   'account.remove': 'हटाएं',
   'account.removeTitle': '{name} को हटाएं?',

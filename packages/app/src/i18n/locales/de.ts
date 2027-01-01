@@ -221,6 +221,7 @@ const de: Messages = {
   'account.open': 'Öffnen',
   'account.computers': 'Verbundene Computer',
   'account.command': 'Um einen Computer zu verbinden, starte dort diesen Befehl. Er öffnet den Browser.',
+  'account.copyCommand': 'Befehl kopieren',
   'account.used': 'Verbunden am {since}, zuletzt benutzt am {used}',
   'account.remove': 'Entfernen',
   'account.removeTitle': '{name} entfernen?',

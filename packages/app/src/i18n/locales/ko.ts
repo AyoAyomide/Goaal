@@ -221,6 +221,7 @@ const ko: Messages = {
   'account.open': '열기',
   'account.computers': '연결된 컴퓨터',
   'account.command': '컴퓨터를 연결하려면 그 컴퓨터에서 이 명령을 실행하세요. 브라우저가 열립니다.',
+  'account.copyCommand': '명령 복사',
   'account.used': '연결: {since}, 마지막 사용: {used}',
   'account.remove': '제거',
   'account.removeTitle': '{name}을(를) 제거할까요?',

@@ -3,11 +3,11 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue';
 import Dialog from 'primevue/dialog';
-import Button from 'primevue/button';
-import { UserRound } from '@lucide/vue';
-import { closeDialog, exportWorkspaceFile, requestConfirm, state } from '../../app/store.ts';
+import { Copy, Laptop, LoaderCircle, LogOut, X } from '@lucide/vue';
+import { closeDialog, copyText, exportWorkspaceFile, requestConfirm, state } from '../../app/store.ts';
 import { account, askDelete, readAccount, readComputers, removeComputer, signOut, workspaceName } from '../../app/account.ts';
 import type { Computer } from '../../app/account.ts';
+import { gradientOf } from '../../app/colors.ts';
 import { openPlaceById, places } from '../../app/places.ts';
 import { guest } from '../../app/guest.ts';
 import { loginCommand } from '../../app/agent-access.ts';
@@ -23,7 +23,7 @@ watch(visible, open => {
     void readComputers();
 }, { immediate: true });
 
-const date = (time: number): string => formatDate(time, { day: 'numeric', month: 'long', year: 'numeric' });
+const date = (time: number): string => formatDate(time, { day: 'numeric', month: 'short', year: 'numeric' });
 
 function askRemove(computer: Computer): void {
     requestConfirm(t('account.removeTitle', { name: computer.label }), t('account.removeBody'), () => void removeComputer(computer), t('account.remove'));
@@ -32,9 +32,6 @@ function askRemove(computer: Computer): void {
 function onVisible(value: boolean): void {
     if (!value) closeDialog();
 }
-
-const heading = 'font-semibold text-slate-900 dark:text-neutral-100';
-const list = 'mt-1.5 divide-y divide-slate-200 dark:divide-neutral-700 rounded-xl border border-slate-200 dark:border-neutral-700';
 </script>
 
 <template>
@@ -46,70 +43,71 @@ const list = 'mt-1.5 divide-y divide-slate-200 dark:divide-neutral-700 rounded-x
     :close-on-escape="!state.ui.confirm"
     dismissable-mask
     :draggable="false"
-    class="w-[calc(100vw-2rem)] max-w-sm"
-    :close-button-props="{ id: 'account-modal-close', 'aria-label': t('account.close'), severity: 'secondary', text: true, rounded: true }"
+    class="app-window"
     @update:visible="onVisible"
   >
-    <template #header>
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
-          <UserRound class="w-4 h-4" aria-hidden="true" />
+    <template #container>
+      <div class="window-head">
+        <div class="flex min-w-0 items-center gap-3.5">
+          <span class="window-mark is-large" :style="{ background: gradientOf(person?.id ?? '') }" aria-hidden="true">{{ person?.email.charAt(0).toUpperCase() }}</span>
+          <div class="min-w-0">
+            <h2 id="account-modal-title" class="window-title">{{ t('account.title') }}</h2>
+            <p id="account-email" class="break-all text-[13px] text-muted">{{ person?.email }}</p>
+          </div>
         </div>
-        <h2 id="account-modal-title" class="text-sm font-semibold text-slate-900 dark:text-neutral-100">{{ t('account.title') }}</h2>
-      </div>
-    </template>
-
-    <div class="space-y-4 text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">
-      <p id="account-email" class="break-all font-medium text-slate-900 dark:text-neutral-100">{{ person?.email }}</p>
-
-      <div v-if="account.guestLater" id="account-guest-later" class="rounded-lg bg-amber-50 dark:bg-amber-950/60 px-3 py-2 text-slate-800 dark:text-neutral-100">
-        <p>{{ t('account.guestLater') }}</p>
-        <Button type="button" size="small" severity="secondary" class="mt-2" :label="t('signIn.tryAgain')" @click="addGuestGoals(person!.id)" />
+        <button id="account-modal-close" type="button" autofocus class="window-icon" :aria-label="t('account.close')" :title="t('account.close')" @click="closeDialog()"><X class="h-4 w-4" aria-hidden="true" /></button>
       </div>
 
-      <!-- Other servers have the overview: PlaceOverview.vue. -->
-      <section v-if="guest.workspaces === false && account.workspaces.length > 1" aria-labelledby="account-workspaces-title">
-        <h3 id="account-workspaces-title" :class="heading">{{ t('account.workspaces') }}</h3>
-        <ul id="account-workspaces" :class="list">
-          <li v-for="workspace in account.workspaces" :key="workspace.id" class="flex items-center justify-between gap-2 px-3 py-2">
-            <span class="min-w-0 break-words font-medium text-slate-900 dark:text-neutral-100">{{ workspaceName(workspace) }}</span>
-            <span v-if="workspace.id === person?.workspace" class="shrink-0 py-1.5">{{ t('account.isOpen') }}</span>
-            <Button v-else type="button" size="small" severity="secondary" :label="t('account.open')" class="shrink-0" :aria-label="`${t('account.open')}: ${workspaceName(workspace)}`" :disabled="places.working" @click="openPlaceById(workspace.id)" />
-          </li>
-        </ul>
-      </section>
-
-      <section aria-labelledby="account-computers-title">
-        <h3 id="account-computers-title" :class="heading">{{ t('account.computers') }}</h3>
-        <ul v-if="account.computers?.length" id="account-computers" :class="list">
-          <li v-for="computer in account.computers" :key="computer.id" class="flex items-center justify-between gap-2 px-3 py-2">
-            <div class="min-w-0">
-              <p class="break-words font-medium text-slate-900 dark:text-neutral-100">{{ computer.label }}</p>
-              <p class="text-[11px]">{{ t('account.used', { since: date(computer.createdAt), used: date(computer.lastUsedAt) }) }}</p>
-            </div>
-            <Button type="button" size="small" severity="danger" text :label="t('account.remove')" class="shrink-0" :aria-label="`${t('account.remove')}: ${computer.label}`" @click="askRemove(computer)" />
-          </li>
-        </ul>
-        <template v-if="account.computers">
-          <p class="mt-1.5">{{ t('account.command') }}</p>
-          <code id="account-command" class="mt-1 block overflow-x-auto whitespace-nowrap rounded bg-slate-100 dark:bg-neutral-800 px-1.5 py-1 font-mono text-[11px]">{{ loginCommand }}</code>
-        </template>
-      </section>
-
-      <p v-if="account.problem" role="alert" class="text-red-600 dark:text-red-400">{{ t(account.problem.key, account.problem.vars) }}</p>
-      <div v-if="account.unsaved" id="sign-out-unsaved" role="alert" class="rounded-lg bg-amber-50 dark:bg-amber-950/60 px-3 py-2 text-slate-800 dark:text-neutral-100">
-        <p>{{ t('signOut.unsaved') }}</p>
-        <div class="mt-2 flex flex-wrap gap-2">
-          <Button type="button" size="small" severity="secondary" :label="t('guest.downloadCopy')" @click="exportWorkspaceFile()" />
-          <Button id="sign-out-anyway" type="button" size="small" severity="danger" :label="t('signOut.anyway')" :loading="account.working" @click="signOut({ anyway: true })" />
+      <div class="window-body">
+        <div v-if="account.guestLater" id="account-guest-later" class="window-note">
+          <p>{{ t('account.guestLater') }}</p>
+          <button type="button" class="round-action mt-3" @click="addGuestGoals(person!.id)">{{ t('signIn.tryAgain') }}</button>
         </div>
-      </div>
-    </div>
 
-    <template #footer>
-      <div class="w-full flex flex-wrap items-center justify-between gap-2">
-        <Button id="account-delete" type="button" severity="danger" text size="small" class="-ml-2" :label="t('delete.action')" @click="askDelete()" />
-        <Button id="sign-out" type="button" size="small" severity="secondary" :label="t('signOut.action')" :loading="account.working" @click="signOut()" />
+        <!-- Other servers have the overview: PlaceOverview.vue. -->
+        <section v-if="guest.workspaces === false && account.workspaces.length > 1" class="window-panel" aria-labelledby="account-workspaces-title">
+          <h3 id="account-workspaces-title" class="text-sm font-semibold text-ink">{{ t('account.workspaces') }}</h3>
+          <ul id="account-workspaces" class="mt-1">
+            <li v-for="workspace in account.workspaces" :key="workspace.id" class="flex min-h-11 items-center justify-between gap-2">
+              <span class="min-w-0 break-words text-sm text-ink">{{ workspaceName(workspace) }}</span>
+              <span v-if="workspace.id === person?.workspace" class="shrink-0 text-[13px] text-muted">{{ t('account.isOpen') }}</span>
+              <button v-else type="button" class="round-action" :aria-label="`${t('account.open')}: ${workspaceName(workspace)}`" :disabled="places.working" @click="openPlaceById(workspace.id)">{{ t('account.open') }}</button>
+            </li>
+          </ul>
+        </section>
+
+        <section v-if="account.computers" class="window-panel" aria-labelledby="account-computers-title">
+          <h3 id="account-computers-title" class="text-sm font-semibold text-ink">{{ t('account.computers') }}</h3>
+          <ul v-if="account.computers.length" id="account-computers" class="mb-2 mt-1">
+            <li v-for="computer in account.computers" :key="computer.id" class="window-row is-in-panel">
+              <span class="window-mark is-quiet" aria-hidden="true"><Laptop class="h-4 w-4" /></span>
+              <div class="min-w-0 flex-1">
+                <p class="break-words text-sm font-medium text-ink">{{ computer.label }}</p>
+                <p class="text-[12.5px] text-muted">{{ t('account.used', { since: date(computer.createdAt), used: date(computer.lastUsedAt) }) }}</p>
+              </div>
+              <button type="button" class="window-icon" :aria-label="`${t('account.remove')}: ${computer.label}`" :title="t('account.remove')" @click="askRemove(computer)"><X class="h-4 w-4" aria-hidden="true" /></button>
+            </li>
+          </ul>
+          <p class="mt-1 text-[13px] leading-relaxed text-muted">{{ t('account.command') }}</p>
+          <div class="window-copy mt-3">
+            <code id="account-command" dir="ltr" :title="loginCommand">{{ loginCommand }}</code>
+            <button id="account-copy-command" type="button" class="window-icon" :aria-label="t('account.copyCommand')" :title="t('account.copyCommand')" @click="copyText(loginCommand, t('refused.copied'))"><Copy class="h-4 w-4" aria-hidden="true" /></button>
+          </div>
+        </section>
+
+        <p v-if="account.problem" role="alert" class="my-3 px-2 text-[13px] text-red-600 dark:text-red-400">{{ t(account.problem.key, account.problem.vars) }}</p>
+        <div v-if="account.unsaved" id="sign-out-unsaved" role="alert" class="window-note">
+          <p>{{ t('signOut.unsaved') }}</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" class="round-action" @click="exportWorkspaceFile()">{{ t('guest.downloadCopy') }}</button>
+            <button id="sign-out-anyway" type="button" class="round-action is-danger" :disabled="account.working" @click="signOut({ anyway: true })">{{ t('signOut.anyway') }}</button>
+          </div>
+        </div>
+
+        <button id="sign-out" type="button" class="round-action w-full" :disabled="account.working" @click="signOut()">
+          <LoaderCircle v-if="account.working" class="h-4 w-4 animate-spin" aria-hidden="true" /><LogOut v-else class="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" /><span>{{ t('signOut.action') }}</span>
+        </button>
+        <button id="account-delete" type="button" class="window-quiet" @click="askDelete()">{{ t('delete.action') }}</button>
       </div>
     </template>
   </Dialog>

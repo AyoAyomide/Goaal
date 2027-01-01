@@ -221,6 +221,7 @@ const ar: Messages = {
   'account.open': 'فتح',
   'account.computers': 'أجهزة الكمبيوتر المرتبطة',
   'account.command': 'لربط كمبيوتر، شغّل هذا الأمر عليه. سيفتح المتصفح.',
+  'account.copyCommand': 'نسخ الأمر',
   'account.used': 'تم الربط في {since}، آخر استخدام في {used}',
   'account.remove': 'إزالة',
   'account.removeTitle': 'هل تريد إزالة {name}؟',

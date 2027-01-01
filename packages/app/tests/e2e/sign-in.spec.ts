@@ -235,6 +235,8 @@ test('a guest makes an account, confirms the email, and keeps the goals', async 
   const dialog = await openAccount(page);
   await expect(dialog.locator('#account-email')).toHaveText(email);
   await expect(dialog.locator('#account-command')).toHaveText(`goaal auth login --server ${cloud}`);
+  await dialog.getByRole('button', { name: 'Copy command' }).click();
+  await expect(page.locator('#toast')).toHaveText('Copied');
   await expect(dialog.locator('#account-workspaces')).toHaveCount(0);
   expect(seen.logs.join('\n')).not.toMatch(/eyJ|oobCode|a good password/);
 });
