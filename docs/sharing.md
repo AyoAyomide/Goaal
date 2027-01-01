@@ -15,6 +15,29 @@ every few seconds while Goaal runs.
 > and everyone keeps their copy. To share one again: `goaal share stop <goal>`, set your relay, then
 > `goaal share create <goal>`, and send the new code.
 
+## A workspace or one shared goal?
+
+Online, there are two ways to work with others. goaal.app does not have workspaces yet.
+
+| | A workspace | One shared goal |
+| --- | --- | --- |
+| What they get | All goals in the workspace | Only that goal |
+| Who can join | Someone who signed in | Anyone with the code, also a guest |
+| Where the goals are | In one place, for everyone | Everyone has their own copy |
+| What they may do | The owner gives read, write or both | Everyone can read and write |
+| When someone leaves | They have nothing of it anymore | They keep their copy |
+
+In a workspace:
+
+- **Invite someone** in the app: open the menu with the name of the workspace, then **People**. The link works once, for 7 days.
+- **Read and write are separate.** Someone with only write can add goals and tasks, but can't see what is there.
+- **You can change it at any time.** It counts from their next request: in the app, for their agents and apps, and in the
+  `goaal` command.
+- **Only the owner** can delete goals and folders, move goals out, share a goal by code, and delete the workspace.
+- **Agents listen to their own person.** A rule or a request from someone else does nothing for your agents until you agree.
+
+The rest of this page is about one shared goal. The commands for workspaces are in [commands.md](commands.md#workspaces).
+
 ## Task IDs
 
 Every goal has three letters, and its tasks count from 1: `gl_kfm` is a goal, and `gl_kfm12` is its task 12.

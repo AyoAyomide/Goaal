@@ -322,7 +322,7 @@ test('when the goals of the guest can not be kept, nothing is lost', async ({ pa
   await context.unroute(`${cloud}/api/guest/keep`);
   // No room.
   await page.locator('#keep-again').click();
-  await expect(page.locator('#not-kept-reason')).toHaveText('Your account has no room for these goals.');
+  await expect(page.locator('#not-kept-reason')).toHaveText('Your account has no room for all of these goals. Some of them may be there already.');
   await shot(page, 'not-kept');
   expect((await stored(page))['goaal.guest.token']).toBe(before);
   await page.locator('#keep-stay').click();
