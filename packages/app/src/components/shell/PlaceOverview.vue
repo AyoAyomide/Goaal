@@ -8,7 +8,7 @@ import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import Menu from 'primevue/menu';
 import type { MenuItem } from 'primevue/menuitem';
-import { ArrowLeft, Ellipsis, FolderPlus, LogIn, Plus, Users } from '@lucide/vue';
+import { ArrowLeft, Ellipsis, FolderPlus, Laptop, LogIn, Plus, Users } from '@lucide/vue';
 import { access, canEdit, canOnlyAdd } from '../../app/access.ts';
 import { waiting } from '../../app/copies.ts';
 import type { AppTab } from '../../app/model.ts';
@@ -193,6 +193,10 @@ watch([dock, () => openPlace.value.id, list], () => {
         <div class="flex items-center gap-2">
           <button v-if="!places.isDrafts && !access.gone && !overviewFolder" id="btn-people" type="button" class="round-action" aria-haspopup="dialog" :aria-label="`${t('people.menu')}: ${openPlace.people}`" :title="t('people.menu')" @click="openDialog('people')">
             <Users class="h-4 w-4" aria-hidden="true" /><span class="tabular-nums">{{ openPlace.people }}</span>
+          </button>
+          <!-- Drafts have no people, and then the window has only the computers. -->
+          <button v-if="places.isDrafts && person" id="btn-computers" type="button" class="round-action" aria-haspopup="dialog" :aria-label="t('account.computers')" :title="t('account.computers')" @click="openDialog('people')">
+            <Laptop class="h-4 w-4" aria-hidden="true" />
           </button>
           <button v-if="canEdit && state.workspace.folders && !overviewFolder" id="btn-new-folder" type="button" class="round-action" aria-haspopup="dialog" :aria-label="t('folder.new')" :title="t('folder.new')" @click="askFolder({})">
             <FolderPlus class="h-4 w-4" aria-hidden="true" />

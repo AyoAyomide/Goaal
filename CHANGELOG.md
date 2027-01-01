@@ -18,7 +18,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   - If they can't go there, they become a workspace called "Guest goals".
   - If you only have the sample goal and never used it, it does not go along. Changing it, sharing it or connecting an app counts as use.
   - Deleting your account always asks you to sign in once more.
-  - See your connected computers and remove them, sign out, and delete your account.
+  - Sign out, and delete your account.
+  - See your connected computers and remove them, in the People window of a workspace. In your drafts, the button with the laptop opens them.
   - On a small phone, the search button no longer covers the guest button.
   - Connect ChatGPT, Claude and other apps to the goals of your account.
 - **Workspaces**, for everyone who signed in. goaal.app does not have sign-in yet.

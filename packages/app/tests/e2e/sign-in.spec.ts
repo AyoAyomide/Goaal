@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { SUPPORTED_LOCALES } from '../../src/i18n/index.ts';
 import { AUDIENCE, ISSUER, OPENID, startSignInService } from './sign-in-service.ts';
 import type { SignInService } from './sign-in-service.ts';
@@ -160,6 +160,12 @@ async function openAccount(page: Page): Promise<ReturnType<typeof card>> {
   await page.locator('#btn-account').click();
   return card(page, 'Your account');
 }
+// In Drafts.
+const openComputers = async (page: Page): Promise<Locator> => {
+  if (!await page.locator('#overview').count()) await page.locator('#btn-places').click();
+  await page.locator('#btn-computers').click();
+  return card(page, 'Your computers');
+};
 const shot = async (page: Page, name: string): Promise<void> => { if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${name}.png` }); };
 
 test('without the setting, nothing about sign-in shows and nothing is asked', async ({ page, context, baseURL }) => {
@@ -234,10 +240,15 @@ test('a guest makes an account, confirms the email, and keeps the goals', async 
 
   const dialog = await openAccount(page);
   await expect(dialog.locator('#account-email')).toHaveText(email);
-  await expect(dialog.locator('#account-command')).toHaveText(`goaal auth login --server ${cloud}`);
-  await dialog.getByRole('button', { name: 'Copy command' }).click();
-  await expect(page.locator('#toast')).toHaveText('Copied');
   await expect(dialog.locator('#account-workspaces')).toHaveCount(0);
+  await expect(dialog.locator('#computer-command')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const computers = await openComputers(page);
+  await expect(computers.locator('#computer-command')).toHaveText(`goaal auth login --server ${cloud}`);
+  await computers.getByRole('button', { name: 'Copy command' }).click();
+  await expect(page.locator('#toast')).toHaveText('Copied');
+  // Drafts have no people.
+  for (const id of ['people', 'make-invite', 'people-leave']) await expect(page.locator(`#${id}`)).toHaveCount(0);
   expect(seen.logs.join('\n')).not.toMatch(/eyJ|oobCode|a good password/);
 });
 
@@ -542,11 +553,19 @@ test('someone approves a computer, after a sign-in, and removes it', async ({ pa
   await expect(card(page, 'Nothing was connected')).toBeVisible();
   await page.locator('#computer-close').click();
 
-  const dialog = await openAccount(page);
-  await expect(dialog.locator('#account-computers li')).toHaveCount(1);
-  await dialog.getByRole('button', { name: /^Remove: goaal on noa-laptop/ }).click();
+  const dialog = await openComputers(page);
+  await expect(dialog.locator('#computers li')).toHaveCount(1);
+  // In a workspace it is with the people.
+  await page.goto(`${SITE}/?w=${await newWorkspace(email, 'Team')}`);
+  await expect(page.locator('#overview-title')).toHaveText('Team');
+  await page.locator('#btn-people').click();
+  const people = card(page, 'People in “Team”');
+  await expect(people.locator('[data-person]')).toHaveCount(1);
+  await expect(people.getByRole('region', { name: 'Your computers' }).locator('li')).toHaveCount(1);
+  await people.getByRole('button', { name: /^Remove: goaal on noa-laptop/ }).click();
   await page.locator('#modal-confirm').click();
-  await expect(dialog.locator('#account-computers')).toHaveCount(0);
+  await expect(people.locator('#computers')).toHaveCount(0);
+  await expect(people.locator('#computer-command')).toBeVisible();
 });
 
 test('someone who signed in long ago shows who they are before a computer is approved', async ({ page, context, baseURL }) => {
@@ -736,14 +755,23 @@ test.describe('on a small phone, in the dark', () => {
     await page.keyboard.press('Enter');
     await expect(card(page, 'The computer is connected')).toBeVisible();
     await page.locator('#computer-close').press('Enter');
+    const fitsIn = (dialog: Locator): Promise<boolean> => dialog.evaluate(one => [one, one.querySelector('.window-body')!].every(part => part.scrollWidth <= part.clientWidth));
     await page.locator('#btn-account').press('Enter');
     const dialog = card(page, 'Your account');
-    await expect(dialog.locator('#account-computers li')).toHaveCount(1);
+    await expect(dialog).toBeVisible();
     await page.waitForTimeout(400);
     await shot(page, 'phone-account');
-    expect(await dialog.evaluate(one => one.scrollWidth <= one.clientWidth)).toBe(true);
+    expect(await fitsIn(dialog)).toBe(true);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await page.locator('#btn-places').press('Enter');
+    await page.locator('#btn-computers').press('Enter');
+    const computers = card(page, 'Your computers');
+    await expect(computers.locator('#computers li')).toHaveCount(1);
+    expect(await fitsIn(computers)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(computers).toHaveCount(0);
+    await expect(page.locator('#overview')).toBeVisible();
   });
 });
 
@@ -767,8 +795,8 @@ test.describe('in every language', () => {
       await page.locator('#computer-refuse').click();
       await page.locator('#computer-close').click();
       await page.locator('#btn-account').click();
-      await expect(page.locator('#account-command')).toBeVisible();
-      expect(await overflow('#account-modal'), locale).toBe(false);
+      await expect(page.locator('#sign-out')).toBeVisible();
+      expect(await overflow('#account-modal .window-body'), locale).toBe(false);
       await page.locator('#account-delete').click();
       await expect(page.locator('#sign-in-form')).toBeVisible();
       expect(await overflow('#start-page'), locale).toBe(false);

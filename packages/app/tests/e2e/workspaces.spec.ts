@@ -245,6 +245,7 @@ test('a guest has Drafts, and hears that workspaces need a sign-in', async ({ co
   await expect(page.locator('#empty-place')).toBeVisible();
   await expect(page.locator('#places a')).toHaveText([/^Drafts/]);
   await expect(page.locator('#places-sign-in-note')).toHaveText('Workspaces need a sign-in.');
+  await expect(page.locator('#btn-computers')).toHaveCount(0);
   await expect(page.locator('#btn-new-place')).toHaveCount(0);
   await page.locator('#btn-places-sign-in').click();
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
