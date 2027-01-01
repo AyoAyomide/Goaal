@@ -228,7 +228,7 @@ const en = {
   'account.isOpen': 'Open now',
   'account.open': 'Open',
   'account.computers': 'Your computers',
-  'account.command': 'To connect a computer, run this command there. It opens the browser.',
+  'account.command': 'Run this on your computer',
   'account.copyCommand': 'Copy command',
   'account.used': 'Connected {since}, last used {used}',
   'account.remove': 'Remove',

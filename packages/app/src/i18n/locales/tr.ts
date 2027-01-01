@@ -220,7 +220,7 @@ const tr: Messages = {
   'account.isOpen': 'Şu an açık',
   'account.open': 'Aç',
   'account.computers': 'Bilgisayarlarınız',
-  'account.command': 'Bir bilgisayarı bağlamak için orada bu komutu çalıştırın. Komut tarayıcıyı açar.',
+  'account.command': 'Bunu bilgisayarınızda çalıştırın',
   'account.copyCommand': 'Komutu kopyala',
   'account.used': 'Bağlanma: {since}, son kullanım: {used}',
   'account.remove': 'Kaldır',

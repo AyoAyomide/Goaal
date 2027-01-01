@@ -220,7 +220,7 @@ const zhCN: Messages = {
   'account.isOpen': '当前已打开',
   'account.open': '打开',
   'account.computers': '你的电脑',
-  'account.command': '要连接一台电脑，请在那台电脑上运行此命令。它会打开浏览器。',
+  'account.command': '在你的电脑上运行',
   'account.copyCommand': '复制命令',
   'account.used': '连接于 {since}，上次使用于 {used}',
   'account.remove': '移除',

@@ -220,7 +220,7 @@ const ru: Messages = {
   'account.isOpen': 'Открыто',
   'account.open': 'Открыть',
   'account.computers': 'Ваши компьютеры',
-  'account.command': 'Чтобы подключить компьютер, запустите на нём эту команду. Она откроет браузер.',
+  'account.command': 'Выполните это на компьютере',
   'account.copyCommand': 'Скопировать команду',
   'account.used': 'Подключён: {since}, последнее использование: {used}',
   'account.remove': 'Удалить',

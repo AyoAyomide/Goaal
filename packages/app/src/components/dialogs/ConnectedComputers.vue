@@ -31,8 +31,8 @@ function askRemove(computer: Computer): void {
         <button type="button" class="window-icon" :aria-label="`${t('account.remove')}: ${computer.label}`" :title="t('account.remove')" @click="askRemove(computer)"><X class="h-4 w-4" aria-hidden="true" /></button>
       </li>
     </ul>
-    <p class="mt-1 text-[13px] leading-relaxed text-muted">{{ t('account.command') }}</p>
-    <div class="window-copy mt-3">
+    <p id="computer-note" class="px-0.5 text-[13px] text-muted">{{ t('account.command') }}</p>
+    <div class="window-copy mt-2.5">
       <code id="computer-command" dir="ltr" :title="loginCommand">{{ loginCommand }}</code>
       <button id="copy-computer-command" type="button" class="window-icon" :aria-label="t('account.copyCommand')" :title="t('account.copyCommand')" @click="copyText(loginCommand, t('refused.copied'))"><Copy class="h-4 w-4" aria-hidden="true" /></button>
     </div>

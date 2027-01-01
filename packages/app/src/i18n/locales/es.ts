@@ -220,7 +220,7 @@ const es: Messages = {
   'account.isOpen': 'Abierto ahora',
   'account.open': 'Abrir',
   'account.computers': 'Tus ordenadores',
-  'account.command': 'Para conectar un ordenador, ejecuta este comando en él. Abre el navegador.',
+  'account.command': 'Ejecuta esto en tu ordenador',
   'account.copyCommand': 'Copiar el comando',
   'account.used': 'Conectado: {since}; último uso: {used}',
   'account.remove': 'Quitar',

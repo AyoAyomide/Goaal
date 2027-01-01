@@ -220,7 +220,7 @@ const ptBR: Messages = {
   'account.isOpen': 'Aberto agora',
   'account.open': 'Abrir',
   'account.computers': 'Seus computadores',
-  'account.command': 'Para conectar um computador, execute este comando nele. Ele abre o navegador.',
+  'account.command': 'Execute isto no seu computador',
   'account.copyCommand': 'Copiar comando',
   'account.used': 'Conectado em {since}, usado pela última vez em {used}',
   'account.remove': 'Remover',

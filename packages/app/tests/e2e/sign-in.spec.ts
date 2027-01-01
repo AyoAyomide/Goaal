@@ -809,6 +809,9 @@ test.describe('in every language', () => {
       await page.locator('#btn-people').click();
       await expect(page.locator('#people-tab-computers')).toBeVisible();
       expect(await page.locator('.window-tabs span').evaluateAll(names => names.filter(one => one.scrollWidth > one.clientWidth).map(one => one.textContent)), locale).toEqual([]);
+      // And the note above the command is one line.
+      await page.locator('#people-tab-computers').click();
+      expect((await page.locator('#computer-note').boundingBox())!.height, locale).toBeLessThan(28);
       await page.keyboard.press('Escape');
       await page.locator('#btn-account').click();
       await page.locator('#account-delete').click();

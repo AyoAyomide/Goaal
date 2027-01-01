@@ -220,7 +220,7 @@ const id: Messages = {
   'account.isOpen': 'Sedang dibuka',
   'account.open': 'Buka',
   'account.computers': 'Komputer Anda',
-  'account.command': 'Untuk menghubungkan komputer, jalankan perintah ini di sana. Perintah ini membuka browser.',
+  'account.command': 'Jalankan ini di komputer Anda',
   'account.copyCommand': 'Salin perintah',
   'account.used': 'Terhubung {since}, terakhir dipakai {used}',
   'account.remove': 'Hapus',

@@ -220,7 +220,7 @@ const ja: Messages = {
   'account.isOpen': '表示中',
   'account.open': '開く',
   'account.computers': 'あなたのパソコン',
-  'account.command': 'パソコンを接続するには、そのパソコンでこのコマンドを実行してください。ブラウザが開きます。',
+  'account.command': 'パソコンでこれを実行',
   'account.copyCommand': 'コマンドをコピー',
   'account.used': '接続: {since}、最終使用: {used}',
   'account.remove': '削除',

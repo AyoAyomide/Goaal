@@ -220,7 +220,7 @@ const ar: Messages = {
   'account.isOpen': 'مفتوحة الآن',
   'account.open': 'فتح',
   'account.computers': 'أجهزة الكمبيوتر الخاصة بك',
-  'account.command': 'لربط كمبيوتر، شغّل هذا الأمر عليه. سيفتح المتصفح.',
+  'account.command': 'شغّل هذا الأمر على جهازك',
   'account.copyCommand': 'نسخ الأمر',
   'account.used': 'تم الربط في {since}، آخر استخدام في {used}',
   'account.remove': 'إزالة',
