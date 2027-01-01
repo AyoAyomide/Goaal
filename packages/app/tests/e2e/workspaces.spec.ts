@@ -10,6 +10,27 @@ test.use({ serviceWorkers: 'block' });
 let server: FakeServer;
 test.beforeEach(() => { server = new FakeServer(); });
 
+test('only a workspace offers folders before its goals are there', async ({ context, page, baseURL }) => {
+  const kims = server.draftsOf(KIM);
+  kims.members.push({ id: SAM, name: 'Sam', role: 'member', read: true, write: true, joinedAt: '2026-06-01T10:00:00Z' });
+  server.add('w_team', 'Team', []);
+  await server.open(context, baseURL!);
+  // The list of places works, and the goals don't come.
+  server.downFor = /\/api\/workspace$/;
+  // The second time, this browser knows the place from the start.
+  for (const _ of ['first', 'again']) {
+    await page.goto(at(kims.id));
+    // Without goals, the overview is open at once.
+    await expect(page.locator('#empty-place')).toBeVisible();
+    await expect(page.locator('#places [data-place]')).toHaveCount(3);
+    await expect(page.locator('#btn-new-folder')).toHaveCount(0);
+  }
+  // Only the sign-in stays, so this browser does not know the workspace.
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key !== 'goaal.session') localStorage.removeItem(key); });
+  await page.goto(at('w_team'));
+  await expect(page.locator('#btn-new-folder')).toBeVisible();
+});
+
 test('the overview lists Drafts first, and opens another place after saving', async ({ context, page, baseURL }) => {
   server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
   const team = server.add('w_team', 'Team', [fakeGoal('Team goal')]);

@@ -108,6 +108,8 @@ export async function readPlaces(): Promise<void> {
     if (isGone && wasOpen) return location.assign(placeUrl(''));
   }
   places.isDrafts = inDrafts();
+  // An empty workspace that this browser did not know yet can have folders too.
+  if (found.workspaces.some(({ id, kind }) => id === person!.workspace && kind === 'workspace')) state.workspace.folders ??= [];
   // The address always names the open workspace, and never Drafts.
   if ((askedPlace || !places.isDrafts) && new URLSearchParams(location.search).get(PLACE_PARAM) !== (places.isDrafts ? null : person.workspace)) replaceAddress(person.workspace);
 }

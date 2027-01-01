@@ -285,7 +285,9 @@ renamed or deleted. A guest signs in before inviting anyone, and keeps the goals
 - **Each connected computer and app, and the key for agents, can have less than its person**, in each place: read, write or both
   (`src/models/sqlite/connection-tables.ts`). Without a limit it has what the person has. Every agent and bot on a computer has
   the access of that computer. Only the person can change it, in the web app. To delete goals or share one by code, a computer
-  or app needs both. A person can have 200 limits (`GOAAL_MAX_CONNECTION_LIMITS`).
+  or app needs both. A person can have 200 limits (`GOAAL_MAX_CONNECTION_LIMITS`). A limit belongs to the name of the computer,
+  or to the name and host of the app. So it still counts after the computer or app connects again, and after the person leaves a
+  place and comes back. Two computers with the same name share it, and a computer with a new name is a new one.
 - When a guest signs in, the goals go to the Drafts of the account. When other people are in those Drafts, or have an open
   invite, the goals get a workspace of their own, so nobody sees them by surprise.
 - An invite is a code that works once, for 7 days (`GOAAL_INVITE_DAYS`), and only for someone who signed in. The control

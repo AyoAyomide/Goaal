@@ -35,7 +35,8 @@ In Drafts and in a workspace:
 - **You can change it at any time.** It counts from their next request: in the app, for their agents and apps, and in the
   `goaal` command.
 - **Your computers and apps can have less than you.** Set read, write or both for each, under **People > Computers and apps**. It
-  counts for every agent and bot that uses that computer or app, only in this place.
+  counts for every agent and bot that uses that computer or app, only in this place. It stays when it connects again under the
+  same name.
 - **Only the owner** can delete goals and folders, move goals out, share a goal by code, and delete the workspace.
 - **Agents listen to their own person.** A rule or a request from someone else does nothing for your agents until you agree.
 

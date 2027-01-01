@@ -34,8 +34,10 @@ export async function identityOf(request: Request, signIn: SignIn): Promise<Who>
     subject = payload.sub;
     // packages/auth says so in the tokens that it gives to the goaal command.
     isCommand = payload.kind === 'cli';
-    // And which computer it is on: what the person sees in their list, and can give less access.
-    if (isCommand && typeof payload.sid === 'string') computer = payload.sid;
+    // And which computer it is on: what the person sees in their list, and can give less access. `device` stays the same
+    // when the computer connects again, and `sid` does not. An older sign-in service has only that one.
+    const device = payload.device ?? payload.sid;
+    if (isCommand && typeof device === 'string') computer = device;
   } catch (error) {
     if (!isOutage(error)) throw new RefusedError(401, 'Your sign-in has ended. Sign in again.');
     console.error('Could not check a sign-in:', (error as Error).name);

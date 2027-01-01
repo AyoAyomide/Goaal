@@ -25,18 +25,19 @@ onMounted(() => {
 
 const date = (time: number | string): string => formatDate(time, { day: 'numeric', month: 'short', year: 'numeric' });
 
-interface Row { id: string; name: string; note: string; icon: Component; remove: () => unknown; body: string }
+// `connection`: what the access belongs to. It stays when a computer or app connects again, and the ID does not.
+interface Row { id: string; connection: string; name: string; note: string; icon: Component; remove: () => unknown; body: string }
 const rows = computed<Row[]>(() => [
     ...(account.computers ?? []).map(computer => ({
-        id: computer.id, name: computer.label, icon: Laptop, note: t('account.used', { since: date(computer.createdAt), used: date(computer.lastUsedAt) }),
+        id: computer.id, connection: computer.device ?? computer.id, name: computer.label, icon: Laptop, note: t('account.used', { since: date(computer.createdAt), used: date(computer.lastUsedAt) }),
         remove: () => removeComputer(computer), body: t('account.removeBody'),
     })),
     ...(inPlace ? agentAccess.apps.filter(app => !app.workspace || app.workspace === connections.place).map(app => ({
-        id: app.id, name: app.name, icon: Blocks, note: t('account.used', { since: date(app.since), used: date(app.usedAt) }),
+        id: app.id, connection: app.connection ?? app.id, name: app.name, icon: Blocks, note: t('account.used', { since: date(app.since), used: date(app.usedAt) }),
         remove: () => removeApps(app), body: t('connected.removeBody'),
     })) : []),
     ...(inPlace && agentAccess.since ? [{
-        id: AGENT_KEY, name: t('connected.key'), icon: KeyRound, note: date(agentAccess.since), remove: () => endAccess(), body: t('connected.removeBody'),
+        id: AGENT_KEY, connection: AGENT_KEY, name: t('connected.key'), icon: KeyRound, note: date(agentAccess.since), remove: () => endAccess(), body: t('connected.removeBody'),
     }] : []),
 ]);
 
@@ -61,13 +62,13 @@ function askRemove({ name, body, remove }: Row): void {
         <!-- Not before the limits are known: it would show more than it may do. -->
         <AccessMenu
           v-if="inPlace && connections.loaded"
-          :access="accessOf(row.id)"
+          :access="accessOf(row.connection)"
           :most="access"
           :label="t('people.accessOf', { name: row.name })"
           can-remove
-          :busy="connections.busy === row.id"
+          :busy="connections.busy === row.connection"
           :disabled="Boolean(connections.busy)"
-          @change="may => changeConnection(row.id, may)"
+          @change="may => changeConnection(row.connection, may)"
           @remove="askRemove(row)"
           @open="isOpen => $emit('open', isOpen)"
         />

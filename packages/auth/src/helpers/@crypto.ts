@@ -24,6 +24,10 @@ export async function sha256(value: string | Uint8Array): Promise<ArrayBuffer> {
 
 export const hashToken = async (token: string): Promise<string> => toBase64Url(await sha256(token));
 
+// A computer with a command, by the name that the person sees when they approve it. So what they let it do still counts
+// after it connects again. Two computers with the same name are one here.
+export const deviceOf = async (label = ''): Promise<string> => `c_${await hashToken(label)}`;
+
 export async function tokenMatches(token: unknown, expectedHash: string | undefined): Promise<boolean> {
   if (typeof token !== 'string' || !token || !expectedHash) return false;
   const given = new Uint8Array(await sha256(token));

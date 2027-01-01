@@ -6,7 +6,7 @@
 // beyond the view state read once at start-up.
 import { createWorkspaceSync, readSyncCache, SYNC_KEY } from '../workspace-sync.ts';
 import { knownPlaces } from './access.ts';
-import { inCloud, inDrafts, mayKeepCopy, storageKey } from '../local-api.ts';
+import { inCloud, inDrafts, mayKeepCopy, person, storageKey } from '../local-api.ts';
 import type { WorkspaceSync, WorkspaceSyncOptions } from '../workspace-sync.ts';
 import { assignShortIds } from '../../../server/src/shared/short-ids.ts';
 import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../../../server/src/shared/templates.ts';
@@ -84,7 +84,9 @@ export function loadInitialWorkspace(): AppWorkspace {
 
     // The sample goal is only for the first visit of someone, and that is in Drafts. This browser may have no copy of
     // goals that someone does have: see copies.ts.
-    if (!inDrafts()) return { tabs: [], folders: [] };
+    // Only workspaces have folders, and not the Drafts of someone else. When this browser does not know which one it is,
+    // the list of places says so: see readPlaces.
+    if (!inDrafts()) return { tabs: [], ...(knownPlaces().find(({ id }) => id === person?.workspace)?.kind === 'workspace' ? { folders: [] } : {}) };
     if (knownPlaces().length) return { tabs: [] };
     const firstTab = createTabObject(cloneWithFreshIds(TEMPLATES.webapp), false);
     firstTab.id = firstTab.id.replace('tab_', SAMPLE_TAB_PREFIX);

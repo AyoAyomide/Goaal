@@ -14,7 +14,8 @@ import type { Problem } from './sign-in.ts';
 import { card } from './start-page.ts';
 import { areChangesKept, closeDialog, exportWorkspaceFile, fileName, flushGoalChanges, saveJson, state } from './store.ts';
 
-export interface Computer { id: string; label: string; createdAt: number; lastUsedAt: number }
+// `device`: the same each time this computer connects. An older sign-in service leaves it out.
+export interface Computer { id: string; device?: string; label: string; createdAt: number; lastUsedAt: number }
 
 export const account = reactive({
   // Only from an older server, which has no menu of workspaces: see places.ts.

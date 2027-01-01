@@ -2,9 +2,11 @@
 // person can, unless that person gave them less in one place: only read, or only write. Asked at every request, as
 // people-tables.ts does for the person.
 //
-// Each connection has an ID: of the computer as the sign-in service knows it, of the app, or AGENT_KEY. Without a row here, it
-// has no limit.
+// Each connection has an ID: of the computer as the sign-in service knows it, of the app (appConnection), or AGENT_KEY. It stays
+// the same when the computer or app connects again. Without a row here, it has no limit. Only its person ends a limit: not
+// a computer that was removed, and not someone who leaves a place, because both can come back.
 import type { Settings } from '../../config.ts';
+import { APP_CONNECTION, appConnection } from './app-tables.ts';
 import type { SqlDatabase } from './database.ts';
 import type { May } from './people-tables.ts';
 
@@ -35,8 +37,7 @@ export interface ConnectionTables {
   // Both: the limit goes. connections: this person has too many limits here. Only after the person was found in the workspace.
   set(userId: string, workspaceId: string, connectionId: string, may: May): 'not-found' | 'connections' | null;
   has(workspaceId: string): boolean;
-  forget(userId: string, workspaceId: string): void;
-  // Before the apps of a guest get another owner.
+  // The apps of a guest get another owner.
   giveApps(fromUserId: string, toUserId: string): void;
 }
 
@@ -55,8 +56,7 @@ export function createConnectionTables(database: SqlDatabase, { connections }: P
     set: (userId, workspaceId, id, { read, write }) => database.transaction('write', () => {
       if (!ID_PATTERN.test(id)) return 'not-found';
       // An app can use one workspace only.
-      const [app] = database.all<{ userId: string; workspaceId: string }>('SELECT user_id AS userId, workspace_id AS workspaceId FROM apps WHERE id = ?', id);
-      if (app && (app.userId !== userId || app.workspaceId !== workspaceId)) return 'not-found';
+      if (id.startsWith(APP_CONNECTION) && !database.all<{ name: string; host: string }>('SELECT name, host FROM apps WHERE user_id = ? AND workspace_id = ?', userId, workspaceId).some(app => appConnection(app) === id)) return 'not-found';
       if (read && write) {
         database.run('DELETE FROM connection_access WHERE user_id = ? AND connection_id = ? AND workspace_id = ?', userId, id, workspaceId);
         return null;
@@ -71,7 +71,6 @@ export function createConnectionTables(database: SqlDatabase, { connections }: P
       return null;
     }),
     has: workspaceId => database.all('SELECT 1 FROM connection_access WHERE workspace_id = ? LIMIT 1', workspaceId).length > 0,
-    forget: (userId, workspaceId) => database.run('DELETE FROM connection_access WHERE user_id = ? AND workspace_id = ?', userId, workspaceId),
-    giveApps: (from, to) => database.run('UPDATE connection_access SET user_id = ? WHERE user_id = ? AND connection_id IN (SELECT id FROM apps WHERE user_id = ?)', to, from, from),
+    giveApps: (from, to) => database.run('UPDATE connection_access SET user_id = ? WHERE user_id = ? AND substr(connection_id, 1, ?) = ?', to, from, APP_CONNECTION.length, APP_CONNECTION),
   };
 }

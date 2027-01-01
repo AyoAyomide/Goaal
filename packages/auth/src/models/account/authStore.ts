@@ -18,6 +18,7 @@ import {
 } from '../../constants/index.ts';
 import { serviceConfig } from '../../constants/config.ts';
 import {
+  deviceOf,
   hashToken,
   hmacMatches,
   hmacOf,
@@ -511,7 +512,7 @@ export class AuthStore extends DurableObject<Env> {
     return await hmacMatches(this.refreshSecret(), `${sessionId}.${count}`, code) ? { sessionId, count: Number(count) } : null;
   }
 
-  private async accessTokenOf(userId: string, kind: GrantKind, sessionId: string): Promise<string> {
+  private async accessTokenOf({ id, userId, kind, label }: Pick<SessionRecord, 'id' | 'userId' | 'kind' | 'label'>): Promise<string> {
     const cfg = this.config();
     const key = await this.signingKey();
     const now = Math.floor(Date.now() / 1000);
@@ -522,14 +523,16 @@ export class AuthStore extends DurableObject<Env> {
       iat: now,
       exp: now + cfg.accessTokenSeconds,
       jti: randomToken(16),
-      sid: sessionId,
+      sid: id,
       kind,
+      ...(kind === GRANT_KIND.cli ? { device: await deviceOf(label) } : {}),
     };
     return signJwt(claims as unknown as Record<string, unknown>, key.privateJwk, key.kid);
   }
 
-  private async tokensOf(user: UserRecord, { id, kind, count }: SessionRecord): Promise<StoreResult<TokenBundle>> {
-    const accessToken = await this.accessTokenOf(user.id, kind, id);
+  private async tokensOf(user: UserRecord, session: SessionRecord): Promise<StoreResult<TokenBundle>> {
+    const { id, kind, count } = session;
+    const accessToken = await this.accessTokenOf(session);
     const refreshToken = await this.refreshTokenOf(id, count);
     await this.wakeWithin(HOUR);
     // It can end while the tokens are being made.
@@ -627,7 +630,7 @@ export class AuthStore extends DurableObject<Env> {
   // Asks the Goaal server as this person. The user ID stays until it did it: it is the only name of these goals.
   private async deleteGoals(userId: string): Promise<boolean> {
     try {
-      const token = await this.accessTokenOf(userId, GRANT_KIND.web, 'deletion');
+      const token = await this.accessTokenOf({ id: 'deletion', userId, kind: GRANT_KIND.web });
       const response = await fetch(`${this.config().serverUrl}/api/account`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
@@ -809,9 +812,9 @@ export class AuthStore extends DurableObject<Env> {
   }
 
   async listCliGrants(userId: string): Promise<StoreResult<{ grants: CliGrantView[] }>> {
-    const grants = this.activeGrantsOf(userId)
+    const grants = await Promise.all(this.activeGrantsOf(userId)
       .sort((a, b) => b.signedInAt - a.signedInAt)
-      .map(({ id, label, signedInAt, lastUsedAt }) => ({ id, label: label ?? '', createdAt: signedInAt, lastUsedAt }));
+      .map(async ({ id, label, signedInAt, lastUsedAt }) => ({ id, device: await deviceOf(label), label: label ?? '', createdAt: signedInAt, lastUsedAt })));
     return { status: 200, data: { grants } };
   }
 

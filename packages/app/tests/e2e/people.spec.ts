@@ -308,11 +308,12 @@ test('the Drafts of someone else have their name, and your own stay yours', asyn
 test('the person says what each computer, app and key may do in this place', async ({ context, page, baseURL }) => {
   const day = Date.parse('2026-06-01T10:00:00Z');
   server.add('w_team', 'Team', [fakeGoal('Team goal')]);
-  server.computers = [{ id: 's_laptop', label: 'goaal on laptop', createdAt: day, lastUsedAt: day }];
+  server.computers = [{ id: 's_laptop', device: 'c_laptop', label: 'goaal on laptop', createdAt: day, lastUsedAt: day }];
   const app = (id: string, name: string, workspace: string) => ({ id, name, host: 'chat.test', since: '2026-06-01T10:00:00Z', usedAt: '2026-06-01T10:00:00Z', workspace });
-  server.apps = [app('a_1', 'ChatGPT', 'w_team'), app('a_2', 'Other', server.draftsOf().id)];
+  server.apps = [{ ...app('a_1', 'ChatGPT', 'w_team'), connection: 'app_chat' }, app('a_2', 'Other', server.draftsOf().id)];
   server.agentsSince = '2026-06-01T10:00:00Z';
-  server.limits.w_team = { a_1: { read: true, write: false } };
+  // The access belongs to what stays when it connects again, and not to this sign-in.
+  server.limits.w_team = { app_chat: { read: true, write: false } };
   await server.open(context, baseURL!);
   await page.goto(at('w_team'));
   await openOverview(page);
@@ -329,7 +330,7 @@ test('the person says what each computer, app and key may do in this place', asy
     await access('goaal on laptop').click();
     await page.getByRole('menuitemradio', { name }).click();
     await expect(access('goaal on laptop')).toHaveText(text);
-    expect(server.limits.w_team!.s_laptop).toEqual(limit);
+    expect(server.limits.w_team!.c_laptop).toEqual(limit);
   }
   // When it does not work, it shows what is true.
   server.downFor = /connections/;

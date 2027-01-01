@@ -286,7 +286,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     await owner.save(goals => { goals.tabs.push(goal('a', 'Secret plan', [{ id: 'node_x', title: 'Hidden task' }]), { ...goal('b', 'B'), folderId: 'folder_1' }); goals.folders = [{ id: 'folder_1', name: 'One' }]; });
     const computer = (sid: string, user = owner.user) => tokenFor(server, user, { claims: { kind: 'cli', sid } });
     const [laptop, desk, key, app] = [await computer('s_laptop'), await computer('s_desk'), (await owner.account('POST', 'agents')).body.token as string, await connectApp(server, { api: owner.account }, id)];
-    const appId = (await owner.account('GET', 'apps')).body.apps[0].id as string;
+    const appId = (await owner.account('GET', 'apps')).body.apps[0].connection as string;
     const headers = { 'Goaal-Workspace': id };
     const call = async (token: string, name: string, input: object = {}) => (await server.call(token, 'POST', 'call', { name, input }, headers)).body;
     const limit = (connection: string, may: object, by: Pick<User, 'api'> = { api: owner.account }, where = id) => by.api('PUT', `workspaces/${where}/connections/${connection}`, may);
@@ -350,10 +350,46 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     await limit('s_phone', BOTH, { api: ben!.account });
     assert.equal((await call(phone, 'add_task', { title: 'No' })).code, 'no-write');
 
-    // A new key keeps the limit. Someone who leaves and comes back starts again.
+    // A new key keeps the limit.
     await limit('agents', LOOK);
     const { token: next } = (await owner.account('POST', 'agents')).body;
     assert.equal((await call(next, 'list_goals')).result.workspace.access, 'read');
+  },
+
+  async 'a limit still counts after a computer or app connects again, and after its person left and came back'(server) {
+    const { id, owner, people: [ben] } = await teamOf(server, BOTH);
+    const headers = { 'Goaal-Workspace': id };
+    const access = async (token: string) => (await server.call(token, 'POST', 'call', { name: 'list_goals' }, headers)).body.result?.workspace.access;
+    const limit = (by: Pick<User, 'api'>, connection: string, may: object) => by.api('PUT', `workspaces/${id}/connections/${connection}`, may);
+    const [me, him] = [{ api: owner.account }, { api: ben!.account }];
+    // Each sign-in of a computer has an ID of its own. What stays is `device`.
+    const computer = (sid: string, device: string, user = owner.user) => tokenFor(server, user, { claims: { kind: 'cli', sid, device } });
+    assert.equal((await limit(me, 'c_laptop', LOOK)).status, 200);
+    for (const sid of ['s_1', 's_2']) assert.equal(await access(await computer(sid, 'c_laptop')), 'read');
+    assert.equal(await access(await computer('s_3', 'c_desk')), 'owner');
+
+    const first = await connectApp(server, me, id);
+    const [{ id: appId, connection }] = (await owner.account('GET', 'apps')).body.apps;
+    assert.equal((await limit(me, connection, LOOK)).status, 200);
+    assert.equal(await access(first), 'read');
+    assert.equal((await owner.account('DELETE', `apps/${appId}`)).status, 200);
+    const again = await connectApp(server, me, id);
+    const [app] = (await owner.account('GET', 'apps')).body.apps;
+    assert.deepEqual([app.id === appId, app.connection], [false, connection]);
+    assert.equal(await access(again), 'read');
+    // Only the person takes it away.
+    assert.equal((await limit(me, connection, BOTH)).status, 200);
+    assert.equal(await access(again), 'owner');
+
+    const laptop = await computer('s_4', 'c_ben', ben!.user);
+    await limit(him, 'c_ben', LOOK);
+    for (const by of [me, him]) {
+      assert.equal((await by.api('DELETE', `workspaces/${id}/people/${ben!.id}`)).status, 200);
+      assert.equal(await access(laptop), undefined);
+      const { body: { code } } = await owner.account('POST', `workspaces/${id}/invites`, { ...BOTH, name: 'Olga' });
+      assert.equal((await ben!.account('POST', 'invites/accept', { code, name: 'Ben' })).status, 200);
+      assert.equal(await access(laptop), 'read');
+    }
   },
 
   async 'the limits of a guest stay, and those in Drafts stay with what is in them'(server) {
@@ -361,7 +397,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     const access = async (token: string, where?: string) => (await server.call(token, 'POST', 'call', { name: 'list_goals' }, where ? { 'Goaal-Workspace': where } : {})).body.result?.workspace.access;
     await guest.save(0, goal('g', 'Guest'));
     const app = await connectApp(server, guest);
-    const [{ id: appId }] = (await guest.api('GET', 'apps')).body.apps;
+    const [{ connection: appId }] = (await guest.api('GET', 'apps')).body.apps;
     const limit = (by: Pick<User, 'api'>, where: string, connection: string) => by.api('PUT', `workspaces/${where}/connections/${connection}`, LOOK);
     assert.equal((await limit(guest, guest.workspaceId, appId)).status, 200);
     assert.equal(await access(app), 'read');

@@ -301,8 +301,9 @@ fn move_goals(app: &App, online: &Online, call: &Call) -> Result<(), Error> {
 
 /// The ID of a folder in another place.
 fn folder_in(app: &App, online: &Online, place: &Json, typed: &str) -> Result<Json, Error> {
-    // Without the read permission nobody can look it up here. Then the server says whether it is right.
-    if place["role"] != "owner" && !place["read"].is_truthy() {
+    // Without the read permission nobody can look it up here, and a computer of the owner can lack it too. Then the server
+    // says whether it is right.
+    if !place["read"].is_truthy() {
         return Ok(typed.into());
     }
     let there = Place { directory: app.place.directory.clone(), online: Some(online.clone()) };

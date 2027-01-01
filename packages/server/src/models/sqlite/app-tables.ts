@@ -1,6 +1,7 @@
 // The apps that someone connected, such as ChatGPT or Claude, in the control database. Each has access of its own to
 // one workspace: a token that works for a short time, and one to renew it. Only hashes of them are stored.
 import type { Settings } from '../../config.ts';
+import { hashToken } from '../../helpers/@accessToken.ts';
 import type { SqlDatabase } from './database.ts';
 
 const MINUTE = 60 * 1000;
@@ -54,7 +55,12 @@ const APP_SCHEMA = `
 // app on their own computer.
 export interface AskingApp { clientHash: string; name: string; host: string }
 // `workspace`: the only one that it can use.
-export interface ConnectedApp { id: string; name: string; host: string; workspace: string; since: number; usedAt: number }
+// `connection`: see appConnection.
+export interface ConnectedApp { id: string; connection: string; name: string; host: string; workspace: string; since: number; usedAt: number }
+// What the access of an app belongs to (connection-tables.ts). An app gets a new ID each time it connects, and what the
+// person lets it do must still count then. So this is about the name and host that the person sees.
+export const APP_CONNECTION = 'app_';
+export const appConnection = ({ name, host }: Pick<AskingApp, 'name' | 'host'>): string => APP_CONNECTION + hashToken(JSON.stringify([host, name]));
 // The hashes of a new pair.
 export interface TokenPair { access: string; renew: string }
 
@@ -100,7 +106,7 @@ export function createAppTables(database: SqlDatabase, { apps: limits }: Pick<Se
     },
     apps: userId => database.transaction('write', () => {
       removeOld(userId, Date.now());
-      return database.all<ConnectedApp>('SELECT id, name, host, workspace_id AS workspace, created_at AS since, used_at AS usedAt FROM apps WHERE user_id = ? ORDER BY created_at DESC, id', userId);
+      return database.all<Omit<ConnectedApp, 'connection'>>('SELECT id, name, host, workspace_id AS workspace, created_at AS since, used_at AS usedAt FROM apps WHERE user_id = ? ORDER BY created_at DESC, id', userId).map(app => ({ ...app, connection: appConnection(app) }));
     }),
     addCode: (userId, workspaceId, codeHash, { clientHash, name, host }) => database.transaction('write', () => {
       const now = Date.now();

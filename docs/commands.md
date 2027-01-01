@@ -75,7 +75,8 @@ goaal move gl_kfm --workspace "Crew" --to drafts  # move it back
   delete goals, folders and the workspace, and move goals out.
 - Drafts of someone who invited you have their name, such as `"Kim's Drafts"`. `drafts` always means your own.
 - A computer can have less than you have. Set that in the app, under **People > Computers and apps**. It counts for everything that
-  uses `goaal` there, also for you.
+  uses `goaal` there, also for you. It stays when the computer connects again. A computer that you gave another name counts as
+  a new one, and two with the same name share their access.
 - `goaal mcp` takes the workspace in use when it starts, and stays there. Restart the agent after you choose another one. To keep an
   agent in one workspace, let it start `goaal --workspace <ID> mcp`.
 - When you can't use the chosen workspace anymore, the commands stop with an error. They never go to Drafts by themselves.

@@ -446,6 +446,16 @@ fn moves_goals() {
     drop(state);
     home.run(&["move", "gl_kfm", "--to", "Club", "--folder", "Inbox"]).works();
     assert!(fake.last().1.contains(r#""folderId":"Inbox""#));
+    // The same for a computer of the owner that may only write there.
+    let mut state = fake.state();
+    let team = state.spaces.iter_mut().find(|space| space.id == "ws_team").unwrap();
+    (team.read, team.write) = (false, true);
+    drop(state);
+    fake.asked();
+    home.run(&["move", "gl_kfm", "--to", "Team", "--folder", "folder_1"]).works();
+    let asked = fake.asked();
+    assert!(asked.last().unwrap().0.ends_with("/move"), "{asked:?}");
+    assert!(asked.iter().all(|(_, place)| place.as_deref() != Some("ws_team")), "{asked:?}");
 }
 
 #[test]

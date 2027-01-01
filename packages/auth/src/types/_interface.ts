@@ -82,6 +82,8 @@ export interface UserProfile {
 
 export interface CliGrantView {
   id: string;
+  // The same for each sign-in of a computer with this name: see deviceOf.
+  device: string;
   label: string;
   createdAt: number;
   lastUsedAt: number;
@@ -105,6 +107,8 @@ export interface AuthTokenClaims {
   // The session, which is the CLI grant for a command.
   sid: string;
   kind: GrantKind;
+  // Which computer a command is on. Unlike `sid`, it stays the same when that computer connects again.
+  device?: string;
 }
 
 export interface PublicJwk {

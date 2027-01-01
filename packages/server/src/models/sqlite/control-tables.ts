@@ -2,7 +2,7 @@
 // There is one for the whole server. It holds no goals. All times are milliseconds since 1970.
 import { createHash } from 'node:crypto';
 import type { Settings } from '../../config.ts';
-import { createAppTables } from './app-tables.ts';
+import { appConnection, createAppTables } from './app-tables.ts';
 import type { AskingApp, ConnectedApp, TokenPair } from './app-tables.ts';
 import { AGENT_KEY, createConnectionTables } from './connection-tables.ts';
 import type { ConnectionAccess } from './connection-tables.ts';
@@ -273,7 +273,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     if (owner) return owner.scopes === AGENT_SCOPES ? { ...owner, connection: AGENT_KEY } : owner;
     const app = apps.holderOfApp(tokenHash, now);
     const [user] = app ? database.all<User>("SELECT id, status, expires_at AS expiresAt FROM users WHERE id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)", app.userId, now) : [];
-    return user && { ...user, scopes: AGENT_SCOPES, workspaceId: app!.workspaceId, connection: app!.id, app: { name: app!.name, host: app!.host } };
+    return user && { ...user, scopes: AGENT_SCOPES, workspaceId: app!.workspaceId, connection: appConnection(app!), app: { name: app!.name, host: app!.host } };
   }
   const personOf = (who: Who): User | undefined => 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
 
@@ -326,11 +326,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     closeWorkspace: (who, workspaceId, name) => forUser(who, id => people.close(id, workspaceId, name)),
     people: (who, workspaceId) => forUser(who, id => people.people(id, workspaceId)),
     setPerson: (who, workspaceId, personId, change) => forUser(who, id => people.setPerson(id, workspaceId, personId, change)),
-    removePerson: (who, workspaceId, personId) => forUser(who, id => {
-      const no = people.removePerson(id, workspaceId, personId);
-      if (!no) connections.forget(personId, workspaceId);
-      return no;
-    }),
+    removePerson: (who, workspaceId, personId) => forUser(who, id => people.removePerson(id, workspaceId, personId)),
     invite: (who, workspaceId, codeHash, may, name) => forUser(who, id => people.invite(id, workspaceId, codeHash, may, name)),
     endInvite: (who, workspaceId, inviteId) => forUser(who, id => people.endInvite(id, workspaceId, inviteId)),
     look: people.look,

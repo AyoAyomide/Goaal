@@ -36,8 +36,8 @@ export class FakeServer {
   // What each computer, app or key may do, by place and then by its ID. Without one, as much as its person.
   limits: Record<string, Record<string, { read: boolean; write: boolean }>> = {};
   agentsSince: string | null = null;
-  computers: { id: string; label: string; createdAt: number; lastUsedAt: number }[] = [];
-  apps: { id: string; name: string; host: string; since: string; usedAt: string; workspace: string }[] = [];
+  computers: { id: string; device?: string; label: string; createdAt: number; lastUsedAt: number }[] = [];
+  apps: { id: string; connection?: string; name: string; host: string; since: string; usedAt: string; workspace: string }[] = [];
   // Without an answer, as with no connection.
   down = false;
   // Only for these paths.

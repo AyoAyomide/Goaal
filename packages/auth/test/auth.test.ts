@@ -249,6 +249,29 @@ describe('CLI browser sign-in and revocable grants', () => {
     expect((await api('/v1/cli/poll', { sessionId, pollSecret })).status).toBe(404);
     expect((await api('/v1/cli/grants', undefined, { token: webToken })).body.data.grants).toHaveLength(0);
   });
+
+  it('knows a computer again when it connects once more under the same name', async () => {
+    const { accessToken: webToken } = await newPerson(firebase, 'again@example.com', 'Password123!');
+    const claimsOf = (token: string) => JSON.parse(atob(token.split('.')[1]!.replaceAll('-', '+').replaceAll('_', '/')));
+    const connect = async (label: string) => {
+      const { sessionId, userCode, pollSecret } = (await api('/v1/cli/start', { label })).body.data;
+      expect((await api('/v1/cli/approve', { userCode }, { token: webToken })).status).toBe(200);
+      const { data } = (await api('/v1/cli/poll', { sessionId, pollSecret })).body;
+      const { accessToken } = (await api('/v1/token/refresh', { refreshToken: data.refreshToken })).body.data;
+      expect(claimsOf(accessToken)).toMatchObject({ sid: data.grantId, device: claimsOf(data.accessToken).device });
+      return claimsOf(accessToken) as { sid: string; device: string };
+    };
+    const first = await connect('MacBook Pro');
+    expect((await api(`/v1/cli/grants/${first.sid}`, undefined, { method: 'DELETE', token: webToken })).status).toBe(200);
+    const [second, other] = [await connect('MacBook Pro'), await connect('Desk')];
+    expect(second.sid).not.toBe(first.sid);
+    expect(second.device).toBe(first.device);
+    expect(other.device).not.toBe(first.device);
+    const { grants } = (await api('/v1/cli/grants', undefined, { token: webToken })).body.data;
+    expect(Object.fromEntries(grants.map(({ id, device }: { id: string; device: string }) => [id, device]))).toEqual({ [second.sid]: second.device, [other.sid]: other.device });
+    // A browser is no computer with a command.
+    expect(claimsOf(webToken).device).toBeUndefined();
+  });
 });
 
 describe('Account deletion, CORS and privacy-safe logs', () => {
