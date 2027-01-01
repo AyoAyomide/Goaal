@@ -17,7 +17,7 @@ import { addRules, agreeToRule, changeRule, hasRules, importedRules, MAX_RULE_LE
 import { keepOwnWork, markSubtree, measure, reviewAfterEdit, setReviewStep, setTaskState, settleEmptied, settleReview, TASK_STATES, taskStates, usesReview, validReview, workLeft } from '../shared/task-state.ts';
 import type { TaskStanding, TaskState } from '../shared/task-state.ts';
 import { SEARCH_LIMIT, searchTasks } from '../shared/search.ts';
-import { deleteFolder, MAX_FOLDER_NAME, validFolders } from '../shared/folders.ts';
+import { deleteFolder, goalsIn, MAX_FOLDER_NAME, validFolders } from '../shared/folders.ts';
 import { folderNamed } from './folder-named.ts';
 import { goalFile, openGoalFile } from '../shared/goal-file.ts';
 import type { GoalFile } from '../shared/goal-file.ts';
@@ -121,7 +121,7 @@ export const GOAL_TOOLS = {
       title: title.describe(TITLE_FORMAT),
       notes: notes.optional(),
       rules: rules.optional(),
-    }).strict()).max(100).optional().describe('Ordered steps in the playbook.'),
+    }).strict()).max(100).optional().describe('All steps of the playbook, in order. A step that is left out is removed. One with the same title as before keeps its files and the steps under it, and its notes and rules unless you pass new ones.'),
     rules: rules.optional(),
     by: rulesBy,
     fromTaskId: nodeRef.optional().describe('Create a playbook by copying the regular subtasks of this task.'),
@@ -248,7 +248,8 @@ function requireAnswers(root: GoalNode, node: GoalNode, by: string | undefined):
   }
 }
 
-function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
+// `mayDelete`: false for someone who is not the owner.
+function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayDelete = true) {
   const args: GoalArgs = withTaskHint(() => resolveIdArgs(workspace, input));
   if (name === 'list_goals') {
     return { ...(workspace.folders ? { folders: workspace.folders.map(({ id, name }) => ({ folderId: id, name })) } : {}), goals: regularTabs(workspace.tabs).map(tab => ({ tabId: tab.id, ...(tab.folderId ? { folderId: tab.folderId } : {}), shortId: tab.tree.shortId, rootId: tab.tree.id, title: tab.tree.title, deadline: tab.tree.deadline || null, ...(usesReview(tab.tree) ? { reviewStep: true } : {}), ...progress(tab.tree) })) };
@@ -280,18 +281,19 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
       return { playbookId: tab.id, title: tree.title, version: playbookFingerprint(tree), stepCount: tree.children?.length ?? 0 };
     }
     const buildSteps = (existing?: GoalNode[]): GoalNode[] => {
-      const prevByTitle = new Map((existing ?? []).map(step => [step.title, step]));
+      // Each earlier step once, so that two steps can have the same title. It keeps what is not passed: its files and the steps under it.
+      const left = [...existing ?? []];
       return (args.steps ?? []).map(step => {
-        const prev = prevByTitle.get(step.title);
+        const index = left.findIndex(({ title }) => title === step.title);
+        const prev = index < 0 ? undefined : left.splice(index, 1)[0];
         const node: GoalNode = {
-          id: prev?.id ?? freshId(),
+          ...(prev ?? { id: freshId(), collapsed: false, deadline: null, children: [] }),
           title: step.title,
           completed: false,
-          ...(step.notes ? { notes: step.notes } : {}),
-          collapsed: false,
-          deadline: null,
-          children: [],
         };
+        if (step.notes) node.notes = step.notes;
+        else if (step.notes !== undefined) delete node.notes;
+        if (step.rules) delete node.rules;
         if (step.rules) addRules(node, step.rules, ruleWriter(args.by));
         return node;
       });
@@ -375,7 +377,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
     const tab: Tab = { id: `tab_${randomUUID()}`, tree };
     if (args.folderId) tab.folderId = folderNamed(workspace.folders, args.folderId).id;
     // Only Drafts start with a sample.
-    if (!workspace.folders) dropSampleGoal(workspace);
+    if (!workspace.folders && mayDelete) dropSampleGoal(workspace);
     workspace.tabs.push(tab);
     // The short ID comes with saving, which is after this.
     return { tabId: tab.id, rootId: tree.id, get shortId() { return tree.shortId; }, title: tree.title, deadline: tree.deadline, ...(tab.folderId ? { folderId: tab.folderId } : {}) };
@@ -390,7 +392,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
   if (name === 'rename_folder' || name === 'delete_folder') {
     const folder = folderNamed(workspace.folders, args.folderId!);
     if (name === 'rename_folder') folder.name = args.name!;
-    const goals = workspace.tabs.filter(tab => tab.folderId === folder.id).length;
+    const goals = goalsIn(workspace.tabs, folder.id).length;
     if (name === 'delete_folder') deleteFolder(workspace, folder.id);
     return { folderId: folder.id, name: folder.name, ...(name === 'delete_folder' ? { deletedGoals: goals } : {}) };
   }
@@ -415,7 +417,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
       workspace.folders = args.mode === 'replace' ? added : [...workspace.folders, ...added];
     }
     workspace.tabs = args.mode === 'replace' ? imported : [...workspace.tabs, ...imported];
-    relinkCopies(workspace, originals, imported.map(tab => tab.tree));
+    relinkCopies(workspace, originals, imported.map(tab => tab.tree), file.kind === 'workspace' ? file.workspace.tabs : []);
     return { tabCount: workspace.tabs.length, importedTabIds: imported.map(tab => tab.id), ...(folders.length && !workspace.folders ? { foldersLeftOut: folders.length } : {}) };
   }
 
@@ -542,9 +544,9 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs) {
 
 export type GoalToolResult = ReturnType<typeof execute> | GoalFile | { version: number; exportedAt: string; workspace: Workspace };
 
-export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments'>, name: 'get_goal_map', input?: unknown): Promise<{ tabId: string; tree: GoalSummary }>;
-export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments'>, name: string, input?: unknown): Promise<GoalToolResult>;
-export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments'>, name: string, input: unknown = {}): Promise<GoalToolResult> {
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: 'get_goal_map', input?: unknown): Promise<{ tabId: string; tree: GoalSummary }>;
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: string, input?: unknown): Promise<GoalToolResult>;
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: string, input: unknown = {}): Promise<GoalToolResult> {
   if (!isGoalToolName(name)) throw new Error(`Unknown tool: ${name}`);
   const tool = GOAL_TOOLS[name];
   const args: GoalArgs = tool.schema.parse(input);
@@ -560,7 +562,7 @@ export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'up
   }
   if (tool.readOnly) return execute((await repository.read()).workspace || { tabs: [] }, name, args);
   return repository.update(workspace => {
-    const result = execute(workspace, name, args);
+    const result = execute(workspace, name, args, repository.mayDelete);
     workspace.tabs.forEach(tab => settleReview(tab.tree));
     return result;
   });

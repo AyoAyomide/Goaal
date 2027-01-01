@@ -1,4 +1,6 @@
 import { apiFetch, inCloud, mayKeepCopy, person, pollEvery, refusalCode, storageKey } from './local-api.ts';
+import { computeProgress } from './app/model.ts';
+import type { AppNode } from './app/model.ts';
 import { isTimeout } from './app/connection-problem.ts';
 import { news, newsOf, onNews, startNews } from './news.ts';
 import { mergeWorkspace } from '../../server/src/shared/merge.ts';
@@ -33,14 +35,25 @@ export function sharedWorkspace(workspace: Workspace): Workspace {
 // What the server or this page works out by itself, and how a branch is shown. Not something that someone typed.
 const NOT_TYPED = ['code', 'number', 'lastNumber', 'shortId', 'localId', 'formerIds', 'sharedIds', 'collapsed'];
 
-const typed = <T>(value: T): T => JSON.parse(JSON.stringify(value, (key: string, item: unknown) => NOT_TYPED.includes(key) ? undefined : item)) as T;
+// The goals as a page shows them. It works out which tasks are done, and the goals of the server can come without that.
+function settled(workspace: Workspace): Workspace {
+  const copy = structuredClone(workspace);
+  for (const { tree } of copy.tabs) computeProgress(tree as AppNode);
+  return sharedWorkspace(copy);
+}
+
+// For comparing only what someone typed, in whatever order it is written.
+const typed = (workspace: Workspace): Workspace => JSON.parse(JSON.stringify(settled(workspace), (key: string, item: unknown) =>
+  NOT_TYPED.includes(key) ? undefined
+    : item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item)) as Workspace;
 
 // Goals that someone changed here since `before`, and that are not in `after` anymore: they were deleted or moved
 // somewhere else meanwhile. Null when there are none.
 export function droppedChanges(before: Workspace | null | undefined, local: Workspace, after: Workspace): Workspace | null {
   const was = new Map((before?.tabs ?? []).map(tab => [tab.id, tab]));
   const left = new Set(after.tabs.map(({ id }) => id));
-  const tabs = local.tabs.filter(({ id, tree }) => was.has(id) && !left.has(id) && !equal(typed(was.get(id)!.tree), typed(tree)));
+  const isSame = (one: Workspace['tabs'][number], other: Workspace['tabs'][number]): boolean => equal(typed({ tabs: [one] }).tabs[0]!.tree, typed({ tabs: [other] }).tabs[0]!.tree);
+  const tabs = local.tabs.filter(tab => was.has(tab.id) && !left.has(tab.id) && !isSame(was.get(tab.id)!, tab));
   return tabs.length ? { tabs } : null;
 }
 
@@ -276,10 +289,11 @@ export function createWorkspaceSync({
     const saved = remote.workspace ?? { tabs: [], ...(current.folders ? { folders: [] } : {}) };
     // First, so that they are safe when anything after this fails.
     if (unsaved) onRefused?.(unsaved);
-    base = heard = saved;
     revision = remote.revision;
     migrateLocal = true;
-    if (!equal(current, saved)) applyWorkspace(saved);
+    if (!equal(current, settled(saved))) applyWorkspace(saved);
+    // As the page has it, or what the page works out by itself would look like a change of this person.
+    base = heard = getWorkspace();
     persist();
     failed = false;
     onStatus(SAVED, 'saved');

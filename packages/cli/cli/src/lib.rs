@@ -83,6 +83,9 @@ fn start(args: &[String]) -> Result<u8, Error> {
     if args == ["self-check"] {
         return self_check::run().map(|()| 0);
     }
+    if args == [online::RENEW] {
+        return online::run_renew().map(|()| 0);
+    }
     if let Some(parsed) = hook::parse_args(args) {
         let (_, data_dir, client) = parsed?;
         return hook::run_stop(data_dir, client);

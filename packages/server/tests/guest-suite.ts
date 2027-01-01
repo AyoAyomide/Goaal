@@ -174,6 +174,11 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
       query.set(name!, value!);
       assert.equal((await sam.api('POST', 'apps', { request: String(query) })).status, 400, name);
     }
+    // Anyone can make a link with a mistake in it, to any site. It never sends someone there by itself.
+    const wrong = new URLSearchParams(chat.query);
+    wrong.set('response_type', 'token');
+    const shown = await server.call(null, 'GET', `../oauth/authorize?${wrong}`);
+    assert.deepEqual([shown.status, shown.headers.get('location'), shown.headers.get('content-security-policy')?.includes("default-src 'none'")], [400, null, true]);
     // A stolen code is of no use without the secret of the app, and it works once.
     for (const stolen of [{ code_verifier: 'guess' }, { redirect_uri: 'https://evil.test/' }, { client_id: 'app_x' }]) assert.equal((await token({ ...chat.grant, ...stolen })).body.error, 'invalid_grant');
     const first = (await token(chat.grant)).body;

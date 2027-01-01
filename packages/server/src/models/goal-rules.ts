@@ -69,6 +69,8 @@ export interface GoalRepository {
   goalHistory(id: string, version?: string): Promise<{ versions: GoalVersion[] } | { version: string; revision: number; tree: GoalNode } | null>;
   restoreGoal(id: string, version: string, revision: number, prepare?: (tree: GoalNode, saved: Workspace) => void): Promise<SavedWorkspace | null>;
   attachments: FileStore;
+  // false: whoever asks is not the owner, so goals that they leave out come back.
+  mayDelete?: boolean;
 }
 
 export interface UpdateOptions { history?: boolean; lostFiles?: Set<string>; also?: () => void }

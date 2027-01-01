@@ -264,6 +264,12 @@ describe('CLI browser sign-in and revocable grants', () => {
     const first = await connect('MacBook Pro');
     expect((await api(`/v1/cli/grants/${first.sid}`, undefined, { method: 'DELETE', token: webToken })).status).toBe(200);
     const [second, other] = [await connect('MacBook Pro'), await connect('Desk')];
+    // A name that only looks the same is the same.
+    for (const name of ['MacBook\u200b Pro', 'MacBook\u00a0Pro', 'Mac\u00adBook\u034f Pro\ufe0f', '\u3164MacBook Pro\u2800', 'ＭacBook Pro']) {
+      const { sid, device } = await connect(name);
+      expect(device, JSON.stringify(name)).toBe(first.device);
+      await api(`/v1/cli/grants/${sid}`, undefined, { method: 'DELETE', token: webToken });
+    }
     expect(second.sid).not.toBe(first.sid);
     expect(second.device).toBe(first.device);
     expect(other.device).not.toBe(first.device);

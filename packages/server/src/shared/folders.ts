@@ -1,6 +1,7 @@
 // Folders of goals in a workspace. A goal is in one folder at most, and a folder is never in another one.
 // `Workspace.folders` is missing where there can be none: in Drafts, and in what an older Goaal sends.
 // Which folder a goal is in is next to its tree and not in it, because a shared goal goes to others with its whole tree.
+import { isPlaybookTab } from './playbooks.ts';
 import { isSafeId } from './short-ids.ts';
 import type { Folder, Tab, Workspace } from './types.ts';
 
@@ -27,14 +28,19 @@ export function keepFolders(workspace: Workspace, saved: Workspace | null): void
 }
 
 // A goal whose folder is gone is in no folder. So when someone deletes a folder while someone else puts a goal in it,
-// that goal stays.
+// that goal stays. A playbook is never in a folder: nobody would see it there, and it would go with the folder.
 export function settleFolders(workspace: Workspace): void {
   const ids = new Set(workspace.folders?.map(folder => folder.id));
-  for (const tab of workspace.tabs) putIn(tab, tab.folderId !== undefined && ids.has(tab.folderId) ? tab.folderId : undefined);
+  for (const tab of workspace.tabs) putIn(tab, tab.folderId !== undefined && ids.has(tab.folderId) && !isPlaybookTab(tab) ? tab.folderId : undefined);
 }
+
+// The goals that someone sees in a folder, and that are deleted with it.
+export const goalsIn = <T extends Tab>(tabs: T[], id: string): T[] => tabs.filter(tab => tab.folderId === id && !isPlaybookTab(tab));
 
 // Deletes a folder with the goals in it.
 export function deleteFolder(workspace: Workspace, id: string): void {
+  const gone = new Set(goalsIn(workspace.tabs, id));
   workspace.folders = workspace.folders?.filter(folder => folder.id !== id);
-  workspace.tabs = workspace.tabs.filter(tab => tab.folderId !== id);
+  workspace.tabs = workspace.tabs.filter(tab => !gone.has(tab));
+  settleFolders(workspace);
 }

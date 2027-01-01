@@ -15,7 +15,7 @@ import { ownerOnly } from '../tools/rights.ts';
 import type { Rights } from '../tools/rights.ts';
 import { isPersonId, MEMBER_PREFIX, parseMemberAuthor } from '../shared/agent-identity.ts';
 import { cleanName } from '../shared/member-profile.ts';
-import { playbookTabs } from '../shared/playbooks.ts';
+import { isPlaybook, isPlaybookTab } from '../shared/playbooks.ts';
 import { assignShortIds } from '../shared/short-ids.ts';
 import { eachPerson, MAX_WORKERS, parsePerson } from '../shared/task-people.ts';
 import type { Attachment, GoalNode, Tab, TaskRule, TaskWorker, Workspace } from '../shared/types.ts';
@@ -198,6 +198,16 @@ function putBack<T extends { id: string }>(list: T[], before: T[]): T[] {
   return result;
 }
 
+// A goal that becomes a playbook is gone from the lists of everyone. So for whoever may not delete it, it stays what it was.
+function keepKinds(tabs: Tab[], playbooks: Map<string, boolean>): void {
+  for (const { id, tree } of tabs) {
+    const was = playbooks.get(id);
+    if (was === undefined || was === isPlaybook(tree)) continue;
+    if (was) tree.playbook = true; else delete tree.playbook;
+  }
+}
+const kindsOf = (tabs: Tab[]): Map<string, boolean> => new Map(tabs.map(tab => [tab.id, isPlaybookTab(tab)]));
+
 // `rights`: only whoever has them all deletes goals and folders.
 export function viewGoals(repository: GoalRepository, viewer: Viewer, rights: Rights): GoalRepository {
   const mayDelete = viewer.me === viewer.owner && rights.owner;
@@ -206,7 +216,7 @@ export function viewGoals(repository: GoalRepository, viewer: Viewer, rights: Ri
     return workspace;
   };
   return {
-    ...repository,
+    ...repository, mayDelete,
     async read() {
       const { revision, workspace } = await repository.read();
       return { revision, workspace: seen(workspace) };
@@ -218,13 +228,14 @@ export function viewGoals(repository: GoalRepository, viewer: Viewer, rights: Ri
     },
     update: (mutator, options) => repository.update(async workspace => {
       const before = beforeOf(workspace.tabs);
-      const [goals, playbooks, folders] = [workspace.tabs.map(tab => tab.id), new Set(playbookTabs(workspace.tabs).map(tab => tab.id)), (workspace.folders ?? []).map(folder => folder.id)];
+      const [goals, kinds, folders] = [workspace.tabs.map(tab => tab.id), kindsOf(workspace.tabs), (workspace.folders ?? []).map(folder => folder.id)];
       const result = await mutator(seen(workspace));
       if (!mayDelete) {
         const [goalsNow, foldersNow] = [new Set(workspace.tabs.map(tab => tab.id)), new Set(workspace.folders?.map(folder => folder.id))];
         const gone = goals.filter(id => !goalsNow.has(id));
-        if (gone.length) throw ownerOnly(gone.every(id => playbooks.has(id)) ? 'delete playbooks' : 'delete goals', rights);
+        if (gone.length) throw ownerOnly(gone.every(id => kinds.get(id)) ? 'delete playbooks' : 'delete goals', rights);
         if (folders.some(id => !foldersNow.has(id))) throw ownerOnly('delete folders', rights);
+        keepKinds(workspace.tabs, kinds);
       }
       // The answer can hold parts of the goals, and those are changed back now. New tasks get their short IDs before that.
       assignShortIds(workspace);
@@ -241,6 +252,7 @@ export function viewGoals(repository: GoalRepository, viewer: Viewer, rights: Ri
         if (!mayDelete) rememberNow(before, (current?.tabs ?? []).filter(({ id }) => !sent.tabs.some(tab => tab.id === id)));
         for (const { tree } of sent.tabs) treeSaved(tree, viewer, before);
         if (mayDelete || !current) return;
+        keepKinds(sent.tabs, kindsOf(current.tabs));
         sent.tabs = putBack(sent.tabs, structuredClone(current.tabs));
         if (sent.folders) sent.folders = putBack(sent.folders, current.folders ?? []);
       });

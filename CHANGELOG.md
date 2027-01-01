@@ -51,6 +51,17 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A computer stays connected when you stop `goaal` while it renews its sign-in.
+- `goaal wait` ends when the task or your access is gone, and sees a change that came just before it began to wait.
+- `--workspace` also works with `goaal wait` and `goaal playbook`.
+- The Stop hook holds an agent only for its own task, and only while that task is still open.
+- `goaal mcp` always ends when the agent that started it is gone.
+- **Changing the steps of a playbook keeps their files and subtasks.** Updating it on a task keeps the short IDs, and the tasks that someone added there.
+- A playbook is never in a folder, so deleting a folder never deletes one. Tasks can't be moved between the steps of an attached playbook.
+- After you import a backup, tasks still know which playbook they use.
+- A playbook fits on the screen in a workspace without goals, and you can export it there.
+- The search shows a task of a goal, also while a playbook is open.
+- Deleting a task works, also when someone else changes something while the question is open.
 - When two devices saved at the same moment, one of them did not show the new goal of the other until something else changed. The goal was saved.
 - **A finished task keeps its progress when it gets a subtask**, by a move or a new one. Its own work counts as one finished part: with one open subtask it goes from 100% to 50%, and not to 0%. Take the subtask away, and it is done again.
 - **In a shared goal, a task that one person moves keeps the changes of the others.** It is never there twice, and it is not lost when someone deletes its new parent. Everyone in the goal needs this version.

@@ -6,14 +6,16 @@
 //! data folder: that can come from someone else, who could then choose where the commands go.
 //!
 //! A refresh token works once, and several of these programs run at the same time. So only the one that has
-//! online.lock asks for new tokens or changes the file, and all of them take the tokens from the file.
+//! online.lock asks for new tokens or changes the file, and all of them take the tokens from the file. Asking is the work
+//! of a small program of its own, so that it always gets to save the answer. See `renew_apart`.
 use std::fs::TryLockError;
 use std::io::{ErrorKind, IsTerminal as _, Read as _, Write as _, stdin};
 use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-use std::{fs, io};
+use std::{env, fmt, fs, io};
 
 use goaal_base::{Json, object};
 use hyper::body::Bytes;
@@ -41,6 +43,25 @@ const EARLY: i64 = 60_000;
 const WORKSPACE: HeaderName = HeaderName::from_static("goaal-workspace");
 
 const NOT_CONNECTED: &str = "This computer is not connected anymore. Run: goaal auth login";
+
+/// The hidden command that gets new tokens. See `renew_apart`.
+pub const RENEW: &str = "renew-sign-in";
+
+/// An error that can be gone at the next try: no connection, no answer in time, or a server that is busy.
+#[derive(Debug)]
+struct Later(String);
+
+impl fmt::Display for Later {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Later {}
+
+pub fn may_work_later(error: &Error) -> bool {
+    error.is::<Later>()
+}
 
 /// What the server lets this program in with.
 #[derive(Clone)]
@@ -186,11 +207,86 @@ fn lock() -> Result<Option<fs::File>, Error> {
         match file.try_lock() {
             Ok(()) => return Ok(Some(file)),
             Err(TryLockError::WouldBlock) if Instant::now() < end => sleep(Duration::from_millis(50)),
-            Err(TryLockError::WouldBlock) => return Err("Another goaal is still busy with your sign-in. Try again in a moment.".into()),
+            Err(TryLockError::WouldBlock) => return Err(Later("Another goaal is still busy with your sign-in. Try again in a moment.".into()).into()),
             // Some network drives have no locks. A key needs none, and the sign-in service forgives two at the same time.
             Err(TryLockError::Error(error)) if error.kind() == ErrorKind::Unsupported => return Ok(None),
             Err(TryLockError::Error(error)) => return Err(error.into()),
         }
+    }
+}
+
+/// The sign-in with this refresh token, when it is still the one in the file.
+fn saved_with(refresh_token: &str) -> Result<Option<(Session, Saved)>, Error> {
+    Ok(read()?.and_then(|saved| match &saved.online.access {
+        Access::Session(session) if session.refresh_token == refresh_token => Some((session.clone(), saved)),
+        _ => None,
+    }))
+}
+
+/// Uses this refresh token and saves the new tokens, unless another program did that just now.
+async fn renew(refresh_token: &str) -> Result<(), Error> {
+    let _lock = lock()?;
+    let Some((old, _)) = saved_with(refresh_token)? else { return Ok(()) };
+    let new = match sign_in::refresh(&old).await {
+        Ok(new) => new,
+        // The file stays. Without it, the commands would use the goals on this computer without a word.
+        Err(Problem::Refused(401, _)) => return Err(NOT_CONNECTED.into()),
+        Err(Problem::Later(problem)) => return Err(Later(problem).into()),
+        Err(problem) => return Err(problem.to_string().into()),
+    };
+    // An older goaal doesn't know the lock. When it changed the file, that is what the user wants.
+    let Some((_, saved)) = saved_with(refresh_token)? else { return Ok(()) };
+    // Not the workspace of this program: the one in the file can be a newer choice.
+    save(&Saved { online: Online { access: Access::Session(new), ..saved.online }, is_used: saved.is_used })
+}
+
+/// The command `RENEW`: the refresh token comes on stdin, where nobody else can see it.
+pub fn run_renew() -> Result<(), Error> {
+    let mut refresh_token = String::new();
+    stdin().take(10_000).read_to_string(&mut refresh_token)?;
+    let answer = match runtime()?.block_on(renew(&refresh_token)) {
+        Ok(()) => object! { "renewed": true },
+        Err(error) => object! { "error": error.to_string(), "mayWorkLater": may_work_later(&error) },
+    };
+    // Whoever asked can be gone by now.
+    let _ = print(&answer.to_string());
+    Ok(())
+}
+
+fn start_renewal(refresh_token: &str) -> io::Result<Child> {
+    let mut command = Command::new(env::current_exe()?);
+    command.arg(RENEW).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    // Ctrl-C in the terminal goes to a whole group of programs, and this one is not in it.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    #[cfg(windows)]
+    {
+        // CREATE_NO_WINDOW: a program without a window does not hear it there.
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        crate::server::keep_own_output();
+    }
+    let mut child = command.spawn()?;
+    child.stdin.take().map_or(Ok(()), |mut stdin| stdin.write_all(refresh_token.as_bytes()))?;
+    Ok(child)
+}
+
+/// Gets new tokens in a program of its own. A refresh token works once. If this program ends between using it and saving
+/// the next one, by Ctrl-C or a time limit, the computer would be signed out. The other program goes on then. Its
+/// requests and the lock have time limits, so it always ends.
+async fn renew_apart(refresh_token: &str) -> Result<(), Error> {
+    let Ok(mut child) = start_renewal(refresh_token) else { return renew(refresh_token).await };
+    while child.try_wait()?.is_none() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut said = String::new();
+    child.stdout.take().map_or(Ok(0), |mut out| out.read_to_string(&mut said))?;
+    let answer: Json = said.parse().unwrap_or_default();
+    match answer["error"].as_str() {
+        Some(error) if answer["mayWorkLater"].is_truthy() => Err(Later(error.to_owned()).into()),
+        Some(error) => Err(error.into()),
+        None if answer["renewed"].is_truthy() => Ok(()),
+        // Such as an older goaal that was installed while this one runs. It is safe to try again: see `sign_in::refresh`.
+        None => renew(refresh_token).await,
     }
 }
 
@@ -290,8 +386,8 @@ async fn send(
         Ok::<_, Error>((answer.status().as_u16(), http::text(answer).await?))
     };
     let server = shown(server);
-    let answer = timeout(LONGEST_ANSWER, asked).await.map_err(|_| format!("{server} did not answer in time."))?;
-    answer.map_err(|error| format!("Could not reach {server}: {error}").into())
+    let answer = timeout(LONGEST_ANSWER, asked).await.map_err(|_| Later(format!("{server} did not answer in time.")))?;
+    answer.map_err(|error| Later(format!("Could not reach {server}: {error}")).into())
 }
 
 /// The answer, or what to tell the user when there is none.
@@ -300,7 +396,8 @@ fn read_answer(server: &Uri, (status, answer): (u16, String)) -> Result<String, 
         return Ok(answer);
     }
     let said: Json = answer.parse().unwrap_or_default();
-    Err(said["error"].as_str().map_or_else(|| format!("{} could not answer ({status}).", shown(server)), str::to_owned).into())
+    let error = said["error"].as_str().map_or_else(|| format!("{} could not answer ({status}).", shown(server)), str::to_owned);
+    Err(if status == 429 || status >= 500 { Later(error).into() } else { error.into() })
 }
 
 /// What a code of the server means, for the person who typed the command. `None` when its own text says it best.
@@ -379,10 +476,10 @@ impl Online {
     }
 
     /// The sign-in as it is in the file now. This program can run for days, while others change the file.
-    fn saved_session(&self, mine: &Session) -> Result<(Session, Saved), Error> {
+    fn saved_session(&self, mine: &Session) -> Result<Session, Error> {
         let Some(saved) = read()? else { return Err(NOT_CONNECTED.into()) };
-        match &saved.online.access {
-            Access::Session(session) if session.user == mine.user && saved.online.server == self.server => Ok((session.clone(), saved)),
+        match saved.online.access {
+            Access::Session(session) if session.user == mine.user && saved.online.server == self.server => Ok(session),
             // Never go on with the goals of someone else without a word.
             _ => Err("The goaal command is connected in another way now. Start this program again to use that.".into()),
         }
@@ -395,33 +492,18 @@ impl Online {
             Access::Session(session) => session,
         };
         let is_good = |session: &Session| Some(session.access_token.as_str()) != refused && now() + EARLY < session.ends_at;
-        let (session, _) = self.saved_session(mine)?;
+        let session = self.saved_session(mine)?;
         if is_good(&session) {
             return Ok(session.access_token);
         }
-        let _lock = lock()?;
-        // Another program may have asked for new tokens just now.
-        let (old, _) = self.saved_session(mine)?;
-        if is_good(&old) {
-            return Ok(old.access_token);
-        }
-        let new = match sign_in::refresh(&old).await {
-            Ok(new) => new,
-            // The file stays. Without it, the commands would use the goals on this computer without a word.
-            Err(Problem::Refused(401, _)) => return Err(NOT_CONNECTED.into()),
+        let renewed = renew_apart(&session.refresh_token).await;
+        let last = self.saved_session(mine)?;
+        match renewed {
             // The old one still works for a moment.
-            Err(_) if refused.is_none() && now() < old.ends_at => return Ok(old.access_token),
-            Err(problem) => return Err(problem.to_string().into()),
-        };
-        // An older goaal doesn't know the lock. When it changed the file, that is what the user wants.
-        let (last, saved) = self.saved_session(mine)?;
-        if last.refresh_token != old.refresh_token {
-            return Ok(last.access_token);
+            Err(error) if may_work_later(&error) && refused.is_none() && now() < last.ends_at => Ok(last.access_token),
+            Err(error) if !is_good(&last) => Err(error),
+            _ => Ok(last.access_token),
         }
-        let token = new.access_token.clone();
-        // Not the workspace of this program: the one in the file can be a newer choice.
-        save(&Saved { online: Self { access: Access::Session(new), ..saved.online }, is_used: saved.is_used })?;
-        Ok(token)
     }
 
     /// The status code, and the answer. `workspace`: what the request is about.

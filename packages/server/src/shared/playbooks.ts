@@ -113,14 +113,39 @@ function cloneRules(rules: TaskRule[] | undefined, existingAgreed?: Map<string, 
   });
 }
 
+// What is in an attached copy, but did not come from the playbook: someone added it there. An update keeps it.
+const isAdded = (node: GoalNode): boolean => node.playbookStep === undefined;
+
+// The earlier steps, each for one new step: by the step it was made from, and in copies without that by its title.
+// `rest`: what was added to the copy, also under a step that the playbook does not have anymore.
+function earlierSteps(steps: GoalNode[], previous?: GoalNode): { of: Map<GoalNode, GoalNode>; rest: GoalNode[] } {
+  const left = [...previous?.children ?? []];
+  const of = new Map<GoalNode, GoalNode>();
+  const take = (step: GoalNode, isSame: (child: GoalNode) => boolean): void => {
+    const index = of.has(step) ? -1 : left.findIndex(isSame);
+    if (index >= 0) of.set(step, left.splice(index, 1)[0]!);
+  };
+  for (const step of steps) take(step, child => child.playbookStep === step.id);
+  for (const step of steps) take(step, child => child.title === step.title);
+  const added = (node: GoalNode): GoalNode[] => isAdded(node) ? [node] : (node.children ?? []).flatMap(added);
+  return { of, rest: left.flatMap(added) };
+}
+
+// The IDs that people and agents know it by, and who worked on it.
+const keptOfCopy = ({ number, shortId, formerIds, localId, workers }: GoalNode): Partial<GoalNode> => ({
+  ...(number !== undefined ? { number } : {}), ...(shortId !== undefined ? { shortId } : {}), ...(formerIds ? { formerIds } : {}),
+  ...(localId !== undefined ? { localId } : {}), ...(workers ? { workers } : {}),
+});
+
 function cloneStep(step: GoalNode, freshId: () => string, previous?: GoalNode): GoalNode {
   const unchanged = Boolean(previous && previous.title === step.title && (previous.notes ?? '') === (step.notes ?? ''));
   const agreed = new Map((previous?.rules ?? []).filter(r => r.agreed === r.text).map(r => [r.text, r.agreed!]));
   const notes = unchanged && previous?.notes !== undefined ? previous.notes : step.notes ? setAllChecks(step.notes, false) : undefined;
   const rules = cloneRules(step.rules, agreed);
   const attachments = step.attachments?.length ? cloneAttachments(step.attachments) : undefined;
-  const prevChildren = new Map((previous?.children ?? []).map(child => [child.playbookStep ?? child.title, child]));
+  const earlier = earlierSteps(step.children ?? [], previous);
   return {
+    ...(unchanged ? keptOfCopy(previous!) : {}),
     id: unchanged && previous ? previous.id : freshId(),
     title: step.title,
     completed: unchanged ? Boolean(previous?.completed) : false,
@@ -130,7 +155,7 @@ function cloneStep(step: GoalNode, freshId: () => string, previous?: GoalNode): 
     ...(attachments ? { attachments } : {}),
     collapsed: false,
     deadline: null,
-    children: (step.children ?? []).map(child => cloneStep(child, freshId, prevChildren.get(child.id) ?? prevChildren.get(child.title))),
+    children: [...(step.children ?? []).map(child => cloneStep(child, freshId, earlier.of.get(child))), ...earlier.rest],
   };
 }
 
@@ -138,12 +163,13 @@ function cloneStep(step: GoalNode, freshId: () => string, previous?: GoalNode): 
 export function buildPlaybookCopy(playbookTab: Tab, freshId: () => string, previous?: GoalNode): GoalNode {
   const root = playbookTab.tree;
   const agreed = new Map((previous?.rules ?? []).filter(r => r.agreed === r.text).map(r => [r.text, r.agreed!]));
-  const prevByStep = new Map((previous?.children ?? []).map(child => [child.playbookStep ?? child.title, child]));
+  const earlier = earlierSteps(root.children ?? [], previous);
   const notes = root.notes ? setAllChecks(root.notes, false) : undefined;
   const rules = cloneRules(root.rules, agreed);
   const attachments = root.attachments?.length ? cloneAttachments(root.attachments) : undefined;
-  const steps = (root.children ?? []).map(step => cloneStep(step, freshId, prevByStep.get(step.id) ?? prevByStep.get(step.title)));
+  const steps = [...(root.children ?? []).map(step => cloneStep(step, freshId, earlier.of.get(step))), ...earlier.rest];
   return {
+    ...(previous ? keptOfCopy(previous) : {}),
     id: previous?.id ?? freshId(),
     title: root.title,
     completed: steps.length > 0 && steps.every(step => Boolean(step.completed)),

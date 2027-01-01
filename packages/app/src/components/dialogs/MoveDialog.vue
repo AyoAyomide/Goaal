@@ -8,6 +8,7 @@ import Dialog from 'primevue/dialog';
 import { Search } from '@lucide/vue';
 import { closeDialog, findNode, findTabOf, moveNode, state } from '../../app/store.ts';
 import type { AppNode } from '../../app/model.ts';
+import { isForSteps } from '../../../../server/src/shared/move-task.ts';
 import { searchWords } from '../../../../server/src/shared/search.ts';
 import { t } from '../../i18n/index.ts';
 
@@ -26,8 +27,8 @@ const places = computed<Place[]>(() => {
     if (!goal) return [];
     const all: Place[] = [];
     const walk = (node: AppNode, depth: number): void => {
-        // Not under itself, or under its own subtasks.
-        if (node.id === task.id) return;
+        // Not under itself, or under its own subtasks, and not between the steps of a playbook.
+        if (node.id === task.id || isForSteps(goal.tree, task, node.id)) return;
         all.push({ id: node.id, title: node.title, shortId: node.shortId ?? '', depth, now: node.id === found.value?.parent?.id });
         for (const child of node.children ?? []) walk(child, depth + 1);
     };

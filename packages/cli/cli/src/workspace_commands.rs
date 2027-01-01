@@ -14,8 +14,8 @@ use crate::{App, Error, runtime};
 /// The word for your own Drafts, where everything starts.
 const DRAFTS: &str = "drafts";
 /// The commands that take `--workspace`. The others would leave it out without a word.
-const WITH_WORKSPACE: [&str; 14] =
-    ["list", "tree", "search", "goal", "task", "deadline", "attachment", "share", "export", "import", "chat", "folder", "move", "mcp"];
+const WITH_WORKSPACE: [&str; 16] =
+    ["list", "tree", "search", "goal", "task", "playbook", "deadline", "attachment", "share", "export", "import", "chat", "folder", "move", "mcp", "wait"];
 
 fn text<'a>(value: &'a Json, name: &str) -> &'a str {
     value[name].as_str().unwrap_or_default()

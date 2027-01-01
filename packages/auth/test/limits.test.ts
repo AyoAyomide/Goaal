@@ -220,6 +220,8 @@ it('connecting a computer or linking a sign-in needs a sign-in of the last 10 mi
 it('the OpenID service is asked to check the person only when the page wants that', async () => {
   const prompt = async (body: object) => new URL((await api('/v1/oidc/start', { ...body })).body.data.authorizeUrl).searchParams.get('prompt');
   expect([await prompt({}), await prompt({ again: 'yes' }), await prompt({ again: true })]).toEqual([null, null, 'login']);
+  const maxAge = async (body: object) => new URL((await api('/v1/oidc/start', { ...body })).body.data.authorizeUrl).searchParams.get('max_age');
+  expect([await maxAge({}), await maxAge({ again: true })]).toEqual([String(7 * 24 * 60 * 60), '0']);
 });
 
 it('a token of Google only works in the browser that asked for it', async () => {

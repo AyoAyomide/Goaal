@@ -516,7 +516,8 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             };
         }
         case 'create_goal': {
-            dropSampleGoal(workspace);
+            // Only the owner deletes goals.
+            if (isOwner.value) dropSampleGoal(workspace);
             return createGoal({ template: args.template, title: args.title, deadline: args.deadline });
         }
         case 'switch_goal': {
@@ -774,7 +775,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
                     const originals = payload.workspace.tabs.map(t => t.tree || TEMPLATES.blank);
                     const copies = originals.map(tree => createTabObject(cloneWithFreshIds(tree), false));
                     workspace.tabs.push(...copies);
-                    relinkCopies(workspace, originals, copies.map(tab => tab.tree));
+                    relinkCopies(workspace, originals, copies.map(tab => tab.tree), payload.workspace.tabs);
                     workspace.activeTabId = copies[copies.length - 1].id;
                 } else {
                     state.workspace = { ...payload.workspace, folders };

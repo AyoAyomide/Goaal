@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
-use support::{Home, Request, Said, field, milliseconds, read_request, write_answer};
+use support::{Home, Request, Said, ends_within, field, milliseconds, read_request, wait_until, write_answer};
 
 const NOT_CONNECTED: &str = "This computer is not connected anymore. Run: goaal auth login";
 
@@ -67,7 +67,13 @@ impl State {
                 if token != "goaal_key" && (self.is_ended || token != format!("access-{}", self.number)) {
                     return (401, r#"{"error":"Your sign-in has ended. Sign in again."}"#.into());
                 }
-                let answer = if asked == "POST /mcp" { r#"{"jsonrpc":"2.0","id":1,"result":{}}"# } else { r#"{"result":{"goals":["Online"]}}"# };
+                let answer = match asked {
+                    "POST /mcp" if body.contains("claim_task") => {
+                        r#"{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"agentId":"max:Max:1","claim":{"id":"c"},"task":{"taskId":"node_1","title":"x"}}}}"#
+                    }
+                    "POST /mcp" => r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+                    _ => r#"{"result":{"goals":["Online"]}}"#,
+                };
                 (200, answer.into())
             }
             "POST /v1/cli/start" => {
@@ -286,6 +292,50 @@ fn many_programs_use_each_refresh_token_once() {
     }
     assert_eq!(fake.state().refreshed, HashMap::from([("refresh-1".to_owned(), 1)]));
     assert!(home.saved().contains("refresh-2"));
+}
+
+#[test]
+fn saves_new_tokens_when_it_is_stopped() {
+    let (fake, home) = (Fake::new(), Home::new("stopped"));
+    home.save(&fake.url, "usr_sam", 1, 10);
+    fake.state().slow_refresh = Duration::from_secs(1);
+    let is_asked = |number: u32| fake.state().refreshed.contains_key(&format!("refresh-{number}"));
+    let mut child = home.start(&["list"], Stdio::null());
+    wait_until("it did not ask for new tokens", || is_asked(1));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    wait_until("the new tokens were not saved", || home.saved().contains("refresh-2"));
+
+    // Ctrl-C goes to all programs of a group.
+    #[cfg(unix)]
+    {
+        home.save(&fake.url, "usr_sam", 2, 10);
+        let mut command = home.command(&["list"]);
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command.stdin(Stdio::null()).spawn().unwrap();
+        wait_until("it did not ask for new tokens", || is_asked(2));
+        support::signal("-INT", &format!("-{}", child.id()));
+        assert!(!child.wait().unwrap().success());
+        wait_until("the new tokens were not saved", || home.saved().contains("refresh-3"));
+    }
+    home.run(&["list"]).works();
+}
+
+#[test]
+fn saves_new_tokens_when_an_agent_leaves() {
+    let (fake, home) = (Fake::new(), Home::new("leaves"));
+    home.save(&fake.url, "usr_sam", 1, 900);
+    let mut child = home.start(&["mcp"], Stdio::piped());
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
+    stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"claim_task\",\"arguments\":{}}}\n").unwrap();
+    stdout.read_line(&mut String::new()).unwrap();
+    // It hands the task back, for which it needs new tokens. That takes longer than the 3 seconds it has.
+    home.save(&fake.url, "usr_sam", 1, 10);
+    fake.state().slow_refresh = Duration::from_secs(5);
+    drop(stdin);
+    assert!(ends_within(&mut child, Duration::from_millis(4500)));
+    assert!(home.saved().contains("refresh-1"));
+    wait_until("the new tokens were not saved", || home.saved().contains("refresh-2"));
 }
 
 #[test]

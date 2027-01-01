@@ -35,6 +35,11 @@ export default class OidcCallback {
       return Echo.Result(linked);
     }
 
+    // The page asked for a new check, and would ask again and again.
+    if (consumed.data.again && Date.now() - identity.data.checkedAt! > config.recentSignInMs) {
+      return Echo.Error(403, identity.data.checkedAt ? 'the openid service did not ask who you are again' : 'the openid service does not say when it last asked who you are (auth_time)');
+    }
+
     const signedIn = await store.signInWithIdentity(identity.data, config.provider === PROVIDER.oidc);
     return Echo.Result(signedIn);
   }

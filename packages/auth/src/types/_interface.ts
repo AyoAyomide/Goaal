@@ -61,6 +61,8 @@ export interface ProviderIdentity {
   displayName?: string;
   // When the service last saw a new password, if it says so.
   passwordChangedAt?: number;
+  // When the person last showed this service who they are. Missing: just now. 0: it did not say.
+  checkedAt?: number;
 }
 
 export interface LinkedIdentityView {

@@ -8,7 +8,7 @@ export default class OidcStart {
 
   async execute(): Promise<Response> {
     const { config, redirectUri, again } = this.c.locals as Required<Locals>;
-    const stateRecord = await authStoreOf(this.c.env).createOidcState(redirectUri);
+    const stateRecord = await authStoreOf(this.c.env).createOidcState(redirectUri, { again });
     const built = await buildOidcAuthorizeUrl(config, {
       state: stateRecord.state,
       codeVerifier: stateRecord.codeVerifier,

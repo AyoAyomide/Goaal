@@ -120,8 +120,10 @@ export function note(thread: ChatThread, message: NewMessage, time: string): Cha
 }
 
 export function requireOwner(repository: ChatRepository, thread: ChatThread, args: { agentId?: string; leaseId?: string }, tools: ToolNames, { allowExpired = false } = {}): NonNullable<ChatThread['lease']> {
+  // The claim of another person's agent is never yours, whatever IDs you pass.
+  const isOthers = Boolean(thread.lease && parseMemberAuthor(thread.lease.agentId));
   const expired = !allowExpired && (!thread.lease || Date.parse(thread.lease.expiresAt) <= repository.now());
-  if (thread.status !== 'in_progress' || !thread.lease || thread.lease.agentId !== args.agentId ||
+  if (thread.status !== 'in_progress' || !thread.lease || isOthers || thread.lease.agentId !== args.agentId ||
       thread.lease.id !== args.leaseId || expired) {
     throw new Error(`You need a current lease for this task: your claim ended, or was never made. Call ${tools.read}, then ${tools.claim}, before you continue.`);
   }
@@ -135,12 +137,12 @@ export async function touchActiveClaim(repository: ChatRepository, taskId: strin
   const task = findTask(workspace, taskId);
   if (!task.exists) return;
   const existing = (await repository.readGoal(task.goalId)).find(item => item.taskId === task.node.id);
-  if (!existing || existing.status !== 'in_progress' || !existing.lease) return;
+  if (!existing || existing.status !== 'in_progress' || !existing.lease || parseMemberAuthor(existing.lease.agentId)) return;
   const owner = parseAgentId(existing.lease.agentId);
   if (agent && (!owner || !mayHaveHandle(owner.provider, agent))) return;
   await repository.change(task.goalId, async threads => {
     const thread = threads.find(item => item.taskId === task.node.id);
-    if (!thread || thread.status !== 'in_progress' || !thread.lease) return;
+    if (!thread || thread.status !== 'in_progress' || !thread.lease || parseMemberAuthor(thread.lease.agentId)) return;
     const current = parseAgentId(thread.lease.agentId);
     if (agent && (!current || !mayHaveHandle(current.provider, agent))) return;
     const now = repository.now();

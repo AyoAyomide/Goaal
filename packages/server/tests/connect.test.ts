@@ -82,9 +82,21 @@ test('goaal CLI tracks started tasks for hook stop and finishes without repeatin
   assert.equal(decision.decision, 'block');
   assert.match(decision.reason, new RegExp(added.shortId));
 
-  const cursorBlocked = await one.run(['hook', 'stop', '--client', 'cursor'], { stdin: JSON.stringify({ workspace_roots: [one.home], loop_count: 0 }) });
+  // Another agent in the same folder is free to stop: this is not its task.
+  const askCursor = () => one.run(['hook', 'stop', '--client', 'cursor'], { stdin: JSON.stringify({ workspace_roots: [one.home], loop_count: 0 }) });
+  assert.equal((await askCursor()).out.trim(), '{}');
+  assert.equal((await one.run(['hook', 'stop', '--client', 'gemini'])).code, 0);
+  const own: Record<string, string> = {};
+  for (const agent of ['cursor', 'gemini']) {
+    const { added: task } = await one.cli<{ added: { shortId: string } }>('task', 'add', `Work of ${agent}`, '--parent', rootId);
+    await one.cli('task', 'start', task.shortId, '--provider', agent, '--name', agent);
+    own[agent] = task.shortId;
+  }
+
+  const cursorBlocked = await askCursor();
   assert.equal(cursorBlocked.code, 0);
-  assert.match(JSON.parse(cursorBlocked.out).followup_message, new RegExp(added.shortId));
+  assert.match(JSON.parse(cursorBlocked.out).followup_message, new RegExp(own.cursor!));
+  assert.doesNotMatch(cursorBlocked.out, new RegExp(`${added.shortId}\\b`));
   // Cursor loop_count > 0 fails open with {}.
   const cursorLoop = await one.run(['hook', 'stop', '--client', 'cursor'], { stdin: JSON.stringify({ workspace_roots: [one.home], loop_count: 1 }) });
   assert.equal(cursorLoop.code, 0);
@@ -92,7 +104,7 @@ test('goaal CLI tracks started tasks for hook stop and finishes without repeatin
 
   const geminiBlocked = await one.run(['hook', 'stop', '--client', 'gemini']);
   assert.equal(geminiBlocked.code, 2);
-  assert.match(geminiBlocked.err, new RegExp(added.shortId));
+  assert.match(geminiBlocked.err, new RegExp(own.gemini!));
 
   // Progress and finish work via CLI without passing --agent or --claim.
   const progress = await one.cli<{ workingNow: string }>('task', 'progress', added.shortId, '--summary', 'Halfway', '--next', 'Finish up');

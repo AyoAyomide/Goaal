@@ -7,14 +7,14 @@ use std::env;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _, stdin, stdout};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use goaal_base::{Json, object};
 
-use crate::hook::{self, ActiveClaim};
+use crate::hook::{self, ActiveClaim, EndedTask};
 use crate::server::{self, Place};
 use crate::{Error, runtime};
 
@@ -92,24 +92,8 @@ fn track_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, is_local:
     let mut map = claims.lock().unwrap_or_else(PoisonError::into_inner);
     let mut changed = false;
     if matches!(tool, "claim_task" | "goaal_chat_claim_task") {
-        let task_id = structured["task"]["taskId"].as_str().or_else(|| structured["task"]["node"]["id"].as_str());
-        let short_id = structured["task"]["shortId"].as_str().map(str::to_owned);
-        let title = structured["task"]["title"].as_str().or_else(|| structured["task"]["node"]["title"].as_str()).unwrap_or("Untitled");
-        let agent_id = structured["agentId"].as_str();
-        let claim_id = structured["claim"]["id"].as_str().or_else(|| structured["thread"]["lease"]["id"].as_str());
-        if let (Some(task_id), Some(agent_id), Some(claim_id)) = (task_id, agent_id, claim_id) {
-            map.insert(
-                task_id.to_owned(),
-                ActiveClaim {
-                    task_id: task_id.to_owned(),
-                    short_id,
-                    title: title.to_owned(),
-                    agent_id: agent_id.to_owned(),
-                    claim_id: claim_id.to_owned(),
-                    last_summary: None,
-                    last_next_step: None,
-                },
-            );
+        if let Some(claim) = hook::claim_from_result(structured) {
+            map.insert(claim.task_id.clone(), claim);
             changed = true;
         }
     } else if matches!(tool, "save_progress" | "goaal_chat_save_checkpoint") {
@@ -133,25 +117,14 @@ fn track_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, is_local:
                 }
             }
         }
-    } else if matches!(
-        tool,
-        "finish_task"
-            | "hand_off_task"
-            | "set_work_status"
-            | "goaal_chat_complete_task"
-            | "goaal_chat_release_task"
-            | "goaal_chat_pause_task"
-            | "goaal_chat_cancel_task"
-    ) {
-        let resolved = structured["task"]["taskId"].as_str().or_else(|| structured["task"]["node"]["id"].as_str());
-        let asked = req["params"]["arguments"]["taskId"].as_str();
+    } else if let Some(ended) = EndedTask::from_call(tool, &req["params"]["arguments"], structured) {
         let before = map.len();
-        map.retain(|id, claim| {
-            let matches_resolved = resolved.is_some_and(|target| id == target);
-            let matches_asked = asked.is_some_and(|target| id == target || claim.short_id.as_deref() == Some(target));
-            !(matches_resolved || matches_asked)
-        });
+        map.retain(|_, claim| !ended.is(claim));
         changed = map.len() != before;
+        // The agent may have claimed it with the `goaal` CLI.
+        if is_local {
+            hook::clear_cli_claims(data_dir, |claim| ended.is(claim));
+        }
     }
     if changed && is_local {
         hook::write_session_claims(data_dir, pid, cwd, &map);
@@ -160,8 +133,10 @@ fn track_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, is_local:
 
 /// Releases any claims still held by this stdio MCP session when the agent disconnects (stdin EOF
 /// or SIGTERM), preventing ghost `in_progress` tasks in clients without native stop hooks.
-async fn release_abandoned_claims_async(place: &Place, remaining: &[ActiveClaim]) {
-    for claim in remaining {
+/// A claim stays in `claims` until this was tried, so that SIGTERM in between leaves none out.
+async fn release_abandoned_claims(place: &Place, claims: &Claims) {
+    let first = || claims.lock().unwrap_or_else(PoisonError::into_inner).values().next().cloned();
+    while let Some(claim) = first() {
         let summary = match &claim.last_summary {
             Some(prev) if !prev.trim().is_empty() => format!("{prev} (Agent session ended before finishing.)"),
             _ => "Agent session ended before finishing or handing off.".into(),
@@ -177,17 +152,19 @@ async fn release_abandoned_claims_async(place: &Place, remaining: &[ActiveClaim]
             "nextStep": next_step,
         };
         let _ = tokio::time::timeout(Duration::from_secs(3), server::call(place, "hand_off_task", &input, Json::List(Vec::new()))).await;
+        claims.lock().unwrap_or_else(PoisonError::into_inner).remove(&claim.task_id);
     }
 }
 
-fn release_abandoned_claims(place: &Place, remaining: &[ActiveClaim]) {
-    if remaining.is_empty() {
-        return;
+/// What is left to do when the agent is gone.
+async fn clean_up(place: &Place, claims: &Claims, pid: u32) {
+    release_abandoned_claims(place, claims).await;
+    if place.online.is_none() {
+        hook::clear_session_claims(&place.directory, pid);
     }
-    let Ok(rt) = runtime() else { return };
-    rt.block_on(release_abandoned_claims_async(place, remaining));
 }
 
+/// Until `done`. SIGTERM does nothing by itself anymore after this began, so it must go on until the very end.
 #[cfg(unix)]
 fn watch_terminate(place: &Place, claims: &Claims, pid: u32, done: &AtomicBool) {
     let Ok(rt) = runtime() else { return };
@@ -197,11 +174,7 @@ fn watch_terminate(place: &Place, claims: &Claims, pid: u32, done: &AtomicBool) 
         while !done.load(Ordering::Relaxed) {
             tokio::select! {
                 _ = terminate.recv() => {
-                    let remaining: Vec<ActiveClaim> = std::mem::take(&mut *claims.lock().unwrap_or_else(PoisonError::into_inner)).into_values().collect();
-                    release_abandoned_claims_async(place, &remaining).await;
-                    if place.online.is_none() {
-                        hook::clear_session_claims(&place.directory, pid);
-                    }
+                    clean_up(place, claims, pid).await;
                     std::process::exit(0);
                 }
                 () = tokio::time::sleep(Duration::from_millis(50)) => {}
@@ -264,6 +237,35 @@ fn answer(place: &Place, requests: &Receiver<Request>, cancelled: &Cancelled, cl
     Ok(())
 }
 
+/// Passes on what the agent says, until stdin ends.
+fn read_messages(requests: &Sender<Request>, cancelled: &Cancelled) -> io::Result<()> {
+    let mut input = BufReader::new(stdin().lock());
+    loop {
+        let mut line = Vec::new();
+        input.by_ref().take(LONGEST + 1).read_until(b'\n', &mut line)?;
+        if line.len() as u64 > LONGEST {
+            eprintln!("Goaal MCP stopped: a message is larger than 10 MB.");
+            return Ok(());
+        }
+        // The end of stdin. A last line without an end is not a whole message.
+        if !line.ends_with(b"\n") {
+            return Ok(());
+        }
+        match read(&line) {
+            Some(Message::Ping(id)) => send(&object! { "result": object! {}, "jsonrpc": "2.0", "id": id }.to_string()),
+            Some(Message::Cancel(id)) => drop(cancelled.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_string())),
+            Some(Message::Ask(request)) => {
+                // An ID that is used again is a new request.
+                cancelled.lock().unwrap_or_else(PoisonError::into_inner).remove(&request.id.to_string());
+                if requests.send(request).is_err() {
+                    return Ok(());
+                }
+            }
+            None => {}
+        }
+    }
+}
+
 /// Runs until stdin ends, and answers what was asked before that.
 pub fn serve(place: &Place) -> Result<(), Error> {
     let cancelled = Cancelled::default();
@@ -271,54 +273,28 @@ pub fn serve(place: &Place) -> Result<(), Error> {
     let done = AtomicBool::new(false);
     let pid = std::process::id();
     let cwd = env::current_dir().unwrap_or_default();
-    let result = thread::scope(|scope| {
+    thread::scope(|scope| {
         let (requests, queue) = channel::<Request>();
         let (stop_tx, stop_rx) = channel::<()>();
         let answers = scope.spawn(|| answer(place, &{ queue }, &cancelled, &claims, &cwd, pid));
         let heartbeat = place.online.is_none().then(|| scope.spawn(|| heartbeat_local(place, &claims, &cwd, pid, stop_rx)));
         #[cfg(unix)]
-        let terminate = scope.spawn(|| watch_terminate(place, &claims, pid, &done));
-        let mut input = BufReader::new(stdin().lock());
-        loop {
-            let mut line = Vec::new();
-            input.by_ref().take(LONGEST + 1).read_until(b'\n', &mut line)?;
-            if line.len() as u64 > LONGEST {
-                eprintln!("Goaal MCP stopped: a message is larger than 10 MB.");
-                break;
-            }
-            // The end of stdin. A last line without an end is not a whole message.
-            if !line.ends_with(b"\n") {
-                break;
-            }
-            match read(&line) {
-                Some(Message::Ping(id)) => send(&object! { "result": object! {}, "jsonrpc": "2.0", "id": id }.to_string()),
-                Some(Message::Cancel(id)) => drop(cancelled.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_string())),
-                Some(Message::Ask(request)) => {
-                    // An ID that is used again is a new request.
-                    cancelled.lock().unwrap_or_else(PoisonError::into_inner).remove(&request.id.to_string());
-                    if requests.send(request).is_err() {
-                        break;
-                    }
-                }
-                None => {}
-            }
-        }
+        scope.spawn(|| watch_terminate(place, &claims, pid, &done));
+        // No `?` before `done`: the scope waits for every thread.
+        let was_read = read_messages(&requests, &cancelled);
         drop(requests);
         let _ = stop_tx.send(());
-        done.store(true, Ordering::Relaxed);
         if let Some(handle) = heartbeat {
             let _ = handle.join();
         }
-        #[cfg(unix)]
-        let _ = terminate.join();
-        Ok(answers.join().map_err(|_| "Goaal MCP stopped.")??)
-    });
-    let remaining: Vec<ActiveClaim> = std::mem::take(&mut *claims.lock().unwrap_or_else(PoisonError::into_inner)).into_values().collect();
-    release_abandoned_claims(place, &remaining);
-    if place.online.is_none() {
-        hook::clear_session_claims(&place.directory, pid);
-    }
-    result
+        let answered = answers.join();
+        if let Ok(runtime) = runtime() {
+            runtime.block_on(clean_up(place, &claims, pid));
+        }
+        done.store(true, Ordering::Relaxed);
+        was_read?;
+        Ok(answered.map_err(|_| "Goaal MCP stopped.")??)
+    })
 }
 
 #[cfg(test)]

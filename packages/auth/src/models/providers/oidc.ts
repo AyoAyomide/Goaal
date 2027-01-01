@@ -109,6 +109,8 @@ export async function buildOidcAuthorizeUrl(
   url.searchParams.set('code_challenge', challenge);
   url.searchParams.set('code_challenge_method', 'S256');
   if (params.again) url.searchParams.set('prompt', 'login');
+  // The service can sign someone in again without asking anything. With this it must also say when it last asked.
+  url.searchParams.set('max_age', String(params.again ? 0 : Math.floor(config.refreshTokenMs / 1000)));
 
   return { status: 200, data: { authorizeUrl: url.toString(), state: params.state } };
 }
@@ -201,6 +203,8 @@ export async function exchangeOidcCode(
       email: typeof payload.email === 'string' ? payload.email : undefined,
       emailVerified: payload.email_verified === true || payload.email_verified === 'true',
       displayName: typeof payload.name === 'string' ? payload.name : undefined,
+      // 0: it did not say, so nobody knows how long ago that was.
+      checkedAt: typeof payload.auth_time === 'number' && payload.auth_time > 0 ? payload.auth_time * 1000 : 0,
     },
   };
 }

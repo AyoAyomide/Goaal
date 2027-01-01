@@ -57,6 +57,8 @@ export class MockFirebaseEmulator {
   oobResetCodes = new Map<string, string>(); // oobCode -> email
   // Set by a test: the answer of an endpoint, in place of the real one.
   answers = new Map<string, unknown>();
+  // Set by a test: does what is asked of this endpoint, but its answer gets lost. Once.
+  losesAnswerOf?: string;
 
   private json(status: number, data: unknown): Response {
     return new Response(JSON.stringify(data), {
@@ -73,6 +75,11 @@ export class MockFirebaseEmulator {
     const endpoint = url.pathname.split('/').pop() ?? '';
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, any> : {};
 
+    if (this.losesAnswerOf === endpoint) {
+      this.losesAnswerOf = undefined;
+      await this.handle(url, init);
+      throw new Error('connection lost');
+    }
     if (this.answers.has(endpoint)) return this.json(200, this.answers.get(endpoint));
 
     if (endpoint === 'accounts:signUp') {
@@ -238,6 +245,8 @@ export class MockOidcProvider {
   private codes = new Map<string, PendingOidcCode>();
   // How it lets an app prove who it is, if it says so.
   methods?: string[];
+  // When the next person last showed who they are, in seconds. Null: it does not say. Without it: just now.
+  authTime?: number | null;
   // What it says about the email of the next person.
   emailVerified: unknown = true;
 
@@ -313,6 +322,7 @@ export class MockOidcProvider {
           email_verified: this.emailVerified,
           name: pending.name,
           nonce: pending.nonce,
+          ...(this.authTime === null ? {} : { auth_time: this.authTime ?? now }),
           iat: now,
           exp: now + 300,
         },

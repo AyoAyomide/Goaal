@@ -21,7 +21,7 @@ export default class AccountLink {
       return Echo.Result(await store.linkIdentity(userId, lookup.data));
     }
 
-    const stateRecord = await store.createOidcState(redirectUri, userId);
+    const stateRecord = await store.createOidcState(redirectUri, { linkUserId: userId });
     const built = await buildOidcAuthorizeUrl(config, {
       state: stateRecord.state,
       codeVerifier: stateRecord.codeVerifier,

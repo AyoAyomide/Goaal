@@ -98,7 +98,11 @@ impl State {
                 if request.asked == "POST /mcp" {
                     return (200, format!(r#"{{"jsonrpc":"2.0","id":1,"result":{{"place":"{}"}}}}"#, place.id));
                 }
-                let result = if field(&request.body, "name") == "list_goals" { place.list() } else { r#"{"ok":true}"#.into() };
+                let result = match field(&request.body, "name").as_str() {
+                    "list_goals" => place.list(),
+                    "get_task_work" => r#"{"task":{"taskId":"node_1","title":"x","state":"complete"}}"#.into(),
+                    _ => r#"{"ok":true}"#.into(),
+                };
                 (200, format!(r#"{{"result":{result},"notes":[]}}"#))
             }
             _ if !self.knows_workspaces => not_found(),
@@ -221,6 +225,8 @@ fn works_in_the_chosen_workspace() {
         (&["task", "add", "x", "--workspace=Club"], Some("ws_club")),
         (&["chat", "list", "--workspace", "Club"], Some("ws_club")),
         (&["share", "status", "--workspace", "Club"], Some("ws_club")),
+        (&["playbook", "list", "--workspace", "Club"], Some("ws_club")),
+        (&["wait", "gl_kfm1", "--workspace", "Club"], Some("ws_club")),
         (&["list"], Some("ws_team")),
     ] {
         home.run(args).works();

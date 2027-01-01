@@ -16,7 +16,7 @@ import { answerMcp } from '../tools/mcp.ts';
 import { agentOf } from '../shared/known-agents.ts';
 import { answerCommand } from '../tools/commands.ts';
 import { attachBytesToTask } from '../tools/attachment-tools.ts';
-import { mayOnlyWrite, noRead, noWrite, onlyIds, hiddenError, ownerOnly } from '../tools/rights.ts';
+import { mayOnlyWrite, noRead, noRights, noWrite, onlyIds, hiddenError, ownerOnly } from '../tools/rights.ts';
 import type { Rights } from '../tools/rights.ts';
 import { runTool } from '../tools/run-tool.ts';
 import Echo from '../helpers/@response.ts';
@@ -129,7 +129,8 @@ function placeOf(place: ShardPlace, access: Access): Place {
   const { everyone, role } = access;
   const rights = rightsOf(access);
   const { owner, read, write } = rights;
-  if ((role !== 'owner' && !everyone) || !(read || write)) throw noRead(rights);
+  if (role !== 'owner' && !everyone) throw noRead(rights);
+  if (!(read || write)) throw refusedFor(rights);
   // Also alone, or someone could prepare what looks like the words of a person who comes later.
   const repository = viewGoals(place.repository, everyone ?? ALONE, rights);
   const seen: Place = {
@@ -143,6 +144,8 @@ function placeOf(place: ShardPlace, access: Access): Place {
   return write ? others : readOnly(others, rights);
 }
 
+const refusedFor = (rights: Rights): RefusedError => rights.write || !rights.limited ? noRead(rights) : noRights();
+
 // Checked before anything else is done. Null: they may.
 function refusalFor(access: Access, { method }: Request, path: string): RefusedError | null {
   const rights = rightsOf(access);
@@ -150,7 +153,7 @@ function refusalFor(access: Access, { method }: Request, path: string): RefusedE
   if (owner) return null;
   if (path === ROUTE_PREFIX + routePath.shares) return ownerOnly('share goals by code', rights);
   // Whoever may only write uses tools: these routes all show goals, also when they save something.
-  if (!read) return noRead(rights);
+  if (!read) return refusedFor(rights);
   return method === 'GET' || write ? null : noWrite(rights);
 }
 
@@ -323,7 +326,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
       try {
         // Also how often something changes is not for whoever may only write.
         const rights = rightsOf(access);
-        if (!rights.read) throw noRead(rights);
+        if (!rights.read) throw refusedFor(rights);
         const place = inUse.get(workspaceId)?.place ?? open(workspaceId, { ...limits });
         return news.listen({ workspaceId, shardId, ...(guest ? { guest } : {}), ...(folders ? { folders } : {}) }, until, stateOf(place), () => followShares(access));
       } catch (error) {
@@ -363,21 +366,27 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     },
     async answer(access, request, who) {
       const path = new URL(request.url).pathname;
-      if (isForAgents(path)) return answerAgent(access, request, who);
-      const refusal = refusalFor(access, request, path);
-      if (refusal) return Echo.Error(refusal.status, refusal.message, refusal.code);
-      return withShares(access, request.method === 'GET', async ({ repository, chats, shares, agents }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, agents, maxFileBytes: limits.maxFileBytes, inOrder: action => action() }, { trusted: true })));
+      try {
+        if (isForAgents(path)) return await answerAgent(access, request, who);
+        const refusal = refusalFor(access, request, path);
+        if (refusal) throw refusal;
+        return await withShares(access, request.method === 'GET', async ({ repository, chats, shares, agents }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, agents, maxFileBytes: limits.maxFileBytes, inOrder: action => action() }, { trusted: true })));
+      } catch (error) {
+        // On Cloudflare, an error loses its status on the way out of the shard.
+        if (error instanceof RefusedError) return Echo.Error(error.status, error.message, error.code);
+        throw error;
+      }
     },
     askedBy(token) {
       const ticket = uploadTickets.look(token);
       return ticket && { workspaceId: ticket.workspaceId, ...(ticket.who ? { who: ticket.who } : {}) };
     },
     upload,
-    callTool: (access, name, args = {}) => withShares(access, true, async place => {
+    callTool: async (access, name, args = {}) => {
       try {
-        return { result: JSON.stringify(await runTool({ ...place, rights: rightsOf(access), place: { id: access.workspaceId, name: access.name || 'Drafts' }, maxFileBytes: limits.maxFileBytes }, name, args)) };
+        return await withShares(access, true, async place => ({ result: JSON.stringify(await runTool({ ...place, rights: rightsOf(access), place: { id: access.workspaceId, name: access.name || 'Drafts' }, maxFileBytes: limits.maxFileBytes }, name, args)) }));
       } catch (error) { return { error: (error as Error).message }; }
-    }),
+    },
     storeHistory: history.store,
     async cleanUp(now = Date.now()) {
       tables.removeOldGoals(now);

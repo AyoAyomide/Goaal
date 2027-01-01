@@ -49,7 +49,7 @@ export async function request(fetch: (request: Request) => Promise<Response>, ur
   }));
   if (response.headers.get('content-type')?.startsWith('image/')) return { status: response.status, body: new Uint8Array(await response.arrayBuffer()), headers: response.headers };
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : null, headers: response.headers };
+  return { status: response.status, body: response.headers.get('content-type')?.startsWith('text/html') ? text : text ? JSON.parse(text) : null, headers: response.headers };
 }
 
 export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> = {

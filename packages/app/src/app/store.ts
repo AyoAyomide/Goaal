@@ -184,7 +184,7 @@ import type { PopularPlaybook } from '../../../server/src/shared/popular-playboo
 import { addRules, RULE_USER } from '../../../server/src/shared/task-rules.ts';
 import { keepOwnWork, markSubtree, setReviewStep, setTaskState, settleEmptied, taskStates, usesReview } from '../../../server/src/shared/task-state.ts';
 import { attachmentLoaded, validAttachments, validateTreeAttachments, MAX_ATTACHMENTS, MAX_GOAL_BYTES, MAX_WORKSPACE_BYTES } from '../../../server/src/shared/attachments.ts';
-import { deleteFolder, MAX_FOLDER_NAME, settleFolders, validFolders } from '../../../server/src/shared/folders.ts';
+import { deleteFolder, goalsIn, MAX_FOLDER_NAME, settleFolders, validFolders } from '../../../server/src/shared/folders.ts';
 import { goalFile, openGoalFile } from '../../../server/src/shared/goal-file.ts';
 import type { OpenedFile } from '../../../server/src/shared/goal-file.ts';
 import { sharedWorkspace } from '../workspace-sync.ts';
@@ -818,9 +818,10 @@ export function toggleHideGridDots(): void {
 }
 
 export function centerTree(markInitialized = false): void {
-    if (!hasGoal.value) return;
+    if (!hasMap.value) return;
     const tab = getActiveTab();
-    const { minX, maxX, minY, maxY } = layoutTree(tab.tree).bounds;
+    // The steps of an attached playbook, when those are on the map.
+    const { minX, maxX, minY, maxY } = activeLayout.value.bounds;
     const vw = state.ui.viewportSize.width;
     const vh = state.ui.viewportSize.height;
     const treeW = Math.max(1, maxX - minX);
@@ -1126,7 +1127,7 @@ export function putInFolder(tabId: string, folderId: string | null): boolean {
 export function removeFolder(id: string): void {
     const folder = folderById(id);
     if (!folder || !isOwner.value || !mayChange()) return;
-    const count = state.workspace.tabs.filter(tab => tab.folderId === id).length;
+    const count = goalsIn(state.workspace.tabs, id).length;
     requestConfirm(t('folder.deleteTitle', { name: folder.name }), count ? t('folder.deleteBody', { count }) : t('folder.deleteEmpty'), () => {
         if (!folderById(id) || !isOwner.value || !mayChange()) return;
         deleteFolder(state.workspace, id);
@@ -1354,10 +1355,12 @@ export function deleteNode(nodeId: string): void {
     if (!mayChange()) return;
     const found = findNode(nodeId);
     if (!found || !found.parent) return;
-    const parent = found.parent;
     const descCount = countDescendants(found.node);
     const performDelete = () => {
         if (!mayChange()) return;
+        // Changes of others can have come while the question was open, and then the goals are other objects.
+        const parent = findNode(nodeId)?.parent;
+        if (!parent) return;
         parent.children = (parent.children || []).filter((c) => c.id !== nodeId);
         settleEmptied(parent);
         saveWorkspace();
@@ -1412,9 +1415,20 @@ export function revealNode(nodeId: string): boolean {
     const hidden = above.filter(node => node.collapsed);
     for (const node of hidden) setCollapsed(node, false);
     hideOverview();
-    if (state.workspace.activeTabId !== tab.id) activateTab(tab.id);
-    else if (hidden.length) saveWorkspace();
-    const placed = layoutTree(tab.tree).nodes.find(item => item.node.id === nodeId);
+    const copyAt = above.findIndex(node => node.playbookCopy);
+    const isShown = (): boolean => getActiveTab().id === tab.id && activeLayout.value.nodes.some(item => item.node.id === nodeId);
+    if (isPlaybookTab(tab)) {
+        if (editingPlaybook.value?.id !== tab.id) openPlaybookEditor(tab.id);
+    } else if (copyAt > 0) {
+        // The steps of an attached playbook have a map of their own.
+        if (state.workspace.activeTabId !== tab.id) activateTab(tab.id);
+        if (!isShown()) openAttachedPlaybookGraph(above[copyAt - 1]!.id, above[copyAt]!.id);
+    } else if (state.workspace.activeTabId !== tab.id) activateTab(tab.id);
+    else {
+        if (!isShown()) leavePlaybook();
+        if (hidden.length) saveWorkspace();
+    }
+    const placed = activeLayout.value.nodes.find(item => item.node.id === nodeId);
     if (placed) {
         const vp = tab.viewport;
         // Small cards are hard to spot, so zoom in a little if needed.
@@ -1566,7 +1580,7 @@ function requireLoadedFiles(node: GoalNode): void {
 }
 
 export async function exportGoalFile(): Promise<void> {
-    if (!hasGoal.value) return;
+    if (!hasMap.value) return;
     const { tabs: [goal] } = sharedWorkspace({ tabs: [getActiveTab()] });
     try {
         requireLoadedFiles(goal.tree);
@@ -1606,10 +1620,19 @@ async function addImportedGoal(tree: unknown): Promise<void> {
     // The access can have changed while the images were sent.
     if (!canEdit.value) throw new Error(t('access.look'));
     const imported = createTabObject(cloneWithFreshIds(tree as CloneSource), false);
-    setFolder(imported, folderInView());
+    const isPlaybook = isPlaybookTab(imported);
+    if (!isPlaybook) setFolder(imported, folderInView());
     state.workspace.tabs.push(imported);
     hideOverview();
     relinkCopies(state.workspace, [tree], [imported.tree]);
+    if (isPlaybook) {
+        // It is in no list of goals, so show where it went.
+        saveWorkspace();
+        openPlaybookEditor(imported.id);
+        showToast(`Playbook imported${withoutImages(missing)}`);
+        return;
+    }
+    leavePlaybook();
     state.workspace.activeTabId = imported.id;
     saveWorkspace();
     centerTree(true);

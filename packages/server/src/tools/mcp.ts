@@ -8,6 +8,7 @@ import type { AgentClient } from '../shared/known-agents.ts';
 import { parseAgentId } from '../shared/agent-identity.ts';
 import type { Attachment, GoalNode } from '../shared/types.ts';
 import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../shared/content-notice.ts';
+import { mayOnlyWrite } from './rights.ts';
 import { movedNotes, runTool, TOOLS } from './run-tool.ts';
 import type { ToolEnv } from './run-tool.ts';
 
@@ -16,7 +17,8 @@ const DRIFT_CLAIM_TOOLS = new Set(['claim_task', 'goaal_chat_claim_task']);
 const DRIFT_IDLE_MS = 120 * 1000;
 
 async function abandonedClaimReminder(env: ToolEnv, toolName: string, args: Record<string, unknown>, result: Record<string, unknown>): Promise<string | null> {
-  if (!DRIFT_CHECK_TOOLS.has(toolName)) return null;
+  // It names a task, so it is not for whoever may only write.
+  if (!DRIFT_CHECK_TOOLS.has(toolName) || mayOnlyWrite(env.rights)) return null;
   const callerAgent = env.agent;
   const callerAgentId = typeof args.agentId === 'string' && args.agentId.trim() ? args.agentId.trim() : null;
   if (!callerAgent && !callerAgentId) return null;

@@ -352,6 +352,67 @@ it('an account of an OpenID service is only deleted soon after a sign-in', async
   expect(server.deleted).toContain(user.id);
 });
 
+it('a sign-in that the OpenID service did by itself does not count as a new one', async () => {
+  const subject = crypto.randomUUID();
+  const mayDelete = async (token: string) => (await api('/v1/account', {}, { method: 'DELETE', token })).status;
+  const again = async () => {
+    const start = (await api('/v1/oidc/start', { again: true })).body.data;
+    return api('/v1/oidc/callback', callbackOf(start, subject), { vars: VIA_OIDC });
+  };
+  for (const authTime of [Math.floor(Date.now() / 1000) - 3600, null]) {
+    oidc.authTime = authTime;
+    const signedIn = await signInWithOidc(subject);
+    expect([signedIn.status, await me(signedIn.body.data.accessToken), await mayDelete(signedIn.body.data.accessToken)]).toEqual([200, 200, 403]);
+    // Someone took the check out of the address, or the service does not do it.
+    expect((await again()).status).toBe(403);
+  }
+  oidc.authTime = undefined;
+  expect(await mayDelete((await again()).body.data.accessToken)).toBe(200);
+});
+
+it('an account is deleted to the end when the answer of Firebase gets lost', async () => {
+  const person = await signUp();
+  firebase.losesAnswerOf = 'accounts:delete';
+  const deleted = await api('/v1/account', { firebaseIdToken: person.firebaseIdToken }, { method: 'DELETE', token: person.token });
+  expect([deleted.status, deleted.body.data]).toEqual([200, { deleted: true, goalsDeleted: true }]);
+  expect([server.deleted, firebase.usersByEmail.has(person.email), await me(person.token)]).toEqual([[person.id], false, 401]);
+  await runDurableObjectAlarm(store() as any);
+  const left = await stored();
+  expect([left.includes(person.id), left.includes(person.firebaseIdToken)]).toEqual([false, false]);
+  // The same address starts again with nothing.
+  expect((await signUp(person.email)).id).not.toBe(person.id);
+});
+
+it('a deletion that Firebase did not get, or that was cut off, goes on by itself', async () => {
+  const [person, other] = [await signUp(), await signUp()];
+  const isGone = async ({ email, token }: typeof person) => [firebase.usersByEmail.has(email), await me(token)];
+  const handle = firebase.handle.bind(firebase);
+  firebase.handle = async (url, init) => { if (url.pathname.endsWith('accounts:delete')) throw new Error('no connection'); return handle(url, init); };
+  expect((await api('/v1/account', { firebaseIdToken: person.firebaseIdToken }, { method: 'DELETE', token: person.token })).status).toBe(200);
+  expect(await isGone(person)).toEqual([true, 401]);
+  firebase.handle = handle;
+  await runDurableObjectAlarm(store() as any);
+  expect(await isGone(person)).toEqual([false, 401]);
+
+  await store().beginDeletion(other.id, [other.firebaseIdToken]);
+  await runDurableObjectAlarm(store() as any);
+  expect(await isGone(other)).toEqual([true, 200]);
+  later(3 * 60 * 1000);
+  await runDurableObjectAlarm(store() as any);
+  expect(await isGone(other)).toEqual([false, 401]);
+  expect([server.deleted, (await stored()).includes('firebaseDeletion')]).toEqual([[person.id, other.id], false]);
+});
+
+it('an account stays when Firebase says no', async () => {
+  const person = await signUp();
+  const handle = firebase.handle.bind(firebase);
+  firebase.handle = async (url, init) => url.pathname.endsWith('accounts:delete') ? new Response(JSON.stringify({ error: { message: 'CREDENTIAL_TOO_OLD_LOGIN_AGAIN' } }), { status: 400 }) : handle(url, init);
+  expect((await api('/v1/account', { firebaseIdToken: person.firebaseIdToken }, { method: 'DELETE', token: person.token })).status).toBe(401);
+  later(5 * 60 * 1000);
+  await runDurableObjectAlarm(store() as any);
+  expect([await me(person.token), server.deleted, (await stored()).includes('firebaseDeletion')]).toEqual([200, [], false]);
+});
+
 it('works with a service that wants the client secret in the form, and with one that wants it in the header', async () => {
   for (const methods of [undefined, ['client_secret_basic'], ['client_secret_basic', 'client_secret_post']]) {
     clearOidcCaches();

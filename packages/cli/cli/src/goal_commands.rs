@@ -328,6 +328,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         _ => "import_workspace",
     };
     let result = app.call(tool, &input)?;
+    note_claims(app, tool, &input, &result);
     if matches!(tool, "export_goal" | "export_workspace") {
         export(&result, given.text("output"))?;
     } else {
@@ -373,6 +374,13 @@ fn each(task: &Json, indent: &str, visit: &mut dyn FnMut(&Json, &str)) {
     visit(task, indent);
     for child in task["children"].items() {
         each(child, &format!("{indent}  "), visit);
+    }
+}
+
+/// For `goaal hook stop`, which only looks at work on this computer.
+fn note_claims(app: &App, tool: &str, input: &Json, result: &Json) {
+    if app.place.online.is_none() {
+        hook::note_cli_call(app.directory(), tool, input, result);
     }
 }
 
@@ -453,16 +461,7 @@ fn work(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         _ => return Ok(false),
     };
     let result = app.call(tool, &input)?;
-    if app.place.online.is_none() {
-        let cwd = std::env::current_dir().unwrap_or_default();
-        if tool == "claim_task" {
-            if let Some(claim) = hook::claim_from_result(&result) {
-                hook::record_cli_claim(app.directory(), &cwd, claim);
-            }
-        } else if matches!(tool, "finish_task" | "hand_off_task" | "set_work_status") {
-            hook::clear_cli_claim(app.directory(), result["task"]["taskId"].as_str(), input["taskId"].as_str());
-        }
-    }
+    note_claims(app, tool, &input, &result);
     print_json(&result)?;
     Ok(true)
 }
@@ -574,17 +573,7 @@ fn chat(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
     };
     let full = format!("goaal_chat_{tool}");
     let result = app.call(&full, &input)?;
-    if app.place.online.is_none() {
-        let cwd = std::env::current_dir().unwrap_or_default();
-        if tool == "claim_task" {
-            if let Some(claim) = hook::claim_from_result(&result) {
-                hook::record_cli_claim(app.directory(), &cwd, claim);
-            }
-        } else if matches!(tool, "complete_task" | "release_task" | "pause_task" | "cancel_task") {
-            let resolved = result["task"]["node"]["id"].as_str().or_else(|| result["task"]["taskId"].as_str());
-            hook::clear_cli_claim(app.directory(), resolved, input["taskId"].as_str());
-        }
-    }
+    note_claims(app, &full, &input, &result);
     print_json(&result)?;
     Ok(true)
 }

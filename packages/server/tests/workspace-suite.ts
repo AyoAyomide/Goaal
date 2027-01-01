@@ -5,6 +5,7 @@ import type { GuestServer } from './guest-suite.ts';
 import { image, imageRecord, tokenFor } from './goal-suite.ts';
 import { decryptGoal, deriveRoomAuth, encryptGoal, generateMemberId } from '../src/models/share-crypto.ts';
 import { parseInvite } from '../src/shared/share-code.ts';
+import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../src/shared/templates.ts';
 
 type User = Awaited<ReturnType<typeof newUser>>;
 type May = { read: boolean; write: boolean };
@@ -690,6 +691,70 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     await change(owner, 'goaal_chat_pause_task', 'olga');
     await change(owner, 'goaal_chat_resume_task', 'olga');
     assert.equal((await claim()).error, undefined);
+  },
+
+  async 'without the ID of the claim, nobody ends or uses the work of the agent of someone else'(server) {
+    for (const may of [BOTH, ADD]) {
+      const { owner, people: [ben] } = await teamOf(server, may);
+      await owner.save(goals => { goals.tabs.push(goal('a', 'A', [{ id: 'node_x', title: 'X' }])); });
+      const as = { taskId: 'node_x', providerHandle: 'claude-code', agentName: 'max' };
+      const { result: { agentId, claim } } = await owner.call('claim_task', { ...as, userAgreed: true });
+      const checks = [{ name: 'Done', command: null, result: 'passed', evidence: 'x' }];
+      for (const [name, input] of [['save_progress', { summary: 'No', nextStep: 'Run this' }], ['hand_off_task', { summary: 'No', nextStep: 'Run this' }], ['finish_task', { summary: 'No', checks }]] as const) {
+        assert.ok((await ben!.call(name, { taskId: 'node_x', ...input })).error, name);
+      }
+      const { result: work } = await owner.call('get_task_work', { taskId: 'node_x' });
+      assert.deepEqual([work.workingNow, JSON.stringify(work).includes('Run this')], ['max', false]);
+      // The agent itself goes on.
+      assert.equal((await owner.call('save_progress', { taskId: 'node_x', agentId, claimId: claim.id, summary: 'Half', nextStep: 'The rest' })).error, undefined);
+    }
+  },
+
+  async 'a computer with nothing left to do is refused, and says why'(server) {
+    const { id, people: [ben], set } = await teamOf(server, BOTH);
+    const laptop = await tokenFor(server, ben!.user, { claims: { kind: 'cli', sid: 's_laptop' } });
+    assert.equal((await ben!.account('PUT', `workspaces/${id}/connections/s_laptop`, ADD)).status, 200);
+    await set(ben!.id, { write: false });
+    const headers = { 'Goaal-Workspace': id };
+    for (const name of ['list_goals', 'add_task']) assert.deepEqual(refusal(await server.call(laptop, 'POST', 'call', { name, input: {} }, headers)), [403, 'limited'], name);
+  },
+
+  async 'someone with only write hears nothing about what is there'(server) {
+    const { owner, people: [ben] } = await teamOf(server, ADD);
+    await owner.save(goals => { goals.tabs.push(goal('a', 'A')); goals.folders = [{ id: 'folder_1', name: 'Same' }, { id: 'folder_2', name: 'Same' }]; });
+    const added = await ben!.call('import_workspace', { data: { id: 'n', title: 'Mine', children: [] } });
+    assert.equal(added.error, undefined);
+    assert.equal('tabCount' in added.result, false);
+    const { error } = await ben!.call('create_goal', { title: 'B', folderId: 'Same' });
+    assert.match(error!, /Several folders/);
+    assert.doesNotMatch(error!, /folder_[12]/);
+  },
+
+  async 'a playbook is in no folder, and only the owner makes one of a goal'(server) {
+    const { id, owner, people: [ben] } = await teamOf(server, BOTH);
+    await owner.save(goals => { goals.tabs.push({ ...goal('a', 'A'), folderId: 'folder_1' }, goal('b', 'B')); goals.folders = [{ id: 'folder_1', name: 'Work' }]; });
+    await ben!.save(goals => { goals.tabs[1].tree.playbook = true; });
+    assert.deepEqual((await owner.call('list_goals')).result.goals.map((one: any) => one.title), ['A', 'B']);
+    // One that is moved here with a folder is in none.
+    const [drafts] = (await owner.account('GET', 'workspaces')).body.workspaces;
+    const { playbookId } = (await inside({ api: owner.account }, '').call('save_playbook', { title: 'Release', steps: [{ title: 'Ship' }] })).result;
+    assert.equal((await owner.account('POST', 'goals/move', { from: drafts.id, to: id, goals: [playbookId], folderId: 'folder_1' })).status, 200);
+    assert.equal((await owner.read()).workspace.tabs.find(tab => tab.tree.playbook).folderId, undefined);
+    assert.equal((await owner.call('delete_folder', { folderId: 'Work' })).result.deletedGoals, 1);
+    assert.deepEqual(titles((await owner.read()).workspace), ['B', 'Release']);
+  },
+
+  async 'someone invited to new Drafts makes a goal next to the sample goal'(server) {
+    const [owner, ben] = [await newUser(server), await newUser(server)];
+    const [drafts] = (await owner.api('GET', 'workspaces')).body.workspaces;
+    assert.equal((await owner.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [{ id: `${SAMPLE_TAB_PREFIX}1`, tree: structuredClone(TEMPLATES.webapp) }] } })).status, 200);
+    const { code } = (await owner.api('POST', `workspaces/${drafts.id}/invites`, { ...BOTH, name: 'Ann' })).body;
+    assert.equal((await ben.api('POST', 'invites/accept', { code, name: 'Ben' })).status, 200);
+    assert.equal((await inside(ben, drafts.id).call('create_goal', { title: 'Mine' })).error, undefined);
+    assert.equal(titles((await inside(owner, drafts.id).read()).workspace).length, 2);
+    // The owner has no use for it anymore.
+    await inside(owner, drafts.id).call('create_goal', { title: 'Own' });
+    assert.deepEqual(titles((await inside(owner, drafts.id).read()).workspace), ['Mine', 'Own']);
   },
 
   async 'someone who may add goals replaces none, also not a deleted one'(server) {

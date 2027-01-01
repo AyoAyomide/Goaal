@@ -5,7 +5,8 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
-use std::time::SystemTime;
+use std::thread::sleep;
+use std::time::{Duration, Instant, SystemTime};
 
 const GOAAL: &str = env!("CARGO_BIN_EXE_goaal");
 
@@ -55,6 +56,35 @@ pub fn milliseconds() -> u128 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis()
 }
 
+/// Waits until something is so. Fails after some seconds.
+pub fn wait_until(what: &str, is_so: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !is_so() {
+        assert!(Instant::now() < end, "{what}");
+        sleep(Duration::from_millis(10));
+    }
+}
+
+/// True when the program ended within this time. Stops it otherwise.
+pub fn ends_within(child: &mut Child, time: Duration) -> bool {
+    let end = Instant::now() + time;
+    while Instant::now() < end {
+        if child.try_wait().unwrap().is_some() {
+            return true;
+        }
+        sleep(Duration::from_millis(10));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    false
+}
+
+/// Sends a signal, such as `-TERM`, to a program, or to a whole group of them with a `-` before its ID.
+#[cfg(unix)]
+pub fn signal(name: &str, whom: &str) {
+    assert!(Command::new("kill").args([name, "--", whom]).status().unwrap().success());
+}
+
 /// A home folder for one test, with no goals in it.
 pub struct Home(pub PathBuf);
 
@@ -86,13 +116,18 @@ impl Home {
         fs::rename(new, self.file()).unwrap();
     }
 
-    pub fn start(&self, args: &[&str], stdin: Stdio) -> Child {
+    pub fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(GOAAL);
         command.args(args).env("HOME", &self.0).env("USERPROFILE", &self.0);
-        for name in ["GOAAL_MODE", "GOAAL_DATA_DIR", "GOAAL_SERVER"] {
+        for name in ["GOAAL_MODE", "GOAAL_DATA_DIR", "GOAAL_SERVER", "CLAUDE_CODE_SESSION_ID"] {
             command.env_remove(name);
         }
-        command.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
+    }
+
+    pub fn start(&self, args: &[&str], stdin: Stdio) -> Child {
+        self.command(args).stdin(stdin).spawn().unwrap()
     }
 
     pub fn run(&self, args: &[&str]) -> Said {

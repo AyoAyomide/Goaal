@@ -18,9 +18,14 @@ use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::ServerName;
 
-use crate::online::Online;
+use crate::online::{Online, may_work_later};
 use crate::server::{self, Place, Server, running};
 use crate::{Error, http};
+
+const LONGEST_HANDSHAKE: Duration = Duration::from_secs(15);
+/// A socket that is silent for this long gets a ping.
+const BETWEEN_PINGS: Duration = Duration::from_secs(60);
+const LONGEST_PONG: Duration = Duration::from_secs(15);
 
 /// With `once`, returns after the first matching event (or `tick` when `types` is empty).
 /// Otherwise it goes on until Ctrl-C, also when Goaal stops and starts again.
@@ -159,7 +164,8 @@ pub async fn wait_for_task(place: &Place, task_arg: &str, wanted: WaitState, tim
     if wanted.matches(&state) {
         return Ok(compact);
     }
-    let deadline = timeout_secs.map(|secs| Instant::now() + Duration::from_secs(secs));
+    // One that is too far away to count is no limit.
+    let deadline = timeout_secs.and_then(|secs| Instant::now().checked_add(Duration::from_secs(secs)));
     let runner = async {
         match &place.online {
             None => wait_local(place, &task_id, short_id.as_deref(), wanted).await,
@@ -197,7 +203,8 @@ async fn wait_local(place: &Place, task_id: &str, short_id: Option<&str>, wanted
                     event["taskId"].as_str() == Some(task_id) || short_id.is_some_and(|short| event["shortId"].as_str() == Some(short))
                 }
                 "tick" => event["file"].as_str() == Some("workspace.json"),
-                "reset" => true,
+                // `ready`: from now on no change is missed, but there may have been one before.
+                "ready" | "reset" => true,
                 _ => false,
             };
             if is_match {
@@ -227,13 +234,14 @@ async fn wait_online(place: &Place, online: &Online, task_id: &str, wanted: Wait
         match watch_news_socket(place, online, task_id, wanted, &mut refused).await {
             Ok(Some(compact)) => return Ok(compact),
             Ok(None) | Err(_) => {
-                // Re-check once after reconnect in case the change landed while disconnected.
                 sleep(retry).await;
                 retry = (retry * 2).min(Duration::from_secs(30));
-                if let Ok((_, _, state, compact)) = check_task(place, task_id).await
-                    && wanted.matches(&state)
-                {
-                    return Ok(compact);
+                // The change may have come in between. This also says why the socket ended, such as a task that is gone.
+                match check_task(place, task_id).await {
+                    Ok((_, _, state, compact)) if wanted.matches(&state) => return Ok(compact),
+                    Ok(_) => {}
+                    Err(error) if may_work_later(&error) => {}
+                    Err(error) => return Err(error),
                 }
             }
         }
@@ -310,15 +318,17 @@ where
     let handshake = format!(
         "GET /api/news HTTP/1.1\r\nHost: {host}\r\n{workspace}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: goaal-v1, goaal-auth.{key}\r\n\r\n"
     );
-    write_all(&mut stream, handshake.as_bytes()).await?;
-    let mut header_buf = Vec::new();
-    let mut byte = [0u8; 1];
-    while !header_buf.ends_with(b"\r\n\r\n") {
-        if read_exact(&mut stream, &mut byte).await.is_err() || header_buf.len() > 8192 {
-            return Ok(None);
+    let header_buf = timeout(LONGEST_HANDSHAKE, async {
+        write_all(&mut stream, handshake.as_bytes()).await?;
+        let mut header_buf = Vec::new();
+        let mut byte = [0u8; 1];
+        while !header_buf.ends_with(b"\r\n\r\n") && header_buf.len() <= 8192 {
+            read_exact(&mut stream, &mut byte).await?;
+            header_buf.push(byte[0]);
         }
-        header_buf.push(byte[0]);
-    }
+        Ok::<_, io::Error>(header_buf)
+    })
+    .await??;
     let header_text = String::from_utf8_lossy(&header_buf);
     if !header_text.starts_with("HTTP/1.1 101") {
         if header_text.starts_with("HTTP/1.1 401") {
@@ -328,16 +338,22 @@ where
     }
 
     let mut last_goals: Option<i64> = None;
+    let mut asked_for_pong = false;
     loop {
-        let frame = match timeout(Duration::from_secs(60), read_ws_frame(&mut stream)).await {
+        let longest = if asked_for_pong { LONGEST_PONG } else { BETWEEN_PINGS };
+        let frame = match timeout(longest, read_ws_frame(&mut stream)).await {
             Ok(Ok(Some(frame))) => frame,
             Ok(Ok(None) | Err(_)) => return Ok(None),
+            // The connection is gone, and nobody said so.
+            Err(_) if asked_for_pong => return Ok(None),
             Err(_) => {
                 // Keep-alive ping matching server's ping/pong protocol.
                 write_ws_text(&mut stream, "ping").await?;
+                asked_for_pong = true;
                 continue;
             }
         };
+        asked_for_pong = false;
         let (opcode, payload) = frame;
         if opcode == 8 {
             return Ok(None);
@@ -355,10 +371,7 @@ where
         }
         let Ok(news) = text.parse::<Json>() else { continue };
         let Some(goals) = news["goals"].as_integer() else { continue };
-        if last_goals.is_none() {
-            last_goals = Some(goals);
-            continue;
-        }
+        // Also after the first message: there may have been a change before the socket was open.
         if last_goals != Some(goals) {
             last_goals = Some(goals);
             let (_, _, state, compact) = check_task(place, task_id).await?;

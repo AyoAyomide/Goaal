@@ -36,7 +36,8 @@ import {
 } from '../../helpers/@jwt.ts';
 import { logger } from '../../helpers/@logger.ts';
 import { isConfirmed } from '../../helpers/@rules.ts';
-import { GRANT_KIND, type EmailKind, type GrantKind, type ProviderKind } from '../../types/_enums.ts';
+import { firebaseDeleteAccount } from '../providers/firebase.ts';
+import { GRANT_KIND, PROVIDER, type EmailKind, type GrantKind, type ProviderKind } from '../../types/_enums.ts';
 import type {
   AuthTokenClaims,
   CliGrantView,
@@ -83,6 +84,8 @@ interface SessionRecord {
   via: string;
   label?: string;
   signedInAt: number;
+  // When the person last showed who they are, if that was before they signed in here.
+  checkedAt?: number;
   lastUsedAt: number;
   // The number of the refresh token that works now, and since when.
   count: number;
@@ -112,9 +115,15 @@ interface OidcStateRecord {
   nonce: string;
   redirectUri: string;
   linkUserId?: string;
+  // The service has to check who it is.
+  again?: boolean;
   createdAt: number;
   expiresAt: number;
 }
+
+// Someone is deleting their account. `tokens`: what Firebase needs to delete its accounts, for those that it did not confirm yet. They
+// work for an hour at most.
+interface DeletionRecord { userId: string; tokens: string[]; startedAt: number }
 
 // How often something happened for one email address.
 interface LimitRecord { count: number; expiresAt: number }
@@ -133,6 +142,9 @@ export interface TokenBundle {
 
 const HOUR = 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
+const FIREBASE_DELETION = 'firebaseDeletion:';
+// Longer than a request takes, so that the two never work on the same deletion.
+const DELETION_WAIT = 2 * MINUTE;
 const CLEANED_AT_ONCE = 1000;
 const SERVER_TIMEOUT = 10 * 1000;
 // Firebase has its own clock.
@@ -238,6 +250,7 @@ export class AuthStore extends DurableObject<Env> {
     if (hasMore) await this.wakeWithin(1000);
     else if (deletions.length || [...this.kv.list({ prefix: 'due:', limit: 1 })].length) await this.wakeWithin(HOUR);
     for (const [, userId] of deletions) await this.deleteGoals(userId);
+    for (const [, record] of [...this.kv.list<DeletionRecord>({ prefix: FIREBASE_DELETION, limit: 100 })]) await this.finishDeletion(record);
   }
 
   // --- People and their sign-ins ---
@@ -342,7 +355,12 @@ export class AuthStore extends DurableObject<Env> {
       this.saveUser(user);
     }
 
-    return this.tokensOf(user, this.addSession(user.id, GRANT_KIND.web, key));
+    const session = this.addSession(user.id, GRANT_KIND.web, key);
+    if (said.checkedAt !== undefined && said.checkedAt < session.signedInAt) {
+      session.checkedAt = said.checkedAt;
+      this.kv.put(sessionStorageKey(session.id), session);
+    }
+    return this.tokensOf(user, session);
   }
 
   async linkIdentity(userId: string, said: ProviderIdentity): Promise<StoreResult<{ user: UserProfile }>> {
@@ -565,7 +583,7 @@ export class AuthStore extends DurableObject<Env> {
     if (!user) return { status: 401, errors: 'account not found' };
     const session = this.sessionOf(claims.sid);
     if (session?.userId !== user.id) return { status: 401, errors: 'this session has ended' };
-    return { status: 200, data: { user: this.profileOf(user), claims, signedInAt: session.signedInAt } };
+    return { status: 200, data: { user: this.profileOf(user), claims, signedInAt: session.checkedAt ?? session.signedInAt } };
   }
 
   async refreshSession(refreshToken: string): Promise<StoreResult<TokenBundle>> {
@@ -611,6 +629,51 @@ export class AuthStore extends DurableObject<Env> {
     if (identity?.userId === userId) this.removeIdentity(key, identity);
   }
 
+  // From here on the account goes, also when the rest is cut off: see finishDeletion.
+  async beginDeletion(userId: string, tokens: string[]): Promise<void> {
+    if (!tokens.length || !this.userOf(userId)) return;
+    this.kv.put(FIREBASE_DELETION + userId, { userId, tokens, startedAt: Date.now() } satisfies DeletionRecord);
+    await this.wakeWithin(DELETION_WAIT);
+  }
+
+  // Firebase deleted this one.
+  deletedAtFirebase(userId: string, subject: string, token: string): void {
+    this.forgetIdentity(userId, PROVIDER.firebase, subject);
+    this.dropDeletionToken(userId, token);
+  }
+
+  // Firebase said no, so the account stays.
+  cancelDeletion(userId: string): void {
+    this.kv.delete(FIREBASE_DELETION + userId);
+  }
+
+  private dropDeletionToken(userId: string, token: string): void {
+    const record = this.kv.get<DeletionRecord>(FIREBASE_DELETION + userId);
+    if (!record) return;
+    const tokens = record.tokens.filter(other => other !== token);
+    // The last one stays until the Goaal account is gone too.
+    if (tokens.length || this.userOf(userId)) this.kv.put(FIREBASE_DELETION + userId, { ...record, tokens });
+    else this.kv.delete(FIREBASE_DELETION + userId);
+  }
+
+  // The answer of Firebase got lost, or this service stopped in between. Nobody can sign in with an account that is gone at
+  // Firebase, so the person could not finish it themself.
+  private async finishDeletion({ userId, tokens, startedAt }: DeletionRecord): Promise<void> {
+    const isStarted = this.userOf(userId) !== undefined;
+    // The request itself is probably still at it.
+    if (isStarted && Date.now() - startedAt < DELETION_WAIT) return this.wakeWithin(DELETION_WAIT);
+    if (isStarted) await this.deleteAccount(userId);
+    for (const token of tokens) {
+      const { status } = await firebaseDeleteAccount(this.config(), token);
+      const isUnsure = status === 502 || status === 429;
+      if (isUnsure && Date.now() - startedAt < HOUR) { await this.wakeWithin(DELETION_WAIT); continue; }
+      // Any other answer: it is gone now, or was already.
+      if (status !== 200) logger.error({ route: 'account', error: `firebase account not confirmed as deleted: ${status}` });
+      this.dropDeletionToken(userId, token);
+    }
+    if (!tokens.length) this.cancelDeletion(userId);
+  }
+
   // `goalsDeleted` false: the Goaal server did not answer. Nobody can sign in anymore, and this is tried again each hour.
   async deleteAccount(userId: string): Promise<StoreResult<{ deleted: boolean; goalsDeleted: boolean }>> {
     const user = this.userOf(userId);
@@ -623,7 +686,10 @@ export class AuthStore extends DurableObject<Env> {
     this.kv.put(`user:${userId}`, { id: userId, emailVerified: false, createdAt: user.createdAt, updatedAt: now, deleting: true } satisfies UserRecord);
     this.kv.put(`deletion:${userId}`, userId);
 
-    await this.wakeWithin(HOUR);
+    // With tokens left, the alarm asks Firebase again.
+    const isUnsure = Boolean(this.kv.get<DeletionRecord>(FIREBASE_DELETION + userId)?.tokens.length);
+    if (!isUnsure) this.cancelDeletion(userId);
+    await this.wakeWithin(isUnsure ? 5000 : HOUR);
     return { status: 200, data: { deleted: true, goalsDeleted: await this.deleteGoals(userId) } };
   }
 
@@ -650,7 +716,7 @@ export class AuthStore extends DurableObject<Env> {
 
   // `browserSecret` stays in the browser that asked, and is not in the address of the service. So nobody can start
   // a sign-in and let someone else finish it.
-  async createOidcState(redirectUri: string, linkUserId?: string): Promise<{ state: string; browserSecret: string; codeVerifier: string; nonce: string }> {
+  async createOidcState(redirectUri: string, { linkUserId, again }: { linkUserId?: string; again?: boolean } = {}): Promise<{ state: string; browserSecret: string; codeVerifier: string; nonce: string }> {
     const state = randomToken(24);
     const browserSecret = randomToken(32);
     const codeVerifier = randomToken(32);
@@ -665,6 +731,7 @@ export class AuthStore extends DurableObject<Env> {
       nonce,
       redirectUri,
       linkUserId,
+      again,
       createdAt: now,
       expiresAt: now + this.config().oidcStateMs,
     } satisfies OidcStateRecord);

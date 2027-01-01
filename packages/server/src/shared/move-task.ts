@@ -1,5 +1,6 @@
 // Puts a task, with everything under it, under another task of the same goal. The app, CLI and MCP server
 // all move tasks here. The task itself does not change, so it keeps its ID, notes, files, chats and rules.
+import { isAttachedPlaybook } from './playbooks.ts';
 import { keepOwnWork, measure, settleEmptied, usesReview } from './task-state.ts';
 import type { GoalNode } from './types.ts';
 
@@ -27,11 +28,28 @@ function findParent(node: GoalNode, id: string): GoalNode | undefined {
   return undefined;
 }
 
+// The copy of a playbook that this task is in, or that it is.
+function playbookAround(node: GoalNode, id: string): GoalNode | undefined {
+  if (isAttachedPlaybook(node)) return isInside(node, id) ? node : undefined;
+  for (const child of node.children ?? []) {
+    const found = playbookAround(child, id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+// An attached playbook shows only its own steps, and an update makes them anew. So another task can't go in there.
+export const isForSteps = (root: GoalNode, node: GoalNode, parentId: string): boolean => {
+  const copy = playbookAround(root, parentId);
+  return copy !== undefined && (copy.id === node.id || !isInside(copy, node.id));
+};
+
 // position: its place under the new parent, from 1. Without one it goes last. Returns the parent it had.
 export function moveTask(root: GoalNode, node: GoalNode, parent: GoalNode, position?: number): GoalNode {
   const from = findParent(root, node.id);
   if (!from) throw new Error('A goal cannot be moved, only the tasks in it.');
   if (isInside(node, parent.id)) throw new Error('A task cannot go under itself or one of its own subtasks.');
+  if (isForSteps(root, node, parent.id)) throw new Error('A task cannot go into an attached playbook. Choose the task that the playbook is on, or change the playbook itself.');
   if (levelOf(root, parent.id) + 1 + levelsUnder(node) > MAX_LEVELS) throw new Error(`A goal can have up to ${MAX_LEVELS} levels of tasks. Choose a place higher up.`);
   const isDone = (task: GoalNode): boolean => measure(task, usesReview(root)).state === 'complete';
   const wasDone = isDone(from);

@@ -52,6 +52,18 @@ function parse(text: string): Record<string, unknown> {
   try { return Object(JSON.parse(text)); } catch { return {}; }
 }
 
+const escaped = (text: string): string => text.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
+function wayBack(problem: string, redirect: string, url: string): Response {
+  const { protocol, host } = new URL(redirect);
+  const place = escaped(host && /^https?:$/.test(protocol) ? host : `${protocol}//${host}`);
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Could not connect the app</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;color-scheme:light dark}a{display:inline-block;padding:.5rem 1rem;border:1px solid;border-radius:.5rem;color:inherit;text-decoration:none;overflow-wrap:anywhere}</style>
+<h1>Could not connect the app</h1><p>${escaped(problem)}</p><p>Only go back if you came from this site or app:</p><p><a href="${escaped(url)}" rel="noreferrer">Go back to ${place}</a></p></html>`, {
+    status: 400,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'", 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' },
+  });
+}
+
 export function appRoutes(app: Hono<AppEnv>, { allowedOrigins, apps: { accessTime } }: Settings, mcpUrl: string, users: AppUsers, signedInMD: MiddlewareHandler<AppEnv>): void {
   const address = mcpUrl + MCP_PATH;
   const isoTime = (time: number): string => new Date(time).toISOString();
@@ -88,7 +100,8 @@ export function appRoutes(app: Hono<AppEnv>, { allowedOrigins, apps: { accessTim
     try { readAppRequest(query, address); } catch (error) {
       if (!(error instanceof AppRequestError)) throw error;
       if (!error.back) return c.text(error.message, 400);
-      return c.redirect(returnAddress(error.back, mcpUrl, { error: error.code, error_description: error.message }));
+      // Anyone can make such a link, to any site. So the person sees where it goes before they go there.
+      return wayBack(error.message, error.back.redirect, returnAddress(error.back, mcpUrl, { error: error.code, error_description: error.message }));
     }
     // After the #, so that it does not get in the logs of the website.
     return c.redirect(`${allowedOrigins[0]}/#connect=${query}`);

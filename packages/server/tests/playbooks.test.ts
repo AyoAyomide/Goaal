@@ -257,3 +257,42 @@ test('popular playbooks route is off by default for self-hosting/local and enabl
   const localRes = await fetch(`${await local.url()}/api/playbooks/popular`);
   assert.equal(localRes.status, 404);
 });
+
+interface Kept { id: string; title: string; notes?: string; shortId: string; completed: boolean; attachments?: unknown[]; children: Kept[]; playbookCopy?: { sourceId: string }; playbookStep?: string; playbook?: boolean }
+const treesOf = async (one: ReturnType<typeof goaal>) => (await one.tool<{ workspace: { tabs: { id: string; tree: Kept }[] } }>('export_workspace')).workspace.tabs;
+
+test('changing the steps of a playbook keeps what is on them, and an update keeps IDs and tasks that someone added', async t => {
+  const one = goaal(t, { name: 'playbooks-keep' });
+  const goal = await one.tool<{ tabId: string; rootId: string }>('create_goal', { title: 'Plan' });
+  const add = async (title: string, parentId: string) => (await one.tool<{ added: { id: string } }>('add_task', { title, parentId })).added.id;
+  const source = await add('Release', goal.rootId);
+  const step = await add('Test', source);
+  await add('Unit tests', step);
+  await one.tool('set_notes', { nodeId: step, notes: 'How to test' });
+  await one.tool('add_attachment', { targetId: step, name: 'a.txt', content: 'Hello' });
+  const { playbookId } = await one.tool<{ playbookId: string }>('save_playbook', { fromTaskId: source });
+  const host = await add('Version 2', goal.rootId);
+  await one.tool('attach_playbook', { playbookId, taskId: host });
+  const copyOf = async () => (await treesOf(one)).flatMap(tab => tab.tree.children).find(task => task.id === host)!.children.find(child => child.playbookCopy)!;
+  const before = await copyOf();
+
+  await one.tool('save_playbook', { playbookId, steps: [{ title: 'Test' }, { title: 'Ship' }] });
+  const library = (await treesOf(one)).find(tab => tab.id === playbookId)!.tree.children;
+  assert.deepEqual(library.map(item => [item.title, item.notes, item.attachments?.length ?? 0, item.children.map(child => child.title)]), [['Test', 'How to test', 1, ['Unit tests']], ['Ship', undefined, 0, []]]);
+
+  await one.tool('attach_playbook', { playbookId, taskId: host, update: true });
+  const after = await copyOf();
+  assert.deepEqual([after.shortId, after.children[0]!.shortId], [before.shortId, before.children[0]!.shortId]);
+  assert.deepEqual(after.children.map(child => child.title), ['Test', 'Ship']);
+
+  // Nothing goes between the steps, by the tools or otherwise.
+  await assert.rejects(one.tool('move_task', { nodeId: source, parentId: after.id }), /attached playbook/);
+
+  // A file has all links between goals and playbooks, and so do its copies.
+  await one.tool('import_workspace', { data: { workspace: { tabs: await treesOf(one) } }, mode: 'replace' });
+  const restored = await treesOf(one);
+  const shelf = restored.find(tab => tab.tree.playbook)!;
+  const attached = restored.flatMap(tab => tab.tree.children).flatMap(task => task.children).find(child => child.playbookCopy)!;
+  assert.equal(attached.playbookCopy!.sourceId, shelf.id);
+  assert.deepEqual(attached.children.map(child => child.playbookStep), shelf.tree.children.map(child => child.id));
+});

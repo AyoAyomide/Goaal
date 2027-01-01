@@ -205,8 +205,9 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
       thread = newWork(goalId, node, repository.directory, time);
       threads.push(thread);
     }
-    // Fill omitted agentId/claimId from the task's active claim when compatible with the caller.
-    if (thread.status === 'in_progress' && thread.lease && (name === 'renew_claim' || action === 'save' || action === 'handoff' || action === 'finish')) {
+    // Fill omitted agentId/claimId from the task's active claim when compatible with the caller. Never from the claim of
+    // another person's agent.
+    if (thread.status === 'in_progress' && thread.lease && !parseMemberAuthor(thread.lease.agentId) && (name === 'renew_claim' || action === 'save' || action === 'handoff' || action === 'finish')) {
       const owner = parseAgentId(thread.lease.agentId);
       const agentMatches = !agent || (owner !== null && mayHaveHandle(owner.provider, agent));
       if (agentMatches && (!args.agentId || args.agentId === thread.lease.agentId) && (!args.claimId || args.claimId === thread.lease.id)) {

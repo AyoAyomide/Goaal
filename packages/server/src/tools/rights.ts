@@ -14,6 +14,8 @@ export const noRead = ({ limited }: Partial<Rights> = {}): RefusedError => limit
 export const noWrite = ({ limited }: Partial<Rights> = {}): RefusedError => limited?.write
   ? connectionOnly('This computer, app or agent can look at these goals, but not change them.')
   : new RefusedError(403, 'You can look at these goals, but not change them. The owner can change that.', 'no-write');
+// What the owner gave the person and what the person gave this connection have nothing in common.
+export const noRights = (): RefusedError => connectionOnly('This computer, app or agent can neither look at these goals nor change them.');
 export const ownerOnly = (what: string, { limited }: Partial<Rights> = {}): RefusedError => limited?.owner
   ? connectionOnly(`This computer, app or agent needs both read and write here to ${what}.`)
   : new RefusedError(403, `Only the owner can ${what}.`, 'owner-only');
@@ -26,7 +28,7 @@ export function checkTool(tool: { readOnly: boolean }, rights: Rights): void {
 }
 
 // Only these, and only as text, numbers or true: everything else in an answer can hold what others wrote.
-const IDS = ['tabId', 'goalId', 'rootId', 'nodeId', 'taskId', 'parentId', 'shortId', 'threadId', 'messageId', 'folderId', 'agentId', 'attachmentId', 'uploadUrl', 'expiresAt', 'maxBytes', 'deletedNodeId', 'removedAttachmentId', 'closedTabId', 'playbookId', 'deletedPlaybookId', 'removedPlaybookId', 'tabCount', 'revision'];
+const IDS = ['tabId', 'goalId', 'rootId', 'nodeId', 'taskId', 'parentId', 'shortId', 'threadId', 'messageId', 'folderId', 'agentId', 'attachmentId', 'uploadUrl', 'expiresAt', 'maxBytes', 'deletedNodeId', 'removedAttachmentId', 'closedTabId', 'playbookId', 'deletedPlaybookId', 'removedPlaybookId', 'revision'];
 const pick = (value: unknown, names: string[]): Record<string, unknown> => Object.fromEntries(names.flatMap(name => {
   const found = (Object(value) as Record<string, unknown>)[name];
   return typeof found === 'number' || (typeof found === 'string' && found.length <= 500) ? [[name, found]] : [];

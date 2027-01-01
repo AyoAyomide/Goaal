@@ -256,6 +256,15 @@ pub async fn call(place: &Place, name: &str, input: &Json, ids: Json) -> Result<
     Ok((result, notes))
 }
 
+/// What a server that runs already knows about the work on a task: `result` or `error`. `None` without an answer.
+/// Unlike `call`, this never starts one.
+pub async fn work_if_running(directory: &Path, task_id: &str) -> Option<Json> {
+    let server = running(directory).await.ok()??;
+    let request = object! { "name": "get_task_work", "input": object! { "taskId": task_id } }.to_string();
+    let (status, answer) = server.ask("call", Method::POST, request, "").await.ok()?;
+    answer.parse().ok().filter(|_| status == 200)
+}
+
 /// The answer to an MCP message, as one line of JSON. `client`: the agent that asks, or "".
 pub async fn mcp(place: &Place, message: String, client: &str) -> Result<String, Error> {
     if let Some(online) = &place.online {

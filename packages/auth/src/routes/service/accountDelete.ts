@@ -7,7 +7,7 @@ import { PROVIDER } from '../../types/_enums.ts';
 const SIGN_IN_AGAIN = 'sign in again to delete this account, and send the new firebaseIdToken';
 
 // Deletes the Firebase account, the goals on the Goaal server, and the Goaal account. Firebase comes first: it is the one
-// that can refuse, and then nothing has happened yet.
+// that can refuse, and then nothing has happened yet. When its answer gets lost, the rest goes on, and the store asks it again.
 export default class AccountDelete {
   constructor(private readonly c: RouteContext) {}
 
@@ -26,10 +26,18 @@ export default class AccountDelete {
       }
       // All of them, before the first one is deleted.
       if (subjects.some(subject => !tokens.has(subject))) return Echo.Error(401, SIGN_IN_AGAIN);
+      await store.beginDeletion(userId, subjects.map(subject => tokens.get(subject)!));
+      let isUnsure = false;
       for (const subject of subjects) {
         const deleted = await firebaseDeleteAccount(config, tokens.get(subject)!);
-        if (deleted.status !== 200) return Echo.Error(deleted.status, deleted.status === 401 ? SIGN_IN_AGAIN : deleted.errors ?? 'could not delete firebase account');
-        await store.forgetIdentity(userId, PROVIDER.firebase, subject);
+        // Once one may be gone, there is no way back.
+        if (deleted.status === 502) isUnsure = true;
+        if (isUnsure && deleted.status !== 200) continue;
+        if (deleted.status !== 200) {
+          await store.cancelDeletion(userId);
+          return Echo.Error(deleted.status, deleted.status === 401 ? SIGN_IN_AGAIN : deleted.errors ?? 'could not delete firebase account');
+        }
+        await store.deletedAtFirebase(userId, subject, tokens.get(subject)!);
       }
     }
 

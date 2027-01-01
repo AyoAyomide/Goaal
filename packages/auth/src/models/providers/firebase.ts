@@ -12,6 +12,7 @@ export interface FirebaseSignInResult {
   firebaseIdToken: string;
 }
 
+const FIREBASE_TIMEOUT = 15_000;
 const IDENTITY_TOOLKIT_PROD = 'https://identitytoolkit.googleapis.com/v1';
 
 function baseUrlOf(config: ServiceConfigShape): string {
@@ -65,6 +66,7 @@ async function firebasePost<T>(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(FIREBASE_TIMEOUT),
     });
   } catch {
     return { status: 502, errors: 'could not reach firebase auth' };
@@ -77,6 +79,8 @@ async function firebasePost<T>(
     return { status: 502, errors: 'invalid response from firebase auth' };
   }
 
+  // It did not say no: what was asked may have happened.
+  if (response.status >= 500) return { status: 502, errors: 'firebase auth has a problem' };
   if (!response.ok) {
     const errorObj = data.error as { message?: string } | undefined;
     const mapped = mapFirebaseError(errorObj?.message ?? 'UNKNOWN');
