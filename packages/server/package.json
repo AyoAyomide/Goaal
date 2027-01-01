@@ -9,7 +9,7 @@
     "cloudflare:typecheck": "tsc --noEmit -p tsconfig.cloudflare.json"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "hono": "^4.13.28",
     "jose": "^6.2.19",
     "proper-lockfile": "^4.1.2",
