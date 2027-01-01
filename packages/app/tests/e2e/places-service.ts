@@ -33,6 +33,10 @@ export class FakeServer {
   // What was asked: "PUT /api/workspace w_team".
   asked: string[] = [];
   calls: { place: string; name: string; input: any }[] = [];
+  // What each computer, app or key may do, by place and then by its ID. Without one, as much as its person.
+  limits: Record<string, Record<string, { read: boolean; write: boolean }>> = {};
+  agentsSince: string | null = null;
+  computers: { id: string; label: string; createdAt: number; lastUsedAt: number }[] = [];
   apps: { id: string; name: string; host: string; since: string; usedAt: string; workspace: string }[] = [];
   // Without an answer, as with no connection.
   down = false;
@@ -61,10 +65,16 @@ export class FakeServer {
 
   private view(place: FakePlace, person: string) {
     const { role, read, write } = place.members.find(({ id }) => id === person)!;
-    return { id: place.id, name: place.name, kind: place.kind, role, read, write, people: place.members.length, goals: read ? place.workspace.tabs.length : null };
+    return { id: place.id, name: place.name, kind: place.kind, role, read, write, people: place.members.length, goals: read ? place.workspace.tabs.length : null, ...(place.kind === 'drafts' && role === 'member' ? { owner: place.members[0]!.name } : {}) };
   }
   private people(place: FakePlace, me: string) {
     return { me, people: place.members, invites: place.members[0]!.id === me ? this.invites.filter(invite => invite.place === place.id).map(({ code: _, place: __, from: ___, ...invite }) => invite) : [] };
+  }
+
+  private connections(place: string, method: string, id: string | undefined, body: any) {
+    const limits = this.limits[place] ??= {};
+    if (method === 'PUT') { if (body.read && body.write) delete limits[id!]; else limits[id!] = body; }
+    return { json: { connections: Object.entries(limits).map(([one, may]) => ({ id: one, ...may })) } };
   }
 
   answer(method: string, path: string, header: (name: string) => string, body: any): { status?: number; json: any; access?: string } {
@@ -80,6 +90,9 @@ export class FakeServer {
         return { json: { revision: 1 + this.asked.length, workspace: { tabs: this.guest } }, access: 'owner' };
       }
       if (path === '/api/invites/look') return no(403, 'sign-in');
+      if (path === '/api/agents') return { json: { since: this.agentsSince } };
+      if (path === '/api/apps') return { json: { apps: this.apps } };
+      if (path.startsWith('/api/workspaces/g_1/connections')) return this.connections('g_1', method, path.split('/')[5], body);
       return { status: 404, json: {} };
     }
     const me = token.replace('token-', '');
@@ -97,7 +110,7 @@ export class FakeServer {
       this.apps.push({ id: `app_${this.apps.length}`, name: 'Helper', host: 'helper.test', since: NOW, usedAt: NOW, workspace: header('goaal-workspace') || this.draftsOf(me).id });
       return { json: { url: `${SITE}/connected` } };
     }
-    if (path === '/api/agents') return { json: { since: null } };
+    if (path === '/api/agents') return { json: { since: this.agentsSince } };
     if (path === '/api/seen-agents') return { json: { agents: [] } };
 
     if (path.startsWith('/api/workspaces') || path.startsWith('/api/invites')) {
@@ -112,7 +125,7 @@ export class FakeServer {
         const invite = this.invites.find(({ code }) => code === body.code);
         const place = invite && this.places.find(one => one.id === invite.place);
         if (!invite || !place) return no(404, 'invite');
-        if (id === 'look') return { json: { workspace: place.name, from: invite.from, read: invite.read, write: invite.write, expiresAt: invite.expiresAt } };
+        if (id === 'look') return { json: { workspace: place.name, kind: place.kind, from: invite.from, read: invite.read, write: invite.write, expiresAt: invite.expiresAt } };
         if (place.members.some(member => member.id === me)) return no(409, 'already');
         place.members.push({ id: me, name: body.name, role: 'member', read: invite.read, write: invite.write, joinedAt: NOW });
         this.invites = this.invites.filter(one => one !== invite);
@@ -128,6 +141,7 @@ export class FakeServer {
         this.places = this.places.filter(one => one !== place);
         return { json: { deleted: true } };
       }
+      if (kind === 'connections') return this.connections(place.id, method, part, body);
       if (kind === 'people' && method === 'GET') return { json: this.people(place, me) };
       if (kind === 'people' && method === 'PUT') {
         const member = place.members.find(one => one.id === part)!;
@@ -208,6 +222,7 @@ export class FakeServer {
       const headers = { 'access-control-allow-origin': SITE, 'access-control-allow-headers': '*, Authorization, Content-Type' };
       if (pathname === '/v1/status') return route.fulfill({ headers, json: { data: { provider: 'firebase', providers: { firebase: true, oidc: false }, google: null } } });
       if (pathname === '/v1/signin') return route.fulfill({ headers, json: { data: { accessToken: `token-${SAM}`, refreshToken: 'refresh', expiresIn: 90_000, user: { id: SAM, email: 'sam@example.com', providers: [{ kind: 'password' }] } } } });
+      if (pathname === '/v1/cli/grants') return route.fulfill({ headers, json: { data: { grants: this.computers } } });
       return route.fulfill({ headers, json: { data: {} } });
     });
     await context.route(`${SITE}/**`, async route => {

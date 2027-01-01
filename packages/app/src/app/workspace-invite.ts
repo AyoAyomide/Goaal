@@ -1,4 +1,4 @@
-// Invites to a workspace: https://goaal.app/#invite=<code>. The code works once, and whoever has it can join, so
+// Invites to a workspace, or to someone's Drafts: https://goaal.app/#invite=<code>. The code works once, and whoever has it can join, so
 // sign-in-address.ts takes it out of the address before anything else happens. This tab remembers it, also while someone
 // is away to sign in. It is never in the part of an address that a server sees.
 //
@@ -8,12 +8,12 @@ import { t } from '../i18n/index.ts';
 import type { MessageKey } from '../i18n/index.ts';
 import { cloudUrl, guestToken, person, placeUrl } from '../local-api.ts';
 import type { Place } from './access.ts';
-import { askPlaces, PlaceError, places, readPlaces, sayNextTime } from './places.ts';
+import { askPlaces, PlaceError, placeName, places, readPlaces, sayNextTime } from './places.ts';
 import { next, setNext, takeWorkspaceInvite } from './sign-in-address.ts';
 import { areChangesKept, flushGoalChanges, state } from './store.ts';
 import { keepName, lastName } from './workspace-people.ts';
 
-export interface InviteInfo { workspace: string; from: string; read: boolean; write: boolean; expiresAt: string }
+export interface InviteInfo { workspace: string; kind?: Place['kind']; from: string; read: boolean; write: boolean; expiresAt: string }
 
 export const workspaceInvite = reactive({
   code: next().invite ?? '',
@@ -28,9 +28,11 @@ export const hasWorkspaceInvite = computed(() => workspaceInvite.code !== '');
 
 export const workspaceInviteLink = (code: string): string => `${new URL(import.meta.env.BASE_URL, location.origin).href}#invite=${code}`;
 export function accessText({ read, write }: { read: boolean; write: boolean }): string {
-  const key: MessageKey = read && write ? 'access.both' : read ? 'access.read' : 'access.write';
+  const key: MessageKey = read && write ? 'access.both' : read ? 'access.read' : write ? 'access.write' : 'access.none';
   return t(key);
 }
+
+export const invitedTo = ({ workspace, kind = 'workspace', from }: InviteInfo): string => placeName({ name: workspace, kind, owner: from });
 
 // Who invites, and to what. Someone who is not signed in may not get an answer yet. They hear it after that.
 export async function lookAtInvite(): Promise<void> {
@@ -80,7 +82,7 @@ export async function joinWorkspace(): Promise<void> {
     if ((error as PlaceError).code === 'invite') workspaceInvite.over = true;
     else if ((error as PlaceError).code === 'already') {
       await readPlaces();
-      const [place, ...more] = places.list.filter(one => one.kind === 'workspace' && one.name === info?.workspace);
+      const [place, ...more] = places.list.filter(one => info && one.role === 'member' && placeName(one) === invitedTo(info));
       // With two of the same name, the person picks the right one in the menu.
       if (place && !more.length) { sayNextTime('invite.already'); open(place.id); } else {
         state.ui.notice = t('invite.already');

@@ -19,11 +19,12 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   - If you only have the sample goal and never used it, it does not go along. Changing it, sharing it or connecting an app counts as use.
   - Deleting your account always asks you to sign in once more.
   - Sign out, and delete your account.
-  - See your connected computers and remove them, in the People window of a workspace, on the second tab. In your drafts, the button with the laptop opens them.
+  - See your connected computers and apps and remove them, in the People window, on the second tab.
   - On a small phone, the search button no longer covers the guest button.
   - Connect ChatGPT, Claude and other apps to the goals of your account.
 - **Workspaces**, for everyone who signed in. goaal.app does not have sign-in yet.
-  - Make workspaces. Goals that belong to no workspace are your drafts.
+  - Everything starts in your drafts. Invite people there, and they see all goals in it. Or make a workspace for only some goals and people.
+  - For each connected computer and app, choose read, write or both, in your drafts and in each workspace. It counts at once, for every agent that uses it.
   - Click the name at the top left to see all goals and folders. Each goal has a small picture of its map, and a folder shows the goals in it. The bar at the bottom goes to your drafts and your other workspaces.
   - The row of goals at the top has the goals of one folder, or those in no folder.
   - Put goals in folders. When you delete a folder, its goals are deleted too.
@@ -35,7 +36,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   - Only the owner can delete goals and folders, and move goals out.
 - `goaal workspace`, `goaal folder` and `goaal move`. With `--workspace`, one command uses another workspace.
 - New tools for agents: `create_folder`, `rename_folder`, `put_in_folder` and `delete_folder`. `list_goals` shows the folders, and what you may do.
-- For your own server: `GOAAL_MAX_WORKSPACES` (5), `GOAAL_MAX_FOLDERS` (100), `GOAAL_MAX_PEOPLE` (50), `GOAAL_INVITE_DAYS` (7) and `GOAAL_MAX_UPLOAD_LINKS` (100).
+- For your own server: `GOAAL_MAX_WORKSPACES` (5), `GOAAL_MAX_FOLDERS` (100), `GOAAL_MAX_PEOPLE` (50), `GOAAL_MAX_CONNECTION_LIMITS` (200), `GOAAL_INVITE_DAYS` (7) and `GOAAL_MAX_UPLOAD_LINKS` (100).
 - **Someone who signed in can delete everything on the server**, with `DELETE /api/account`, as a guest already can.
 
 ### Changed

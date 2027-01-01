@@ -167,7 +167,7 @@ function dropClasses(id: string): Record<string, boolean> {
   <div class="goal-tabs-row">
     <div v-if="hasPlaces" class="place-path" :class="isOverviewShown && 'is-active'">
       <button id="btn-places" type="button" class="place-button" :aria-label="t('places.overview', { name: place })" :aria-expanded="isOverviewShown" :title="place" @click="toggleOverview()">
-        <component :is="places.isDrafts ? SquarePen : Layers" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <component :is="openPlace.kind === 'drafts' ? SquarePen : Layers" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>{{ place }}</span>
       </button>
     </div>

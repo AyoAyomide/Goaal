@@ -8,7 +8,7 @@ import { guest, startAgain, startOnline } from '../../app/guest.ts';
 import { exportWorkspaceFile } from '../../app/store.ts';
 import { inviteLink, localInviteLink, shownInvite } from '../../app/invite.ts';
 import { allowApp, askingApp, closeConnect, connecting, refuseApp } from '../../app/connect-app.ts';
-import { hasPlaces, placeName, places } from '../../app/places.ts';
+import { hasPlaces, isOwnDrafts, placeName, places } from '../../app/places.ts';
 import { canSignIn, openSignIn } from '../../app/sign-in.ts';
 import { inCloud, person } from '../../local-api.ts';
 import { t } from '../../i18n/index.ts';
@@ -107,7 +107,7 @@ async function copy(text: string): Promise<void> {
           <div v-if="person && hasPlaces && places.list.length > 1" class="mt-4 text-start">
             <label for="connect-place" class="mb-1 block text-xs font-medium text-ink">{{ t('connect.place') }}</label>
             <select id="connect-place" v-model="connecting.place" class="w-full rounded-xl border border-line bg-subtle px-3 py-2 text-sm text-ink focus:border-emerald-500 focus:outline-none" :disabled="connecting.busy">
-              <option v-for="place in places.list" :key="place.id" :value="place.kind === 'drafts' ? '' : place.id">{{ placeName(place) }}</option>
+              <option v-for="place in places.list" :key="place.id" :value="isOwnDrafts(place) ? '' : place.id">{{ placeName(place) }}</option>
             </select>
           </div>
           <div :class="actions">

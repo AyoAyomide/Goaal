@@ -19,7 +19,7 @@ export const places = reactive({
   list: knownPlaces(),
   // How many workspaces someone can own here, as the server says.
   max: 0,
-  // Which place is the page's own, once the server said which one Drafts is.
+  // Whether the page shows the person's own Drafts, once the server said which place that is.
   isDrafts: inDrafts(),
   working: false,
 });
@@ -27,7 +27,8 @@ export const places = reactive({
 const WAIT = 15_000;
 const LIST_MS = 5 * 60_000;
 
-export const placeName = ({ kind, name }: Pick<Place, 'kind' | 'name'>): string => kind === 'drafts' ? t('places.drafts') : name;
+export const isOwnDrafts = ({ kind, role }: Pick<Place, 'kind' | 'role'>): boolean => kind === 'drafts' && role === 'owner';
+export const placeName = ({ kind, name, owner }: Pick<Place, 'kind' | 'name' | 'owner'>): string => kind !== 'drafts' ? name : owner ? t('places.draftsOf', { name: owner }) : t('places.drafts');
 export const placeNameOf = (id: string | undefined): string | null => {
   const place = places.list.find(one => one.id === id);
   return place ? placeName(place) : null;
@@ -92,7 +93,7 @@ export async function readPlaces(): Promise<void> {
   if (!person || guest.workspaces !== true) return;
   let found: { workspaces: Place[]; max?: number };
   try { found = await askPlaces('/api/workspaces'); } catch { return; }
-  const drafts = Array.isArray(found.workspaces) ? found.workspaces.find(({ kind }) => kind === 'drafts') : undefined;
+  const drafts = Array.isArray(found.workspaces) ? found.workspaces.find(isOwnDrafts) : undefined;
   if (!drafts) return;
   Object.assign(places, { list: found.workspaces, max: found.max ?? 0 });
   keepPlaces(found.workspaces);
@@ -142,10 +143,10 @@ export function askPlace(question: PlaceQuestion): void {
 }
 
 export function askLeave(): void {
-  const { name } = openPlace.value;
+  const name = placeName(openPlace.value);
   requestConfirm(t('places.leaveConfirmTitle', { name }), t('places.leaveConfirmBody'), () => {
     void leavePlace().catch((error: Error) => { state.ui.notice = error.message; });
-  }, t('places.leave'));
+  }, t('places.leave', { name }));
 }
 
 export async function createPlace(name: string): Promise<void> {
@@ -183,7 +184,7 @@ export async function deletePlace(name: string): Promise<void> {
 }
 
 async function leavePlace(): Promise<void> {
-  const { name } = openPlace.value;
+  const name = placeName(openPlace.value);
   const { me } = await askPlaces<{ me: string }>(`/api/workspaces/${encodeURIComponent(person!.workspace)}/people`);
   // What was changed last still belongs to the workspace.
   if (!await saveAll()) throw new PlaceError(t('places.saveFirst'));
@@ -227,7 +228,7 @@ export function preparePlaces(): void {
 }
 
 export function leaveGone(): void {
-  const { name } = openPlace.value;
+  const name = placeName(openPlace.value);
   sayNextTime(name ? 'places.notInAnymore' : 'places.notIn', { name });
   go('');
 }

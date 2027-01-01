@@ -20,8 +20,9 @@ test('the overview lists Drafts first, and opens another place after saving', as
   await openOverview(page);
   await expect(page.locator('#places a')).toHaveText([/Drafts$/, /Team$/]);
   await expect(page.locator('#places a').first()).toHaveAttribute('aria-current', 'true');
-  // Drafts can't be renamed, deleted or shared with people.
-  for (const id of ['btn-place-menu', 'btn-people']) await expect(page.locator(`#${id}`)).toHaveCount(0);
+  // Drafts can't be renamed or deleted. People can be invited.
+  await expect(page.locator('#btn-place-menu')).toHaveCount(0);
+  await expect(page.locator('#btn-people')).toBeVisible();
   await expect(page.locator('#btn-new-place')).toBeVisible();
 
   // The change of the last moment is saved in Drafts before the page goes.
@@ -330,7 +331,6 @@ test('a guest has Drafts, and hears that workspaces need a sign-in', async ({ co
   await expect(page.locator('#empty-place')).toBeVisible();
   await expect(page.locator('#places a')).toHaveText([/^Drafts/]);
   await expect(page.locator('#places-sign-in-note')).toHaveText('Workspaces need a sign-in.');
-  await expect(page.locator('#btn-computers')).toHaveCount(0);
   await expect(page.locator('#btn-new-place')).toHaveCount(0);
   await page.locator('#btn-places-sign-in').click();
   await expect(page.getByLabel('Email', { exact: true })).toBeVisible();

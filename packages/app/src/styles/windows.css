@@ -20,7 +20,7 @@
 /* One bar with the open tab raised. */
 .window-tabs { display: flex; flex-shrink: 0; gap: 3px; margin: 0 16px 14px; padding: 4px; border-radius: 999px; background: var(--surface-canvas); box-shadow: 0 0 0 1px var(--border-subtle) inset; }
 .window-tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1 1 0; min-width: 0; height: 36px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--ink-muted); transition: background var(--duration-fast), color var(--duration-fast); }
-@media (max-width: 639px) { .window-tabs button { flex-basis: auto; } }
+@media (max-width: 639px) { .window-tabs button { flex-basis: auto; padding: 0 9px; } }
 .window-tabs button:hover { color: var(--ink-primary); }
 .window-tabs button[aria-selected="true"] { font-weight: 600; color: var(--ink-primary); background: var(--surface-elevated); box-shadow: 0 0 0 1px var(--border-subtle), var(--shadow-sm); }
 .window-tabs button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
@@ -31,6 +31,12 @@
 .window-mark.is-large { width: 46px; height: 46px; font-size: 1.0625rem; }
 .window-mark.is-quiet { color: var(--ink-primary); text-shadow: none; box-shadow: none; background: var(--surface-subtle); }
 .window-row.is-in-panel { padding-inline: 0; }
+/* On a phone the access goes under the name, which can be long. */
+@media (max-width: 479px) {
+  .window-row.has-access { flex-wrap: wrap; row-gap: 6px; }
+  .window-row.has-access > div { flex-basis: calc(100% - 50px); }
+  .window-row.has-access > .access-button { margin-inline-start: 50px; }
+}
 .window-mark.is-open { color: var(--ink-muted); text-shadow: none; box-shadow: none; border: 1.5px dashed var(--border-strong); }
 .window-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; color: var(--ink-muted); transition: background var(--duration-fast), color var(--duration-fast); }
 .window-icon.is-small { width: 28px; height: 28px; }

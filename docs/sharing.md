@@ -15,24 +15,27 @@ every few seconds while Goaal runs.
 > and everyone keeps their copy. To share one again: `goaal share stop <goal>`, set your relay, then
 > `goaal share create <goal>`, and send the new code.
 
-## A workspace or one shared goal?
+## Drafts, a workspace or one shared goal?
 
-Online, there are two ways to work with others. goaal.app does not have workspaces yet.
+Online, everything starts in your Drafts. You can invite people there, and they see all goals in it. To show only some goals, or
+only to a few people, make a workspace. You can also share one goal by code. goaal.app does not have workspaces and invites yet.
 
-| | A workspace | One shared goal |
+| | Drafts or a workspace | One shared goal |
 | --- | --- | --- |
-| What they get | All goals in the workspace | Only that goal |
+| What they get | All goals in it, also new ones | Only that goal |
 | Who can join | Someone who signed in | Anyone with the code, also a guest |
 | Where the goals are | In one place, for everyone | Everyone has their own copy |
 | What they may do | The owner gives read, write or both | Everyone can read and write |
 | When someone leaves | They have nothing of it anymore | They keep their copy |
 
-In a workspace:
+In Drafts and in a workspace:
 
-- **Invite someone** in the app: click the name of the workspace at the top left, then **People**. The link works once, for 7 days.
+- **Invite someone** in the app: click the name at the top left, then **People**. A guest signs in first. The link works once, for 7 days.
 - **Read and write are separate.** Someone with only write can add goals and tasks, but can't see what is there.
 - **You can change it at any time.** It counts from their next request: in the app, for their agents and apps, and in the
   `goaal` command.
+- **Your computers and apps can have less than you.** Set read, write or both for each, under **People > Computers and apps**. It
+  counts for every agent and bot that uses that computer or app, only in this place.
 - **Only the owner** can delete goals and folders, move goals out, share a goal by code, and delete the workspace.
 - **Agents listen to their own person.** A rule or a request from someone else does nothing for your agents until you agree.
 

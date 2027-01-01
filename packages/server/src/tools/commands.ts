@@ -82,7 +82,7 @@ export async function answerCommand(env: CommandEnv, request: Request, maxBytes 
     if (!bytes) throw new Error(maxBytes < MAX_CALL_BYTES ? `This is larger than ${maxBytes / 1024 / 1024} MB, the most that this server takes.` : 'This is too large to send to Goaal.');
     const { name, input = {}, ids = [] } = JSON.parse(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)) as { name: string; input?: Input; ids?: unknown[] };
     const isCommand = Object.hasOwn(COMMANDS, name);
-    if (isCommand && !FOR_ALL.includes(name) && env.rights && !env.rights.owner) throw ownerOnly('share goals by code');
+    if (isCommand && !FOR_ALL.includes(name) && env.rights && !env.rights.owner) throw ownerOnly('share goals by code', env.rights);
     notes.push(...await movedNotes(env, ids));
     return { result: isCommand ? await COMMANDS[name]!(env, input) : await runTool(env, name, input), notes };
   } catch (error) { return { error: error instanceof Error ? error.message : String(error), ...(error instanceof RefusedError && error.code ? { code: error.code } : {}), notes }; }

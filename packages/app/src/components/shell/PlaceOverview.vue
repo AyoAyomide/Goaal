@@ -8,12 +8,12 @@ import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import Menu from 'primevue/menu';
 import type { MenuItem } from 'primevue/menuitem';
-import { ArrowLeft, Ellipsis, FolderPlus, Laptop, LogIn, Plus, Users } from '@lucide/vue';
+import { ArrowLeft, Ellipsis, FolderPlus, LogIn, Plus, Users } from '@lucide/vue';
 import { access, canEdit, canOnlyAdd } from '../../app/access.ts';
 import { waiting } from '../../app/copies.ts';
 import type { AppTab } from '../../app/model.ts';
 import { isOverviewShown, overviewFolder } from '../../app/overview.ts';
-import { askLeave, askPlace, openPlace, openPlaceById, placeName, places, readPlaces } from '../../app/places.ts';
+import { askLeave, askPlace, isOwnDrafts, openPlace, openPlaceById, placeName, places, readPlaces } from '../../app/places.ts';
 import { canSignIn, openSignIn } from '../../app/sign-in.ts';
 import {
     askFolder, cancelRenameTab, commitRenameTab, dropFolder, dropTab, goalGroups, openDialog, putInFolder, selectTab, showOverview, startRenameTab, state,
@@ -62,7 +62,7 @@ const placeMenu = ref<InstanceType<typeof Menu> | null>(null);
 const placeItems = computed<MenuItem[]>(() => access.owner ? [
     { label: t('places.rename'), command: () => askPlace('rename') },
     { label: t('places.delete'), command: () => askPlace('delete') },
-] : [{ label: t('places.leave'), command: () => askLeave() }]);
+] : [{ label: t('places.leave', { name: name.value }), command: () => askLeave() }]);
 
 // ---------------------------------------------------------------- rename a goal on its card
 
@@ -191,12 +191,8 @@ watch([dock, () => openPlace.value.id, list], () => {
           </div>
         </div>
         <div class="flex items-center gap-2">
-          <button v-if="!places.isDrafts && !access.gone && !overviewFolder" id="btn-people" type="button" class="round-action" aria-haspopup="dialog" :aria-label="`${t('people.menu')}: ${openPlace.people}`" :title="t('people.menu')" @click="openDialog('people')">
+          <button v-if="!access.gone && !overviewFolder" id="btn-people" type="button" class="round-action" aria-haspopup="dialog" :aria-label="`${t('people.menu')}: ${openPlace.people}`" :title="t('people.menu')" @click="openDialog('people')">
             <Users class="h-4 w-4" aria-hidden="true" /><span class="tabular-nums">{{ openPlace.people }}</span>
-          </button>
-          <!-- Drafts have no people, and then the window has only the computers. -->
-          <button v-if="places.isDrafts && person" id="btn-computers" type="button" class="round-action" aria-haspopup="dialog" :aria-label="t('account.computers')" :title="t('account.computers')" @click="openDialog('people')">
-            <Laptop class="h-4 w-4" aria-hidden="true" />
           </button>
           <button v-if="canEdit && state.workspace.folders && !overviewFolder" id="btn-new-folder" type="button" class="round-action" aria-haspopup="dialog" :aria-label="t('folder.new')" :title="t('folder.new')" @click="askFolder({})">
             <FolderPlus class="h-4 w-4" aria-hidden="true" />
@@ -308,7 +304,7 @@ watch([dock, () => openPlace.value.id, list], () => {
             :data-place="place.id"
             :aria-current="place.id === openPlace.id ? 'true' : undefined"
             class="dock-place"
-            :title="place.kind === 'drafts' ? t('places.draftsNote') : place.people > 1 ? t('places.people', { count: place.people }) : undefined"
+            :title="place.people > 1 ? t('places.people', { count: place.people }) : isOwnDrafts(place) ? t('places.draftsNote') : undefined"
             @click="openOther($event, place.id)"
           >
             <PlaceMark :place="place" />

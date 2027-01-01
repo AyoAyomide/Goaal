@@ -97,7 +97,7 @@ test('a member with read and write can change goals, but not delete, move or sha
   await tool(page, 'create_goal', { title: 'Mine' });
   await expect.poll(() => server.titles(team)).toContain('Mine');
   await page.locator('#btn-undo').click();
-  await expect(page.getByText('Only the owner of this workspace can do that.')).toBeVisible();
+  await expect(page.getByText('Only the owner can do that.')).toBeVisible();
   await expect(page.locator('#btn-undo')).toBeEnabled();
   await openOverview(page);
   await expect(page.locator('[data-open-goal]')).toHaveText(['Second goal', 'Mine']);

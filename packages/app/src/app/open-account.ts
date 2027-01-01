@@ -56,7 +56,7 @@ async function readPlaces(id: string, before: string): Promise<{ drafts: string;
   const response = await ask(id, '/api/workspaces');
   if (response.ok) {
     const { workspaces } = await response.json() as { workspaces: Place[] };
-    const drafts = workspaces.find(({ kind }) => kind === 'drafts')?.id;
+    const drafts = workspaces.find(({ kind, role }) => kind === 'drafts' && role === 'owner')?.id;
     return drafts ? { drafts, ids: workspaces.map(place => place.id) } : null;
   }
   if (response.status !== 404) return null;

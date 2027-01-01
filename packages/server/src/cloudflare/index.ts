@@ -13,6 +13,7 @@ import type { Shard, ToolAnswer } from '../models/shard.ts';
 import { createControlTables, keyOf } from '../models/sqlite/control-tables.ts';
 import type { Access, Account, ControlTables, Identity, KeepGuest, Move, Place, Who } from '../models/sqlite/control-tables.ts';
 import type { AskingApp, ConnectedApp, TokenPair } from '../models/sqlite/app-tables.ts';
+import type { ConnectionAccess } from '../models/sqlite/connection-tables.ts';
 import type { PageCheck, PagePlace, RowPage } from '../models/sqlite/move-tables.ts';
 import type { May, No, People, WorkspaceRow } from '../models/sqlite/people-tables.ts';
 import type { FileContents } from '../models/workspace-files.ts';
@@ -80,6 +81,9 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
   removePerson(who: Who, workspaceId: string, personId: string): No | 'ended' | null { return this.tables.removePerson(who, workspaceId, personId); }
   invite(who: Who, workspaceId: string, codeHash: string, may: May, name: string): { id: string; expiresAt: number } | No | 'ended' { return this.tables.invite(who, workspaceId, codeHash, may, name); }
   endInvite(who: Who, workspaceId: string, inviteId: string): No | 'ended' | null { return this.tables.endInvite(who, workspaceId, inviteId); }
+  isShared(workspaceId: string): boolean { return this.tables.isShared(workspaceId); }
+  connections(who: Who, workspaceId: string): ConnectionAccess[] { return this.tables.connections(who, workspaceId); }
+  setConnection(who: Who, workspaceId: string, connectionId: string, may: May): No | 'ended' | null { return this.tables.setConnection(who, workspaceId, connectionId, may); }
   look(codeHash: string): ReturnType<ControlTables['look']> { return this.tables.look(codeHash); }
   accept(who: Who, codeHash: string, name: string): { workspaceId: string } | No | 'ended' { return this.tables.accept(who, codeHash, name); }
 
@@ -88,7 +92,7 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
     await wakeWithin(this.ctx.storage, DAY);
     return this.tables.addGuest(tokenHash, workspaceId, shardId);
   }
-  keepGuest(identity: Identity, tokenHash: string, how: KeepGuest): 'ended' | 'gone' | 'full' | null { return this.tables.keepGuest(identity, tokenHash, how); }
+  keepGuest(identity: Identity, tokenHash: string, how: KeepGuest): ReturnType<ControlTables['keepGuest']> { return this.tables.keepGuest(identity, tokenHash, how); }
   closeGuests(count: number): { workspaceId: string; shardId: string }[] { return this.tables.closeGuests(count); }
   removeWorkspace(workspaceId: string): void { this.tables.removeWorkspace(workspaceId); }
   removeUnused(workspaceId: string): void { this.tables.removeUnused(workspaceId); }

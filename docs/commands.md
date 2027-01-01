@@ -45,8 +45,8 @@ The same commands work with your goals online, also when you are a guest at [goa
 
 ## Workspaces
 
-A workspace holds goals online that belong together, directly or in folders. Goals that belong to no workspace are in **Drafts**.
-Everyone has Drafts, and the commands use them until you choose a workspace. Workspaces need a sign-in: `goaal auth login`.
+Online, everything starts in **Drafts**. The people you invite there see all goals in it. A workspace is for only some goals and people,
+and can have folders. The commands use your Drafts until you choose another place. Workspaces need a sign-in: `goaal auth login`.
 
 ```sh
 goaal workspace                                   # show the place in use
@@ -73,6 +73,9 @@ goaal move gl_kfm --workspace "Crew" --to drafts  # move it back
 - Nothing brings a deleted workspace back. A script must give its exact name: `goaal workspace delete ws_1 --confirm "Crew"`.
 - People in a workspace can have the read permission, the write permission or both. Write does not include read. Only the owner can
   delete goals, folders and the workspace, and move goals out.
+- Drafts of someone who invited you have their name, such as `"Kim's Drafts"`. `drafts` always means your own.
+- A computer can have less than you have. Set that in the app, under **People > Computers and apps**. It counts for everything that
+  uses `goaal` there, also for you.
 - `goaal mcp` takes the workspace in use when it starts, and stays there. Restart the agent after you choose another one. To keep an
   agent in one workspace, let it start `goaal --workspace <ID> mcp`.
 - When you can't use the chosen workspace anymore, the commands stop with an error. They never go to Drafts by themselves.

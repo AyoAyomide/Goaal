@@ -125,7 +125,7 @@ test('a member changes their own name and leaves', async ({ context, page, baseU
   await expect(tabs(page)).toHaveCount(1);
   await openOverview(page);
   await page.locator('#btn-place-menu').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Leave workspace']);
+  await expect(page.getByRole('menuitem')).toHaveText(['Leave “Team”']);
   await page.keyboard.press('Escape');
   await page.locator('#btn-people').click();
   const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
@@ -139,8 +139,8 @@ test('a member changes their own name and leaves', async ({ context, page, baseU
   await expect.poll(() => dialog.evaluate(one => one.getAnimations().length)).toBe(0);
   const before = await top();
   await page.keyboard.press('ArrowRight');
-  await expect(tab('Your computers')).toBeFocused();
-  await expect(tab('Your computers')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('Computers and apps')).toBeFocused();
+  await expect(tab('Computers and apps')).toHaveAttribute('aria-selected', 'true');
   // They stay where they are, also when the other tab is longer or shorter.
   expect(await top()).toBe(before);
   await expect(dialog.locator('#people')).toBeHidden();
@@ -197,7 +197,7 @@ test('an invite waits while someone signs in', async ({ context, page, baseURL }
   const addresses: string[] = [];
   page.on('request', request => addresses.push(request.url()));
   await page.goto(`${SITE}/#invite=secret-code`);
-  await expect(page.getByRole('dialog', { name: 'You were invited to a workspace' })).toContainText('Sign in to join it.');
+  await expect(page.getByRole('dialog', { name: 'You have an invite' })).toContainText('Sign in to join it.');
   expect(page.url()).toBe(`${SITE}/`);
   await page.locator('#invite-sign-in').click();
   await page.getByLabel('Email', { exact: true }).fill('sam@example.com');
@@ -239,4 +239,136 @@ test('other people show with the name that they have now', async ({ context, pag
   await page.locator('[data-task-tab="rules"]').click();
   await expect(page.locator('[data-rule="r1"]')).toContainText('Kim');
   await expect(page.locator('[data-rule="r1"]')).not.toContainText('Old name');
+});
+
+test('people can be invited to Drafts, and see all goals in it', async ({ context, page, baseURL }) => {
+  server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
+  await server.open(context, baseURL!);
+  await page.goto(SITE);
+  await expect(tabs(page)).toHaveCount(1);
+  await openOverview(page);
+  // Nobody else is there, so nobody is asked for.
+  expect(server.asked.filter(one => one.includes('/people'))).toEqual([]);
+  await page.locator('#btn-people').click();
+  const dialog = page.getByRole('dialog', { name: 'People in “Drafts”' });
+  await expect(dialog.locator('#invite-drafts-note')).toContainText('They will see all goals in your Drafts');
+  await dialog.locator('#people-owner-name').fill('Sam');
+  await dialog.locator('#make-invite').click();
+  await expect(dialog.locator('#invite-link')).toHaveValue(/#invite=code-1$/);
+  // Whoever can only add sees none of them.
+  await dialog.locator('#invite-access').click();
+  await page.getByRole('menuitemradio', { name: 'Adds goals and tasks' }).click();
+  await expect(dialog.locator('#invite-drafts-note')).toHaveCount(0);
+  server.draftsOf().members.push({ id: KIM, name: 'Kim', role: 'member', read: true, write: true, joinedAt: '2026-06-01T10:00:00Z' });
+  await expect(page.locator('.access-menu')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  // The overview is still open after this.
+  await page.reload();
+  await expect(page.locator('#btn-people')).toHaveText('2');
+  await expect(page.locator('#btn-place-menu')).toHaveCount(0);
+  await page.locator('#btn-people').click();
+  await dialog.getByRole('button', { name: 'Access of Kim' }).click();
+  await page.getByRole('menuitemradio', { name: 'Sees the goals, but can’t change them' }).click();
+  await expect.poll(() => server.draftsOf().members[1]!.write).toBe(false);
+});
+
+test('the Drafts of someone else have their name, and your own stay yours', async ({ context, page, baseURL }) => {
+  server.change(server.draftsOf(), { tabs: [fakeGoal('My draft')] });
+  const kims = server.draftsOf(KIM);
+  server.change(kims, { tabs: [fakeGoal('Plan of Kim')] });
+  server.invites.push({ ...invite, place: kims.id });
+  kims.members[0]!.name = 'Kim';
+  await server.open(context, baseURL!);
+  await page.goto(`${SITE}/#invite=secret-code`);
+  const card = page.getByRole('dialog', { name: 'Join “Kim’s Drafts”?' });
+  await card.locator('#invite-name').fill('Sam');
+  await card.locator('#invite-join').click();
+  await expect(page).toHaveURL(at(kims.id));
+  await expect(tabs(page)).toHaveText(['Plan of Kim']);
+  await openOverview(page);
+  await expect(page.locator('#overview-title')).toHaveText('Kim’s Drafts');
+  await expect(page.locator('#places [data-place]')).toHaveText(['Drafts', 'Kim’s Drafts']);
+  await expect(page.locator('#btn-new-folder')).toHaveCount(0);
+  await page.locator('#btn-place-menu').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Leave “Kim’s Drafts”']);
+  await page.keyboard.press('Escape');
+  // Without a place in the address, a page opens your own.
+  await page.goto(SITE);
+  await expect(tabs(page)).toHaveText(['My draft']);
+  // The owner removes you while you are there.
+  await page.goto(at(kims.id));
+  await expect(tabs(page)).toHaveText(['Plan of Kim']);
+  kims.members.pop();
+  await page.reload();
+  await expect(page.locator('#app-notice')).toContainText('You are not in “Kim’s Drafts” anymore');
+  await expect(tabs(page)).toHaveText(['My draft']);
+});
+
+test('the person says what each computer, app and key may do in this place', async ({ context, page, baseURL }) => {
+  const day = Date.parse('2026-06-01T10:00:00Z');
+  server.add('w_team', 'Team', [fakeGoal('Team goal')]);
+  server.computers = [{ id: 's_laptop', label: 'goaal on laptop', createdAt: day, lastUsedAt: day }];
+  const app = (id: string, name: string, workspace: string) => ({ id, name, host: 'chat.test', since: '2026-06-01T10:00:00Z', usedAt: '2026-06-01T10:00:00Z', workspace });
+  server.apps = [app('a_1', 'ChatGPT', 'w_team'), app('a_2', 'Other', server.draftsOf().id)];
+  server.agentsSince = '2026-06-01T10:00:00Z';
+  server.limits.w_team = { a_1: { read: true, write: false } };
+  await server.open(context, baseURL!);
+  await page.goto(at('w_team'));
+  await openOverview(page);
+  await page.locator('#btn-people').click();
+  const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
+  await dialog.getByRole('tab', { name: 'Computers and apps' }).click();
+  // An app uses one place, and is only there.
+  await expect(dialog.locator('[data-connection]')).toHaveCount(3);
+  await expect(dialog.locator('#connected-note')).toContainText('“Team”');
+  const access = (name: string) => dialog.getByRole('button', { name: `Access of ${name}` });
+  await expect(access('ChatGPT')).toHaveText('Read');
+  await expect(access('Key for agents')).toHaveText('Read and write');
+  for (const [name, text, limit] of [['Sees the goals, but can’t change them', 'Read', { read: true, write: false }], ['Adds goals and tasks', 'Write', { read: false, write: true }], ['Sees the goals and changes them', 'Read and write', undefined]] as const) {
+    await access('goaal on laptop').click();
+    await page.getByRole('menuitemradio', { name }).click();
+    await expect(access('goaal on laptop')).toHaveText(text);
+    expect(server.limits.w_team!.s_laptop).toEqual(limit);
+  }
+  // When it does not work, it shows what is true.
+  server.downFor = /connections/;
+  await access('ChatGPT').click();
+  await page.getByRole('menuitemradio', { name: 'Sees the goals and changes them' }).click();
+  await expect(dialog.getByRole('tabpanel', { name: 'Computers and apps' }).getByRole('alert')).toBeVisible();
+  await expect(access('ChatGPT')).toHaveText('Read');
+});
+
+test('a computer can not get more than its person has', async ({ context, page, baseURL }) => {
+  server.add('w_team', 'Team', [fakeGoal('Team goal')], { owner: KIM, ownerName: 'Kim', members: [{ id: SAM, name: 'Sam', write: false }] });
+  server.computers = [{ id: 's_laptop', label: 'goaal on laptop', createdAt: 1, lastUsedAt: 1 }, { id: 's_desk', label: 'goaal on desk', createdAt: 1, lastUsedAt: 1 }];
+  server.limits.w_team = { s_desk: { read: false, write: true } };
+  await server.open(context, baseURL!);
+  await page.goto(at('w_team'));
+  await openOverview(page);
+  await page.locator('#btn-people').click();
+  const dialog = page.getByRole('dialog', { name: 'People in “Team”' });
+  await dialog.getByRole('tab', { name: 'Computers and apps' }).click();
+  await expect(dialog.getByRole('button', { name: 'Access of goaal on desk' })).toHaveText('No access');
+  await dialog.getByRole('button', { name: 'Access of goaal on laptop' }).click();
+  await expect(page.getByRole('menuitemradio')).toHaveCount(1);
+});
+
+test('a guest signs in before inviting people, and can limit an app', async ({ context, page, baseURL }) => {
+  server.agentsSince = '2026-06-01T10:00:00Z';
+  await server.open(context, baseURL!, { as: null });
+  await page.goto(SITE);
+  await page.getByRole('button', { name: 'Start now' }).click();
+  // This guest has no goal, so the overview is open at once.
+  await expect(page.locator('#empty-place')).toBeVisible();
+  await page.locator('#btn-people').click();
+  const dialog = page.getByRole('dialog', { name: 'People in “Drafts”' });
+  await expect(dialog.locator('#people-guest-note')).toContainText('Your goals come along');
+  await dialog.getByRole('tab', { name: 'Computers and apps' }).click();
+  await dialog.getByRole('button', { name: 'Access of Key for agents' }).click();
+  await page.getByRole('menuitemradio', { name: 'Sees the goals, but can’t change them' }).click();
+  await expect.poll(() => server.limits.g_1?.agents).toEqual({ read: true, write: false });
+  await dialog.getByRole('tab', { name: 'People' }).click();
+  await dialog.locator('#people-sign-in').click();
+  await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible();
 });

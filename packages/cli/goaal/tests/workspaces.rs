@@ -59,10 +59,12 @@ fn joined(items: impl Iterator<Item = String>) -> String {
 
 impl Space {
     fn json(&self) -> String {
-        let kind = if self.id == "dr_1" { "drafts" } else { "workspace" };
+        let kind = if self.id.starts_with("dr_") { "drafts" } else { "workspace" };
+        // Only the Drafts of someone else say whose they are.
+        let owner = if self.id == "dr_kim" { r#","owner":"Kim""# } else { "" };
         let goals = if self.read { self.goals.len().to_string() } else { "null".into() };
         format!(
-            r#"{{"id":"{}","name":"{}","kind":"{kind}","role":"{}","read":{},"write":{},"people":{},"goals":{goals}}}"#,
+            r#"{{"id":"{}","name":"{}","kind":"{kind}","role":"{}","read":{},"write":{},"people":{},"goals":{goals}{owner}}}"#,
             self.id, self.name, self.role, self.read, self.write, self.people
         )
     }
@@ -353,12 +355,32 @@ fn names_the_permission_that_is_missing() {
             ("owner-only", "Only the owner of the workspace \"Team\""),
             ("sign-in", "goaal auth login"),
             ("other", "text of the server"),
+            // About this computer, and the server says it best.
+            ("limited", "text of the server"),
         ] {
             fake.state().refuses = Some((status, code));
             let error = home.run(&["list"]).fails();
             assert!(error.contains(expected), "{error}");
         }
     }
+}
+
+#[test]
+fn works_in_the_drafts_of_someone_else() {
+    let (fake, home) = connected("other-drafts");
+    fake.state().spaces.push(space("dr_kim", "", "member"));
+    assert!(home.run(&["workspace", "list"]).works().contains(r#""name": "Kim's Drafts""#));
+    // `drafts` always means your own.
+    home.run(&["list", "--workspace", "drafts"]).works();
+    home.run(&["workspace", "use", "Kim's Drafts"]).works();
+    home.run(&["list"]).works();
+    assert_eq!(fake.asked().iter().map(|(_, place)| place.as_deref()).collect::<Vec<_>>(), [None, Some("dr_kim")]);
+    assert!(home.run(&["workspace"]).works().contains("dr_kim"));
+    assert!(home.run(&["workspace", "delete", "dr_kim", "--confirm", "Kim's Drafts"]).fails().contains("Only the owner"));
+    assert!(home.run(&["move", "gl_kfm", "--workspace", "drafts", "--to", "dr_kim", "--folder", "x"]).fails().contains("Drafts have no folders"));
+    assert_eq!(fake.asked(), []);
+    home.run(&["move", "gl_kfm", "--workspace", "drafts", "--to", "dr_kim"]).works();
+    assert_eq!(fake.last().1, r#"{"from":"dr_1","to":"dr_kim","goals":["tab_1"]}"#);
 }
 
 #[test]

@@ -268,8 +268,9 @@ Goals are not end-to-end encrypted: whoever runs the server can read them.
 
 ## Workspaces
 
-Everyone has drafts: the goals that belong to no workspace. Someone who signed in can also make workspaces, and invite people
-to them. Guests have only drafts.
+Everything starts in Drafts, for guests and for new users. Someone who signed in can invite people to their Drafts, and those see
+all goals in it. For only a few people, they make a workspace. Drafts work as a workspace does, but have no folders, and can't be
+renamed or deleted. A guest signs in before inviting anyone, and keeps the goals.
 
 - Each person in a workspace may read, write, or both. **Writing does not include reading.** The owner may do everything, and
   sets this for the others.
@@ -281,6 +282,12 @@ to them. Guests have only drafts.
   goal, the server puts it back.
 - An agent, an app or a command never gets more than its person. An app can use one workspace. A key for agents and the
   `goaal` command can use all of them, with the header. Only the web app can invite and remove people.
+- **Each connected computer and app, and the key for agents, can have less than its person**, in each place: read, write or both
+  (`src/models/sqlite/connection-tables.ts`). Without a limit it has what the person has. Every agent and bot on a computer has
+  the access of that computer. Only the person can change it, in the web app. To delete goals or share one by code, a computer
+  or app needs both. A person can have 200 limits (`GOAAL_MAX_CONNECTION_LIMITS`).
+- When a guest signs in, the goals go to the Drafts of the account. When other people are in those Drafts, or have an open
+  invite, the goals get a workspace of their own, so nobody sees them by surprise.
 - An invite is a code that works once, for 7 days (`GOAAL_INVITE_DAYS`), and only for someone who signed in. The control
   database keeps its hash. A workspace can have 50 people, with the owner and open invites (`GOAAL_MAX_PEOPLE`).
 - Goals are saved as the owner sees them. Everyone else is `member/<ID>/...` in them, and the server turns that around for

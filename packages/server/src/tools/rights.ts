@@ -1,19 +1,28 @@
-// What someone may do with the tools in a workspace of another person. Writing does not include reading: whoever may only
-// write gets IDs back, and nothing that is in the goals. Not in an error either.
+// What someone may do with the tools: in Drafts or a workspace of another person, or with a computer, app or agent that their own
+// person gave less. Writing does not include reading: whoever may only write gets IDs back, and nothing that is in the goals.
+// Not in an error either.
 import { z } from 'zod';
 import RefusedError from '../errors/refusedError.ts';
 
-export interface Rights { owner: boolean; read: boolean; write: boolean }
+// `limited`: what the person may do themself, but this computer, app or agent may not.
+export interface Rights { owner: boolean; read: boolean; write: boolean; limited?: { owner: boolean; read: boolean; write: boolean } }
 
-export const noRead = (): RefusedError => new RefusedError(403, 'You can add to these goals, but not look at them. The owner of the workspace can change that.', 'no-read');
-export const noWrite = (): RefusedError => new RefusedError(403, 'You can look at these goals, but not change them. The owner of the workspace can change that.', 'no-write');
-export const ownerOnly = (what: string): RefusedError => new RefusedError(403, `Only the owner of this workspace can ${what}.`, 'owner-only');
+const connectionOnly = (what: string): RefusedError => new RefusedError(403, `${what} Whoever connected it can change that in Goaal online, under People.`, 'limited');
+export const noRead = ({ limited }: Partial<Rights> = {}): RefusedError => limited?.read
+  ? connectionOnly('This computer, app or agent can add to these goals, but not look at them.')
+  : new RefusedError(403, 'You can add to these goals, but not look at them. The owner can change that.', 'no-read');
+export const noWrite = ({ limited }: Partial<Rights> = {}): RefusedError => limited?.write
+  ? connectionOnly('This computer, app or agent can look at these goals, but not change them.')
+  : new RefusedError(403, 'You can look at these goals, but not change them. The owner can change that.', 'no-write');
+export const ownerOnly = (what: string, { limited }: Partial<Rights> = {}): RefusedError => limited?.owner
+  ? connectionOnly(`This computer, app or agent needs both read and write here to ${what}.`)
+  : new RefusedError(403, `Only the owner can ${what}.`, 'owner-only');
 
 export const mayOnlyWrite = (rights?: Rights): boolean => rights !== undefined && !rights.read;
 
-export function checkTool(tool: { readOnly: boolean }, { read, write }: Rights): void {
-  if (tool.readOnly && !read) throw noRead();
-  if (!tool.readOnly && !write) throw noWrite();
+export function checkTool(tool: { readOnly: boolean }, rights: Rights): void {
+  if (tool.readOnly && !rights.read) throw noRead(rights);
+  if (!tool.readOnly && !rights.write) throw noWrite(rights);
 }
 
 // Only these, and only as text, numbers or true: everything else in an answer can hold what others wrote.

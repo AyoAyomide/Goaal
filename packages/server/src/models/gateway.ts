@@ -13,6 +13,7 @@ import { newId } from './sqlite/control-tables.ts';
 import { personName, workspaceNameOf } from './sqlite/people-tables.ts';
 import type { May, No, People, WorkspaceRow } from './sqlite/people-tables.ts';
 import type { AskingApp, ConnectedApp, TokenPair } from './sqlite/app-tables.ts';
+import type { ConnectionAccess } from './sqlite/connection-tables.ts';
 import type { Access, Account, ControlTables, Identity, KeepGuest, Place, Who } from './sqlite/control-tables.ts';
 import type { Shard, ToolAnswer } from './shard.ts';
 
@@ -71,9 +72,13 @@ export interface Gateway {
   removePerson(who: Who, workspaceId: string, personId: string): Promise<void>;
   invite(who: Who, workspaceId: string, invite: { read?: unknown; write?: unknown; name?: unknown }): Promise<{ id: string; code: string; expiresAt: number }>;
   endInvite(who: Who, workspaceId: string, inviteId: string): Promise<void>;
-  lookAtInvite(who: Who, code: unknown): Promise<May & { workspace: string; from: string; expiresAt: number }>;
+  lookAtInvite(who: Who, code: unknown): Promise<May & { workspace: string; kind: WorkspaceRow['kind']; from: string; expiresAt: number }>;
   acceptInvite(who: Who, code: unknown, name: unknown): Promise<WorkspaceView>;
   moveGoals(who: Who, move: { from?: unknown; to?: unknown; goals?: unknown; folderId?: unknown }): Promise<string[]>;
+  // What someone lets their own computers, apps and agents do in one workspace: see sqlite/connection-tables.ts. The list has only
+  // those that may do less than the person. Only for the person themself, also a guest.
+  connections(who: Who, workspaceId: string): Promise<ConnectionAccess[]>;
+  setConnection(who: Who, workspaceId: string, connectionId: string, may: { read?: unknown; write?: unknown }): Promise<ConnectionAccess[]>;
 
   // A guest: someone with goals and a token, but no sign-in. `address`: see access/address.ts.
   addGuest(address: string): Promise<{ token: string; expiresAt: number }>;
@@ -102,14 +107,16 @@ const REFUSED: Record<Exclude<Place['no'], undefined>, [status: number, message:
 };
 
 const NO: Record<Exclude<No, 'not-found' | 'moving'> | 'ended', [status: number, message: string, code: string]> = {
-  'owner-only': [403, 'Only the owner of a workspace can do this. Drafts are only for you.', 'owner-only'],
+  'owner-only': [403, 'Only the owner can do this.', 'owner-only'],
+  drafts: [403, 'Drafts can not be renamed or deleted. Everything starts there.', 'drafts'],
+  connections: [413, 'Too many computers and apps have limits here.', 'connections'],
   full: [413, 'You have too many workspaces. Delete one first.', 'full'],
   name: [409, 'This is not the name of the workspace. Type it exactly.', 'name'],
   invite: [404, 'This invite does not work (anymore). Ask for a new one.', 'invite'],
-  already: [409, 'You are in this workspace already.', 'already'],
+  already: [409, 'You are in there already.', 'already'],
   access: [400, 'Someone needs to read, to write, or both. Remove them instead.', 'access'],
-  'too-many': [413, 'There are too many people in this workspace. Open invites count too.', 'too-many'],
-  ended: [403, 'Sign in to use workspaces.', 'sign-in'],
+  'too-many': [413, 'There are too many people here. Open invites count too.', 'too-many'],
+  ended: [403, 'Sign in to make workspaces and to invite people.', 'sign-in'],
 };
 const refuse = (no: No | 'ended'): RefusedError => new RefusedError(...(no === 'not-found' || no === 'moving' ? REFUSED[no] : NO[no]));
 const isNo = (answer: unknown): answer is No | 'ended' => typeof answer === 'string';
@@ -196,6 +203,13 @@ export function createGateway(databases: Databases): Gateway {
     return place;
   }
 
+  // For what the goaal command does with a whole workspace. The person can have given this computer less.
+  async function checkComputer(who: Who, workspaceId: string, what: string): Promise<void> {
+    if (!isCommand(who)) return;
+    const rights = rightsOf((await find(who, workspaceId)).access);
+    if (rights.limited) throw ownerOnly(what, rights);
+  }
+
   async function viewOf({ me: _, shardId, isMoving, ...row }: WorkspaceRow): Promise<WorkspaceView> {
     if (!row.read || isMoving) return { ...row, goals: null };
     try { return { ...row, goals: await shard(shardId).countGoals(row.id) }; } catch (error) {
@@ -219,6 +233,8 @@ export function createGateway(databases: Databases): Gateway {
   async function mergeGuest(guest: FoundPlace, account: FoundPlace, hasApps: boolean): Promise<KeepGuest> {
     const from = guest.access.workspaceId;
     const apart = async (): Promise<KeepGuest> => await shard(account.shardId).countGoals(account.access.workspaceId) ? 'beside' : 'first';
+    // The others must not suddenly see what the guest made.
+    if (await control().isShared(account.access.workspaceId)) return 'beside';
     // The guest let an app use these goals only. It must not get those of the account.
     if (hasApps) return apart();
     for (let tries = 0; tries < 3; tries++) {
@@ -349,12 +365,14 @@ export function createGateway(databases: Databases): Gateway {
     async renameWorkspace(who, workspaceId, value) {
       const name = newWorkspaceName(value);
       await findUser(who);
+      await checkComputer(who, workspaceId, 'rename a workspace');
       const no = await control().renameWorkspace(who, workspaceId, name);
       if (no) throw refuse(no);
       return viewOne(who, workspaceId);
     },
     async deleteWorkspace(who, workspaceId, name) {
       await findUser(who);
+      await checkComputer(who, workspaceId, 'delete a workspace');
       const closed = await control().closeWorkspace(who, workspaceId, typeof name === 'string' ? name : '');
       if (isNo(closed)) throw refuse(closed);
       // Nobody can open it anymore. What can't be removed now goes with the old guests, within a day.
@@ -411,9 +429,21 @@ export function createGateway(databases: Databases): Gateway {
       if (from === to) throw new RefusedError(400, 'These goals are in this workspace already.');
       const user = await findUser(who);
       const [source, target] = await Promise.all([from, to].map(id => id === user.access.workspaceId ? user : find(who, id))) as [FoundPlace, FoundPlace];
-      if (source.access.role !== 'owner') throw ownerOnly('move goals out of it');
-      if (!rightsOf(target.access).write) throw noWrite();
+      const [leaving, arriving] = [rightsOf(source.access), rightsOf(target.access)];
+      if (!leaving.owner) throw ownerOnly('move goals to another place', leaving);
+      if (!arriving.write) throw noWrite(arriving);
       return moveGoals(shard, source, target, goals, folderId ?? undefined);
+    },
+    async connections(who, workspaceId) {
+      await findPerson(who, workspaceId);
+      return control().connections(who, workspaceId);
+    },
+    async setConnection(who, workspaceId, connectionId, may) {
+      const access = mayOf(may);
+      await findPerson(who, workspaceId);
+      const no = await control().setConnection(who, workspaceId, connectionId, access);
+      if (no) throw refuse(no);
+      return control().connections(who, workspaceId);
     },
     async addGuest(address) {
       const no = await control().countGuest(address);
@@ -454,7 +484,10 @@ export function createGateway(databases: Databases): Gateway {
         }
       }
       let no: Awaited<ReturnType<ReturnType<typeof control>['keepGuest']>> | 'failed' = 'failed';
-      try { no = await control().keepGuest(identity, tokenHash, how); } finally {
+      try {
+        no = await control().keepGuest(identity, tokenHash, how);
+        if (no === 'beside') no = await control().keepGuest(identity, tokenHash, how = 'beside');
+      } finally {
         // The guest stays, so they need their workspace.
         if (no && isClosed && guest.no === undefined) await shard(guest.shardId).reopenSample(guest.access.workspaceId);
         if (no === 'failed' && isUnused && guest.no === undefined) {
@@ -467,7 +500,7 @@ export function createGateway(databases: Databases): Gateway {
         throw new RefusedError(413, isSplit ? 'This account is full. Some of your goals are in it now. The others are still here as long as you do not sign in.'
           : 'This account has too many workspaces to add these goals. They are still here as long as you do not sign in.');
       }
-      if (no) throw new RefusedError(...REFUSED[no]);
+      if (no) throw new RefusedError(...REFUSED[no === 'beside' ? 'moving' : no]);
       if (guest.no !== undefined || how === 'empty' || how === 'merged') return;
       // The key that the guest made for agents ended too.
       await disconnectAgents(guest.access.workspaceId, guest.shardId);

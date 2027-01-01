@@ -12,6 +12,7 @@
 // This also counts while someone is alone, and in Drafts: other people can come later, and goals can move.
 // And someone who is not the owner deletes no goals and no folders, in whatever way they save.
 import { ownerOnly } from '../tools/rights.ts';
+import type { Rights } from '../tools/rights.ts';
 import { isPersonId, MEMBER_PREFIX, parseMemberAuthor } from '../shared/agent-identity.ts';
 import { cleanName } from '../shared/member-profile.ts';
 import { assignShortIds } from '../shared/short-ids.ts';
@@ -196,8 +197,9 @@ function putBack<T extends { id: string }>(list: T[], before: T[]): T[] {
   return result;
 }
 
-export function viewGoals(repository: GoalRepository, viewer: Viewer): GoalRepository {
-  const isOwner = viewer.me === viewer.owner;
+// `rights`: only whoever has them all deletes goals and folders.
+export function viewGoals(repository: GoalRepository, viewer: Viewer, rights: Rights): GoalRepository {
+  const mayDelete = viewer.me === viewer.owner && rights.owner;
   const seen = <T extends Workspace | null>(workspace: T): T => {
     workspace?.tabs.forEach(tab => treeSeen(tab.tree, viewer));
     return workspace;
@@ -217,10 +219,10 @@ export function viewGoals(repository: GoalRepository, viewer: Viewer): GoalRepos
       const before = beforeOf(workspace.tabs);
       const [goals, folders] = [workspace.tabs.map(tab => tab.id), (workspace.folders ?? []).map(folder => folder.id)];
       const result = await mutator(seen(workspace));
-      if (!isOwner) {
+      if (!mayDelete) {
         const [goalsNow, foldersNow] = [new Set(workspace.tabs.map(tab => tab.id)), new Set(workspace.folders?.map(folder => folder.id))];
-        if (goals.some(id => !goalsNow.has(id))) throw ownerOnly('delete goals');
-        if (folders.some(id => !foldersNow.has(id))) throw ownerOnly('delete folders');
+        if (goals.some(id => !goalsNow.has(id))) throw ownerOnly('delete goals', rights);
+        if (folders.some(id => !foldersNow.has(id))) throw ownerOnly('delete folders', rights);
       }
       // The answer can hold parts of the goals, and those are changed back now. New tasks get their short IDs before that.
       assignShortIds(workspace);
@@ -234,9 +236,9 @@ export function viewGoals(repository: GoalRepository, viewer: Viewer): GoalRepos
         const before = beforeOf(current?.tabs ?? []);
         rememberNow(before, sent.tabs);
         // These come back below.
-        if (!isOwner) rememberNow(before, (current?.tabs ?? []).filter(({ id }) => !sent.tabs.some(tab => tab.id === id)));
+        if (!mayDelete) rememberNow(before, (current?.tabs ?? []).filter(({ id }) => !sent.tabs.some(tab => tab.id === id)));
         for (const { tree } of sent.tabs) treeSaved(tree, viewer, before);
-        if (isOwner || !current) return;
+        if (mayDelete || !current) return;
         sent.tabs = putBack(sent.tabs, structuredClone(current.tabs));
         if (sent.folders) sent.folders = putBack(sent.folders, current.folders ?? []);
       });

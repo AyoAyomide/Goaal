@@ -13,7 +13,7 @@ export const SETTING_NAMES = [
   'GOAAL_GUEST_DAYS', 'GOAAL_GUEST_MAX_GOALS', 'GOAAL_GUEST_MAX_TASKS', 'GOAAL_GUEST_MAX_DATA_MB', 'GOAAL_GUEST_MAX_HISTORY_MB', 'GOAAL_GUEST_MAX_FILES_MB', 'GOAAL_GUESTS_PER_ADDRESS', 'GOAAL_ADDRESS_HEADER',
   'GOAAL_MAX_VERSIONS', 'GOAAL_MAX_DELETED_GOALS', 'GOAAL_DELETED_DAYS', 'GOAAL_HISTORY_DELAY_MINUTES',
   'GOAAL_BACKUPS', 'GOAAL_RELAY_URL', 'GOAAL_SHARE_SYNC_SECONDS', 'GOAAL_MAX_SHARE_MB', 'GOAAL_BACKGROUND_SYNC',
-  'GOAAL_MCP_URL', 'GOAAL_APP_ACCESS_MINUTES', 'GOAAL_APP_DAYS', 'GOAAL_MAX_APPS', 'GOAAL_AGENT_DAYS', 'GOAAL_MAX_AGENTS',
+  'GOAAL_MCP_URL', 'GOAAL_APP_ACCESS_MINUTES', 'GOAAL_APP_DAYS', 'GOAAL_MAX_APPS', 'GOAAL_MAX_CONNECTION_LIMITS', 'GOAAL_AGENT_DAYS', 'GOAAL_MAX_AGENTS',
 ] as const;
 export type SettingName = typeof SETTING_NAMES[number];
 const SIGN_IN_NAMES = SETTING_NAMES.filter(name => name.startsWith('GOAAL_AUTH_'));
@@ -73,6 +73,8 @@ export interface Settings {
   // With sign-in: the address where apps connect. Without it, agents need a key that the person makes.
   mcpUrl?: string;
   apps: AppLimits;
+  // How many of their computers and apps someone can give less access than they have, in each workspace.
+  connections: { max: number };
   agents: AgentLimits;
   // How long a new version of a goal waits before it goes from the database to a file, in milliseconds.
   historyDelay: number;
@@ -218,6 +220,7 @@ export function readSettings(values: object): Settings {
     ...(signInUrl ? { signInUrl } : {}),
     ...(mcpUrl ? { mcpUrl } : {}),
     apps: { accessTime: whole('GOAAL_APP_ACCESS_MINUTES', 60) * 60_000, days: whole('GOAAL_APP_DAYS', 90), max: whole('GOAAL_MAX_APPS', 20) },
+    connections: { max: whole('GOAAL_MAX_CONNECTION_LIMITS', 200) },
     agents: { days: whole('GOAAL_AGENT_DAYS', 30), max: whole('GOAAL_MAX_AGENTS', 100) },
     historyDelay: historyMinutes * 60_000,
     shards,

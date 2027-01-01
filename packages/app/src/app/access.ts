@@ -9,8 +9,11 @@ export interface Place {
   id: string;
   // Empty for Drafts.
   name: string;
+  // Someone can be in the Drafts of others too. Their own ones have the role owner.
   kind: 'drafts' | 'workspace';
   role: 'owner' | 'member';
+  // Whose Drafts these are, when they are of someone else.
+  owner?: string;
   read: boolean;
   write: boolean;
   // How many people are in it.

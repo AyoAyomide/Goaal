@@ -99,43 +99,47 @@ export interface Place {
 }
 interface ShardPlace extends Place { repository: ShardRepository; shareTables: ShareTables; arrivals: ArrivalTables; teams: PersonTeams; agentsOf(personId: string): Agents }
 
-export function rightsOf({ role, may }: Access): Rights {
-  return role === 'owner' ? { owner: true, read: true, write: true } : { owner: false, read: may?.read === true, write: may?.write === true };
+export function rightsOf({ role, may, limit }: Access): Rights {
+  const person = role === 'owner' ? { owner: true, read: true, write: true } : { owner: false, read: may?.read === true, write: may?.write === true };
+  if (!limit || (limit.read && limit.write)) return person;
+  const limited = { owner: person.owner, read: person.read && !limit.read, write: person.write && !limit.write };
+  return { owner: false, read: person.read && limit.read, write: person.write && limit.write, limited };
 }
 
 // The place as this person sees it: see person-view.ts. Without a word from the control database about who they are, someone
 // who is not the owner gets nothing.
 function placeOf(place: ShardPlace, access: Access): Place {
-  const { everyone } = access;
-  const { owner, read, write } = rightsOf(access);
-  if (!owner && (!everyone || !(read || write))) throw noRead();
+  const { everyone, role } = access;
+  const rights = rightsOf(access);
+  const { owner, read, write } = rights;
+  if ((role !== 'owner' && !everyone) || !(read || write)) throw noRead(rights);
   // Also alone, or someone could prepare what looks like the words of a person who comes later.
-  if (!everyone) {
-    const repository = viewGoals(place.repository, ALONE);
-    return { ...place, repository, chats: { ...place.chats, workspace: repository } };
-  }
-  const repository = viewGoals(place.repository, everyone);
-  const seen: Place = { repository, chats: viewChats(place.chats, repository, everyone, place.teams), shares: place.shares, agents: place.agents, changes: place.changes };
+  const repository = viewGoals(place.repository, everyone ?? ALONE, rights);
+  const seen: Place = {
+    repository, chats: everyone ? viewChats(place.chats, repository, everyone, place.teams) : { ...place.chats, workspace: repository },
+    shares: place.shares, agents: role === 'owner' ? place.agents : place.agentsOf(everyone!.me), changes: place.changes,
+  };
   if (owner) return seen;
   // Whoever has the invite of a shared goal can change it, and pass it on.
-  const refuse = async (): Promise<never> => { throw ownerOnly('share goals by code'); };
-  const others = { ...seen, shares: Object.fromEntries(Object.keys(place.shares).map(name => [name, refuse])) as unknown as Shares, agents: place.agentsOf(everyone.me) };
-  return write ? others : readOnly(others);
+  const refuse = async (): Promise<never> => { throw ownerOnly('share goals by code', rights); };
+  const others = { ...seen, shares: Object.fromEntries(Object.keys(place.shares).map(name => [name, refuse])) as unknown as Shares };
+  return write ? others : readOnly(others, rights);
 }
 
 // Checked before anything else is done. Null: they may.
 function refusalFor(access: Access, { method }: Request, path: string): RefusedError | null {
-  const { owner, read, write } = rightsOf(access);
+  const rights = rightsOf(access);
+  const { owner, read, write } = rights;
   if (owner) return null;
-  if (path === ROUTE_PREFIX + routePath.shares) return ownerOnly('share goals by code');
+  if (path === ROUTE_PREFIX + routePath.shares) return ownerOnly('share goals by code', rights);
   // Whoever may only write uses tools: these routes all show goals, also when they save something.
-  if (!read) return noRead();
-  return method === 'GET' || write ? null : noWrite();
+  if (!read) return noRead(rights);
+  return method === 'GET' || write ? null : noWrite(rights);
 }
 
 // Tools check this too: see tools/rights.ts. This is so that no tool can forget it.
-function readOnly({ repository, chats, shares, agents, changes }: Place): Place {
-  const refuse = async (): Promise<never> => { throw noWrite(); };
+function readOnly({ repository, chats, shares, agents, changes }: Place, rights: Rights): Place {
+  const refuse = async (): Promise<never> => { throw noWrite(rights); };
   const workspace = { ...repository, update: refuse, compareAndSwap: refuse, restoreGoal: refuse, attachments: { ...repository.attachments, save: refuse } };
   return { repository: workspace, chats: { ...chats, workspace, change: refuse }, shares, agents, changes };
 }
@@ -232,7 +236,10 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     const ticket = uploadTickets.consume(token);
     if (!ticket || ticket.workspaceId !== access.workspaceId) return Echo.Error(404, 'This upload link has expired or was already used.');
     const rights = rightsOf(access);
-    if (!rights.write) return Echo.Error(403, noWrite().message, 'no-write');
+    if (!rights.write) {
+      const { status, message, code } = noWrite(rights);
+      return Echo.Error(status, message, code);
+    }
     const bytes = await readBytes(request, ticket.maxFileBytes);
     if (!bytes) return Echo.Error(413, `File is too large (${formatBytes(ticket.maxFileBytes)} maximum).`);
     try {

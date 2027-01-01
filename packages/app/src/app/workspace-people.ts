@@ -1,10 +1,10 @@
 // The people in the open workspace (GET /api/workspaces/:id/people): their names for tasks, rules and chats, and what the
-// People window does (PeopleDialog.vue). Drafts and Goaal on a computer have none. The people of a goal that is shared by
+// People window does (PeopleDialog.vue). Goaal on a computer has none. The people of a goal that is shared by
 // code are in sharing.ts.
-import { reactive } from 'vue';
+import { reactive, watch } from 'vue';
 import { mayKeepCopy, person } from '../local-api.ts';
 import { access } from './access.ts';
-import { askPlaces, places } from './places.ts';
+import { askPlaces, openPlace, places } from './places.ts';
 import { names } from './people-names.ts';
 import { copiesOf } from './session.ts';
 
@@ -71,8 +71,10 @@ export function keepName(name: string): void {
 // After the first sync.
 export function followTeam(): void {
   if (!person) return;
-  const read = (): void => { if (!places.isDrafts && !access.gone && !document.hidden) void readTeam().catch(() => {}); };
-  read();
+  // Most people are alone in their Drafts.
+  const isAlone = (): boolean => places.isDrafts && openPlace.value.people < 2;
+  const read = (): void => { if (!isAlone() && !access.gone && !document.hidden) void readTeam().catch(() => {}); };
+  watch(isAlone, read, { immediate: true });
   setInterval(read, 60_000);
 }
 

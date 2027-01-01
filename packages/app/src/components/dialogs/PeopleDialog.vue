@@ -1,19 +1,20 @@
 <!-- The people in the open workspace (src/app/workspace-people.ts): their access, which the owner can change, invites, and
-     your own name. The second tab has your own connected computers. Drafts have no people, and so no tabs. -->
+     your own name. In Drafts they see everything too. The second tab has your own computers and apps. A guest signs in first. -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import Dialog from 'primevue/dialog';
-import { Check, Copy, Laptop, Link2, LoaderCircle, LogOut, PenLine, Users, X } from '@lucide/vue';
+import { Check, Copy, Laptop, Link2, LoaderCircle, LogIn, LogOut, PenLine, Users, X } from '@lucide/vue';
 import { access } from '../../app/access.ts';
 import { account } from '../../app/account.ts';
 import { gradientOf } from '../../app/colors.ts';
-import { askLeave, openPlace, places } from '../../app/places.ts';
+import { askLeave, openPlace, placeName, places } from '../../app/places.ts';
+import { canSignIn, openSignIn } from '../../app/sign-in.ts';
 import { closeDialog, copyText, requestConfirm, state } from '../../app/store.ts';
 import { changePerson, endInvite, lastName, makeInvite, readTeam, removePerson, team } from '../../app/workspace-people.ts';
 import type { WorkspacePerson } from '../../app/workspace-people.ts';
 import { accessText, workspaceInviteLink } from '../../app/workspace-invite.ts';
 import { avatar } from '../../chat-posts.ts';
-import { pollEvery } from '../../local-api.ts';
+import { person as user, pollEvery } from '../../local-api.ts';
 import { formatDate, t } from '../../i18n/index.ts';
 import AccessMenu from './AccessMenu.vue';
 import ConnectedComputers from './ConnectedComputers.vue';
@@ -35,7 +36,8 @@ watch(() => team.invites, (now, before) => {
 const isNaming = ref(false);
 
 type TabName = 'people' | 'computers';
-const tabs = [{ name: 'people', label: 'people.menu' }, { name: 'computers', label: 'account.computers' }] as const;
+const tabs = [{ name: 'people', label: 'people.menu' }, { name: 'computers', label: 'connected.title' }] as const;
+const name = computed(() => placeName(openPlace.value));
 const tab = ref<TabName>('people');
 function onTabKey(event: KeyboardEvent): void {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -75,8 +77,8 @@ watch(visible, open => {
     isMenuOpen.value = false;
     problem.value = '';
     account.problem = null;
-    tab.value = places.isDrafts ? 'computers' : 'people';
-    if (places.isDrafts) return;
+    tab.value = 'people';
+    if (!user) return;
     invite.value = { read: true, write: true };
     myName.value = me.value?.name || lastName();
     // Not over what someone typed while this was on its way.
@@ -128,21 +130,19 @@ function leave(): void { closeDialog(); askLeave(); }
     dismissable-mask
     :close-on-escape="!state.ui.confirm && !isMenuOpen && !isNaming"
     :draggable="false"
-    :position="places.isDrafts ? 'center' : 'top'"
-    class="app-window"
-    :class="!places.isDrafts && 'has-tabs'"
+    position="top"
+    class="app-window has-tabs"
     @update:visible="value => { if (!value) closeDialog(); }"
   >
     <template #container>
       <div class="window-head">
         <div class="min-w-0">
-          <h2 v-if="places.isDrafts" id="people-dialog-title" class="window-title">{{ t('account.computers') }}</h2>
-          <h2 v-else id="people-dialog-title" class="window-title truncate" :title="openPlace.name" :aria-label="t('people.title', { name: openPlace.name })">{{ openPlace.name }}</h2>
+          <h2 id="people-dialog-title" class="window-title truncate" :title="name" :aria-label="t('people.title', { name })">{{ name }}</h2>
         </div>
         <button id="people-close" type="button" autofocus class="window-icon" :aria-label="t('places.close')" :title="t('places.close')" @click="closeDialog()"><X class="h-4 w-4" aria-hidden="true" /></button>
       </div>
 
-      <div v-if="!places.isDrafts" role="tablist" class="window-tabs" :aria-label="openPlace.name" @keydown="onTabKey">
+      <div role="tablist" class="window-tabs" :aria-label="name" @keydown="onTabKey">
         <button
           v-for="one in tabs"
           :id="`people-tab-${one.name}`"
@@ -159,17 +159,23 @@ function leave(): void { closeDialog(); askLeave(); }
       </div>
 
       <div class="window-body">
-        <div v-if="!places.isDrafts" v-show="tab === 'people'" id="people-panel-people" role="tabpanel" aria-labelledby="people-tab-people">
+        <div v-show="tab === 'people'" id="people-panel-people" role="tabpanel" aria-labelledby="people-tab-people">
           <p v-if="problem" role="alert" class="mb-4 text-[13px] text-red-600 dark:text-red-400">{{ problem }}</p>
-          <section v-if="access.owner" class="window-panel" aria-labelledby="people-invite-title">
+          <section v-if="!user" class="window-panel" aria-labelledby="people-guest-title">
+            <h3 id="people-guest-title" class="text-sm font-semibold text-ink">{{ t('people.invite') }}</h3>
+            <p id="people-guest-note" class="mt-1 text-[13px] leading-relaxed text-muted">{{ t('people.signIn') }}</p>
+            <button v-if="canSignIn" id="people-sign-in" type="button" class="round-action is-main mt-3 w-full" @click="closeDialog(); openSignIn()"><LogIn class="h-4 w-4" aria-hidden="true" /><span>{{ t('signIn.title') }}</span></button>
+          </section>
+          <section v-else-if="access.owner" class="window-panel" aria-labelledby="people-invite-title">
             <form @submit.prevent="addInvite">
               <div class="flex flex-wrap items-center gap-x-2 gap-y-3">
                 <h3 id="people-invite-title" class="me-auto text-sm font-semibold text-ink">{{ t('people.invite') }}</h3>
                 <AccessMenu id="invite-access" :access="invite" :label="t('people.invite')" :disabled="busy === 'invite'" @change="invite = $event; made = null" @open="onMenu" />
               </div>
+              <p v-if="places.isDrafts && invite.read" id="invite-drafts-note" class="mt-2.5 text-[13px] leading-relaxed text-muted">{{ t('people.draftsNote') }}</p>
               <!-- Only the first time: after that the owner has a name here. -->
               <div v-if="me && !me.name" class="mt-3">
-                <label for="people-owner-name" class="mb-1.5 block text-[12.5px] text-muted">{{ t('people.yourName') }}</label>
+                <label for="people-owner-name" class="mb-1.5 block text-[12.5px] text-muted">{{ t('invite.yourName') }}</label>
                 <input id="people-owner-name" v-model="myName" type="text" maxlength="80" autocomplete="name" class="window-input w-full">
               </div>
               <div v-if="made" class="mt-3">
@@ -186,18 +192,18 @@ function leave(): void { closeDialog(); askLeave(); }
           </section>
 
           <p v-if="!team.loaded && isReading" role="status" class="py-3 text-[13px] text-muted">{{ t('signIn.wait') }}</p>
-          <ul id="people" :aria-label="t('people.menu')" :aria-busy="isReading">
+          <ul v-if="user" id="people" :aria-label="t('people.menu')" :aria-busy="isReading">
             <li v-for="person in team.people" :key="person.id" :data-person="person.id" class="window-row">
               <span class="window-mark" :style="{ background: gradientOf(person.id) }" aria-hidden="true">{{ avatar(person.name, person.id).initials }}</span>
               <form v-if="isMe(person) && isNaming" class="flex min-w-0 flex-1 items-center gap-1.5" @submit.prevent="saveName" @keydown.esc.stop.prevent="rename(false)">
-                <input id="people-name" v-model="myName" type="text" maxlength="80" autocomplete="name" class="window-input min-w-0 flex-1" :aria-label="t('people.yourName')">
+                <input id="people-name" v-model="myName" type="text" maxlength="80" autocomplete="name" class="window-input min-w-0 flex-1" :aria-label="t('invite.yourName')">
                 <button id="people-save-name" type="submit" class="window-icon" :aria-label="t('places.save')" :title="t('places.save')" :disabled="!myName.trim() || busy === 'name'"><Check class="h-4 w-4" aria-hidden="true" /></button>
               </form>
               <template v-else>
                 <span class="flex min-w-0 flex-1 items-center gap-1">
                   <span class="min-w-0 truncate text-sm font-medium text-ink" :title="person.name">{{ person.name || t('people.you') }}</span>
                   <span v-if="isMe(person) && person.name" class="shrink-0 text-[13px] text-muted">({{ t('people.you') }})</span>
-                  <button v-if="isMe(person) && (person.name || !access.owner)" id="people-rename" type="button" class="window-icon is-small" :aria-label="t('people.yourName')" :title="t('people.yourName')" @click="rename(true)"><PenLine class="h-3.5 w-3.5" aria-hidden="true" /></button>
+                  <button v-if="isMe(person) && (person.name || !access.owner)" id="people-rename" type="button" class="window-icon is-small" :aria-label="t('invite.yourName')" :title="t('invite.yourName')" @click="rename(true)"><PenLine class="h-3.5 w-3.5" aria-hidden="true" /></button>
                 </span>
                 <AccessMenu
                   v-if="access.owner && person.role !== 'owner'"
@@ -226,12 +232,12 @@ function leave(): void { closeDialog(); askLeave(); }
             </li>
           </ul>
 
-          <button v-if="!access.owner" id="people-leave" type="button" class="round-action mt-4 w-full" @click="leave()"><LogOut class="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" /><span>{{ t('places.leave') }}</span></button>
+          <button v-if="!access.owner" id="people-leave" type="button" class="round-action mt-4 w-full" @click="leave()"><LogOut class="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" /><span class="min-w-0 truncate">{{ t('places.leave', { name }) }}</span></button>
         </div>
 
-        <div v-show="tab === 'computers'" id="people-panel-computers" :role="places.isDrafts ? undefined : 'tabpanel'" :aria-labelledby="places.isDrafts ? undefined : 'people-tab-computers'">
+        <div v-show="tab === 'computers'" id="people-panel-computers" role="tabpanel" aria-labelledby="people-tab-computers">
           <p v-if="account.problem" role="alert" class="my-3 px-2 text-[13px] text-red-600 dark:text-red-400">{{ t(account.problem.key, account.problem.vars) }}</p>
-          <ConnectedComputers :is-titled="false" />
+          <ConnectedComputers in-place @open="onMenu" />
         </div>
       </div>
     </template>

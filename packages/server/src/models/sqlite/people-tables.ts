@@ -1,4 +1,5 @@
-// Workspaces that people make, who is in them, and what each may do, in the control database.
+// Workspaces that people make, who is in them, and what each may do, in the control database. People can be in someone's
+// Drafts too: kind 'personal'. Those have no name, and can't be renamed or deleted.
 //
 // The owner may do everything. Everyone else may read, write, or both: writing does not include reading. This is asked at
 // every request, so a change counts from the next one, for the web app, agents, apps and the goaal command.
@@ -33,8 +34,8 @@ const PEOPLE_SCHEMA = `
 
 export interface May { read: boolean; write: boolean }
 export type Role = 'owner' | 'member';
-// `people`: how many are in it. `me`: whose list this is.
-export interface WorkspaceRow extends May { me: string; id: string; name: string; kind: 'drafts' | 'workspace'; role: Role; people: number; shardId: string; isMoving: boolean }
+// `people`: how many are in it. `me`: whose list this is. `owner`: the name of whose Drafts these are, when they are not their own.
+export interface WorkspaceRow extends May { me: string; id: string; name: string; kind: 'drafts' | 'workspace'; role: Role; owner?: string; people: number; shardId: string; isMoving: boolean }
 export interface Person extends May { id: string; name: string; role: Role; joinedAt: number }
 export interface Invite extends May { id: string; createdAt: number; expiresAt: number }
 export interface People { me: string; people: Person[]; invites: Invite[] }
@@ -42,7 +43,7 @@ export interface People { me: string; people: Person[]; invites: Invite[] }
 export interface Everyone { me: string; owner: string; names: Record<string, string> }
 
 // Why the control database says no. The gateway has the words for it.
-export type No = 'not-found' | 'owner-only' | 'moving' | 'full' | 'name' | 'invite' | 'already' | 'access' | 'too-many';
+export type No = 'not-found' | 'owner-only' | 'moving' | 'full' | 'name' | 'invite' | 'already' | 'access' | 'too-many' | 'drafts' | 'connections';
 
 export interface PeopleTables {
   list(userId: string): WorkspaceRow[];
@@ -63,10 +64,12 @@ export interface PeopleTables {
   // `name`: how the others see the owner.
   invite(userId: string, workspaceId: string, codeHash: string, may: May, name: string): { id: string; expiresAt: number } | No;
   endInvite(userId: string, workspaceId: string, inviteId: string): No | null;
-  look(codeHash: string): (May & { workspace: string; from: string; expiresAt: number }) | 'invite';
+  look(codeHash: string): (May & { workspace: string; kind: WorkspaceRow['kind']; from: string; expiresAt: number }) | 'invite';
   accept(userId: string, codeHash: string, name: string): { workspaceId: string } | No;
   // Someone who deletes their account is not in the workspaces of others anymore.
   leaveAll(userId: string): void;
+  // Whether someone else is in it, or can come with an invite.
+  isShared(workspaceId: string): boolean;
 }
 
 export function createPeopleTables(database: SqlDatabase, { maxWorkspaces, people: limits }: Pick<Settings, 'maxWorkspaces' | 'people'>): PeopleTables {
@@ -78,17 +81,23 @@ export function createPeopleTables(database: SqlDatabase, { maxWorkspaces, peopl
   const find = (workspaceId: string, userId: string): Found | undefined => database.all<Found & Record<string, string>>(`
     SELECT kind, name, status, shard_id AS shardId, role FROM members JOIN workspaces ON workspaces.id = workspace_id
     WHERE workspace_id = ? AND user_id = ? AND status IN ('active', 'moving')`, workspaceId, userId)[0];
-  // For what only the owner may do with a workspace, and nobody with Drafts.
+  const kindOf = (kind: string | undefined): WorkspaceRow['kind'] => kind === 'personal' ? 'drafts' : 'workspace';
+  // For what only the owner may do.
   function owned(workspaceId: string, userId: string): Found | No {
     const found = find(workspaceId, userId);
     if (!found) return 'not-found';
-    return found.role === 'owner' && found.kind === 'team' ? found : 'owner-only';
+    return found.role === 'owner' ? found : 'owner-only';
+  }
+  // And nobody with Drafts.
+  function ownedWorkspace(workspaceId: string, userId: string): Found | No {
+    const found = owned(workspaceId, userId);
+    return typeof found !== 'string' && found.kind === 'personal' ? 'drafts' : found;
   }
   const savePerson = (workspaceId: string, userId: string, name: string, { read, write }: May): void => database.run(`INSERT INTO people (workspace_id, user_id, name, can_read, can_write) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (workspace_id, user_id) DO UPDATE SET name = excluded.name, can_read = excluded.can_read, can_write = excluded.can_write, left_at = NULL`, workspaceId, userId, name, Number(read), Number(write));
   const removeOldInvites = (now: number): void => database.run('DELETE FROM invites WHERE expires_at <= ? OR accepted_at IS NOT NULL', now);
-  const inviteOf = (codeHash: string, now: number) => database.all<{ id: string; workspaceId: string; workspace: string; read: number; write: number; from: string | null; expiresAt: number }>(`
-    SELECT invites.id, invites.workspace_id AS workspaceId, workspaces.name AS workspace, invite_access.can_read AS read, invite_access.can_write AS write, people.name AS "from", invites.expires_at AS expiresAt
+  const inviteOf = (codeHash: string, now: number) => database.all<{ id: string; workspaceId: string; workspace: string; kind: string; read: number; write: number; from: string | null; expiresAt: number }>(`
+    SELECT invites.id, invites.workspace_id AS workspaceId, workspaces.name AS workspace, kind, invite_access.can_read AS read, invite_access.can_write AS write, people.name AS "from", invites.expires_at AS expiresAt
     FROM invites JOIN invite_access ON invite_id = invites.id JOIN workspaces ON workspaces.id = invites.workspace_id
       LEFT JOIN people ON people.workspace_id = invites.workspace_id AND people.user_id = created_by
     WHERE token_hash = ? AND accepted_at IS NULL AND invites.expires_at > ? AND workspaces.status IN ('active', 'moving')`, codeHash, now)[0];
@@ -96,12 +105,13 @@ export function createPeopleTables(database: SqlDatabase, { maxWorkspaces, peopl
   return {
     list: userId => database.all<Record<string, string & number>>(`
       SELECT workspaces.id, workspaces.name, kind, workspaces.status, shard_id AS shardId, role, can_read AS read, can_write AS write,
-        (SELECT count(*) FROM members AS others WHERE others.workspace_id = workspaces.id) AS people
+        (SELECT count(*) FROM members AS others WHERE others.workspace_id = workspaces.id) AS people,
+        (SELECT owners.name FROM people AS owners JOIN members AS owning USING (workspace_id, user_id) WHERE owners.workspace_id = workspaces.id AND owning.role = 'owner') AS owner
       FROM members JOIN workspaces ON workspaces.id = members.workspace_id LEFT JOIN people ON people.workspace_id = members.workspace_id AND people.user_id = members.user_id
-      WHERE members.user_id = ? AND workspaces.status IN ('active', 'moving') ORDER BY kind = 'personal' DESC, joined_at, workspaces.id`, userId).map(row => {
+      WHERE members.user_id = ? AND workspaces.status IN ('active', 'moving') ORDER BY kind = 'personal' AND role = 'owner' DESC, joined_at, workspaces.id`, userId).map(row => {
       const isOwner = row.role === 'owner';
       return {
-        me: userId, id: row.id!, name: row.name!, kind: row.kind === 'personal' ? 'drafts' : 'workspace', role: isOwner ? 'owner' : 'member',
+        me: userId, id: row.id!, name: row.name!, kind: kindOf(row.kind), role: isOwner ? 'owner' : 'member', ...(row.kind === 'personal' && !isOwner ? { owner: row.owner ?? '' } : {}),
         read: isOwner || isTrue(row.read), write: isOwner || isTrue(row.write), people: row.people!, shardId: row.shardId!, isMoving: row.status === 'moving',
       };
     }),
@@ -127,13 +137,13 @@ export function createPeopleTables(database: SqlDatabase, { maxWorkspaces, peopl
       return null;
     }),
     rename: (userId, workspaceId, name) => change(() => {
-      const found = owned(workspaceId, userId);
+      const found = ownedWorkspace(workspaceId, userId);
       if (typeof found === 'string') return found;
       database.run('UPDATE workspaces SET name = ? WHERE id = ?', name, workspaceId);
       return null;
     }),
     close: (userId, workspaceId, name) => change(() => {
-      const found = owned(workspaceId, userId);
+      const found = ownedWorkspace(workspaceId, userId);
       if (typeof found === 'string') return found;
       if (found.name !== name) return 'name';
       if (found.status === 'moving') return 'moving';
@@ -144,7 +154,6 @@ export function createPeopleTables(database: SqlDatabase, { maxWorkspaces, peopl
     people(userId, workspaceId) {
       const found = find(workspaceId, userId);
       if (!found) return 'not-found';
-      if (found.kind !== 'team') return 'owner-only';
       const now = Date.now();
       const isOwner = found.role === 'owner';
       const all = database.all<{ id: string; name: string | null; role: string; read: number | null; write: number | null; joinedAt: number }>(`
@@ -163,7 +172,6 @@ export function createPeopleTables(database: SqlDatabase, { maxWorkspaces, peopl
     setPerson: (userId, workspaceId, personId, { read, write, name }) => change(() => {
       const found = find(workspaceId, userId);
       if (!found) return 'not-found';
-      if (found.kind !== 'team') return 'owner-only';
       const isOwner = found.role === 'owner';
       const isSelf = personId === userId;
       const setsAccess = read !== undefined || write !== undefined;
@@ -219,7 +227,7 @@ export function createPeopleTables(database: SqlDatabase, { maxWorkspaces, peopl
     }),
     look(codeHash) {
       const invite = inviteOf(codeHash, Date.now());
-      return invite ? { workspace: invite.workspace, from: invite.from ?? '', read: isTrue(invite.read), write: isTrue(invite.write), expiresAt: invite.expiresAt } : 'invite';
+      return invite ? { workspace: invite.workspace, kind: kindOf(invite.kind), from: invite.from ?? '', read: isTrue(invite.read), write: isTrue(invite.write), expiresAt: invite.expiresAt } : 'invite';
     },
     accept: (userId, codeHash, name) => change(() => {
       const now = Date.now();
@@ -239,6 +247,8 @@ export function createPeopleTables(database: SqlDatabase, { maxWorkspaces, peopl
       database.run("DELETE FROM members WHERE user_id = ? AND role <> 'owner'", userId);
       database.run("UPDATE people SET name = '', can_read = 0, can_write = 0, left_at = coalesce(left_at, ?) WHERE user_id = ?", Date.now(), userId);
     },
+    isShared: workspaceId => database.all(`SELECT 1 FROM members WHERE workspace_id = ? AND role <> 'owner'
+      UNION ALL SELECT 1 FROM invites WHERE workspace_id = ? AND accepted_at IS NULL AND expires_at > ? LIMIT 1`, workspaceId, workspaceId, Date.now()).length > 0,
   };
 }
 

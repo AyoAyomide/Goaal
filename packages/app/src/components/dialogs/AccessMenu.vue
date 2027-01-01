@@ -1,4 +1,5 @@
-<!-- What a person may do in a workspace: read, write or both. A button that says it, with a menu to change it. -->
+<!-- What a person, computer or app may do in Drafts or a workspace: read, write or both. A button that says it, with a menu to
+     change it. `most`: only these can be chosen. -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import Menu from 'primevue/menu';
@@ -9,7 +10,7 @@ import { t } from '../../i18n/index.ts';
 
 defineOptions({ inheritAttrs: false });
 interface Access { read: boolean; write: boolean }
-const { access, label, canRemove = false, busy = false, disabled = false } = defineProps<{ access: Access; label: string; canRemove?: boolean; busy?: boolean; disabled?: boolean }>();
+const { access, most = { read: true, write: true }, label, canRemove = false, busy = false, disabled = false } = defineProps<{ access: Access; most?: Access; label: string; canRemove?: boolean; busy?: boolean; disabled?: boolean }>();
 const emit = defineEmits<{ change: [access: Access]; remove: []; open: [isOpen: boolean] }>();
 
 const menu = ref<InstanceType<typeof Menu> | null>(null);
@@ -17,7 +18,7 @@ const isOpen = ref(false);
 function setOpen(value: boolean): void { isOpen.value = value; emit('open', value); }
 
 const items = computed<MenuItem[]>(() => [
-    ...([[true, true, 'people.bothNote'], [true, false, 'people.readNote'], [false, true, 'people.writeNote']] as const).map(([read, write, note]) => {
+    ...([[true, true, 'people.bothNote'], [true, false, 'people.readNote'], [false, true, 'people.writeNote']] as const).filter(([read, write]) => (!read || most.read) && (!write || most.write)).map(([read, write, note]) => {
         const chosen = access.read === read && access.write === write;
         return { label: accessText({ read, write }), note: t(note), chosen, isChoice: true, command: () => { if (!chosen) emit('change', { read, write }); } };
     }),

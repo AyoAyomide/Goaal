@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import type { Settings } from '../../config.ts';
 import { createAppTables } from './app-tables.ts';
 import type { AskingApp, ConnectedApp, TokenPair } from './app-tables.ts';
+import { AGENT_KEY, createConnectionTables } from './connection-tables.ts';
+import type { ConnectionAccess } from './connection-tables.ts';
 import type { SqlDatabase } from './database.ts';
 import { createPeopleTables } from './people-tables.ts';
 import type { Everyone, May, No, People, PeopleTables, Role, WorkspaceRow } from './people-tables.ts';
@@ -122,7 +124,8 @@ const CONTROL_SCHEMA = `
 
 // Who a sign-in service says someone is: the name of the service (GOAAL_AUTH_NAME, or its address), and their ID there.
 // Never an email. `isCommand`: it is their goaal command, which may use the goals, but not the account.
-export interface Identity { provider: string; subject: string; isCommand?: boolean }
+// `computer`: which computer of theirs asks, for the goaal command.
+export interface Identity { provider: string; subject: string; isCommand?: boolean; computer?: string }
 // Who a request is from: someone who signed in, or whoever has one of Goaal's own tokens, such as a guest and
 // their agents.
 export type Who = Identity | { tokenHash: string };
@@ -130,10 +133,10 @@ export const keyOf = (who: Who): string => 'tokenHash' in who ? who.tokenHash : 
 // Checked here, and only then given to a shard. A guest can keep less.
 // `agent`: the token was made for AI agents, which may use the goals, but not the account.
 // `app`: it is an app that the person allowed, such as ChatGPT.
-// `folders`: there can be folders. Not in Drafts, which are the goals that belong to no workspace: kind 'personal'.
+// `folders`: there can be folders. Not in Drafts, where everything starts: kind 'personal'. `name`: missing in their own Drafts.
 // `may`: what someone who is not the owner may do. Without it, they may do nothing. `everyone`: only when other people are or
-// were in it.
-export interface Access { workspaceId: string; name?: string; role: Role; may?: May; everyone?: Everyone; guest?: true; agent?: true; app?: Pick<ConnectedApp, 'name' | 'host'>; folders?: true }
+// were in it. `limit`: their person lets this computer, app or agent do only this: see connection-tables.ts.
+export interface Access { workspaceId: string; name?: string; role: Role; may?: May; limit?: May; everyone?: Everyone; guest?: true; agent?: true; app?: Pick<ConnectedApp, 'name' | 'host'>; folders?: true }
 // What the control database says about a request. It says no with a word and not an error, because
 // Cloudflare logs an error that is thrown from one database to the other.
 export type Place =
@@ -167,6 +170,11 @@ export interface ControlTables {
   endInvite(who: Who, workspaceId: string, inviteId: string): No | 'ended' | null;
   look(codeHash: string): ReturnType<PeopleTables['look']>;
   accept(who: Who, codeHash: string, name: string): { workspaceId: string } | No | 'ended';
+  // Whether someone else is in this workspace, or can come with an invite.
+  isShared(workspaceId: string): boolean;
+  // What this person lets their own computers, apps and agents do in one workspace. Also for a guest. Only after `find` found it.
+  connections(who: Who, workspaceId: string): ConnectionAccess[];
+  setConnection(who: Who, workspaceId: string, connectionId: string, may: May): No | 'ended' | null;
   // The shard for the next new workspace.
   shardForNew(): string;
   // Adds a person with their own workspace, which must be in the shard already. False: they were added
@@ -193,8 +201,9 @@ export interface ControlTables {
   // Gives what a guest has to the person who signed in, and ends the guest's token. Someone new becomes that guest. For an
   // account that exists, `how` says what happens. first: it has no goals, so these become its Drafts. beside: they become
   // a workspace. merged: the goals are in its Drafts already, and the apps follow. empty: there is nothing to give.
-  // full: the account has too many workspaces, and nothing changed. Fine to ask twice.
-  keepGuest(identity: Identity, tokenHash: string, how: KeepGuest): 'ended' | 'gone' | 'full' | null;
+  // full: the account has too many workspaces, and nothing changed. beside: nothing changed, because its Drafts must stay what
+  // they are. Other people are in them, or a computer has a limit there. Fine to ask twice.
+  keepGuest(identity: Identity, tokenHash: string, how: KeepGuest): 'ended' | 'gone' | 'full' | 'beside' | null;
   // Or whether something still has to be cleared: see closeGuests.
   hasGuests(): boolean;
   // Closes one guest now, and ends the token. Answers with their workspaces to clear, as closeGuests does.
@@ -223,16 +232,20 @@ export interface ControlTables {
 // An ID is one word for the text search, so that looking in one workspace stays quick.
 export const newId = (letter: 'u' | 'w' | 's' | 't'): string => letter + crypto.randomUUID().replaceAll('-', '');
 
+// What agents and the goaal command call the Drafts of someone else.
+const draftsOf = (owner?: string): string => owner ? `${owner}'s Drafts` : 'Drafts of someone else';
+
 // Whether the goals of anyone are in this shard. Then its database must be there.
 export const usesShard = (database: SqlDatabase, shardId: string): boolean => database.all('SELECT 1 FROM workspaces WHERE shard_id = ? LIMIT 1', shardId).length > 0;
 
 // Also one that is closed or being moved.
 export const hasWorkspace = (database: SqlDatabase, workspaceId: string): boolean => database.all('SELECT 1 FROM workspaces WHERE id = ?', workspaceId).length > 0;
 
-export function createControlTables(database: SqlDatabase, { shards, guests, maxWorkspaces, people: peopleLimits, apps: appLimits }: Pick<Settings, 'shards' | 'guests' | 'maxWorkspaces' | 'people' | 'apps'>): ControlTables {
+export function createControlTables(database: SqlDatabase, { shards, guests, maxWorkspaces, people: peopleLimits, apps: appLimits, connections: connectionLimits }: Pick<Settings, 'shards' | 'guests' | 'maxWorkspaces' | 'people' | 'apps' | 'connections'>): ControlTables {
   prepareSchema(database, SCHEMA_VERSION, CONTROL_SCHEMA);
   const apps = createAppTables(database, { apps: appLimits });
   const people = createPeopleTables(database, { maxWorkspaces, people: peopleLimits });
+  const connections = createConnectionTables(database, { connections: connectionLimits });
   database.transaction('write', () => {
     // Until 2.3.1, the goals that a guest kept beside those of the account were a second personal place, with a name.
     // Drafts have none. The index has only those, so that this is fast.
@@ -243,10 +256,13 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     }
   });
 
-  // `workspaceId`: the only one that an app may use.
-  interface User { id: string; status: string; expiresAt: number | null; scopes?: string; workspaceId?: string; app?: Access['app'] }
-  const userOf = ({ provider, subject }: Identity) => database.all<User>(
-    'SELECT users.id, users.status, expires_at AS expiresAt FROM sign_ins JOIN users ON users.id = sign_ins.user_id WHERE provider = ? AND provider_subject = ?', provider, subject)[0];
+  // `workspaceId`: the only one that an app may use. `connection`: not the person, but a computer, app or agent of theirs.
+  interface User { id: string; status: string; expiresAt: number | null; scopes?: string; workspaceId?: string; app?: Access['app']; connection?: string }
+  function userOf({ provider, subject, isCommand, computer }: Identity): User | undefined {
+    const [user] = database.all<User>(
+      'SELECT users.id, users.status, expires_at AS expiresAt FROM sign_ins JOIN users ON users.id = sign_ins.user_id WHERE provider = ? AND provider_subject = ?', provider, subject);
+    return user && isCommand && computer !== undefined ? { ...user, connection: computer } : user;
+  }
   // Only while the token works. A guest is gone as soon as their time is over, also when nothing is removed yet.
   const ownerOf = (tokenHash: string, now: number) => database.all<User>(`
     SELECT users.id, users.status, users.expires_at AS expiresAt, scopes FROM access_tokens JOIN users ON users.id = user_id
@@ -254,10 +270,10 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       AND (access_tokens.expires_at IS NULL OR access_tokens.expires_at > ?) AND (users.expires_at IS NULL OR users.expires_at > ?)`, tokenHash, now, now)[0];
   function holderOf(tokenHash: string, now: number): User | undefined {
     const owner = ownerOf(tokenHash, now);
-    if (owner) return owner;
+    if (owner) return owner.scopes === AGENT_SCOPES ? { ...owner, connection: AGENT_KEY } : owner;
     const app = apps.holderOfApp(tokenHash, now);
     const [user] = app ? database.all<User>("SELECT id, status, expires_at AS expiresAt FROM users WHERE id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)", app.userId, now) : [];
-    return user && { ...user, scopes: AGENT_SCOPES, workspaceId: app!.workspaceId, app: { name: app!.name, host: app!.host } };
+    return user && { ...user, scopes: AGENT_SCOPES, workspaceId: app!.workspaceId, connection: app!.id, app: { name: app!.name, host: app!.host } };
   }
   const personOf = (who: Who): User | undefined => 'tokenHash' in who ? holderOf(who.tokenHash, Date.now()) : userOf(who);
 
@@ -298,19 +314,35 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
     workspaces(who) {
       const user = personOf(who);
       const list = user ? people.list(user.id) : [];
+      const { connection } = user ?? {};
       // An app can only use one.
-      return user?.workspaceId === undefined ? list : list.filter(({ id }) => id === user.workspaceId);
+      return (user?.workspaceId === undefined ? list : list.filter(({ id }) => id === user.workspaceId)).map(row => {
+        const limit = connection === undefined ? null : connections.limitOf(user!.id, connection, row.id);
+        return limit ? { ...row, read: row.read && limit.read, write: row.write && limit.write } : row;
+      });
     },
     makeWorkspace: (who, workspaceId, shardId, name) => forUser(who, id => people.make(id, workspaceId, shardId, name)),
     renameWorkspace: (who, workspaceId, name) => forUser(who, id => people.rename(id, workspaceId, name)),
     closeWorkspace: (who, workspaceId, name) => forUser(who, id => people.close(id, workspaceId, name)),
     people: (who, workspaceId) => forUser(who, id => people.people(id, workspaceId)),
     setPerson: (who, workspaceId, personId, change) => forUser(who, id => people.setPerson(id, workspaceId, personId, change)),
-    removePerson: (who, workspaceId, personId) => forUser(who, id => people.removePerson(id, workspaceId, personId)),
+    removePerson: (who, workspaceId, personId) => forUser(who, id => {
+      const no = people.removePerson(id, workspaceId, personId);
+      if (!no) connections.forget(personId, workspaceId);
+      return no;
+    }),
     invite: (who, workspaceId, codeHash, may, name) => forUser(who, id => people.invite(id, workspaceId, codeHash, may, name)),
     endInvite: (who, workspaceId, inviteId) => forUser(who, id => people.endInvite(id, workspaceId, inviteId)),
     look: people.look,
     accept: (who, codeHash, name) => forUser(who, id => people.accept(id, codeHash, name)),
+    isShared: people.isShared,
+    connections: (who, workspaceId) => connections.list(personOf(who)?.id ?? '', workspaceId),
+    setConnection(who, workspaceId, connectionId, may) {
+      const user = personOf(who);
+      // Or one could give itself more.
+      if (!user || user.connection !== undefined || user.status !== 'active') return 'ended';
+      return people.accessOf(workspaceId, user.id) ? connections.set(user.id, workspaceId, connectionId, may) : 'not-found';
+    },
     find(who, asked) {
       const now = Date.now();
       const user = 'tokenHash' in who ? holderOf(who.tokenHash, now) : userOf(who);
@@ -326,12 +358,14 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
         ORDER BY joined_at, workspaces.id LIMIT 1`, user.id, ...(workspaceId === undefined ? [] : [workspaceId]));
       if (!workspace) return { no: 'not-found' };
       const isTeam = workspace.kind === 'team';
-      // Whether a workspace is there is only for whoever is in it.
-      if (workspace.status !== 'active') return { no: workspace.status === 'moving' ? 'moving' : isTeam ? 'not-found' : 'gone' };
       const isOwner = workspace.role === 'owner';
+      // Whether a workspace is there is only for whoever is in it.
+      if (workspace.status !== 'active') return { no: workspace.status === 'moving' ? 'moving' : isTeam || !isOwner ? 'not-found' : 'gone' };
       const may = isOwner ? undefined : people.accessOf(workspace.id, user.id) ?? undefined;
-      const everyone = isTeam ? people.everyone(workspace.id, user.id) : undefined;
-      return { access: { workspaceId: workspace.id, ...(isTeam ? { name: workspace.name } : {}), role: isOwner ? 'owner' : 'member', ...(may ? { may } : {}), ...(everyone ? { everyone } : {}), ...(isTeam ? { folders: true } : {}), ...(user.expiresAt === null ? {} : { guest: true }), ...(user.scopes === AGENT_SCOPES ? { agent: true } : {}), ...(user.app ? { app: user.app } : {}) }, shardId: workspace.shardId };
+      const limit = user.connection === undefined ? null : connections.limitOf(user.id, user.connection, workspace.id);
+      const everyone = people.everyone(workspace.id, user.id);
+      const name = isTeam ? workspace.name : isOwner ? undefined : draftsOf(everyone?.names[everyone.owner]);
+      return { access: { workspaceId: workspace.id, ...(name === undefined ? {} : { name }), role: isOwner ? 'owner' : 'member', ...(may ? { may } : {}), ...(limit ? { limit } : {}), ...(everyone ? { everyone } : {}), ...(isTeam ? { folders: true } : {}), ...(user.expiresAt === null ? {} : { guest: true }), ...(user.scopes === AGENT_SCOPES ? { agent: true } : {}), ...(user.app ? { app: user.app } : {}) }, shardId: workspace.shardId };
     },
     account(who) {
       const user = personOf(who);
@@ -409,6 +443,10 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
         const [{ own }] = database.all<{ own: number }>("SELECT count(*) AS own FROM members JOIN workspaces ON workspaces.id = workspace_id WHERE user_id = ? AND role = 'owner' AND kind = 'team'", account.id);
         if (own >= maxWorkspaces) return 'full';
       }
+      if (account && how === 'first') {
+        const [drafts] = database.all<{ id: string }>("SELECT id FROM workspaces JOIN members ON workspace_id = id WHERE user_id = ? AND role = 'owner' AND kind = 'personal'", account.id);
+        if (drafts && (people.isShared(drafts.id) || connections.has(drafts.id))) return 'beside';
+      }
       // It was made for someone unknown, and could be anywhere.
       database.run('UPDATE access_tokens SET revoked_at = ?, user_id = ? WHERE user_id = ?', now, account?.id ?? guest.id, guest.id);
       if (!account) {
@@ -421,7 +459,8 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
         // Everyone has one place for drafts. The other one becomes a workspace.
         database.run("UPDATE workspaces SET kind = 'team', name = ? WHERE kind = 'personal' AND id IN (SELECT workspace_id FROM members WHERE user_id = ? AND role = 'owner')", how === 'first' ? 'Earlier goals' : 'Guest goals', how === 'first' ? account.id : guest.id);
         database.run('UPDATE members SET user_id = ?, joined_at = ? WHERE user_id = ?', account.id, now, guest.id);
-        // They only have access to these goals, so they may go on.
+        // They only have access to these goals, so they may go on. With the limits that they had.
+        connections.giveApps(guest.id, account.id);
         apps.giveApps(guest.id, account.id);
         database.run('DELETE FROM users WHERE id = ?', guest.id);
       }

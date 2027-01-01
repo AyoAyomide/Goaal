@@ -50,6 +50,16 @@ export async function newUser(server: GuestServer) {
   const token = await tokenFor(server, user);
   return { user, token, api: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => server.call(token, method, path, body, headers) };
 }
+// Someone lets an app use one workspace. The answer: its token.
+export async function connectApp(server: GuestServer, person: Asks, workspaceId?: string): Promise<string> {
+  const redirect_uri = 'https://chat.test/back';
+  const { client_id } = (await server.call(null, 'POST', '../oauth/register', { client_name: 'Chat', redirect_uris: [redirect_uri] })).body;
+  const verifier = crypto.randomUUID() + crypto.randomUUID();
+  const request = new URLSearchParams({ client_id, redirect_uri, response_type: 'code', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: 'https://mcp.goaal.test/mcp' });
+  const { url } = (await person.api('POST', 'apps', { request: String(request) }, workspaceId ? { 'Goaal-Workspace': workspaceId } : {})).body;
+  const grant = { grant_type: 'authorization_code', client_id, redirect_uri, code_verifier: verifier, code: new URL(url).searchParams.get('code')! };
+  return (await server.call(null, 'POST', '../oauth/token', String(new URLSearchParams(grant)), { 'Content-Type': 'application/x-www-form-urlencoded' })).body.access_token;
+}
 type Asks = { api: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; body: any }> };
 const titles = async ({ api }: Asks, workspaceId?: string) => (await api('GET', 'workspace', undefined, workspaceId ? { 'Goaal-Workspace': workspaceId } : {})).body.workspace?.tabs.map((tab: any) => tab.tree.title) ?? [];
 const refused = (status: number) => (error: Error & { status?: number }) => error.status === status || /ended/.test(error.message);
@@ -458,12 +468,7 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     const created = await host.api('POST', 'shares', { action: 'create', tabId: shared.id, profile: { name: 'Sam', handle: 'sam' } });
     assert.equal(created.status, 200, JSON.stringify(created.body));
     await asker.save(0, sample() as never);
-    const form = (body: Record<string, string>) => server.call(null, 'POST', '../oauth/token', String(new URLSearchParams(body)), { 'Content-Type': 'application/x-www-form-urlencoded' });
-    const { client_id } = (await server.call(null, 'POST', '../oauth/register', { client_name: 'Chat', redirect_uris: ['https://chat.test/back'] })).body;
-    const verifier = crypto.randomUUID() + crypto.randomUUID();
-    const request = new URLSearchParams({ client_id, redirect_uri: 'https://chat.test/back', response_type: 'code', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: 'https://mcp.goaal.test/mcp' });
-    const { url } = (await asker.api('POST', 'apps', { request: String(request) })).body;
-    const { access_token } = (await form({ grant_type: 'authorization_code', client_id, redirect_uri: 'https://chat.test/back', code_verifier: verifier, code: new URL(url).searchParams.get('code')! })).body;
+    const access_token = await connectApp(server, asker);
     for (const [person, before] of [[sharer, host], [chatter, asker]] as const) {
       assert.equal((await person.api('POST', 'guest/keep', { token: before.token })).status, 200);
       assert.equal((await person.api('GET', 'account')).body.workspaces.length, 2);

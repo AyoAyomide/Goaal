@@ -79,7 +79,7 @@ pub fn place_name(workspace: Option<&Workspace>) -> String {
 pub struct Online {
     server: Uri,
     access: Access,
-    /// Where the commands work. `None` is Drafts, the goals that belong to no workspace.
+    /// Where the commands work. `None` is your own Drafts.
     pub workspace: Option<Workspace>,
     /// Set when the server showed that it knows workspaces.
     knows_workspaces: OnceLock<()>,

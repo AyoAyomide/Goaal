@@ -1,6 +1,6 @@
 // Tests of workspaces with more than one person. tests/source/one-server.test.ts runs them.
 import assert from 'node:assert/strict';
-import { goal, guestOf, newUser } from './guest-suite.ts';
+import { connectApp, goal, guestOf, newUser } from './guest-suite.ts';
 import type { GuestServer } from './guest-suite.ts';
 import { image, imageRecord, tokenFor } from './goal-suite.ts';
 import { decryptGoal, deriveRoomAuth, encryptGoal, generateMemberId } from '../src/models/share-crypto.ts';
@@ -72,8 +72,8 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     }
     for (const path of ['workspace', 'chats', 'work', 'seen-agents', 'shares']) assert.deepEqual(refusal(await inside(eve, team.id).api('GET', path)), [404, 'no-workspace'], path);
     assert.deepEqual(refusal(await guest.api('POST', 'workspaces', { name: 'No' })), [403, 'sign-in']);
-    // Drafts belong to one person, and stay.
-    for (const [method, path, body] of asks) assert.deepEqual(refusal(await sam.api(method, `workspaces/${drafts.id}${path}`, body)), [403, 'owner-only'], `${method} ${path}`);
+    // Drafts have no name, and stay.
+    for (const [method, path, body] of asks.slice(0, 2)) assert.deepEqual(refusal(await sam.api(method, `workspaces/${drafts.id}${path}`, body)), [403, 'drafts'], `${method} ${path}`);
     for (const name of ['', '  ', 7, undefined]) assert.equal((await sam.api('POST', 'workspaces', { name })).status, 400);
 
     for (const name of ['Two', 'Three']) assert.equal((await sam.api('POST', 'workspaces', { name })).status, 200);
@@ -107,7 +107,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
 
     const { body: { code, id: inviteId } } = await invite(ADD);
     const look = (await cat.api('POST', 'invites/look', { code })).body;
-    assert.deepEqual({ ...look, expiresAt: '' }, { workspace: 'Team', from: 'Olga', ...ADD, expiresAt: '' });
+    assert.deepEqual({ ...look, expiresAt: '' }, { workspace: 'Team', kind: 'workspace', from: 'Olga', ...ADD, expiresAt: '' });
     assert.ok(Date.parse(look.expiresAt) > Date.now() + 6 * 24 * 60 * 60 * 1000);
     // The code itself is nowhere on the server.
     assert.ok(!JSON.stringify(await server.database('control', 'SELECT * FROM invites')).includes(code));
@@ -208,6 +208,177 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     }
     // Their own drafts are as before.
     assert.equal((await server.call(command, 'POST', 'call', { name: 'list_goals' })).status, 200);
+  },
+
+  async 'someone invites people to their Drafts, and they see all goals in it'(server) {
+    const [sam, ben, guest] = [await newUser(server), await newUser(server), await guestOf(server)];
+    const places = async ({ api }: Pick<User, 'api'>) => (await api('GET', 'workspaces')).body.workspaces as any[];
+    await sam.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('a', 'First')] } });
+    await ben.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('z', 'Of Ben')] } });
+    const [{ id }] = await places(sam);
+    assert.deepEqual(refusal(await guest.api('POST', `workspaces/${guest.workspaceId}/invites`, { ...BOTH, name: 'Guest' })), [403, 'sign-in']);
+    assert.deepEqual(refusal(await ben.api('POST', `workspaces/${id}/invites`, { ...BOTH, name: 'Ben' })), [404, 'no-workspace']);
+    const invite = async () => (await sam.api('POST', `workspaces/${id}/invites`, { ...LOOK, name: 'Sam' })).body;
+    const { code } = await invite();
+    const look = (await ben.api('POST', 'invites/look', { code })).body;
+    assert.deepEqual({ ...look, expiresAt: '' }, { workspace: '', kind: 'drafts', from: 'Sam', ...LOOK, expiresAt: '' });
+    const { body: { workspace } } = await ben.api('POST', 'invites/accept', { code, name: 'Ben' });
+    assert.deepEqual(workspace, { id, name: '', kind: 'drafts', role: 'member', owner: 'Sam', ...LOOK, people: 2, goals: 1 });
+
+    // Their own come first, and without a word about which, everything goes there.
+    assert.deepEqual((await places(ben)).map(one => [one.kind, one.role, one.owner]), [['drafts', 'owner', undefined], ['drafts', 'member', 'Sam']]);
+    assert.deepEqual(titles((await ben.api('GET', 'workspace')).body.workspace), ['Of Ben']);
+    const [there, here] = [inside(ben, id), inside(sam, id)];
+    await here.save(goals => { goals.tabs.push(goal('b', 'Added later')); });
+    assert.deepEqual(titles((await there.read()).workspace), ['First', 'Added later']);
+    assert.equal((await there.read()).workspace.folders, undefined);
+    assert.deepEqual(refusal(await there.save(goals => { goals.tabs[0].tree.title = 'Mine'; })), [403, 'no-write']);
+    const command = await tokenFor(server, ben.user, { claims: { kind: 'cli' } });
+    const list = (await server.call(command, 'POST', 'call', { name: 'list_goals' }, { 'Goaal-Workspace': id })).body.result;
+    assert.deepEqual(list.workspace, { id, name: "Sam's Drafts", access: 'read' });
+
+    // The same rules as in a workspace.
+    const { people, me } = (await ben.api('GET', `workspaces/${id}/people`)).body;
+    assert.deepEqual(people.map((one: any) => [one.name, one.role]), [['Sam', 'owner'], ['Ben', 'member']]);
+    assert.deepEqual(refusal(await ben.api('PUT', `workspaces/${id}/people/${me}`, BOTH)), [403, 'owner-only']);
+    assert.equal((await sam.api('PUT', `workspaces/${id}/people/${me}`, BOTH)).status, 200);
+    assert.equal((await there.save(goals => { goals.tabs = [goal('c', 'From Ben')]; })).status, 200);
+    assert.deepEqual(titles((await here.read()).workspace).sort(), ['Added later', 'First', 'From Ben']);
+    assert.deepEqual(refusal(await there.api('GET', 'shares')), [403, 'owner-only']);
+    for (const [method, body] of [['PUT', { name: 'Mine' }], ['DELETE', { name: '' }]] as const) assert.deepEqual(refusal(await ben.api(method, `workspaces/${id}`, body)), [403, 'owner-only']);
+    const [own] = await places(ben);
+    assert.deepEqual(refusal(await ben.api('POST', 'goals/move', { from: id, to: own.id, goals: ['tab_a'] })), [403, 'owner-only']);
+    assert.equal((await ben.api('POST', 'goals/move', { from: own.id, to: id, goals: ['tab_z'] })).status, 200);
+
+    assert.equal((await ben.api('DELETE', `workspaces/${id}/people/${me}`)).status, 200);
+    assert.deepEqual(refusal(await there.api('GET', 'workspace')), [404, 'no-workspace']);
+    // When the owner deletes their account, the Drafts are gone for the others too.
+    assert.equal((await ben.api('POST', 'invites/accept', { code: (await invite()).code, name: 'Ben' })).status, 200);
+    assert.equal((await sam.api('DELETE', 'account')).status, 200);
+    assert.deepEqual(refusal(await there.api('GET', 'workspace')), [404, 'no-workspace']);
+    assert.equal((await places(ben)).length, 1);
+  },
+
+  async 'the people in someone\'s Drafts do not see what that person made as a guest'(server) {
+    const start = async (...tabs: object[]) => {
+      const [owner, member, guest] = [await newUser(server), await newUser(server), await guestOf(server)];
+      if (tabs.length) await owner.api('PUT', 'workspace', { revision: 0, workspace: { tabs } });
+      await guest.save(0, goal('g', 'Private'));
+      const [{ id }] = (await owner.api('GET', 'workspaces')).body.workspaces;
+      const { body: { code } } = await owner.api('POST', `workspaces/${id}/invites`, { ...BOTH, name: 'Olga' });
+      return { owner, guest, id, member, join: async () => assert.equal((await member.api('POST', 'invites/accept', { code, name: 'Mia' })).status, 200) };
+    };
+    // Also when nothing is in the Drafts yet, and when nobody took the invite yet.
+    for (const [tabs, joinsFirst] of [[[goal('a', 'Shared')], true], [[], true], [[goal('a', 'Shared')], false], [[], false]] as [object[], boolean][]) {
+      const { owner, guest, id, member, join } = await start(...tabs);
+      if (joinsFirst) await join();
+      assert.equal((await owner.api('POST', 'guest/keep', { token: guest.token })).status, 200);
+      if (!joinsFirst) await join();
+      const { workspaces } = (await owner.api('GET', 'workspaces')).body;
+      assert.deepEqual(workspaces.map((one: any) => [one.id === id, one.kind, one.name, one.people]), [[true, 'drafts', '', 2], [false, 'workspace', 'Guest goals', 1]]);
+      assert.deepEqual(titles((await inside(member, id).read()).workspace), tabs.length ? ['Shared'] : []);
+      assert.deepEqual(titles((await inside(owner, workspaces[1].id).read()).workspace), ['Private']);
+    }
+  },
+
+  async 'a computer, an app and a key do only what their person lets them, from the next request'(server) {
+    const { id, owner, people: [ben], set } = await teamOf(server, BOTH);
+    await owner.save(goals => { goals.tabs.push(goal('a', 'Secret plan', [{ id: 'node_x', title: 'Hidden task' }]), { ...goal('b', 'B'), folderId: 'folder_1' }); goals.folders = [{ id: 'folder_1', name: 'One' }]; });
+    const computer = (sid: string, user = owner.user) => tokenFor(server, user, { claims: { kind: 'cli', sid } });
+    const [laptop, desk, key, app] = [await computer('s_laptop'), await computer('s_desk'), (await owner.account('POST', 'agents')).body.token as string, await connectApp(server, { api: owner.account }, id)];
+    const appId = (await owner.account('GET', 'apps')).body.apps[0].id as string;
+    const headers = { 'Goaal-Workspace': id };
+    const call = async (token: string, name: string, input: object = {}) => (await server.call(token, 'POST', 'call', { name, input }, headers)).body;
+    const limit = (connection: string, may: object, by: Pick<User, 'api'> = { api: owner.account }, where = id) => by.api('PUT', `workspaces/${where}/connections/${connection}`, may);
+    const limits = async () => (await owner.account('GET', `workspaces/${id}/connections`)).body.connections;
+    assert.deepEqual(await limits(), []);
+
+    for (const [connection, token] of [['s_laptop', laptop], ['agents', key], [appId, app]] as const) {
+      assert.equal((await call(token, 'list_goals')).result.workspace.access, 'owner', connection);
+      assert.deepEqual((await limit(connection, LOOK)).body.connections, [{ id: connection, ...LOOK }]);
+      assert.equal((await call(token, 'list_goals')).result.workspace.access, 'read');
+      for (const [name, input] of [['add_task', { title: 'No' }], ['rename_goal', { title: 'No' }], ['close_goal', { tabId: 'tab_a' }], ['claim_task', { taskId: 'node_x', providerHandle: 'claude', agentName: 'max' }]] as const) {
+        const answer = await call(token, name, input);
+        assert.deepEqual([answer.code, /whoever connected it/i.test(answer.error)], ['limited', true], `${connection} ${name}`);
+      }
+      await limit(connection, ADD);
+      for (const name of ['list_goals', 'get_goal_map', 'export_workspace', 'export_goal']) {
+        const answer = await call(token, name);
+        assert.deepEqual([answer.code, answer.result], ['limited', undefined], `${connection} ${name}`);
+        assert.ok(!/Secret|Hidden/.test(JSON.stringify(answer)));
+      }
+      assert.deepEqual(Object.keys((await call(token, 'add_task', { title: 'Yes', parentId: 'node_x' })).result).sort(), ['nodeId', 'ok', 'parentId', 'shortId', 'tabId']);
+      // What only an owner may do needs both.
+      for (const [name, input] of [['close_goal', { tabId: 'tab_a' }], ['import_workspace', { data: { title: 'x' }, mode: 'replace' }], ['share_list', {}]] as const) assert.ok((await call(token, name, input)).error, `${connection} ${name}`);
+      assert.equal((await owner.read()).workspace.tabs.length, 2);
+      // The others, and the person, are as before.
+      assert.equal((await call(desk, 'list_goals')).result.workspace.access, 'owner');
+      assert.equal((await owner.api('GET', 'workspace')).headers.get('goaal-access'), 'owner');
+      assert.deepEqual((await limit(connection, BOTH)).body.connections, []);
+      assert.equal((await call(token, 'list_goals')).result.workspace.access, 'owner');
+    }
+
+    // The command can do more than tools.
+    await limit('s_laptop', LOOK);
+    const ask = (token: string, method: string, path: string, body?: object) => server.call(token, method, path, body);
+    const [drafts, team] = (await ask(laptop, 'GET', 'workspaces')).body.workspaces;
+    assert.deepEqual([drafts.write, team.read, team.write], [true, true, false]);
+    for (const [method, path, body] of [['PUT', `workspaces/${id}`, { name: 'x' }], ['DELETE', `workspaces/${id}`, { name: 'Team' }], ['POST', 'goals/move', { from: id, to: drafts.id, goals: ['tab_a'] }]] as const) {
+      assert.deepEqual(refusal(await ask(laptop, method, path, body)), [403, 'limited'], path);
+    }
+    await owner.account('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('d', 'Draft')] } });
+    assert.deepEqual(refusal(await ask(laptop, 'POST', 'goals/move', { from: drafts.id, to: id, goals: ['tab_d'] })), [403, 'limited']);
+    // An upload link that it made before.
+    await limit('s_laptop', BOTH);
+    const { uploadUrl } = (await call(laptop, 'create_attachment_upload', { targetId: 'node_x', name: 'a.txt' })).result;
+    await limit('s_laptop', LOOK);
+    assert.equal((await server.call(null, 'PUT', uploadUrl.split('/api/')[1], new TextEncoder().encode('Hello'))).status, 403);
+
+    // Only the person can change it, for their own, and never to more than they have.
+    for (const token of [laptop, desk, key, app]) assert.equal((await server.call(token, 'PUT', `workspaces/${id}/connections/s_laptop`, BOTH)).status, 403);
+    assert.deepEqual(refusal(await limit('s_laptop', { read: false, write: false })), [400, 'access']);
+    assert.equal((await limit(appId, LOOK, { api: ben!.account })).status, 404);
+    assert.equal((await limit(appId, LOOK, undefined, drafts.id)).status, 404, 'an app uses one place only');
+    assert.deepEqual(refusal(await limit('s_laptop', LOOK, await newUser(server))), [404, 'no-workspace']);
+    assert.equal((await limit('s_laptop', BOTH, { api: ben!.account })).status, 200);
+    assert.deepEqual(await limits(), [{ id: 's_laptop', ...LOOK }], 'of someone else with the same ID');
+    const phone = await computer('s_phone', ben!.user);
+    await set(ben!.id, LOOK);
+    await limit('s_phone', ADD, { api: ben!.account });
+    assert.ok((await call(phone, 'list_goals')).error);
+    assert.ok((await call(phone, 'add_task', { title: 'No' })).error);
+    await limit('s_phone', BOTH, { api: ben!.account });
+    assert.equal((await call(phone, 'add_task', { title: 'No' })).code, 'no-write');
+
+    // A new key keeps the limit. Someone who leaves and comes back starts again.
+    await limit('agents', LOOK);
+    const { token: next } = (await owner.account('POST', 'agents')).body;
+    assert.equal((await call(next, 'list_goals')).result.workspace.access, 'read');
+  },
+
+  async 'the limits of a guest stay, and those in Drafts stay with what is in them'(server) {
+    const [guest, other, user, newcomer] = [await guestOf(server), await guestOf(server), await newUser(server), await newUser(server)];
+    const access = async (token: string, where?: string) => (await server.call(token, 'POST', 'call', { name: 'list_goals' }, where ? { 'Goaal-Workspace': where } : {})).body.result?.workspace.access;
+    await guest.save(0, goal('g', 'Guest'));
+    const app = await connectApp(server, guest);
+    const [{ id: appId }] = (await guest.api('GET', 'apps')).body.apps;
+    const limit = (by: Pick<User, 'api'>, where: string, connection: string) => by.api('PUT', `workspaces/${where}/connections/${connection}`, LOOK);
+    assert.equal((await limit(guest, guest.workspaceId, appId)).status, 200);
+    assert.equal(await access(app), 'read');
+    // To an account that exists: the app and its limit go along.
+    await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Mine')] } });
+    assert.equal((await user.api('POST', 'guest/keep', { token: guest.token })).status, 200);
+    assert.equal(await access(app), 'read');
+    assert.deepEqual((await user.api('GET', `workspaces/${guest.workspaceId}/connections`)).body.connections, [{ id: appId, ...LOOK }]);
+
+    // An empty Drafts with a limit is not replaced by that of a guest.
+    const [{ id: drafts }] = (await newcomer.api('GET', 'workspaces')).body.workspaces;
+    await limit(newcomer, drafts, 's_laptop');
+    await other.save(0, goal('o', 'Other'));
+    await connectApp(server, other);
+    assert.equal((await newcomer.api('POST', 'guest/keep', { token: other.token })).status, 200);
+    assert.equal((await newcomer.api('GET', 'workspaces')).body.workspaces[0].id, drafts);
+    assert.equal(await access(await tokenFor(server, newcomer.user, { claims: { kind: 'cli', sid: 's_laptop' } })), 'read');
   },
 
   async 'only the owner deletes goals and folders, shares by code, and sets what others may do'(server) {

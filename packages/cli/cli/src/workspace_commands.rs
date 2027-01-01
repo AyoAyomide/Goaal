@@ -11,7 +11,7 @@ use crate::output::{plain, print, print_json, write};
 use crate::server::{self, Place};
 use crate::{App, Error, runtime};
 
-/// The word for the goals that belong to no workspace.
+/// The word for your own Drafts, where everything starts.
 const DRAFTS: &str = "drafts";
 /// The commands that take `--workspace`. The others would leave it out without a word.
 const WITH_WORKSPACE: [&str; 14] =
@@ -44,19 +44,23 @@ fn choose<'a>(items: &'a [Json], id: &str, typed: &str, what: &str, list: &str) 
     }
 }
 
-/// The places of this person, Drafts first and with a name.
+/// The places of this person, their own Drafts first. Drafts get a name here, also those of someone else.
 fn places(online: &Online) -> Result<Json, Error> {
     let mut answer = runtime()?.block_on(online.workspaces())?;
     for place in answer.get_mut("workspaces").and_then(Json::as_list_mut).into_iter().flatten() {
         if is_drafts(place) {
             place.set("name", "Drafts");
+        } else if place["kind"] == *DRAFTS {
+            let name = format!("{}'s Drafts", text(place, "owner"));
+            place.set("name", name);
         }
     }
     Ok(answer)
 }
 
+/// Your own. Those of someone else work as a workspace does, without folders.
 fn is_drafts(place: &Json) -> bool {
-    place["kind"] == *DRAFTS
+    place["kind"] == *DRAFTS && place["role"] == "owner"
 }
 
 /// `drafts` always means Drafts, also when a workspace has that name.
@@ -68,7 +72,7 @@ fn choose_place<'a>(places: &'a Json, typed: &str) -> Result<&'a Json, Error> {
     }
 }
 
-/// `None` for Drafts.
+/// `None` for your own Drafts.
 fn workspace(place: &Json) -> Result<Option<Workspace>, Error> {
     if is_drafts(place) {
         return Ok(None);
@@ -273,8 +277,8 @@ fn move_goals(app: &App, online: &Online, call: &Call) -> Result<(), Error> {
         return Err(refusal("no-write", target.as_ref()).unwrap_or_default().into());
     }
     let folder = match (option("folder"), &target) {
-        (Some(_), None) => return Err("Drafts have no folders. Leave out --folder.".into()),
-        (Some(folder), Some(_)) => Some(folder_in(app, &online.at(target.clone()), to, folder)?),
+        (Some(_), _) if to["kind"] == *DRAFTS => return Err("Drafts have no folders. Leave out --folder.".into()),
+        (Some(folder), _) => Some(folder_in(app, &online.at(target.clone()), to, folder)?),
         (None, _) => None,
     };
     let list = app.call("list_goals", &object! {})?;

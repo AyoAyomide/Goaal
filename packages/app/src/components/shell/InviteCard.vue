@@ -3,7 +3,7 @@
 import { onMounted, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import { accessText, closeWorkspaceInvite, joinWorkspace, workspaceInvite } from '../../app/workspace-invite.ts';
+import { accessText, closeWorkspaceInvite, invitedTo, joinWorkspace, workspaceInvite } from '../../app/workspace-invite.ts';
 import { canSignIn, openSignIn } from '../../app/sign-in.ts';
 import { person } from '../../local-api.ts';
 import { t } from '../../i18n/index.ts';
@@ -16,7 +16,7 @@ const paragraph = 'mt-2 text-sm text-muted leading-relaxed text-balance break-wo
 </script>
 
 <template>
-  <h2 id="start-page-title" ref="title" tabindex="-1" class="mt-6 break-words font-display text-xl font-bold tracking-tight text-balance outline-none">{{ workspaceInvite.info ? t('invite.title', { name: workspaceInvite.info.workspace }) : t('invite.any') }}</h2>
+  <h2 id="start-page-title" ref="title" tabindex="-1" class="mt-6 break-words font-display text-xl font-bold tracking-tight text-balance outline-none">{{ workspaceInvite.info ? t('invite.title', { name: invitedTo(workspaceInvite.info) }) : t('invite.any') }}</h2>
   <template v-if="workspaceInvite.over">
     <p id="invite-over" role="alert" :class="paragraph">{{ t('invite.over') }}</p>
     <Button id="invite-close" type="button" class="mt-8 w-full" severity="secondary" :label="t('signIn.goOn')" @click="closeWorkspaceInvite()" />

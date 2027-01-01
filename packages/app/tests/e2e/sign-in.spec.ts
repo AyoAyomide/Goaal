@@ -163,8 +163,10 @@ async function openAccount(page: Page): Promise<ReturnType<typeof card>> {
 // In Drafts.
 const openComputers = async (page: Page): Promise<Locator> => {
   if (!await page.locator('#overview').count()) await page.locator('#btn-places').click();
-  await page.locator('#btn-computers').click();
-  return card(page, 'Your computers');
+  await page.locator('#btn-people').click();
+  const people = card(page, 'People in “Drafts”');
+  await people.getByRole('tab', { name: 'Computers and apps' }).click();
+  return people;
 };
 const shot = async (page: Page, name: string): Promise<void> => { if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${name}.png` }); };
 
@@ -247,8 +249,10 @@ test('a guest makes an account, confirms the email, and keeps the goals', async 
   await expect(computers.locator('#computer-command')).toHaveText(`goaal auth login --server ${cloud}`);
   await computers.getByRole('button', { name: 'Copy command' }).click();
   await expect(page.locator('#toast')).toHaveText('Copied');
-  // Drafts have no people.
-  for (const id of ['people', 'make-invite', 'people-leave']) await expect(page.locator(`#${id}`)).toHaveCount(0);
+  // People can be invited to Drafts too, and nobody leaves their own.
+  await computers.getByRole('tab', { name: 'People' }).click();
+  await expect(page.locator('#make-invite')).toBeVisible();
+  await expect(page.locator('#people-leave')).toHaveCount(0);
   expect(seen.logs.join('\n')).not.toMatch(/eyJ|oobCode|a good password/);
 });
 
@@ -563,10 +567,11 @@ test('someone approves a computer, after a sign-in, and removes it', async ({ pa
   await expect(people.locator('[data-person]')).toHaveCount(1);
   // The computers have their own tab.
   await expect(people.locator('#computers')).toBeHidden();
-  await people.getByRole('tab', { name: 'Your computers' }).click();
+  await people.getByRole('tab', { name: 'Computers and apps' }).click();
   await expect(people.locator('#people')).toBeHidden();
-  await expect(people.getByRole('tabpanel', { name: 'Your computers' }).locator('li')).toHaveCount(1);
-  await people.getByRole('button', { name: /^Remove: goaal on noa-laptop/ }).click();
+  await expect(people.getByRole('tabpanel', { name: 'Computers and apps' }).locator('li')).toHaveCount(1);
+  await people.getByRole('button', { name: /^Access of goaal on noa-laptop/ }).click();
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
   await page.locator('#modal-confirm').click();
   await expect(people.locator('#computers')).toHaveCount(0);
   await expect(people.locator('#computer-command')).toBeVisible();
@@ -769,8 +774,9 @@ test.describe('on a small phone, in the dark', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await page.locator('#btn-places').press('Enter');
-    await page.locator('#btn-computers').press('Enter');
-    const computers = card(page, 'Your computers');
+    await page.locator('#btn-people').press('Enter');
+    const computers = card(page, 'People in “Drafts”');
+    await computers.getByRole('tab', { name: 'People' }).press('ArrowRight');
     await expect(computers.locator('#computers li')).toHaveCount(1);
     expect(await fitsIn(computers)).toBe(true);
     await page.keyboard.press('Escape');

@@ -60,7 +60,7 @@ export interface TokenPair { access: string; renew: string }
 
 export interface AppTables {
   // Whose app has this token, and for which workspace.
-  holderOfApp(tokenHash: string, now: number): { userId: string; workspaceId: string; name: string; host: string } | undefined;
+  holderOfApp(tokenHash: string, now: number): { id: string; userId: string; workspaceId: string; name: string; host: string } | undefined;
   apps(userId: string): ConnectedApp[];
   // full: this person has too many apps.
   addCode(userId: string, workspaceId: string, codeHash: string, app: AskingApp): 'full' | null;
