@@ -377,7 +377,8 @@ describe('limits', () => {
   it('limits requests per address', async () => {
     const ip = randomIp();
     let limited = 0;
-    for (let i = 0; i < 130; i++) {
+    // Limit is 120 per 60s window; allow up to 250 so a minute rollover mid-loop still triggers 429.
+    for (let i = 0; i < 250 && limited === 0; i++) {
       const response = await SELF.fetch('https://relay.test/v2/status', { headers: { 'cf-connecting-ip': ip } });
       if (response.status === 429) limited++;
     }
