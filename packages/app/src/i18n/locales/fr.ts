@@ -250,7 +250,7 @@ const fr: Messages = {
   'account.isOpen': 'Ouvert',
   'account.open': 'Ouvrir',
   'account.computers': 'Vos ordinateurs',
-  'account.command': 'Exécutez ceci sur votre ordinateur',
+  'account.command': 'Exécutez sur votre ordinateur',
   'account.copyCommand': 'Copier la commande',
   'account.used': 'Connecté le {since}, dernière utilisation le {used}',
   'account.remove': 'Retirer',
