@@ -18,6 +18,8 @@ export interface FileContents {
   put(key: string, bytes: Uint8Array): Promise<void>;
   // Null: not there.
   get(key: string): Promise<Uint8Array | null>;
+  // Optional: total size and leading bytes without reading the full file (for HEAD requests).
+  head?(key: string): Promise<{ size: number; prefix: Uint8Array } | null>;
   // Fine when it is not there.
   delete(key: string): Promise<void>;
   // Everything of one workspace.
@@ -53,9 +55,16 @@ export function createWorkspaceFiles(workspaceId: string, table: Omit<FileTables
     return bytes;
   }
 
+  async function head(sha256: string): Promise<{ size: number; prefix: Uint8Array } | null> {
+    if (!SHA256_PATTERN.test(sha256) || !table.isReady(sha256)) return null;
+    if (contents.head) return contents.head(key(sha256));
+    const bytes = await contents.get(key(sha256));
+    return bytes ? { size: bytes.length, prefix: bytes.subarray(0, 64) } : null;
+  }
+
   const records = createImageRecords({ save, read });
   return {
-    save, read, ...records,
+    save, read, head, ...records,
     // An earlier version of a goal. Null: it is not there, such as after going back to a very old backup.
     readHistory: (file: string): Promise<Uint8Array | null> => contents.get(historyKey(workspaceId, file)),
     async inlineWorkspace(workspace: Workspace): Promise<Workspace> {

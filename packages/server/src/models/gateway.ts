@@ -1,6 +1,7 @@
 // The only way to the goals on a server with sign-in. For every request it asks the control database who
 // this is, which workspace they may use and in which role, and where that workspace is. Only then does it
 // ask that shard. Nothing else may use a shard.
+import { randomBytes } from 'node:crypto';
 import RefusedError from '../errors/refusedError.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
 import { noWrite, ownerOnly } from '../tools/rights.ts';
@@ -15,6 +16,7 @@ import type { May, No, People, WorkspaceRow } from './sqlite/people-tables.ts';
 import type { AskingApp, ConnectedApp, TokenPair } from './sqlite/app-tables.ts';
 import type { ConnectionAccess } from './sqlite/connection-tables.ts';
 import type { Access, Account, ControlTables, Identity, KeepGuest, Place, Who } from './sqlite/control-tables.ts';
+import type { SocketTicket } from './sqlite/socket-tables.ts';
 import type { Shard, ToolAnswer } from './shard.ts';
 
 // On Cloudflare each database is somewhere else, so every answer may take a moment.
@@ -50,6 +52,9 @@ export interface Gateway {
   upload(token: string, request: Request, maxBytes?: number): Promise<Response>;
   // Opens a socket that tells a page or the goaal command about changes. `until`: when the sign-in ends.
   listen(who: Who, until?: number, workspaceId?: string): Promise<Response>;
+  // A page can't send its sign-in with a socket, so it asks for a ticket first: see sqlite/socket-tables.ts.
+  addTicket(ticket: SocketTicket): Promise<{ ticket: string }>;
+  useTicket(ticket: string): Promise<SocketTicket | null>;
   // What the relay says: see Shard.
   sharesChanged(goals: string[], members: string[]): Promise<void>;
   callTool(who: Who, name: string, args?: Record<string, unknown>, workspaceId?: string): Promise<ToolAnswer>;
@@ -332,6 +337,15 @@ export function createGateway(databases: Databases): Gateway {
       if (access.agent) throw forAgents();
       return databases.listen(shardId, access, until);
     },
+    async addTicket(asked) {
+      // The same questions as when the socket opens, so that only someone with goals here can store anything.
+      const { access } = await find(asked.who, asked.workspaceId);
+      if (access.agent) throw forAgents();
+      const ticket = randomBytes(32).toString('base64url');
+      await control().addTicket(hashToken(ticket), { ...asked, workspaceId: access.workspaceId });
+      return { ticket };
+    },
+    useTicket: async ticket => control().useTicket(hashToken(ticket)),
     async sharesChanged(goals, members) {
       const known = new Map<string, string | null>();
       const byShard = new Map<string, { goals: string[]; members: string[] }>();

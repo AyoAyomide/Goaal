@@ -9,9 +9,13 @@
 #   GOAAL_NO_MODIFY_PATH=1   do not add the folder to your user PATH
 #   GOAAL_DOWNLOAD_URL  download from this folder instead of GitHub Releases (mirrors, tests)
 #   GOAAL_SERVER_PACKAGE  the npm package to install as the server (default: goaal-server, in the same version)
+#   GOAAL_RELEASE_KEY   the public key of whoever signed a mirror's own programs (default: Goaal's)
 # Works in Windows PowerShell 5.1 and PowerShell 7.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+# Goaal's public release key. scripts/sign-release.ts puts it here. While it is empty, no release is signed yet.
+$RELEASE_KEY = ''
 
 $Repo = 'AyoAyomide/Goaal'
 $Version = if ($env:GOAAL_VERSION) { $env:GOAAL_VERSION } else { 'latest' }
@@ -19,16 +23,48 @@ $InstallDir = if ($env:GOAAL_INSTALL_DIR) { $env:GOAAL_INSTALL_DIR } else { Join
 # Windows on Arm runs the x64 binary through emulation.
 $Asset = 'goaal-windows-x64.exe'
 
+if ($Version -ne 'latest' -and $Version -notmatch '\A[vV]?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?\z') {
+  throw "Invalid GOAAL_VERSION: $Version"
+}
+
 if ($env:GOAAL_DOWNLOAD_URL) { $Base = $env:GOAAL_DOWNLOAD_URL.TrimEnd('/') }
 elseif ($Version -eq 'latest') { $Base = "https://github.com/$Repo/releases/latest/download" }
-else { $Base = "https://github.com/$Repo/releases/download/v$($Version.TrimStart('v'))" }
+else { $Base = "https://github.com/$Repo/releases/download/v$($Version.TrimStart('v', 'V'))" }
 
-# Windows PowerShell 5.1 may default to old TLS versions that GitHub refuses.
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+# Enforce TLS 1.2+ without keeping weak legacy protocols enabled.
+$Protocols = [Net.SecurityProtocolType]::Tls12
+if ([Enum]::IsDefined([Net.SecurityProtocolType], 'Tls13')) {
+  $Protocols = $Protocols -bor [Enum]::Parse([Net.SecurityProtocolType], 'Tls13')
+}
+[Net.ServicePointManager]::SecurityProtocol = $Protocols
 
 function Get-File($Url, $Path) {
-  if ($Url -like 'file://*') { Copy-Item -LiteralPath ([Uri]$Url).LocalPath -Destination $Path }
-  else { Invoke-WebRequest -Uri $Url -OutFile $Path -UseBasicParsing }
+  if ($Url -like 'file://*') {
+    if (-not ($env:GOAAL_DOWNLOAD_URL -and $env:GOAAL_DOWNLOAD_URL -like 'file://*')) {
+      throw "Refusing file:// download URL without GOAAL_DOWNLOAD_URL: $Url"
+    }
+    Copy-Item -LiteralPath ([Uri]$Url).LocalPath -Destination $Path
+  } elseif ($Url -like 'https://*') {
+    Invoke-WebRequest -Uri $Url -OutFile $Path -UseBasicParsing
+  } else {
+    throw "Refusing insecure download URL: $Url"
+  }
+}
+
+# Is this really from Goaal? The programs come from GitHub, and the key from goaal.app, so one of them alone can't fool it.
+function Test-Signature($Path, $Signature, $PublicKey) {
+  # Windows PowerShell 5.1 can't read a public key file. In one of 3072 bits, the modulus is the 384 bytes before the last 5,
+  # and those say that the exponent is 65537.
+  $Der = [Convert]::FromBase64String($PublicKey)
+  if ($Der.Length -ne 422) { throw 'The release key must be an RSA key of 3072 bits.' }
+  $Numbers = New-Object Security.Cryptography.RSAParameters
+  $Numbers.Modulus = [byte[]]$Der[33..416]
+  $Numbers.Exponent = [byte[]](1, 0, 1)
+  $Rsa = [Security.Cryptography.RSA]::Create()
+  try {
+    $Rsa.ImportParameters($Numbers)
+    return $Rsa.VerifyData([IO.File]::ReadAllBytes($Path), [IO.File]::ReadAllBytes($Signature), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+  } finally { $Rsa.Dispose() }
 }
 
 $Temp = Join-Path ([IO.Path]::GetTempPath()) ("goaal-install-" + [Guid]::NewGuid())
@@ -38,11 +74,24 @@ try {
   $Download = Join-Path $Temp 'goaal.exe'
   Get-File "$Base/$Asset" $Download
   Get-File "$Base/SHA256SUMS" (Join-Path $Temp 'SHA256SUMS')
-  $Line = Get-Content (Join-Path $Temp 'SHA256SUMS') | Where-Object { ($_ -split '\s+\*?')[1] -eq $Asset } | Select-Object -First 1
-  if (-not $Line) { throw "SHA256SUMS has no entry for $Asset" }
-  $Expected = ($Line -split '\s+')[0].ToLower()
+  # A folder on this computer needs no signature, unless someone names the key.
+  $Key = if ($env:GOAAL_RELEASE_KEY) { $env:GOAAL_RELEASE_KEY } elseif ($Base -like 'file://*') { '' } else { $RELEASE_KEY }
+  if ($Key) {
+    try { Get-File "$Base/SHA256SUMS.sig" (Join-Path $Temp 'SHA256SUMS.sig') }
+    catch { throw "This release has no signature, so nothing was installed: $Base/SHA256SUMS.sig" }
+    if (-not (Test-Signature (Join-Path $Temp 'SHA256SUMS') (Join-Path $Temp 'SHA256SUMS.sig') $Key)) { throw 'The signature is not from Goaal, so nothing was installed.' }
+  }
+  $Lines = @(Get-Content (Join-Path $Temp 'SHA256SUMS') | Where-Object { ($_ -split '\s+\*?')[1] -eq $Asset })
+  if ($Lines.Count -ne 1) { throw "SHA256SUMS has no unique entry for $Asset" }
+  $Expected = ($Lines[0] -split '\s+')[0].ToLower()
+  if ($Expected -notmatch '\A[0-9a-f]{64}\z') { throw "SHA256SUMS has an invalid SHA-256 entry for $Asset" }
   $Actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Download).Hash.ToLower()
   if ($Actual -ne $Expected) { throw "Checksum mismatch for $Asset; the download may be damaged, so nothing was installed." }
+  # An older release has a good signature too. So whoever asks for a version must get that one.
+  if ($Key -and $Version -ne 'latest') {
+    $Got = "$(& $Download --version)".Trim()
+    if ($Got -ne $Version.TrimStart('v', 'V')) { throw "Asked for Goaal $($Version.TrimStart('v', 'V')) but got '$Got', so nothing was installed." }
+  }
 
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
   $Target = Join-Path $InstallDir 'goaal.exe'
@@ -61,6 +110,9 @@ try {
   }
   Move-Item -LiteralPath $Download -Destination $Target -Force
   $Installed = "$(& $Target --version)".Trim()
+  if ($Installed -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?\z') {
+    throw "Unexpected version reported by ${Target}: $Installed"
+  }
   Write-Host "Installed Goaal $Installed to $Target"
 
   # The server keeps the goals. Goaal 2.0 and older have it inside.

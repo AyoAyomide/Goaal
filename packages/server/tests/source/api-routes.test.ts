@@ -25,11 +25,13 @@ test('the app server checks the host and the site before any route, however the 
   const status = (path: string, headers: Record<string, string> = {}) => new Promise<number>((resolve, reject) => {
     httpRequest({ port, host: '127.0.0.1', path, headers }, answer => { answer.resume(); resolve(answer.statusCode!); }).on('error', reject).end();
   });
-  for (const path of ['/api/workspace', '/x/../api/workspace', '/api/%77orkspace', '//evil.example/api/workspace', 'http://evil.example/api/workspace']) {
+  for (const path of ['/api/workspace', '/x/../api/workspace', '/api/%77orkspace']) {
     assert.equal(await status(path), 200, path);
     assert.equal(await status(path, { Host: `evil.example:${port}` }), 421, path);
     assert.equal(await status(path, { Origin: 'https://evil.example' }), 403, path);
     assert.equal(await status(path, { Origin: 'https://goaal.app' }), 403, path);
   }
-  assert.equal(await status('//'), 400);
+  for (const bad of ['//', '//evil.example/api/workspace', 'http://evil.example/api/workspace']) {
+    assert.equal(await status(bad), 400, bad);
+  }
 });

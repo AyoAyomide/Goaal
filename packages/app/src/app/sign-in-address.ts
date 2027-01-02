@@ -1,19 +1,19 @@
-// The addresses of the sign-in: /auth/google, /auth/callback, /auth/action and /auth/cli. They carry codes and tokens, so
+// The addresses of the sign-in: /auth/google, /auth/action and /auth/cli. They carry codes and tokens, so
 // src/main.ts imports this file first: it takes them out of the address before anything else happens.
 //
-// Also what this tab remembers while someone is away at Google or an OpenID service, and where they go on after a sign-in.
+// Also what this tab remembers while someone is away at Google, and where they go on after a sign-in.
 // That is never an address, only what they were doing, so no link can send them to another site.
 import { signInUrl } from '../site.ts';
 
 const BASE = import.meta.env.BASE_URL;
 export const homeUrl = (): string => new URL(BASE, location.origin).href;
-export const pageUrl = (page: 'google' | 'callback'): string => `${homeUrl()}auth/${page}`;
+export const pageUrl = (page: 'google'): string => `${homeUrl()}auth/${page}`;
 
 // Why someone signs in. again: their session ended. prove: before they approve a computer. delete: before they delete
 // their account.
 export type Why = 'sign-in' | 'again' | 'prove' | 'delete';
-// `secret`: the nonce for Google, or the browserSecret of the service.
-export interface Trip { state: string; secret: string; why: Why }
+// `secret`: the nonce for Google. `verifier`: what proves to Google that the code it sends back is for this tab (PKCE).
+export interface Trip { state: string; secret: string; verifier: string; why: Why }
 // cli: the code of a command that waits.
 // hash: an invite or the request of an app, as it was in the address.
 // place: the workspace that was in the address.
@@ -64,11 +64,15 @@ export interface Arrival { page: string; sent: URLSearchParams }
 export const arrival: Arrival | null = (() => {
   if (!signInUrl || !location.pathname.startsWith(`${BASE}auth/`)) return null;
   const page = location.pathname.slice(`${BASE}auth/`.length).replace(/\/$/, '');
-  // Google answers after the #, the others after the ?.
-  const sent = new URLSearchParams(page === 'google' ? location.hash.slice(1) : location.search);
+  // Google answers after the ?, with a code that is of no use without what this tab and the sign-in service know.
+  // /auth/action and /auth/cli prefer # (falling back to legacy ? links).
+  const raw = (page === 'action' || page === 'cli') && location.hash.length > 1
+      ? location.hash.slice(1)
+      : location.search;
+  const sent = new URLSearchParams(raw);
   const { hash, place } = next();
   // What they were looking at when they left is in the address again.
-  const isBack = page === 'google' || page === 'callback';
+  const isBack = page === 'google';
   history.replaceState(null, '', BASE + (isBack && place ? `?w=${encodeURIComponent(place)}` : '') + (isBack && hash && isOurs(hash) ? hash : ''));
   if (isBack) setNext({ hash: undefined, place: undefined });
   return { page, sent };

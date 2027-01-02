@@ -26,7 +26,7 @@ interface View {
   message: Message;
   shared?: { status: string; needsUserOk: boolean; startedBy: { name: string | null } | null; note: string };
 }
-interface ShareFile { shares: { shareId: string; memberId: string; chats?: boolean; chatsSent?: unknown }[] }
+interface ShareFile { shares: { shareId: string; memberId: string; hostToken?: string; memberToken?: string; chats?: boolean; chatsSent?: unknown }[] }
 interface Payload { version: number; tree: GoalNode; chats?: WireChats }
 
 const SECRET_PATH = '/Users/secret/project';
@@ -76,10 +76,17 @@ async function pair(t: TestContext, options: { chats?: boolean } = {}) {
 async function raw(who: Computer, code: string) {
   const { shareId, key, relay: address } = parseCode(code);
   const auth = await deriveRoomAuth(key, shareId);
-  const { memberId } = who.connection(shareId);
+  const { memberId, hostToken, memberToken } = who.connection(shareId);
   const post = async (action: string, body: object) => {
     const response = await fetch(`${address}/v2/share/${action}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${auth}` }, body: JSON.stringify({ shareId, memberId, ...body }),
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Goaal ${auth}`,
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+        ...(memberToken ? { 'x-member-token': memberToken } : {}),
+      },
+      body: JSON.stringify({ shareId, memberId, ...body }),
     });
     return (await response.json() as { data: { version: number; payload: EncryptedPayload } }).data;
   };

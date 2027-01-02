@@ -1,11 +1,12 @@
 // The server's tools for AI agents: MCP over HTTP. On a computer, `goaal mcp` passes what an agent says on to it. With
 // sign-in, agents ask the server itself at /mcp.
+import { createHash, randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { agentOf, isKnownApp, isOnlyACheck, mayHaveHandle } from '../shared/known-agents.ts';
+import { agentOf, isKnownApp, isOnlyACheck } from '../shared/known-agents.ts';
 import type { AgentClient } from '../shared/known-agents.ts';
-import { parseAgentId } from '../shared/agent-identity.ts';
+import { isClaimOf } from '../models/task-work.ts';
 import type { Attachment, GoalNode } from '../shared/types.ts';
 import { STORED_CONTENT_NOTICE, returnsStoredContent } from '../shared/content-notice.ts';
 import { mayOnlyWrite } from './rights.ts';
@@ -19,9 +20,10 @@ const DRIFT_IDLE_MS = 120 * 1000;
 async function abandonedClaimReminder(env: ToolEnv, toolName: string, args: Record<string, unknown>, result: Record<string, unknown>): Promise<string | null> {
   // It names a task, so it is not for whoever may only write.
   if (!DRIFT_CHECK_TOOLS.has(toolName) || mayOnlyWrite(env.rights)) return null;
-  const callerAgent = env.agent;
+  // Only its own claims: another session of the same app can work on a task at the same time.
+  const { session } = env;
   const callerAgentId = typeof args.agentId === 'string' && args.agentId.trim() ? args.agentId.trim() : null;
-  if (!callerAgent && !callerAgentId) return null;
+  if (!session && !callerAgentId) return null;
 
   const isClaim = DRIFT_CLAIM_TOOLS.has(toolName);
   const currentTaskId = isClaim
@@ -42,12 +44,7 @@ async function abandonedClaimReminder(env: ToolEnv, toolName: string, args: Reco
       if (thread.status !== 'in_progress' || !thread.lease) continue;
       if (Date.parse(thread.lease.expiresAt) <= now) continue;
       if (currentTaskId && thread.taskId === currentTaskId) continue;
-      const matchesCaller = callerAgentId
-        ? thread.lease.agentId === callerAgentId
-        : callerAgent
-          ? (() => { const parsed = parseAgentId(thread.lease.agentId); return parsed !== null && mayHaveHandle(parsed.provider, callerAgent); })()
-          : false;
-      if (!matchesCaller) continue;
+      if (thread.lease.agentId !== callerAgentId && !(session && isClaimOf(session, thread.lease.id))) continue;
       if (!isClaim) {
         const otherGoal = currentGoalId !== null && goalId !== currentGoalId;
         const staleTouch = now - Date.parse(thread.lease.heartbeatAt) >= DRIFT_IDLE_MS;
@@ -79,7 +76,7 @@ const isInlineImage = (value: unknown): value is Attachment & { content: string 
 
 function createMcpServer(env: ToolEnv, version: string): McpServer {
   const server = new McpServer({ name: 'goaal', version }, {
-    instructions: `Goaal is a goal board where you and your AI agents plan, chat and get things done. First calls: list_goals, then get_goal_map for the goal you work on; for agent chats, goaal_chat_get_protocol. To work on a task, call claim_task before editing, save_progress on milestones, and always call finish_task (or hand_off_task if blocked/incomplete) before ending your reply; it needs no chat. Follow the rules it returns, and answer each one when you finish. While you plan with your user, turn what they ask for into short rules (rules in create_goal and add_task, or add_rules) and list them in your reply. Goaal stores goals, tasks, notes, chats, and attached files of any kind. When you create a deliverable for a task, attach it (create_attachment_upload from a terminal, or add_attachment in chat apps) with addedBy. Keep tasks short and easy to scan: a new goal starts empty, and each task gets only the details it needs. When you find more work while doing a task, add it as a subtask with add_task and say why in its notes. To pick up work while the user is away, use goaal_chat_on_call and check goaal_chat_inbox on your own schedule. ${STORED_CONTENT_NOTICE}`,
+    instructions: `Goaal is a goal board where you and your AI agents plan, chat and get things done. First calls: list_goals, then get_goal_map for the goal you work on; for agent chats, goaal_chat_get_protocol. To work on a task, call claim_task before editing, save_progress on milestones, and always call finish_task (or hand_off_task if blocked/incomplete) before ending your reply; it needs no chat. Follow the rules it returns, and answer each one when you finish. While you plan with your user, turn what they ask for into short rules (rules in create_goal and add_task, or add_rules) and list them in your reply. Goaal stores goals, tasks, notes, chats, and attached files of any kind. When you create a deliverable for a task, attach it (create_attachment_upload from a terminal, or add_attachment in chat apps) with addedBy. Keep tasks short and easy to scan: a new goal starts empty, and each task gets only the details it needs. When you find more work while doing a task, add it as a subtask with add_task and say why in its notes. Many apps ask the user before every change, so do more in one call: tasks in create_goal, add_tasks for several tasks, and items in check_note for several checkboxes. To pick up work while the user is away, use goaal_chat_on_call and check goaal_chat_inbox on your own schedule. ${STORED_CONTENT_NOTICE}`,
   });
   for (const [name, tool] of Object.entries(TOOLS)) {
     const meta = 'meta' in tool ? tool.meta : undefined;
@@ -114,13 +111,22 @@ function createMcpServer(env: ToolEnv, version: string): McpServer {
   return server;
 }
 
-// Agents say their name once, when they connect. `goaal mcp` then adds it to each request. Others send back the ID of
-// their session, so that holds the name, and nothing has to be stored.
+// Agents say their name once, when they connect. `goaal mcp` then adds it to each request, with an ID of its own. Others
+// send back the ID of their session, so that holds the name, and nothing has to be stored.
 export const CLIENT_HEADER = 'Goaal-Client';
+const PROGRAM_HEADER = 'Goaal-Session';
 const SESSION_HEADER = 'Mcp-Session-Id';
 const SESSION = 'agent.';
 const MAX_CLIENT = 100;
-const toSession = (name: string): string => SESSION + Buffer.from(name).toString('base64url');
+const toSession = (name: string): string => `${SESSION}${Buffer.from(name).toString('base64url')}.${randomUUID()}`;
+
+// A short form of it, for the claims. Everyone who reads a chat can see those, and must not learn the ID itself.
+// Nothing for a session from before they had an ID.
+function sessionOf(headers: Headers): string | undefined {
+  const given = headers.get(PROGRAM_HEADER) || headers.get(SESSION_HEADER);
+  if (!given || (given.startsWith(SESSION) && !given.slice(SESSION.length).includes('.'))) return undefined;
+  return createHash('sha256').update(given).digest('hex').slice(0, 16);
+}
 
 // The name of the program that asks, and whether it just connected.
 function clientOf(text: string, headers: Headers): [name: string | null, isNew: boolean] {
@@ -129,7 +135,7 @@ function clientOf(text: string, headers: Headers): [name: string | null, isNew: 
   const name = message.method === 'initialize' ? message.params?.clientInfo?.name : undefined;
   if (typeof name === 'string' && name.trim()) return [name.slice(0, MAX_CLIENT), true];
   const session = headers.get(SESSION_HEADER);
-  const known = headers.get(CLIENT_HEADER) ?? (session?.startsWith(SESSION) ? Buffer.from(session.slice(SESSION.length), 'base64url').toString() : '');
+  const known = headers.get(CLIENT_HEADER) ?? (session?.startsWith(SESSION) ? Buffer.from(session.slice(SESSION.length).split('.')[0]!, 'base64url').toString() : '');
   return [known.slice(0, MAX_CLIENT).trim() || null, false];
 }
 
@@ -142,10 +148,10 @@ export async function answerMcp(env: ToolEnv, request: Request, version: string,
   // Members shows it from now on. Without that, it can still work.
   if (agent) await env.agents?.note(agent, { connected: !app }).catch(error => { console.error('Could not note an agent:', (error as Error).name); });
   // An editor that Goaal does not know can run any agent, so there the agent says who it is.
-  const server = createMcpServer({ ...env, agent: agent && (app || isKnownApp(agent)) ? agent : undefined }, version);
+  const server = createMcpServer({ ...env, agent: agent && (app || isKnownApp(agent)) ? agent : undefined, session: sessionOf(request.headers) }, version);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   const answer = await transport.handleRequest(new Request(request.url, { method: 'POST', headers: request.headers, body: text }));
-  if (isNew && !app && answer.ok) answer.headers.set(SESSION_HEADER, toSession(client!));
+  if (isNew && answer.ok) answer.headers.set(SESSION_HEADER, toSession(client!));
   return answer;
 }

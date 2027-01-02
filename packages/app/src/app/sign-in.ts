@@ -20,7 +20,7 @@ export interface Problem { key: MessageKey; vars?: Record<string, string | numbe
 export const signIn = reactive({
   view: '' as SignInView,
   // What the service has: null until it answered.
-  ways: null as { email: boolean; signUp: boolean; google: string; openId: boolean } | null,
+  ways: null as { email: boolean; google: string } | null,
   busy: false,
   problem: null as Problem | null,
   // Good news above a form, or on the `done` card.
@@ -35,7 +35,7 @@ export const canSignIn = Boolean(signInUrl) && !person;
 
 // What `send again` needs, and the code of a new password. Only in memory, and gone with the card.
 let typed = { email: '', password: '' };
-let firebaseIdToken = '';
+let emailToken = '';
 let resetCode = '';
 
 export const OFFLINE: Problem = { key: 'problem.offline' };
@@ -43,7 +43,7 @@ export const FAILED: Problem = { key: 'problem.failed' };
 
 export function show(view: SignInView, { problem = null, note = '' }: { problem?: Problem | null; note?: MessageKey | '' } = {}): void {
   Object.assign(signIn, { view, problem, note, sentAgain: false });
-  if (view !== 'check') { typed = { email: '', password: '' }; firebaseIdToken = ''; }
+  if (view !== 'check') { typed = { email: '', password: '' }; emailToken = ''; }
   if (view !== 'new-password') resetCode = '';
   if (['in', 'up', 'again', 'prove', 'delete'].includes(view) && !signIn.ways) void loadWays();
 }
@@ -55,14 +55,13 @@ export async function busy(work: () => Promise<void>): Promise<void> {
   try { await work(); } catch { signIn.problem = OFFLINE; } finally { signIn.busy = false; }
 }
 
-interface Status { provider: string; providers: { firebase: boolean; oidc: boolean }; google: { clientId: string } | null }
+interface Status { email?: boolean; google: { clientId: string } | null }
 
 export async function loadWays(): Promise<void> {
   try {
     const { ok, data } = await askService<Status>('/v1/status', { method: 'GET' });
     if (!ok) throw new Error('No status.');
-    const { provider, providers, google } = data;
-    signIn.ways = { email: Boolean(providers?.firebase), signUp: provider === 'firebase' && Boolean(providers?.firebase), google: google?.clientId ?? '', openId: Boolean(providers?.oidc) };
+    signIn.ways = { email: Boolean(data.email), google: data.google?.clientId ?? '' };
   } catch { signIn.problem = OFFLINE; }
 }
 
@@ -83,7 +82,7 @@ export async function finish(tokens: Tokens, why: Why, then?: (tokens: Tokens) =
   const before = readSession();
   if (why !== 'sign-in' && !before) {
     // Signed out in another tab.
-    await revoke(tokens.refreshToken);
+    await revoke(tokens.sessionId);
     return reopen();
   }
   const kept = await keepSignIn(tokens);
@@ -107,12 +106,6 @@ const refusal = ({ status, data }: Answer<Tokens & { retryAfterSeconds: number }
 export const submitSignIn = (email: string, password: string, why: Why, then?: (tokens: Tokens) => Promise<void>): Promise<void> => busy(async () => {
   const answer = await askService<Tokens & { retryAfterSeconds: number }>('/v1/signin', { body: { email, password } });
   if (answer.ok && isSignIn(answer.data)) return finish(answer.data, why, then);
-  if (answer.status === 403 && answer.data.firebaseIdToken) {
-    Object.assign(signIn, { email, check: 'unconfirmed' });
-    show('check');
-    firebaseIdToken = answer.data.firebaseIdToken;
-    return;
-  }
   signIn.problem = answer.ok ? FAILED : refusal(answer);
 });
 
@@ -122,6 +115,7 @@ export const submitSignUp = (email: string, password: string): Promise<void> => 
   Object.assign(signIn, { email, check: 'sign-up' });
   show('check');
   typed = { email, password };
+  emailToken = answer.data.emailToken ?? '';
 });
 
 export const submitForgot = (email: string): Promise<void> => busy(async () => {
@@ -138,25 +132,21 @@ export const sendAgain = (): Promise<void> => busy(async () => {
     else signIn.problem = FAILED;
     return;
   }
-  // The service only sends the email again to someone who knows the password.
-  if (!firebaseIdToken) {
-    const answer = await askService<Tokens>('/v1/signin', { body: typed });
-    // They opened the link meanwhile.
-    if (answer.ok && isSignIn(answer.data)) return finish(answer.data, 'sign-in');
-    firebaseIdToken = answer.data.firebaseIdToken ?? '';
-    // Signing up again sends the email that fits, and never says whether the address has an account.
-    if (!firebaseIdToken) {
-      const { ok } = await askService('/v1/signup', { body: typed });
-      if (ok) signIn.sentAgain = true;
-      else signIn.problem = FAILED;
-      return;
-    }
+  if (emailToken) {
+    const { ok, status } = await askService('/v1/email/verify/send', { body: { emailToken } });
+    if (ok) return void (signIn.sentAgain = true);
+    if (status !== 401) return void (signIn.problem = status === 429 ? { key: 'problem.tooMany' } : FAILED);
+    // It works for an hour; fall back to /v1/signup when expired.
+    emailToken = '';
   }
-  const { ok, status } = await askService('/v1/email/verify/send', { body: { firebaseIdToken } });
-  if (ok) signIn.sentAgain = true;
-  else signIn.problem = status === 429 ? { key: 'problem.tooMany' } : FAILED;
-  // It works for an hour.
-  if (status === 401) firebaseIdToken = '';
+  // Signing up again sends the email that fits, and never says whether the address has an account.
+  const answer = await askService<{ checkEmail: boolean } & Tokens & { retryAfterSeconds: number }>('/v1/signup', { body: typed });
+  if (answer.ok) {
+    emailToken = answer.data.emailToken ?? '';
+    signIn.sentAgain = true;
+  } else {
+    signIn.problem = answer.status === 429 ? { key: 'problem.tooMany' } : FAILED;
+  }
 });
 
 export const submitNewPassword = (newPassword: string): Promise<void> => busy(async () => {
@@ -200,29 +190,23 @@ async function confirmEmail(oobCode: string): Promise<void> {
 export const confirmAgain = (): Promise<void> => confirmEmail(confirmCode);
 
 const hex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+const base64url = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+const digest = async (text: string): Promise<Uint8Array> => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const random = (): string => hex(crypto.getRandomValues(new Uint8Array(32)));
 
-// The page itself goes to Google, so no script of Google runs here.
+// The page itself goes to Google, so no script of Google runs here. Google sends it back with a code, and only the sign-in
+// service can turn that into a sign-in, with what this tab keeps to itself: `verifier`.
 export const goGoogle = (why: Why): Promise<void> => busy(async () => {
-  const [state, secret] = [random(), random()];
-  const nonce = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))));
-  saveTrip({ state, secret, why });
+  const [state, secret, verifier] = [random(), random(), random()];
+  const [nonce, challenge] = [hex(await digest(secret)), base64url(await digest(verifier))];
+  saveTrip({ state, secret, verifier, why });
   rememberHash();
   const address = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   address.search = new URLSearchParams({
-    client_id: signIn.ways!.google, redirect_uri: pageUrl('google'), response_type: 'id_token', scope: 'openid email profile',
-    state, nonce, prompt: 'select_account',
+    client_id: signIn.ways!.google, redirect_uri: pageUrl('google'), response_type: 'code', scope: 'openid email profile',
+    state, nonce, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account',
   }).toString();
   location.assign(address);
-});
-
-export const goOpenId = (why: Why): Promise<void> => busy(async () => {
-  const { ok, data } = await askService<{ authorizeUrl: string; state: string; browserSecret: string }>('/v1/oidc/start', { body: { redirectUri: pageUrl('callback'), again: why !== 'sign-in' } });
-  const { authorizeUrl, state, browserSecret } = data;
-  if (!ok || !authorizeUrl || !state || !browserSecret || !/^https?:$/.test(new URL(authorizeUrl).protocol)) return void (signIn.problem = FAILED);
-  saveTrip({ state, secret: browserSecret, why });
-  rememberHash();
-  location.assign(authorizeUrl);
 });
 
 whenSessionEnded(() => {

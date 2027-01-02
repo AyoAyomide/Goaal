@@ -8,12 +8,13 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Self-hosted and Cloudflare Workers sign-in with Email + Password and Google.** `packages/auth` keeps accounts itself (no Firebase or external OpenID provider needed) and runs either on Node.js as a single bundled file or on Cloudflare Workers. Configure `SMTP_…` for email and password, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for Google, or both. See `packages/auth/README.md`.
 - For your own server: `GOAAL_AUTH_NAME` is the name under which people are saved. With it, the sign-in service can get another address and everyone keeps their goals.
 - **`goaal auth login` connects a computer in the browser.** It shows a code, and you approve it in the web app. This needs a server with `GOAAL_AUTH_URL`, the address of your sign-in service. goaal.app does not have it yet, so there the command still asks for a key.
 - `goaal auth login --key` always asks for a key. A script can still give one on stdin.
 - `goaal auth status` says how the computer is connected: `browser` or `key`.
 - **The web app has sign-in**, when the site is built with `GOAAL_SIGN_IN_URL`. goaal.app does not have it yet. You can still start without an account.
-  - Sign up with Google, or with an email and password. A site can also use its own OpenID service.
+  - Sign up with Google, or with an email and password.
   - The goals you made without an account go along, to your drafts.
   - If they can't go there, they become a workspace called "Guest goals".
   - If you only have the sample goal and never used it, it does not go along. Changing it, sharing it or connecting an app counts as use.
@@ -35,10 +36,13 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   - Undo brings a deleted folder and its goals back.
   - Only the owner can delete goals and folders, and move goals out.
 - `goaal workspace`, `goaal folder` and `goaal move`. With `--workspace`, one command uses another workspace.
+- **Agents can add a whole plan in one call**, with the new tool `add_tasks` or with `tasks` in `create_goal`, and tick several checkboxes with `items` in `check_note`. ChatGPT and Gemini ask you before each call that changes something, so they ask less often now. The window where you connect them says where to change that in ChatGPT.
 - New tools for agents: `create_folder`, `rename_folder`, `put_in_folder` and `delete_folder`. `list_goals` shows the folders, and what you may do.
 - For your own server: `GOAAL_MAX_WORKSPACES` (5), `GOAAL_MAX_FOLDERS` (100), `GOAAL_MAX_PEOPLE` (50), `GOAAL_MAX_CONNECTION_LIMITS` (200), `GOAAL_INVITE_DAYS` (7) and `GOAAL_MAX_UPLOAD_LINKS` (100).
 - **Someone who signed in can delete everything on the server**, with `DELETE /api/account`, as a guest already can.
 - **Move a task under another task**, with everything under it. In the app, drag the dot on top of the task, or its wire, to another card. Click the dot on top to choose from a list. Agents use `move_task`, and in a terminal it is `goaal task move`. The task keeps its ID, notes, files, chats and rules.
+- **The installers can check that a release is from us.** They check a signature, and not only that the download is not damaged. It starts when the release key is in them, which it is not yet. Someone who builds their own programs names their own key with `GOAAL_RELEASE_KEY`.
+- For your own server: `GOAAL_ADDRESS_REQUESTS` (600) is how many requests one address can send in a minute, on Node.js. `GOAAL_SOCKET_TICKET_SECONDS` (30) is how long a page has to open its live updates.
 
 ### Changed
 
@@ -68,6 +72,9 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 `packages/auth`, which is not online yet:
 
+- No script in a page can read what keeps you signed in: it is in an `HttpOnly` cookie now. The web app and the sign-in service must be on the same site, such as app.example.com and auth.example.com.
+- Signing in with Google uses a code that works once, with PKCE, so no token of Google reaches the browser. It needs `GOOGLE_CLIENT_SECRET` too.
+- An open page asks for live updates with a ticket that works once, and no longer with its sign-in.
 - Nobody can link another person's sign-in to their own account, or start a sign-in that someone else finishes.
 - The access of a command can't link a sign-in, approve another command or delete the account. A command that you remove while it renews its access stays removed.
 - You see which command asks before you approve it.

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
-use goaal_base::{Json, Object, object, random_uuid};
+use goaal_base::{Json, Object, object, random_bytes};
 use hyper::Method;
 use hyper::header::{CONTENT_TYPE, HeaderName};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -26,6 +26,9 @@ const LONGEST_HANDSHAKE: Duration = Duration::from_secs(15);
 /// A socket that is silent for this long gets a ping.
 const BETWEEN_PINGS: Duration = Duration::from_secs(60);
 const LONGEST_PONG: Duration = Duration::from_secs(15);
+/// Maximum buffered bytes for a single SSE event frame (1 MB).
+const MAX_SSE_BUFFER: usize = 1024 * 1024;
+const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 /// With `once`, returns after the first matching event (or `tick` when `types` is empty).
 /// Otherwise it goes on until Ctrl-C, also when Goaal stops and starts again.
@@ -77,6 +80,34 @@ enum Problem {
     Output(io::Error),
 }
 
+/// Bounded SSE frame accumulator with linear scan offset tracking.
+struct SseBuffer {
+    bytes: Vec<u8>,
+    scan_from: usize,
+    limit: usize,
+}
+
+impl SseBuffer {
+    fn new(limit: usize) -> Self {
+        Self { bytes: Vec::new(), scan_from: 0, limit }
+    }
+
+    fn push(&mut self, chunk: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
+        if self.bytes.len().saturating_add(chunk.len()) > self.limit {
+            return Err("The event stream exceeded the maximum event size.".into());
+        }
+        self.bytes.extend_from_slice(chunk);
+        let mut frames = Vec::new();
+        while let Some(rel) = self.bytes[self.scan_from..].windows(2).position(|two| two == b"\n\n") {
+            let end = self.scan_from + rel;
+            frames.push(self.bytes.drain(..end + 2).collect());
+            self.scan_from = 0;
+        }
+        self.scan_from = self.bytes.len().saturating_sub(1);
+        Ok(frames)
+    }
+}
+
 /// Streams SSE events from `/api/events`. Returns `Ok(true)` when `on_event` signals to stop.
 async fn read_sse<F>(port: u16, cursor: &mut Option<String>, waiting: &mut bool, mut on_event: F) -> Result<bool, Problem>
 where
@@ -89,11 +120,9 @@ where
         return Err(Problem::Connection("Event stream unavailable. Restart Goaal to load the latest server.".into()));
     }
     *waiting = false;
-    let mut waiting_bytes: Vec<u8> = Vec::new();
+    let mut buffer = SseBuffer::new(MAX_SSE_BUFFER);
     while let Some(chunk) = http::next(&mut answer).await.map_err(Problem::Connection)? {
-        waiting_bytes.extend_from_slice(&chunk);
-        while let Some(end) = waiting_bytes.windows(2).position(|two| two == b"\n\n") {
-            let frame: Vec<u8> = waiting_bytes.drain(..end + 2).collect();
+        for frame in buffer.push(&chunk).map_err(Problem::Connection)? {
             let frame = String::from_utf8_lossy(&frame);
             let data: Vec<&str> = frame.lines().filter_map(|line| line.strip_prefix("data: ")).collect();
             if data.is_empty() {
@@ -300,6 +329,70 @@ async fn write_all<S: AsyncWrite + Unpin>(stream: &mut S, buf: &[u8]) -> io::Res
     poll_fn(|cx| Pin::new(&mut *stream).poll_flush(cx)).await
 }
 
+/// Minimal RFC 3174 SHA-1 used solely for RFC 6455 `Sec-WebSocket-Accept` verification.
+fn sha1(input: &[u8]) -> [u8; 20] {
+    let mut msg = Vec::with_capacity(input.len() + 72);
+    msg.extend_from_slice(input);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&((input.len() as u64).wrapping_mul(8)).to_be_bytes());
+
+    let (mut h0, mut h1, mut h2, mut h3, mut h4) = (0x6745_2301u32, 0xefcd_ab89u32, 0x98ba_dcfeu32, 0x1032_5476u32, 0xc3d2_e1f0u32);
+    for chunk in msg.as_chunks::<64>().0 {
+        let mut w = [0u32; 80];
+        for (i, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*word);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (h0, h1, h2, h3, h4);
+        for (i, &word) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..20 => ((b & c) | ((!b) & d), 0x5a82_7999),
+                20..40 => (b ^ c ^ d, 0x6ed9_eba1),
+                40..60 => ((b & c) | (b & d) | (c & d), 0x8f1b_bcdc),
+                _ => (b ^ c ^ d, 0xca62_c1d6),
+            };
+            let temp = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(word);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h0 = h0.wrapping_add(a);
+        h1 = h1.wrapping_add(b);
+        h2 = h2.wrapping_add(c);
+        h3 = h3.wrapping_add(d);
+        h4 = h4.wrapping_add(e);
+    }
+
+    let mut out = [0u8; 20];
+    for (slot, word) in out.as_chunks_mut::<4>().0.iter_mut().zip([h0, h1, h2, h3, h4]) {
+        *slot = word.to_be_bytes();
+    }
+    out
+}
+
+fn ws_accept(ws_key: &str) -> String {
+    let mut combined = String::with_capacity(ws_key.len() + WS_GUID.len());
+    combined.push_str(ws_key);
+    combined.push_str(WS_GUID);
+    BASE64_STANDARD.encode(sha1(combined.as_bytes()))
+}
+
+fn has_valid_ws_accept(header_text: &str, ws_key: &str) -> bool {
+    let expected = ws_accept(ws_key);
+    header_text
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .any(|(name, value)| name.trim().eq_ignore_ascii_case("sec-websocket-accept") && value.trim() == expected)
+}
+
 async fn read_news_frames<S>(
     mut stream: S,
     host: &str,
@@ -312,11 +405,11 @@ async fn read_news_frames<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let ws_key = BASE64_STANDARD.encode(random_uuid().as_bytes().get(..16).unwrap_or(b"goaal-wait-12345"));
+    let ws_key = BASE64_STANDARD.encode(random_bytes::<16>());
     // `Workspace::new` lets only IDs through that can be in a header.
     let workspace = workspace.map(|id| format!("Goaal-Workspace: {id}\r\n")).unwrap_or_default();
     let handshake = format!(
-        "GET /api/news HTTP/1.1\r\nHost: {host}\r\n{workspace}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: goaal-v1, goaal-auth.{key}\r\n\r\n"
+        "GET /api/news HTTP/1.1\r\nHost: {host}\r\n{workspace}Authorization: Bearer {key}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {ws_key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: goaal-v1\r\n\r\n"
     );
     let header_buf = timeout(LONGEST_HANDSHAKE, async {
         write_all(&mut stream, handshake.as_bytes()).await?;
@@ -335,6 +428,9 @@ where
             *refused = Some(key.to_owned());
         }
         return Err("News socket refused.".into());
+    }
+    if !has_valid_ws_accept(&header_text, &ws_key) {
+        return Err("News socket handshake failed.".into());
     }
 
     let mut last_goals: Option<i64> = None;
@@ -400,7 +496,8 @@ async fn read_ws_frame<S: AsyncRead + Unpin>(stream: &mut S) -> io::Result<Optio
         _ => {
             let mut ext = [0u8; 8];
             read_exact(stream, &mut ext).await?;
-            usize::try_from(u64::from_be_bytes(ext)).unwrap_or(0)
+            let Ok(len) = usize::try_from(u64::from_be_bytes(ext)) else { return Ok(None) };
+            len
         }
     };
     if len > 1024 * 1024 {
@@ -421,8 +518,8 @@ async fn read_ws_frame<S: AsyncRead + Unpin>(stream: &mut S) -> io::Result<Optio
 }
 
 async fn write_ws_masked<S: AsyncWrite + Unpin>(stream: &mut S, opcode: u8, payload: &[u8]) -> io::Result<()> {
-    let mask = [0x37u8, 0xfa, 0x21, 0x3d];
-    let mut frame = Vec::with_capacity(6 + payload.len());
+    let mask = random_bytes::<4>();
+    let mut frame = Vec::with_capacity(6 + payload.len().min(125));
     frame.push(0x80 | (opcode & 0x0f));
     frame.push(0x80 | (payload.len().min(125) as u8));
     frame.extend_from_slice(&mask);
@@ -470,5 +567,50 @@ mod tests {
         assert!(WaitState::parse(Some("review")).unwrap().matches("review"));
         assert!(WaitState::parse(Some("review")).unwrap().matches("complete"));
         assert!(WaitState::parse(Some("invalid")).is_err());
+    }
+
+    #[test]
+    fn sse_buffer_splits_frames_and_enforces_limit() {
+        let mut buf = SseBuffer::new(64);
+        assert!(buf.push(b"data: {\"id\":1}\n").unwrap().is_empty());
+        let frames = buf.push(b"\ndata: {\"id\":2}\n\npartial").unwrap();
+        assert_eq!(frames, vec![b"data: {\"id\":1}\n\n".to_vec(), b"data: {\"id\":2}\n\n".to_vec()]);
+        let frames = buf.push(b"\n\n").unwrap();
+        assert_eq!(frames, vec![b"partial\n\n".to_vec()]);
+        assert!(buf.push(&[b'x'; 65]).is_err());
+    }
+
+    #[test]
+    fn computes_rfc6455_websocket_accept_and_validates_headers() {
+        // RFC 6455 Section 1.3 test vector.
+        let key = "dGhlIHNhbXBsZSBub25jZQ==";
+        let accept = ws_accept(key);
+        assert_eq!(accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+        assert_eq!(goaal_base::hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+        assert_eq!(goaal_base::hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
+
+        let good = format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nsec-websocket-accept: {accept}\r\n\r\n");
+        assert!(has_valid_ws_accept(&good, key));
+        assert!(!has_valid_ws_accept("HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: wrong\r\n\r\n", key));
+        assert!(!has_valid_ws_accept("HTTP/1.1 101 Switching Protocols\r\n\r\n", key));
+    }
+
+    #[test]
+    fn read_ws_frame_rejects_huge_64bit_length_and_write_ws_uses_random_mask() {
+        let rt = crate::runtime().unwrap();
+        // 64-bit length with all 1s (u64::MAX) must be cleanly rejected, never truncated to 0.
+        let huge = [0x81u8, 127, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+        let mut reader = &huge[..];
+        assert!(rt.block_on(read_ws_frame(&mut reader)).unwrap().is_none());
+
+        // Masked client frames use fresh random masks and round-trip cleanly.
+        let mut out_a = Vec::new();
+        let mut out_b = Vec::new();
+        rt.block_on(write_ws_text(&mut out_a, "ping")).unwrap();
+        rt.block_on(write_ws_text(&mut out_b, "ping")).unwrap();
+        assert_ne!(&out_a[2..6], &[0x37, 0xfa, 0x21, 0x3d]);
+        let mut cursor = &out_a[..];
+        let (opcode, payload) = rt.block_on(read_ws_frame(&mut cursor)).unwrap().unwrap();
+        assert_eq!((opcode, payload.as_slice()), (1, b"ping".as_slice()));
     }
 }

@@ -44,11 +44,23 @@ export interface ShareTables {
   stamp(): string;
 }
 
+// Whose shares have these codes. `members`: counts them as news about the members.
+export function findShareCodes(database: SqlDatabase, codes: string[], members: boolean): { workspaceId: string; shareId: string }[] {
+  if (!codes.length) return [];
+  const json = JSON.stringify(codes);
+  const found = database.all<{ workspaceId: string; shareId: string }>(
+    'SELECT workspace_id AS workspaceId, share_id AS shareId FROM share_codes WHERE code IN (SELECT value FROM json_each(?))',
+    json,
+  );
+  if (found.length && members) {
+    database.run('UPDATE share_codes SET member_news = member_news + 1 WHERE code IN (SELECT value FROM json_each(?))', json);
+  }
+  return found;
+}
+
 // Whose share has this code. `members`: counts it as news about the members.
 export function findShareCode(database: SqlDatabase, code: string, members: boolean): { workspaceId: string; shareId: string } | null {
-  const [found] = database.all<{ workspaceId: string; shareId: string }>('SELECT workspace_id AS workspaceId, share_id AS shareId FROM share_codes WHERE code = ?', code);
-  if (found && members) database.run('UPDATE share_codes SET member_news = member_news + 1 WHERE code = ?', code);
-  return found ?? null;
+  return findShareCodes(database, [code], members)[0] ?? null;
 }
 
 const rowOf = ({ base, ...entry }: ShareEntry): { entry: string; base: string | null } => ({ entry: JSON.stringify(entry), base: base ? JSON.stringify(base) : null });
@@ -91,7 +103,7 @@ export const createShareTables = (database: SqlDatabase, workspaceId: string, ch
   }),
   stamp() {
     const shown = database.all<{ entry: string }>('SELECT entry FROM shares WHERE workspace_id = ? ORDER BY share_id', workspaceId)
-      .map(({ entry }) => ({ ...JSON.parse(entry) as ShareEntry, version: 0, lastSyncAt: '', chatsSent: '' }));
+      .map(({ entry }) => ({ ...JSON.parse(entry) as ShareEntry, version: 0, lastSyncAt: '', chatsSent: '', memberToken: '' }));
     const notes = database.all('SELECT notices FROM share_notes WHERE workspace_id = ?', workspaceId);
     const news = database.all('SELECT share_id, member_news FROM share_codes WHERE workspace_id = ? AND member_news > 0 ORDER BY share_id', workspaceId);
     return shown.length || notes.length ? createHash('sha256').update(JSON.stringify([shown, notes, news])).digest('base64url').slice(0, 22) : '';

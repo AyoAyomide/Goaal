@@ -21,7 +21,7 @@ import {
 } from './model.ts';
 import type { AppNode, AppViewport, AppWorkspace, ImportPayload, NoteCheck } from './model.ts';
 import {
-    activateTab, canCloseTabs, centerTree, createGoal, getActiveTab, hasGoal, panTo, removeTab, saveWorkspace, sendBack, setZoom,
+    activateTab, canCloseTabs, centerTree, createGoal, getActiveTab, goalTabs, hasGoal, panTo, removeTab, saveWorkspace, sendBack, setZoom,
     showToast, state,
 } from './store.ts';
 import type { CreateGoalResult } from './store.ts';
@@ -483,7 +483,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
         case 'list_goals': {
             return {
                 activeTabId: workspace.activeTabId,
-                goals: workspace.tabs.map((t) => {
+                goals: goalTabs.value.map((t) => {
                     const stats = computeProgress(t.tree);
                     const cd = formatCountdown(t.tree.deadline);
                     return {
@@ -521,7 +521,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
             return createGoal({ template: args.template, title: args.title, deadline: args.deadline });
         }
         case 'switch_goal': {
-            const target = activateTab(args.tabId);
+            const target = goalTabs.value.some((t) => t.id === args.tabId) ? activateTab(args.tabId) : undefined;
             if (!target) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             return { activeTabId: target.id, title: target.tree.title };
         }
@@ -538,7 +538,7 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
         }
         case 'close_goal': {
             if (!canCloseTabs.value) throw new Error(isOwner.value ? 'Cannot close the last remaining goal tab' : 'Only the owner of this workspace can delete goals.');
-            const exists = workspace.tabs.some((t) => t.id === args.tabId);
+            const exists = goalTabs.value.some((t) => t.id === args.tabId);
             if (!exists) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
             removeTab(args.tabId);
             return { closedTabId: args.tabId, activeTabId: state.workspace.activeTabId };

@@ -74,13 +74,19 @@ export function createGoalMoves(hold: <T>(access: Access, action: (place: MovePl
 
   function convertRow(table: GoalTable, row: GoalRow, viewer: Viewer): GoalRow {
     const { saved } = idsOf(viewer);
-    const { me, owner } = viewer;
+    const { me } = viewer;
     if (table === 'messages') return { ...row, author_id: saved(row.author_id as string) };
-    if (table === 'claims') return { ...row, agent_id: saved(row.agent_id as string) };
     if (table === 'work') {
-      // Who set it as it is now: missing for the owner, here and there.
-      const { setBy = me, ...checkpoint } = JSON.parse(row.checkpoint as string) as ChatThread['checkpoint'];
-      return { ...row, checkpoint: JSON.stringify({ ...checkpoint, ...(setBy === owner ? {} : { setBy }) }), agents: JSON.stringify((JSON.parse(row.agents as string) as { id: string }[]).map(agent => ({ ...agent, id: saved(agent.id) }))) };
+      // Someone else is bringing this goal in: always stamp them on setBy so the owner must agree before their agents start it,
+      // and pause in-progress work because active claims are dropped on cross-owner moves.
+      const checkpoint = JSON.parse(row.checkpoint as string) as ChatThread['checkpoint'];
+      const status = row.status === 'in_progress' ? 'paused' : row.status;
+      return {
+        ...row,
+        status,
+        checkpoint: JSON.stringify({ ...checkpoint, setBy: me }),
+        agents: JSON.stringify((JSON.parse(row.agents as string) as { id: string }[]).map(agent => ({ ...agent, id: saved(agent.id) }))),
+      };
     }
     return row;
   }
@@ -120,6 +126,8 @@ export function createGoalMoves(hold: <T>(access: Access, action: (place: MovePl
     }),
     addRows: (access, { goalId, run }, from, { table, rows }) => hold(access, async ({ arrivals, teams }) => {
       const viewer = viewerOf(access);
+      // Do not carry active claims across from another person's workspace; their work rows are paused above.
+      if (viewer && table === 'claims') return;
       const converted: GoalRow[] = [];
       for (const row of rows) {
         if (table === 'versions') {

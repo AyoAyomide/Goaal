@@ -6,8 +6,10 @@ export default class ShareSocket {
   constructor(readonly c: RouteContext) {}
 
   execute(): Promise<Response> {
-    const { shareId, proof, memberId } = this.c.locals as Required<typeof this.c.locals>;
+    const { shareId, proof, memberId, hostToken, memberToken } = this.c.locals as Required<typeof this.c.locals>;
     const headers = new Headers({ upgrade: 'websocket', 'x-goaal-proof': proof ?? '', 'x-goaal-member': memberId });
+    if (hostToken) headers.set('x-goaal-host', hostToken);
+    if (memberToken) headers.set('x-goaal-member-token', memberToken);
     return roomOf(this.c.env, shareId).fetch(new Request('https://room/socket', { headers }));
   }
 }

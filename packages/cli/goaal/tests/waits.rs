@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use support::{Home, Said, ends_within, read_request, wait_until, write_answer};
+use support::{Home, Said, ends_within, read_request, wait_until, write_answer, ws_accept};
 
 const OPEN: (u16, &str) = (200, r#"{"result":{"task":{"taskId":"node_1","title":"x","state":"open"}}}"#);
 const COMPLETE: (u16, &str) = (200, r#"{"result":{"task":{"taskId":"node_1","title":"x","state":"complete"}}}"#);
@@ -44,12 +44,17 @@ impl Fake {
                     write_answer(&mut stream, state.task.0, state.task.1);
                     continue;
                 }
+                // The key is where it always is, and not in the list of protocols, which a log may keep.
+                assert_eq!((request.token.as_str(), request.protocols.as_str()), ("goaal_key", "goaal-v1"));
                 state.task = state.task_after_socket.unwrap_or(state.task);
                 if state.silent > 0 {
                     state.silent -= 1;
                 } else {
+                    let accept = ws_accept(request.ws_key.as_deref().unwrap_or_default());
                     let hello = r#"{"type":"hello","goals":5}"#;
-                    let start = [b"HTTP/1.1 101 x\r\n\r\n", &[0x81, hello.len() as u8][..]].concat();
+                    let header =
+                        format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n");
+                    let start = [header.as_bytes(), &[0x81, hello.len() as u8][..]].concat();
                     let _ = stream.write_all(&start).and_then(|()| stream.write_all(hello.as_bytes()));
                 }
                 state.sockets.push(stream);

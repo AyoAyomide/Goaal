@@ -260,6 +260,7 @@ test('a guest shares a goal, another joins with the link, and an agent works on 
   await page.locator('#btn-settings').click();
   await page.getByRole('button', { name: 'MCP / CLI' }).click();
   await expect(page.locator('#agent-address')).toHaveText(`${MCP}/mcp`);
+  await expect(page.locator('#agent-approvals')).toContainText('ChatGPT and Gemini ask you before each change');
   await page.getByRole('button', { name: 'Make a key' }).click();
   await expect(page.locator('#agent-login')).toHaveText(`goaal auth login --server ${cloud}`);
   await expect(page.locator('#agent-key')).toHaveText(/^goaal_/);

@@ -1,5 +1,6 @@
 // Private detached worker. preview.ts starts this process and saves its control token.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -71,6 +72,14 @@ const localCreateUpload = ({ targetId, name, addedBy, maxFileBytes }: { targetId
 const localToolEnv = () => ({ ...env!, createUpload: localCreateUpload });
 
 const UPLOAD_PREFIX = '/api/attachments/upload/';
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const isLoopback = (address: string | undefined): boolean => Boolean(address && LOOPBACK_ADDRESSES.has(address));
+function validBearer(header: string | undefined, expected: string): boolean {
+  if (!header) return false;
+  const a = Buffer.from(header);
+  const b = Buffer.from(`Bearer ${expected}`);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 const server = createServer((req, res) => {
   const path = req.url?.split('?')[0];
@@ -86,8 +95,8 @@ const server = createServer((req, res) => {
   }
   if (path?.startsWith('/api/goaal/')) {
     // Requests arrive only after listening, when state is set.
-    if (req.headers.host !== `127.0.0.1:${state!.port}` || req.headers.origin ||
-        req.headers.authorization !== `Bearer ${token}`) {
+    if (!isLoopback(req.socket.remoteAddress) || req.headers.host !== `127.0.0.1:${state!.port}` || req.headers.origin ||
+        !validBearer(req.headers.authorization, token)) {
       res.writeHead(403).end();
       return;
     }

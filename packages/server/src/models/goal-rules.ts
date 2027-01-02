@@ -102,7 +102,7 @@ export function nodeIds(workspace: Workspace | null | undefined): Set<string> {
   return ids;
 }
 
-export function validWorkspace(value: unknown): value is Workspace {
+export function validWorkspace(value: unknown, maxFileBytes?: number): value is Workspace {
   const workspace = value as Untrusted;
   if (!workspace || !Array.isArray(workspace.tabs) || workspace.tabs.length > 500) return false;
   if (workspace.folders !== undefined && !validFolders(workspace.folders)) return false;
@@ -113,7 +113,7 @@ export function validWorkspace(value: unknown): value is Workspace {
       typeof node.title !== 'string' || node.title.length > 10000 || ids.has(node.id) ||
       (node.notes !== undefined && (typeof node.notes !== 'string' || node.notes.length > MAX_NOTES_LENGTH))) return false;
     if (!validPeople(node) || !validReview(node) || !validRules(node) || !validPlaybook(node)) return false;
-    if (node.attachments !== undefined && !validAttachments(node.attachments)) return false;
+    if (node.attachments !== undefined && !validAttachments(node.attachments, maxFileBytes)) return false;
     ids.add(node.id);
     return node.children === undefined || (Array.isArray(node.children) && node.children.every((child: Untrusted) => nodeValid(child, depth + 1)));
   }
@@ -227,7 +227,7 @@ export function versionsBefore({ changed }: SavePlan, before: Before): Promise<N
 
 // A browser that saved from an older revision still succeeds when nobody else changed the
 // goals it changed: `changes` lists those goal IDs and whether it reordered goals.
-function mergeByGoal(index: GoalIndex, current: Workspace, revision: number, workspace: Workspace, changes: { goals: string[]; order: boolean; folders: boolean }): Workspace | null {
+function mergeByGoal(index: GoalIndex, current: Workspace, revision: number, workspace: Workspace, changes: { goals: string[]; order: boolean; folders: boolean }, maxFileBytes?: number): Workspace | null {
   const meta = new Map(index.goals.map(goal => [goal.id, goal]));
   const deletedAt = index.deleted;
   const mine = new Map(workspace.tabs.map(tab => [tab.id, tab]));
@@ -245,26 +245,26 @@ function mergeByGoal(index: GoalIndex, current: Workspace, revision: number, wor
   const tabs = [...new Set(order)].map(id => touched.has(id) ? mine.get(id) : theirs.get(id)).filter((tab): tab is Tab => Boolean(tab));
   const folders = changes.folders ? workspace.folders : current.folders;
   const merged: Workspace = { tabs, ...(folders ? { folders } : {}) };
-  return validWorkspace(merged) ? merged : null;
+  return validWorkspace(merged, maxFileBytes) ? merged : null;
 }
 
 // What to save when a page sends `workspace`, made from `revision`. Null: someone else saved first.
-export function acceptSave(current: GoalState, revision: number, workspace: Workspace, changes?: WorkspaceChanges | null): Workspace | null {
+export function acceptSave(current: GoalState, revision: number, workspace: Workspace, changes?: WorkspaceChanges | null, maxFileBytes?: number): Workspace | null {
   // The hint is only for folders that were sent.
   const folders = Boolean(workspace.folders && changes?.folders);
   keepFolders(workspace, current.workspace);
   if (revision === current.revision) return workspace;
   const usable = changes && current.index && current.workspace && revision < current.revision && revision >= (current.index.oldest ?? 0) &&
     Array.isArray(changes.goals) && changes.goals.length <= 1000 && changes.goals.every(isSafeId);
-  return usable ? mergeByGoal(current.index!, current.workspace!, revision, workspace, { goals: changes.goals as string[], order: Boolean(changes.order), folders }) : null;
+  return usable ? mergeByGoal(current.index!, current.workspace!, revision, workspace, { goals: changes.goals as string[], order: Boolean(changes.order), folders }, maxFileBytes) : null;
 }
 
 // An earlier version of a goal, ready to replace the goal as it is now.
-export function versionTree(workspace: Workspace, id: string, archived: Tab | null): GoalNode | null {
+export function versionTree(workspace: Workspace, id: string, archived: Tab | null, maxFileBytes?: number): GoalNode | null {
   if (!archived || archived.id !== id) return null;
   const other = workspace.tabs.filter(tab => tab.id !== id);
   const restored = { tabs: [...other, archived] };
-  if (!validWorkspace(restored)) throw new Error('This version conflicts with the current workspace.');
+  if (!validWorkspace(restored, maxFileBytes)) throw new Error('This version conflicts with the current workspace.');
   // Its tasks get the IDs they have now. A task that was deleted since gets its own back,
   // unless another has it. Links follow the tasks they were written for.
   const original = structuredClone(archived);

@@ -7,6 +7,8 @@ import type { AskingApp, ConnectedApp, TokenPair } from './app-tables.ts';
 import { AGENT_KEY, createConnectionTables } from './connection-tables.ts';
 import type { ConnectionAccess } from './connection-tables.ts';
 import type { SqlDatabase } from './database.ts';
+import { createSocketTables } from './socket-tables.ts';
+import type { SocketTables } from './socket-tables.ts';
 import { createPeopleTables } from './people-tables.ts';
 import type { Everyone, May, No, People, PeopleTables, Role, WorkspaceRow } from './people-tables.ts';
 import { prepareSchema } from './schema.ts';
@@ -130,6 +132,33 @@ export interface Identity { provider: string; subject: string; isCommand?: boole
 // their agents.
 export type Who = Identity | { tokenHash: string };
 export const keyOf = (who: Who): string => 'tokenHash' in who ? who.tokenHash : JSON.stringify([who.provider, who.subject]);
+
+const USER_KEY_CACHE_MAX = 10_000;
+const USER_KEY_CACHE_MS = 60_000;
+
+// Resolves a stable per-user rate-limit key so rotating OAuth/app tokens share one bucket per user.
+export function createUserKeyResolver(control: () => { userIdOf(tokenHash: string): string | null | Promise<string | null> }) {
+  const cache = new Map<string, { userId: string; until: number }>();
+  return async (who: Who): Promise<string> => {
+    if (!('tokenHash' in who)) return keyOf(who);
+    const now = Date.now();
+    const cached = cache.get(who.tokenHash);
+    if (cached && cached.until > now) {
+      cache.delete(who.tokenHash);
+      cache.set(who.tokenHash, cached);
+      return `user:${cached.userId}`;
+    }
+    if (cached) cache.delete(who.tokenHash);
+    const userId = await control().userIdOf(who.tokenHash);
+    if (!userId) return who.tokenHash;
+    if (cache.size >= USER_KEY_CACHE_MAX) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(who.tokenHash, { userId, until: now + USER_KEY_CACHE_MS });
+    return `user:${userId}`;
+  };
+}
 // Checked here, and only then given to a shard. A guest can keep less.
 // `agent`: the token was made for AI agents, which may use the goals, but not the account.
 // `app`: it is an app that the person allowed, such as ChatGPT.
@@ -153,9 +182,12 @@ export type KeepGuest = 'first' | 'beside' | 'merged' | 'empty';
 // copied: people use the copy already, and only the old shard must still forget the workspace.
 export interface Move { run: number; workspaceId: string; from: string; to: string; copied: boolean }
 
-export interface ControlTables {
+// Tickets for sockets: see socket-tables.ts.
+export interface ControlTables extends SocketTables {
   // Without a workspace ID: the person's own workspace. It also moves the end date of a guest, at most once a day.
   find(who: Who, workspaceId?: string): Place;
+  // The stable user ID for an active token hash, or null if not active. Used for per-user rate limiting.
+  userIdOf(tokenHash: string): string | null;
   // Only after `find` found them.
   account(who: Who): Account;
   // Workspaces and the people in them: see people-tables.ts. `who` must be a person who signed in. ended: they are not.
@@ -241,11 +273,13 @@ export const usesShard = (database: SqlDatabase, shardId: string): boolean => da
 // Also one that is closed or being moved.
 export const hasWorkspace = (database: SqlDatabase, workspaceId: string): boolean => database.all('SELECT 1 FROM workspaces WHERE id = ?', workspaceId).length > 0;
 
-export function createControlTables(database: SqlDatabase, { shards, guests, maxWorkspaces, people: peopleLimits, apps: appLimits, connections: connectionLimits }: Pick<Settings, 'shards' | 'guests' | 'maxWorkspaces' | 'people' | 'apps' | 'connections'>): ControlTables {
+export function createControlTables(database: SqlDatabase, { shards, guests, maxWorkspaces, people: peopleLimits, apps: appLimits, connections: connectionLimits, news }: Pick<Settings, 'shards' | 'guests' | 'maxWorkspaces' | 'people' | 'apps' | 'connections' | 'news'>): ControlTables {
   prepareSchema(database, SCHEMA_VERSION, CONTROL_SCHEMA);
   const apps = createAppTables(database, { apps: appLimits });
   const people = createPeopleTables(database, { maxWorkspaces, people: peopleLimits });
   const connections = createConnectionTables(database, { connections: connectionLimits });
+  // Without sockets nobody asks for a ticket.
+  const sockets = createSocketTables(database, { ticketTime: news?.ticketTime ?? 0 });
   database.transaction('write', () => {
     // Until 2.3.1, the goals that a guest kept beside those of the account were a second personal place, with a name.
     // Drafts have none. The index has only those, so that this is fast.
@@ -363,6 +397,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       const name = isTeam ? workspace.name : isOwner ? undefined : draftsOf(everyone?.names[everyone.owner]);
       return { access: { workspaceId: workspace.id, ...(name === undefined ? {} : { name }), role: isOwner ? 'owner' : 'member', ...(may ? { may } : {}), ...(limit ? { limit } : {}), ...(everyone ? { everyone } : {}), ...(isTeam ? { folders: true } : {}), ...(user.expiresAt === null ? {} : { guest: true }), ...(user.scopes === AGENT_SCOPES ? { agent: true } : {}), ...(user.app ? { app: user.app } : {}) }, shardId: workspace.shardId };
     },
+    userIdOf: tokenHash => holderOf(tokenHash, Date.now())?.id ?? null,
     account(who) {
       const user = personOf(who);
       return {
@@ -391,6 +426,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       const user = personOf(who);
       if (user) apps.endApps(user.id, id);
     },
+    ...sockets,
     useCode: apps.useCode,
     renewApp: apps.renewApp,
     shardForNew() {
@@ -441,7 +477,7 @@ export function createControlTables(database: SqlDatabase, { shards, guests, max
       }
       if (account && how === 'first') {
         const [drafts] = database.all<{ id: string }>("SELECT id FROM workspaces JOIN members ON workspace_id = id WHERE user_id = ? AND role = 'owner' AND kind = 'personal'", account.id);
-        if (drafts && (people.isShared(drafts.id) || connections.has(drafts.id))) return 'beside';
+        if (drafts && (people.isShared(drafts.id) || connections.has(drafts.id) || database.all('SELECT 1 FROM apps WHERE workspace_id = ? LIMIT 1', drafts.id).length > 0)) return 'beside';
       }
       // It was made for someone unknown, and could be anywhere.
       database.run('UPDATE access_tokens SET revoked_at = ?, user_id = ? WHERE user_id = ?', now, account?.id ?? guest.id, guest.id);

@@ -17,6 +17,7 @@
 //   GET  shares                  the shared goals
 //   POST shares                  { action, ... }: see shareActions in shareRoutes.ts
 //   GET  news                    a WebSocket that says when something changed: see models/news.ts
+//   POST news/ticket             { ticket }: with sign-in, what a page opens that WebSocket with. It works once
 //   POST shares/changed          { goals: [codes], members: [codes] }, from the relay
 //
 // goaal.app and the server for goals online update at different times. Keep these addresses and answers
@@ -44,6 +45,7 @@ export const routePath = {
   attachmentUpload: '/attachments/upload/:token',
   shares: '/shares',
   news: '/news',
+  newsTicket: '/news/ticket',
   sharesChanged: '/shares/changed',
   popularPlaybooks: '/playbooks/popular',
 };

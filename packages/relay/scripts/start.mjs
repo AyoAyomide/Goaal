@@ -34,6 +34,9 @@ delete config.services;
 config.main = join(ROOT, config.main);
 config.vars.SERVER_ONLY = '0';
 for (const name of Object.keys(config.vars)) config.vars[name] = process.env[name] ?? config.vars[name];
+for (const name of ['ADDRESS_HEADER', 'SERVER_SECRET']) {
+  if (process.env[name]) config.vars[name] = process.env[name];
+}
 const file = join(data, 'wrangler.json');
 writeFileSync(file, JSON.stringify(config, null, 2));
 

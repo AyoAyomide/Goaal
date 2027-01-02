@@ -29,13 +29,15 @@ export async function goalWork(chats: ChatRepository, goalId: string): Promise<{
   return { work, lookAgainMs: ends.length ? Math.min(...ends) + 1000 : null };
 }
 
-// Which part of the history to read (see MessagePage). Without a limit, all of it.
+// Which part of the history to read (see MessagePage). Bounded so a single request cannot load unbounded rows.
 export type HistoryPage = Partial<MessagePage>;
-const EVERYTHING = 1_000_000;
+export const DEFAULT_CHAT_HISTORY_LIMIT = 500;
+export const MAX_CHAT_HISTORY_LIMIT = 1000;
 
 // Without a goal, the history is empty.
-export async function readChatHistory(chats: ChatRepository, repository: GoalRepository, goalId: string | undefined, { newest = EVERYTHING, ...page }: HistoryPage = {}): Promise<ChatHistory> {
-  const saved = goalId ? await chats.readPage(goalId, { newest, ...page }) : null;
+export async function readChatHistory(chats: ChatRepository, repository: GoalRepository, goalId: string | undefined, { newest = DEFAULT_CHAT_HISTORY_LIMIT, ...page }: HistoryPage = {}): Promise<ChatHistory> {
+  const limit = Math.min(Math.max(1, Math.floor(newest)), MAX_CHAT_HISTORY_LIMIT);
+  const saved = goalId ? await chats.readPage(goalId, { newest: limit, ...page }) : null;
   const threads = saved?.threads.filter(hasChat) ?? [];
   const team = saved?.team ?? emptyTeam('none');
   const shared = saved?.shared ?? emptyShared('none');

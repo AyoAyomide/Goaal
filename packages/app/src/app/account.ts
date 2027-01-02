@@ -104,9 +104,9 @@ export async function downloadUnsaved(id: string, name: string): Promise<void> {
 
 // Every copy in this browser goes. The page has to open again after this.
 async function clear(): Promise<string> {
-  const refresh = await removeSession(person!.id);
+  const session = await removeSession(person!.id);
   await globalThis.caches?.delete('goaal-images').catch(() => false);
-  return refresh;
+  return session;
 }
 
 export async function signOut({ anyway = false } = {}): Promise<void> {
@@ -129,32 +129,30 @@ export async function signOut({ anyway = false } = {}): Promise<void> {
 
 // --- Deleting ---
 
-let firebaseIdToken = '';
 // They always show who they are first: whoever finds an open browser must not be able to delete everything.
 export const deleting = reactive({ proved: false });
 
 export function askDelete(): void {
   closeDialog();
-  firebaseIdToken = '';
   deleting.proved = false;
   show('delete');
 }
 
-export async function afterDeleteProof(tokens: Tokens): Promise<void> {
-  firebaseIdToken = tokens.firebaseIdToken ?? '';
+export async function afterDeleteProof(): Promise<void> {
   deleting.proved = true;
   show('delete');
 }
 
 export const deleteAccount = (): Promise<void> => busy(async () => {
-  const { ok, status, data } = await askService<{ goalsDeleted: boolean; signInAgain: boolean }>('/v1/account', { method: 'DELETE', body: firebaseIdToken ? { firebaseIdToken } : {}, as: person!.id });
+  const { ok, status, data } = await askService<{ goalsDeleted: boolean; signInAgain: boolean }>('/v1/account', { method: 'DELETE', as: person!.id });
   if (!ok) {
     const isOld = status === 401 || (status === 403 && data.signInAgain === true);
-    if (isOld) { deleting.proved = false; firebaseIdToken = ''; }
+    if (isOld) deleting.proved = false;
     signIn.problem = isOld ? { key: 'delete.again' } : FAILED;
     return;
   }
   account.goalsDeleted = data.goalsDeleted !== false;
   show('deleted');
-  await clear();
+  // The service ended it already. This takes its cookie away.
+  await revoke(await clear());
 });

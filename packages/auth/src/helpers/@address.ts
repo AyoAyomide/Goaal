@@ -2,8 +2,11 @@ import type { RouteContext } from '../types/_interface.ts';
 
 // Someone with IPv6 has a whole /64 network, so its first four groups count as one address.
 function networkOf(address: string): string {
-  if (!address.includes(':')) return address;
-  const [head = '', tail] = address.split('::');
+  const clean = address.trim()
+    .replace(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/, '$1')
+    .replace(/^\[([^\]]+)\]:\d+$/, '$1');
+  if (!clean.includes(':')) return clean;
+  const [head = '', tail] = clean.split('::');
   const groups = head.split(':').filter(Boolean);
   const rest = tail?.split(':').filter(Boolean) ?? [];
   if (tail !== undefined) groups.push(...Array<string>(Math.max(0, 8 - groups.length - rest.length)).fill('0'), ...rest);

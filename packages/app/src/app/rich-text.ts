@@ -34,10 +34,14 @@ const markdown = new Marked({
   },
 });
 
-// Highlighted HTML for code text. Safe for v-html: highlight.js escapes the source, and
-// unknown languages fall back to the escaped text. Put the result in <code class="hljs">.
+const HIGHLIGHT_SANITIZE = { ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'], ALLOW_DATA_ATTR: false };
+
+// Highlighted HTML for code text. Safe for v-html: highlight.js output is sanitized by DOMPurify,
+// and unknown languages fall back to the escaped text. Put the result in <code class="hljs">.
 export function highlightCode(text: string, language: string | null | undefined): string {
-  if (language && hljs.getLanguage(language)) return hljs.highlight(text, { language, ignoreIllegals: true }).value;
+  if (language && hljs.getLanguage(language)) {
+    return DOMPurify.sanitize(hljs.highlight(text, { language, ignoreIllegals: true }).value, HIGHLIGHT_SANITIZE);
+  }
   return escapeHtml(text);
 }
 
@@ -47,7 +51,8 @@ export function renderMarkdown(content: string, { breaks = false } = {}): string
   // Without async extensions, parse returns a string.
   const clean = DOMPurify.sanitize(markdown.parse(content.replace(/^﻿/, ''), { breaks }) as string, {
     ALLOWED_TAGS: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'strong', 'em', 'del', 'a', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'input'],
-    ALLOWED_ATTR: ['href', 'title', 'class', 'align', 'start', 'type', 'checked', 'disabled'],
+    ALLOWED_ATTR: ['href', 'title', 'class', 'align', 'start', 'type', 'checked', 'disabled', 'data-task-link'],
+    ALLOW_DATA_ATTR: false,
   });
   // Post-process in a detached template, exactly as the legacy preview did on its live element.
   const body = document.createElement('template');
@@ -57,7 +62,7 @@ export function renderMarkdown(content: string, { breaks = false } = {}): string
   body.content.querySelectorAll('pre code').forEach(code => {
     const language = [...code.classList].find(name => name.startsWith('language-'))?.slice(9);
     // An element's textContent is never null.
-    if (language && hljs.getLanguage(language)) code.innerHTML = hljs.highlight(code.textContent!, { language, ignoreIllegals: true }).value;
+    if (language && hljs.getLanguage(language)) code.innerHTML = highlightCode(code.textContent!, language);
     code.classList.add('hljs');
   });
   return body.innerHTML;

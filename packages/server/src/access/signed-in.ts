@@ -1,6 +1,7 @@
 // The server with sign-in: checks each request and who it is from, then passes it to the
 // gateway (models/gateway.ts). Logs hold only the route, status and duration: no user IDs, tokens, addresses or goal text.
-import type { Hono, MiddlewareHandler } from 'hono';
+import { timingSafeEqual } from 'node:crypto';
+import type { Context, Hono, MiddlewareHandler } from 'hono';
 import type { Settings, SignIn } from '../config.ts';
 import { COMMANDS_VERSION, API_VERSION } from '../constants/index.ts';
 import RefusedError from '../errors/refusedError.ts';
@@ -16,11 +17,11 @@ import { addressOf } from './address.ts';
 import { APP_PATHS, appRoutes, APPS_PATH, askForAccess, mcpAddress } from './apps.ts';
 import type { AppUsers } from './apps.ts';
 import type { AppEnv } from './this-computer.ts';
-import { endOf, identityOf, socketWorkspace } from './token.ts';
+import { endOf, identityOf, ticketOf } from './token.ts';
 import { WORKSPACE_HEADER, WORKSPACE_PATHS, workspaceRoutes } from './workspaces.ts';
 import type { WorkspaceUsers } from './workspaces.ts';
 
-export interface Users extends AppUsers, WorkspaceUsers, Pick<Gateway, 'answer' | 'listen' | 'sharesChanged' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteAccount' | 'agentsSince' | 'addAgents' | 'endAgents'> {
+export interface Users extends AppUsers, WorkspaceUsers, Pick<Gateway, 'answer' | 'listen' | 'addTicket' | 'useTicket' | 'sharesChanged' | 'upload' | 'account' | 'addGuest' | 'keepGuest' | 'deleteAccount' | 'agentsSince' | 'addAgents' | 'endAgents'> {
   // False: too many requests.
   mayAsk(who: Who): boolean | Promise<boolean>;
   // The same by address, before the sign-in is checked. Without it, a proxy in front must limit these.
@@ -34,13 +35,22 @@ const INFO_PATH = ROUTE_PREFIX + routePath.info;
 const [ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH] = ['account', 'guest', 'guest/keep', 'agents'].map(path => `${ROUTE_PREFIX}/${path}`) as [string, string, string, string];
 
 const NEWS_PATH = ROUTE_PREFIX + routePath.news;
+const TICKET_PATH = ROUTE_PREFIX + routePath.newsTicket;
 const SHARES_CHANGED_PATH = ROUTE_PREFIX + routePath.sharesChanged;
 const POPULAR_PLAYBOOKS_PATH = ROUTE_PREFIX + routePath.popularPlaybooks;
 // A relay allows some hundred members in one share, and each code is about 50 letters.
-const MAX_CODES_BYTES = 256 * 1024;
+const MAX_CODES_BYTES = 64 * 1024;
+const MAX_CODES_COUNT = 500;
+
+function equalSecret(given: string | undefined, expected: string): boolean {
+  if (!given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 const UPLOAD_PATH = ROUTE_PREFIX + routePath.attachmentUpload;
 // The route as the log shows it: `:sha256`, and not which file.
-const LOGGED = [INFO_PATH, POPULAR_PLAYBOOKS_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...WORKSPACE_PATHS, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, NEWS_PATH, SHARES_CHANGED_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
+const LOGGED = [INFO_PATH, POPULAR_PLAYBOOKS_PATH, ACCOUNT_PATH, GUEST_PATH, KEEP_PATH, AGENTS_PATH, APPS_PATH, `${APPS_PATH}/:id`, ...WORKSPACE_PATHS, ...APP_PATHS, MCP_PATH, CALL_PATH, UPLOAD_PATH, NEWS_PATH, TICKET_PATH, SHARES_CHANGED_PATH, ...GOAL_PATHS].map(route => ({ route, pattern: new RegExp(`^${route.replace(/:\w+/g, '[^/]+')}$`) }));
 const loggedRoute = (path: string): string => LOGGED.find(({ pattern }) => pattern.test(path))?.route ?? 'other';
 
 export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, users: Users): void {
@@ -101,7 +111,7 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
   };
 
   const signedInMD: MiddlewareHandler<AppEnv> = async (c, next) => {
-    const who = await identityOf(c.req.raw, signIn, c.req.path === NEWS_PATH);
+    const who = await identityOf(c.req.raw, signIn);
     if (!await users.mayAsk(who)) throw tooMany();
     c.set('who', who);
     await next();
@@ -171,15 +181,32 @@ export function signedIn(app: Hono<AppEnv>, settings: Settings, signIn: SignIn, 
 
   if (news) {
     const socketMD: MiddlewareHandler<AppEnv> = async (c, next) => isSocket(c.req.raw) ? next() : Echo.Error(426, 'This address is for a WebSocket.');
-    app.get(NEWS_PATH, socketMD, signedInMD, c => users.listen(c.get('who')!, endOf(c.req.raw, true), c.req.header(WORKSPACE_HEADER) || socketWorkspace(c.req.raw) || undefined));
+    const placeOf = (c: Context<AppEnv>): string | undefined => c.req.header(WORKSPACE_HEADER) || undefined;
+    app.post(TICKET_PATH, signedInMD, async c => Echo.Passed(await users.addTicket({ who: c.get('who')!, until: endOf(c.req.raw), workspaceId: placeOf(c) })));
+    // A web page has a ticket. The goaal command sends its sign-in itself, in a header.
+    app.get(NEWS_PATH, socketMD, async (c, next) => {
+      const ticket = ticketOf(c.req.raw);
+      if (ticket === undefined) return next();
+      const found = await users.useTicket(ticket);
+      if (!found) throw new RefusedError(401, 'This ticket was used already, or is too old. Ask for a new one.');
+      if (!await users.mayAsk(found.who)) throw tooMany();
+      return users.listen(found.who, found.until, found.workspaceId);
+    }, signedInMD, c => users.listen(c.get('who')!, endOf(c.req.raw), placeOf(c)));
   }
-  // Needs no sign-in: whoever has a code can only make this server ask the relay again.
+  // Authenticated via Cloudflare Service Binding (`fromRelay`) or shared `GOAAL_RELAY_SECRET`.
   if (relay) app.post(SHARES_CHANGED_PATH, async c => {
+    const fromRelay = c.env?.fromRelay === true;
+    const secretOk = Boolean(settings.relaySecret && equalSecret(c.req.header('x-goaal-relay-secret'), settings.relaySecret));
+    if ((c.env?.RELAY || settings.relaySecret) && !fromRelay && !secretOk) return Echo.Error(403, 'Forbidden.');
     const bytes = await readBytes(c.req.raw, MAX_CODES_BYTES);
+    if (!bytes) return Echo.Error(413, 'Too many codes.');
     let said: { goals?: unknown; members?: unknown } | null = null;
-    try { said = JSON.parse(new TextDecoder().decode(bytes ?? undefined)); } catch { /* Not JSON. */ }
-    const codes = (list: unknown): string[] => Array.isArray(list) ? list.filter(code => typeof code === 'string') : [];
-    await users.sharesChanged(codes(said?.goals), codes(said?.members));
+    try { said = JSON.parse(new TextDecoder().decode(bytes)); } catch { /* Not JSON. */ }
+    const codes = (list: unknown): string[] => Array.isArray(list) ? list.filter((code): code is string => typeof code === 'string') : [];
+    const goals = codes(said?.goals);
+    const members = codes(said?.members);
+    if (goals.length + members.length > MAX_CODES_COUNT) return Echo.Error(400, 'Too many codes.');
+    await users.sharesChanged(goals, members);
     return Echo.Passed({ heard: true });
   });
 

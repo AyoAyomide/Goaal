@@ -38,7 +38,8 @@ test('the page hears about its own workspace, and follows at once when its acces
   await expect(tabs(page)).toHaveText(['Team goal']);
   await expect.poll(() => open.length).toBe(1);
   // Who asks, and about what. None of it in the address, which a log would keep.
-  expect([open[0]!.url(), ...open[0]!.protocols()]).toEqual(['wss://api.goaal.test/api/news', 'goaal-v1', `goaal-auth.token-${SAM}`, 'goaal-workspace.w_team']);
+  expect([open[0]!.url(), ...open[0]!.protocols()]).toEqual(['wss://api.goaal.test/api/news', 'goaal-v1', 'goaal-ticket.ticket-w_team-1']);
+  expect(server.asked).toContain('POST /api/news/ticket w_team');
 
   // Someone else changes a goal.
   const next = structuredClone(team.workspace);
@@ -54,6 +55,8 @@ test('the page hears about its own workspace, and follows at once when its acces
   await expect(page.locator('#only-look')).toBeVisible({ timeout: 4000 });
   await expect(page.locator('[data-node-add]')).toHaveCount(0);
   expect(open).toHaveLength(2);
+  // A ticket works once.
+  expect(open[1]!.protocols()).toEqual(['goaal-v1', 'goaal-ticket.ticket-w_team-2']);
 });
 
 test('with only read a playbook opens, but nothing about it can be changed', async ({ page }) => {

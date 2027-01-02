@@ -1,7 +1,9 @@
 // Someone who signed in, in this browser: their tokens, and requests with them. src/local-api.ts asks it who has the
 // page, so nothing here may import that file.
 //
-// There is one session for all tabs, in localStorage. A refresh token works once, and using an old one ends the session.
+// There is one session for all tabs, in localStorage. Its refresh token is not there: the sign-in service keeps that in a
+// cookie that no script can read, and the page only says which session it means. So whatever gets into the page can't take
+// the session along. A refresh token works once, and using an old one ends the session.
 // So only one tab at a time may change the session (navigator.locks), and it reads the session again when its turn comes.
 //
 // `workspace` is the ID of Drafts. It is empty until the goals of this person were opened here for the first time
@@ -11,10 +13,11 @@ import { signInUrl } from '../site.ts';
 
 export const SESSION_KEY = 'goaal.session';
 
-export interface Person { id: string; email: string; kinds: string[] }
+export interface Person { id: string; email: string }
 export interface Session {
   access: string;
-  refresh: string;
+  // Its ID at the sign-in service. Not a secret.
+  id: string;
   // When the access token ends, on the clock of this device.
   until: number;
   user: Person;
@@ -32,10 +35,11 @@ export interface Session {
 // What the service answers to a sign-in.
 export interface Tokens {
   accessToken: string;
-  refreshToken: string;
+  sessionId: string;
   expiresIn: number;
-  user: { id: string; email?: string; providers?: { kind: string }[] };
-  firebaseIdToken?: string;
+  user: { id: string; email?: string };
+  // Only when the email is not confirmed yet.
+  emailToken?: string;
 }
 export interface Answer<T> { ok: boolean; status: number; data: Partial<T> & { errors?: string } }
 
@@ -92,16 +96,16 @@ export function whenSessionEnded(handler: () => void): void { onEnded = handler;
 async function post(path: string, body: unknown): Promise<Response> {
   return fetch(signInUrl + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(WAIT),
+    cache: 'no-store', credentials: 'include', signal: AbortSignal.timeout(WAIT),
   });
 }
 
-const tokensOf = ({ accessToken, refreshToken, expiresIn, user }: Tokens): Pick<Session, 'access' | 'refresh' | 'until' | 'user'> => ({
-  access: accessToken, refresh: refreshToken, until: Date.now() + expiresIn * 1000,
-  user: { id: user.id, email: user.email ?? '', kinds: (user.providers ?? []).map(({ kind }) => kind) },
+const tokensOf = ({ accessToken, sessionId, expiresIn, user }: Tokens): Pick<Session, 'access' | 'id' | 'until' | 'user'> => ({
+  access: accessToken, id: sessionId, until: Date.now() + expiresIn * 1000,
+  user: { id: user.id, email: user.email ?? '' },
 });
 const areTokens = (data: Partial<Tokens> | undefined): data is Tokens =>
-  Boolean(data?.accessToken && data.refreshToken && data.expiresIn && data.user?.id);
+  Boolean(data?.accessToken && data.sessionId && data.expiresIn && data.user?.id);
 
 // A token of this person that works now, or null when they are not signed in here anymore. Throws when the service can't
 // be reached: that says nothing about the session. `refused`: a token that did not work.
@@ -120,9 +124,10 @@ export async function accessToken(id: string, refused = ''): Promise<string | nu
     if (!isTheirs(session)) return null;
     if (works(session)) return session.access;
     try {
-      const response = await post('/v1/token/refresh', { refreshToken: session.refresh });
-      if (response.status === 401) {
-        writeSession({ ...session, access: '', refresh: '', until: 0, ended: true });
+      const response = await post('/v1/token/refresh', { sessionId: session.id });
+      // 400: what this browser kept of the session is not an ID.
+      if (response.status === 401 || response.status === 400) {
+        writeSession({ ...session, access: '', id: '', until: 0, ended: true });
         onEnded?.();
         return null;
       }
@@ -165,7 +170,8 @@ export async function personFetch(id: string, url: string, init: RequestInit = {
 // Asks the sign-in service. `as`: the ID of the person who asks. Throws when it can't be reached.
 export async function askService<T = object>(path: string, { method = 'POST', body, as }: { method?: string; body?: unknown; as?: string } = {}): Promise<Answer<T>> {
   const init: RequestInit = {
-    method, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(WAIT),
+    // The service answers a sign-in with a cookie. personFetch never takes cookies along.
+    method, cache: 'no-store', credentials: 'include', signal: AbortSignal.timeout(WAIT),
     ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   };
   const response = await (as ? personFetch(as, signInUrl + path, init) : fetch(signInUrl + path, init));
@@ -173,11 +179,30 @@ export async function askService<T = object>(path: string, { method = 'POST', bo
   return { ok: response.ok, status: response.status, data: data ?? {} as Answer<T>['data'] };
 }
 
-// Ends a session at the service. When it can't be reached, the session ends by itself after some days.
-export async function revoke(refreshToken: string): Promise<void> {
-  if (!refreshToken) return;
-  try { await askService('/v1/token/revoke', { body: { refreshToken } }); } catch { /* See above. */ }
+// Sessions that are over here, but the service could not be reached to say so. Only it can take their cookies away, so the
+// next page tries again: see endOldSessions.
+const OVER_KEY = 'goaal.sign-out';
+function readOver(): string[] {
+  try {
+    const found: unknown = JSON.parse(localStorage.getItem(OVER_KEY) ?? '[]');
+    return Array.isArray(found) ? found.filter(id => typeof id === 'string') : [];
+  } catch { return []; }
 }
+function writeOver(ids: string[]): void {
+  try {
+    if (ids.length) localStorage.setItem(OVER_KEY, JSON.stringify(ids));
+    else localStorage.removeItem(OVER_KEY);
+  } catch { /* Then it ends by itself after some days. */ }
+}
+
+// Ends a session at the service, and its cookie in this browser.
+export async function revoke(sessionId: string): Promise<void> {
+  if (!sessionId) return;
+  const isOver = await askService('/v1/token/revoke', { body: { sessionId } }).then(({ status }) => status < 500 && status !== 429, () => false);
+  const others = readOver().filter(id => id !== sessionId);
+  writeOver(isOver ? others : [...others, sessionId]);
+}
+export async function endOldSessions(): Promise<void> { for (const id of readOver()) await revoke(id); }
 
 export const isSignIn = (data: Partial<Tokens>): data is Tokens => areTokens(data);
 
@@ -189,22 +214,22 @@ export async function keepSignIn(tokens: Tokens): Promise<'kept' | 'other' | 'fu
     const before = readSession();
     if (before && before.user.id !== tokens.user.id) return 'other';
     try { writeSession({ ...(before ?? { workspace: '' }), ...tokensOf(tokens), ended: undefined }); } catch { return 'full'; }
-    old = before?.refresh ?? '';
+    old = before?.id ?? '';
     return 'kept';
   });
-  await revoke(kept === 'kept' ? old : tokens.refreshToken);
+  await revoke(kept === 'kept' ? old : tokens.sessionId);
   return kept;
 }
 
 // Where this browser keeps the goals of one person.
 export const copiesOf = (id: string): string => `goaal.cloud.${id}.`;
 
-// Signs this person out here, and removes every copy of their goals. Answers with the refresh token, to revoke it.
+// Signs this person out here, and removes every copy of their goals. Answers with the ID of the session, to revoke it.
 export const removeSession = (id: string): Promise<string> => withSession(async () => {
   const session = readSession();
   if (session?.user.id !== id) return '';
   held = null;
   localStorage.removeItem(SESSION_KEY);
   for (const key of Object.keys(localStorage)) if (key.startsWith(copiesOf(id))) localStorage.removeItem(key);
-  return session.refresh;
+  return session.id;
 });

@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use goaal_base::{Json, object};
 
-use crate::hook::{self, ActiveClaim, EndedTask};
+use crate::hook::{self, ActiveClaim, NamedTask};
 use crate::server::{self, Place};
 use crate::{Error, runtime};
 
@@ -117,7 +117,7 @@ fn track_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, is_local:
                 }
             }
         }
-    } else if let Some(ended) = EndedTask::from_call(tool, &req["params"]["arguments"], structured) {
+    } else if let Some(ended) = NamedTask::ended_by(tool, &req["params"]["arguments"], structured) {
         let before = map.len();
         map.retain(|_, claim| !ended.is(claim));
         changed = map.len() != before;
@@ -125,6 +125,9 @@ fn track_claim(claims: &Claims, data_dir: &Path, cwd: &Path, pid: u32, is_local:
         if is_local {
             hook::clear_cli_claims(data_dir, |claim| ended.is(claim));
         }
+    }
+    if is_local {
+        hook::renew_cli_claims(data_dir, tool, &req["params"]["arguments"], structured);
     }
     if changed && is_local {
         hook::write_session_claims(data_dir, pid, cwd, &map);

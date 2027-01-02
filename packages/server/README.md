@@ -113,9 +113,9 @@ everyone else.
   day, without any goals, to refuse it. `packages/auth` asks for this when someone deletes their account.
 - A guest can keep less than a user: `GOAAL_GUEST_MAX_GOALS`, `GOAAL_GUEST_MAX_TASKS`, `GOAAL_GUEST_MAX_DATA_MB`,
   `GOAAL_GUEST_MAX_HISTORY_MB` and `GOAAL_GUEST_MAX_FILES_MB`. Goals and chats together can be 2 MB, history 5 MB and
-  files 100 MB. One address can have about 400 guests at once, so all of them full take about 43 GB at most, and less
-  than 1 GB of that is in the databases. With a longer `GOAAL_GUEST_DAYS` there can be more guests at once.
-- One address can start 50 guests a day (`GOAAL_GUESTS_PER_ADDRESS`). The database keeps a hash of the address
+  files 10 MB. One address can have about 80 guests at once, so all of them full take about 1.4 GB at most, and less
+  than 200 MB of that is in the databases. With a longer `GOAAL_GUEST_DAYS` there can be more guests at once.
+- One address can start 10 guests a day (`GOAAL_GUESTS_PER_ADDRESS`). The database keeps a hash of the address
   until the day is over, and never the address itself.
 - When a guest signs in, the web app sends the guest's token to `POST /api/guest/keep`, before anything else:
 
@@ -140,7 +140,7 @@ Small text files (up to 256 KB) are inside their goal. Binary files and larger t
 - `GOAAL_FILES` says where files are: a folder on Node.js, `r2` on Cloudflare. Each is at
   `<workspace ID>/<SHA-256>`. So workspaces never share one, and a workspace that moves to another shard keeps them.
 - The shard knows which files a workspace has (`files`), and which tasks show them (`attachments`).
-- With sign-in, a workspace can store 100 MB of files (`GOAAL_MAX_FILES_MB`), and so can a guest (`GOAAL_GUEST_MAX_FILES_MB`). One file can be 10 MB (`GOAAL_MAX_FILE_MB`). One person can have 100 open upload links in a workspace (`GOAAL_MAX_UPLOAD_LINKS`).
+- With sign-in, a workspace can store 100 MB of files (`GOAAL_MAX_FILES_MB`), and a guest can store 10 MB (`GOAAL_GUEST_MAX_FILES_MB`). One file can be 10 MB (`GOAAL_MAX_FILE_MB`). One person can have 100 open upload links in a workspace (`GOAAL_MAX_UPLOAD_LINKS`).
 - A goal can only get a file that its workspace has stored.
 - Once a day, files are removed that nothing used for 24 hours. Earlier versions and deleted goals that are still
   kept count as use.
@@ -210,7 +210,9 @@ An open page has one WebSocket, `GET /api/news`, and does not ask on a timer. `s
 - The page of the change itself gets the message too, and asks nothing, because it knows that number already.
 - Changes that come quickly go out together (`GOAAL_NEWS_WAIT_MS`). While they keep coming, the messages get rarer, down to
   one every 5 seconds (`GOAAL_NEWS_LONGEST_WAIT_SECONDS`).
-- The token is in the `Sec-WebSocket-Protocol` header, because a browser can't send others, and an address ends up in logs.
+- A browser can't send its sign-in in a header with a socket. So a page first asks `POST /api/news/ticket` for a ticket, and
+  sends that in `Sec-WebSocket-Protocol`. It works once, for some seconds (`GOAAL_SOCKET_TICKET_SECONDS`), and the control
+  database has only its hash. The `goaal` command sends `Authorization`, as it does everywhere.
   Only pages of the server itself and of `GOAAL_ALLOWED_ORIGINS` get a socket.
 - A socket ends when the goals are deleted or move to another shard, when a guest signs in, and when the sign-in token does.
   It never lasts longer than 12 hours (`GOAAL_SOCKET_HOURS`). The page connects again by itself.

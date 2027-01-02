@@ -25,9 +25,9 @@ use tokio::time::timeout;
 
 use crate::app_commands::may_open;
 use crate::command_line::Call;
-use crate::http::CLIENT;
+use crate::http::{CLIENT, SESSION, SESSION_ID};
 use crate::output::{plain, print, print_json, write};
-use crate::server::{COMMANDS, home_folder};
+use crate::server::{COMMANDS, create_private_dir, home_folder};
 use crate::sign_in::{self, Problem, Session, is_token, now};
 use crate::{App, Error, VERSION, http, runtime};
 
@@ -111,8 +111,8 @@ struct Saved {
     is_used: bool,
 }
 
-fn file() -> PathBuf {
-    home_folder().join("online.json")
+fn file() -> Result<PathBuf, Error> {
+    Ok(home_folder()?.join("online.json"))
 }
 
 /// HTTPS only, because the key or a token goes with every request. This computer needs none.
@@ -126,21 +126,32 @@ fn address(text: &str) -> Result<Uri, Error> {
     }
 }
 
+/// Validates a server-advertised `signInUrl` against `server`, preventing TLS downgrade or loopback SSRF
+/// when connecting to a remote HTTPS server.
+fn checked_sign_in_address(server: &Uri, raw: &str) -> Result<Uri, Error> {
+    let service = address(raw)?;
+    if http::is_remote_https(server) && !http::is_remote_https(&service) {
+        return Err(format!("{} names a sign-in service with an address that is not safe, so goaal does not use it.", shown(server)).into());
+    }
+    Ok(service)
+}
+
 fn shown(server: &Uri) -> String {
     server.to_string().trim_end_matches('/').to_owned()
 }
 
 fn read() -> Result<Option<Saved>, Error> {
-    let text = match fs::read_to_string(file()) {
+    let path = file()?;
+    let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     let saved: Json = text.parse().unwrap_or_default();
     let text = |value: &Json| value.as_str().filter(|text| is_token(text)).map(str::to_owned);
-    let session = |saved: &Json| {
+    let session = |server: &Uri, saved: &Json| {
         Some(Session {
-            service: address(saved["signInUrl"].as_str()?).ok()?,
+            service: checked_sign_in_address(server, saved["signInUrl"].as_str()?).ok()?,
             user: text(&saved["user"])?,
             access_token: text(&saved["accessToken"])?,
             refresh_token: text(&saved["refreshToken"])?,
@@ -149,18 +160,19 @@ fn read() -> Result<Option<Saved>, Error> {
     };
     let workspace = |saved: &Json| Workspace::new(saved["id"].as_str()?, saved["name"].as_str()?);
     let online = || {
+        let server = address(saved["server"].as_str()?).ok()?;
         let access = match saved.get("session") {
-            Some(saved) => Access::Session(session(saved)?),
+            Some(saved) => Access::Session(session(&server, saved)?),
             None => Access::Key(text(&saved["key"])?),
         };
         let workspace = match saved.get("workspace") {
             Some(saved) => Some(workspace(saved)?),
             None => None,
         };
-        Some(Online { workspace, ..Online::new(address(saved["server"].as_str()?).ok()?, access) })
+        Some(Online { workspace, ..Online::new(server, access) })
     };
     // Never fall back to the goals on this computer, or to Drafts, without a word.
-    let online = online().ok_or_else(|| format!("{} is damaged. Run goaal auth login again, or goaal auth logout.", file().display()))?;
+    let online = online().ok_or_else(|| format!("{} is damaged. Run goaal auth login again, or goaal auth logout.", path.display()))?;
     Ok(Some(Saved { online, is_used: saved["use"] == "cloud" }))
 }
 
@@ -179,11 +191,11 @@ fn save(saved: &Saved) -> Result<(), Error> {
     let place = if saved.is_used { "cloud" } else { "local" };
     let workspace = saved.online.workspace.as_ref().map(|workspace| object! { "id": &workspace.id, "name": &workspace.name });
     let text = object! { "use": place, "server": shown(&saved.online.server), "key"?: key, "session"?: session, "workspace"?: workspace }.to_pretty();
-    let file = file();
-    fs::create_dir_all(home_folder())?;
-    let new = file.with_extension(format!("{}.new", std::process::id()));
-    // Left by a program that was stopped, and had the same ID.
-    let _ = fs::remove_file(&new);
+    let dir = home_folder()?;
+    let file = dir.join("online.json");
+    create_private_dir(&dir)?;
+    let suffix = goaal_base::hex(&goaal_base::random_bytes::<8>());
+    let new = file.with_extension(format!("{suffix}.new"));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -200,8 +212,13 @@ fn save(saved: &Saved) -> Result<(), Error> {
 /// Only one program at a time asks for new tokens or changes online.json. The lock ends when the file that this
 /// returns is closed, also when the program is stopped.
 fn lock() -> Result<Option<fs::File>, Error> {
-    fs::create_dir_all(home_folder())?;
-    let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(home_folder().join("online.lock"))?;
+    let dir = home_folder()?;
+    create_private_dir(&dir)?;
+    let mut options = fs::OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(dir.join("online.lock"))?;
     let end = Instant::now() + LONGEST_LOCK;
     loop {
         match file.try_lock() {
@@ -290,17 +307,18 @@ async fn renew_apart(refresh_token: &str) -> Result<(), Error> {
     }
 }
 
-fn remove() -> io::Result<()> {
-    fs::remove_file(file()).or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) })
+fn remove() -> Result<(), Error> {
+    fs::remove_file(file()?).or_else(|error| if error.kind() == ErrorKind::NotFound { Ok(()) } else { Err(error) })?;
+    Ok(())
 }
 
 /// Removes all that `goaal auth` made.
 pub fn forget() -> Result<(), Error> {
-    if file().exists() {
+    if file()?.exists() {
         let _lock = lock()?;
         remove()?;
     }
-    let _ = fs::remove_file(home_folder().join("online.lock"));
+    let _ = fs::remove_file(home_folder()?.join("online.lock"));
     Ok(())
 }
 
@@ -357,7 +375,7 @@ pub fn for_call(cloud: bool, local: bool, has_data_dir: bool) -> Result<Option<O
 
 /// For a command about workspaces, while the commands work with the goals on this computer.
 pub fn not_online() -> Error {
-    let how = if file().exists() {
+    let how = if file().is_ok_and(|file| file.exists()) {
         "This computer is connected. To work with your goals online, run: goaal use cloud. Or add --cloud to one command."
     } else {
         "Sign in with: goaal auth login"
@@ -377,13 +395,19 @@ async fn send(
 ) -> Result<(u16, String), Error> {
     let token = token.map(|token| format!("Bearer {token}"));
     let agent = format!("goaal/{VERSION}");
-    let mut headers: Vec<(HeaderName, &str)> =
-        vec![(CONTENT_TYPE, "application/json"), (ACCEPT, "application/json, text/event-stream"), (USER_AGENT, &agent), (CLIENT, client)];
+    let mut headers: Vec<(HeaderName, &str)> = vec![
+        (CONTENT_TYPE, "application/json"),
+        (ACCEPT, "application/json, text/event-stream"),
+        (USER_AGENT, &agent),
+        (CLIENT, client),
+        (SESSION, &SESSION_ID),
+    ];
     headers.extend(token.as_deref().map(|token| (AUTHORIZATION, token)));
     headers.extend(workspace.map(|workspace| (WORKSPACE, workspace.id.as_str())));
+    let max_bytes = if path == "/api/info" { http::SMALL_MAX_BYTES } else { http::DEFAULT_MAX_BYTES };
     let asked = async {
         let answer = http::ask_online(server, method, path, &headers, body).await?;
-        Ok::<_, Error>((answer.status().as_u16(), http::text(answer).await?))
+        Ok::<_, Error>((answer.status().as_u16(), http::text(answer, max_bytes).await?))
     };
     let server = shown(server);
     let answer = timeout(LONGEST_ANSWER, asked).await.map_err(|_| Later(format!("{server} did not answer in time.")))?;
@@ -396,7 +420,7 @@ fn read_answer(server: &Uri, (status, answer): (u16, String)) -> Result<String, 
         return Ok(answer);
     }
     let said: Json = answer.parse().unwrap_or_default();
-    let error = said["error"].as_str().map_or_else(|| format!("{} could not answer ({status}).", shown(server)), str::to_owned);
+    let error = said["error"].as_str().map_or_else(|| format!("{} could not answer ({status}).", shown(server)), plain);
     Err(if status == 429 || status >= 500 { Later(error).into() } else { error.into() })
 }
 
@@ -677,7 +701,7 @@ async fn sign_in_service(server: &Uri) -> Result<Option<Uri>, Error> {
     if info["signInUrl"].is_null() {
         return Ok(None);
     }
-    match info["signInUrl"].as_str().map(address) {
+    match info["signInUrl"].as_str().map(|raw| checked_sign_in_address(server, raw)) {
         Some(Ok(service)) => Ok(Some(service)),
         _ => Err(format!("{} names a sign-in service with an address that is not safe, so goaal does not use it.", shown(server)).into()),
     }
@@ -778,7 +802,7 @@ fn print_workspace() -> Result<(), Error> {
 }
 
 fn logout() -> Result<(), Error> {
-    if !file().exists() {
+    if !file()?.exists() {
         return Ok(print("This computer was not connected.")?);
     }
     let _lock = lock()?;
@@ -824,7 +848,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
                 Some("local") => false,
                 _ => return Err("Use cloud or local, for example: goaal use cloud".into()),
             };
-            if file().exists() {
+            if file()?.exists() {
                 let _lock = lock()?;
                 if let Some(saved) = read()? {
                     save(&Saved { is_used, ..saved })?;
@@ -911,5 +935,30 @@ mod tests {
         };
         assert_eq!(trailing.path, "list");
         assert!(trailing.global.get("cloud").is_some_and(Json::is_truthy));
+    }
+
+    #[test]
+    fn remote_server_rejects_loopback_or_http_sign_in_url() {
+        let remote = address("https://api.goaal.app").unwrap();
+        assert_eq!(shown(&checked_sign_in_address(&remote, "https://auth.goaal.app").unwrap()), "https://auth.goaal.app");
+        for bad in [
+            "http://127.0.0.1:4317",
+            "http://localhost:4317",
+            "https://127.0.0.1:8443",
+            "https://localhost:8443",
+            "https://[::1]:8443",
+            "http://auth.goaal.app",
+        ] {
+            assert!(checked_sign_in_address(&remote, bad).is_err(), "{bad}");
+        }
+        let local = address("http://127.0.0.1:4317").unwrap();
+        assert_eq!(shown(&checked_sign_in_address(&local, "http://127.0.0.1:4317").unwrap()), "http://127.0.0.1:4317");
+    }
+
+    #[test]
+    fn read_answer_sanitizes_remote_error_control_codes() {
+        let server = address("https://api.goaal.app").unwrap();
+        let err = read_answer(&server, (400, "{\"error\":\"bad\\u001b[31m\\nmsg\\u202e\"}".into())).unwrap_err().to_string();
+        assert_eq!(err, "bad[31mmsg");
     }
 }

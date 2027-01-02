@@ -104,6 +104,8 @@ export function appRoutes(app: Hono<AppEnv>, { allowedOrigins, apps: { accessTim
       return wayBack(error.message, error.back.redirect, returnAddress(error.back, mcpUrl, { error: error.code, error_description: error.message }));
     }
     // After the #, so that it does not get in the logs of the website.
+    c.header('Cache-Control', 'no-store');
+    c.header('Referrer-Policy', 'no-referrer');
     return c.redirect(`${allowedOrigins[0]}/#connect=${query}`);
   });
 

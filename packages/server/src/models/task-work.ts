@@ -131,8 +131,9 @@ export function requireOwner(repository: ChatRepository, thread: ChatThread, arg
 }
 
 // Piggybacks a claim renewal onto an existing task mutation so active agents don't flip to "stopped"
-// without adding extra requests. No-op when the task has no in-progress claim for this agent.
-export async function touchActiveClaim(repository: ChatRepository, taskId: string, agent?: GroupedAgent): Promise<void> {
+// without adding extra requests. No-op when the task has no in-progress claim for this agent. It also brings back a claim
+// that ended, but not for `isCommand`: the goaal command without a known agent, which anyone can type in a terminal.
+export async function touchActiveClaim(repository: ChatRepository, taskId: string, { agent, isCommand = false }: { agent?: GroupedAgent; isCommand?: boolean } = {}): Promise<void> {
   const { workspace } = await repository.workspace.read();
   const task = findTask(workspace, taskId);
   if (!task.exists) return;
@@ -146,6 +147,7 @@ export async function touchActiveClaim(repository: ChatRepository, taskId: strin
     const current = parseAgentId(thread.lease.agentId);
     if (agent && (!current || !mayHaveHandle(current.provider, agent))) return;
     const now = repository.now();
+    if (isCommand && !agent && Date.parse(thread.lease.expiresAt) <= now) return;
     const time = new Date(now).toISOString();
     thread.lease.heartbeatAt = time;
     thread.lease.expiresAt = new Date(now + CLAIM_SECONDS * 1000).toISOString();
@@ -196,6 +198,8 @@ export interface WorkArgs {
   agentId?: string;
   skills?: string[];
   leaseId?: string;
+  // Claiming only: the connection that claims, if it is known.
+  session?: string;
   userId?: string;
   reason?: string;
   checkpoint?: CheckpointInput;
@@ -213,6 +217,11 @@ export interface WorkArgs {
 export interface WorkPlace { thread: ChatThread; team: Team; shared: SharedChats }
 
 export interface WorkResult { message?: ChatMessage; agentId?: string; reopened?: boolean }
+
+// The ID of a claim also says which connection made it. Two sessions of one app look the same otherwise.
+const leasePrefix = (session: string): string => `lease_${session}_`;
+const newLeaseId = (session?: string): string => `${session ? leasePrefix(session) : 'lease_'}${randomUUID()}`;
+export const isClaimOf = (session: string, leaseId: string): boolean => leaseId.startsWith(leasePrefix(session));
 
 // Changes one task's work record. Runs under the goal's chat lock.
 export async function changeWork(repository: ChatRepository, { thread, team, shared }: WorkPlace, action: WorkAction, args: WorkArgs, tools: ToolNames): Promise<WorkResult> {
@@ -248,7 +257,7 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
     if (!thread.agents.some(agent => agent.id === agentId)) thread.agents.push({ id: agentId, joinedAt: time });
     if (said) rememberSkills(team, { id: agentId, provider: args.providerHandle!, name: args.agentName!, ...said }, time);
     thread.status = 'in_progress';
-    thread.lease = { id: `lease_${randomUUID()}`, agentId, heartbeatAt: time, expiresAt: new Date(now + CLAIM_SECONDS * 1000).toISOString() };
+    thread.lease = { id: newLeaseId(args.session), agentId, heartbeatAt: time, expiresAt: new Date(now + CLAIM_SECONDS * 1000).toISOString() };
     thread.statusAt = time;
     message = note(thread, { author: { kind: 'agent', id: agentId }, type: 'progress', body: current.leaseExpired ? RECOVERED : CLAIMED }, time);
   } else if (action === 'pause' || action === 'resume' || action === 'cancel') {

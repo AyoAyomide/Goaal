@@ -49,6 +49,7 @@ onMounted(() => void readAccess());
         <code id="agent-address" class="flex-1 min-w-0 overflow-x-auto font-mono bg-subtle px-1.5 py-1 rounded">{{ agentAddress }}</code>
         <Button type="button" size="small" severity="secondary" label="Copy" class="!text-[11px] !rounded-lg" @click="copyInvite(agentAddress, 'Copied')" />
       </div>
+      <p id="agent-approvals">{{ t('connect.approvals') }}</p>
       <ul v-if="agentAccess.apps.length" id="connected-apps" class="divide-y divide-line rounded-xl border border-line">
         <li v-for="app in agentAccess.apps" :key="app.id" class="flex items-center justify-between gap-2 px-3 py-2">
           <div class="min-w-0">

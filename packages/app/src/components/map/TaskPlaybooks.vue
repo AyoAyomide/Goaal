@@ -9,7 +9,7 @@
 import { computed } from 'vue';
 import { canEdit } from '../../app/access.ts';
 import { BookmarkPlus, Check, Plus, RefreshCw, ShieldCheck, Trash2 } from '@lucide/vue';
-import { attachedPlaybooks, playbookHasUpdate, playbookProgress, regularChildren } from '../../../../server/src/shared/playbooks.ts';
+import { attachedPlaybooks, isStepDone, playbookHasUpdate, playbookProgress, regularChildren } from '../../../../server/src/shared/playbooks.ts';
 import type { GoalNode } from '../../../../server/src/shared/types.ts';
 import {
     findNode, openAttachedPlaybookGraph, openPlaybooksDialog, playbookLibrary, removePlaybookFromTask,
@@ -25,8 +25,8 @@ const hasSubtasks = computed(() => regularChildren(node.value).length > 0);
 // Up to 4 mini step-boxes inside the playbook tile thumbnail reflecting live completion state.
 function previewBoxes(copy: GoalNode): boolean[] {
     const steps = copy.children ?? [];
-    if (!steps.length) return [Boolean(copy.completed), false, false, false];
-    return steps.slice(0, 4).map(step => Boolean(step.completed));
+    if (!steps.length) return [isStepDone(copy), false, false, false];
+    return steps.slice(0, 4).map(isStepDone);
 }
 
 function progressPct(copy: GoalNode): number {

@@ -1,58 +1,61 @@
-// What must not be possible, and what must still work when an answer gets lost or two things happen at once.
+// Security invariants, races, enumeration protection, refresh token reuse, key rotation, and alarm retries.
 import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { addressOf } from '../src/helpers/@address.ts';
-import { generateSigningKeyPair, verifyJwt } from '../src/helpers/@jwt.ts';
+import { refreshCookie } from '../src/helpers/@cookies.ts';
+import { generateSigningKeyPair, signJwt, verifyJwt } from '../src/helpers/@jwt.ts';
+import { hashPassword, PasswordBusyError } from '../src/helpers/@password.ts';
+import errorHandler from '../src/errors/errorHandler.ts';
+import { serviceConfig } from '../src/constants/config.ts';
 import { authStoreOf } from '../src/models/account/index.ts';
 import type { AuthStore } from '../src/models/account/authStore.ts';
-import { clearOidcCaches } from '../src/models/providers/oidc.ts';
+import { checkGoogleToken, clearGoogleKeysCache } from '../src/models/providers/google.ts';
 import type { Env, RouteContext } from '../src/types/_interface.ts';
-import { api, confirmEmail, MockFirebaseEmulator, MockGoaalServer, MockOidcProvider, newPerson } from './helpers.ts';
+import { api, APP, GOOGLE_CLIENT, googleToken, MockGoaalServer, parseMail, refresh, type SentMail } from './helpers.ts';
 
-let firebase: MockFirebaseEmulator;
-let oidc: MockOidcProvider;
+const mail = vi.hoisted(() => ({ sent: [] as SentMail[], isDown: false }));
+vi.mock('../src/models/mail/smtp.ts', () => ({
+  SmtpError: class extends Error {},
+  deliver: async (_: unknown, { to, message }: { to: string; message: string }) => {
+    if (mail.isDown) throw new Error(`no connection for ${to}`);
+    mail.sent.push(parseMail(to, message));
+  },
+}));
+
 let server: MockGoaalServer;
 const PASSWORD = 'Password123!';
-const VIA_OIDC = { AUTH_PROVIDER: 'oidc' };
+const NEW = 'NewPassword456!';
 const HOUR = 60 * 60 * 1000;
 
 beforeEach(() => {
-  [firebase, oidc, server] = [new MockFirebaseEmulator(), new MockOidcProvider(), new MockGoaalServer()];
-  clearOidcCaches();
+  Object.assign(mail, { sent: [], isDown: false });
+  server = new MockGoaalServer();
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    const service = { '127.0.0.1': firebase, 'oidc.test': oidc, 'server.test': server }[url.hostname];
-    if (!service) throw new Error(`Nothing answers at ${url.hostname}`);
-    return service.handle(url, init);
+    if (url.hostname === 'server.test') return server.handle(url, init);
+    throw new Error(`unexpected fetch to ${url.hostname}`);
   });
 });
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const store = () => authStoreOf(env as unknown as Env);
 const inStore = <T>(look: (instance: AuthStore, state: DurableObjectState) => T | Promise<T>) => runInDurableObject(store() as any, look as any) as Promise<T>;
 const later = (time: number) => vi.useFakeTimers({ now: Date.now() + time, toFake: ['Date'] });
-const newEmail = () => `p${crypto.randomUUID()}@example.com`;
-const refresh = (refreshToken: string) => api('/v1/token/refresh', { refreshToken });
+const newEmail = () => `s${crypto.randomUUID()}@example.com`;
 const me = async (token: string) => (await api('/v1/me', undefined, { token })).status;
 const signIn = (email: string, password = PASSWORD) => api('/v1/signin', { email, password });
-
+const mailTo = (email: string, count = 1): Promise<SentMail> => vi.waitFor(() => {
+  const all = mail.sent.filter(({ to }) => to === email.toLowerCase());
+  expect(all).toHaveLength(count);
+  return all.at(-1)!;
+});
 async function signUp(email = newEmail()) {
-  const data = await newPerson(firebase, email, PASSWORD);
-  return { email, id: data.user.id as string, token: data.accessToken as string, refreshToken: data.refreshToken as string, firebaseIdToken: data.firebaseIdToken as string };
-}
-// Everything in the store about people, as text. The counters for an address do not say whose they are.
-const stored = () => inStore((_, { storage }) => JSON.stringify([...storage.kv.list()].filter(([key, value]) => !key.startsWith('limit:') && !String(value).startsWith('limit:') && !/^due:.*limit:/.test(key))));
-// Someone signs in at the OpenID service. `start`: what the web app got when it began.
-const callbackOf = (start: any, subject: string, email = 'x@oidc.test') => ({ ...oidc.authorize(start.authorizeUrl, { subject, email }), browserSecret: start.browserSecret });
-async function signInWithOidc(subject: string, email?: string) {
-  const start = (await api('/v1/oidc/start', {})).body.data;
-  return api('/v1/oidc/callback', callbackOf(start, subject, email), { vars: VIA_OIDC });
+  await api('/v1/signup', { email, password: PASSWORD });
+  await api('/v1/email/verify/confirm', { oobCode: (await mailTo(email)).code });
+  const { body: { data }, refreshToken } = await signIn(email);
+  return { email, id: data.user.id as string, token: data.accessToken as string, refreshToken };
 }
 async function command(token: string) {
   const { sessionId, pollSecret, userCode } = (await api('/v1/cli/start', { label: 'Laptop' })).body.data;
@@ -61,181 +64,92 @@ async function command(token: string) {
   return { approved, poll };
 }
 
-it('a sign-in only ends in the browser where it began, and a link only for the person who asked', async () => {
-  const attacker = await signUp();
-  const link = (await api('/v1/account/link', { provider: 'oidc' }, { token: attacker.token })).body.data;
-  expect(new URL(link.authorizeUrl).search).not.toContain(link.browserSecret);
-  const { browserSecret, ...victim } = callbackOf(link, 'victim');
-  // The browser of the victim does not have the secret. With it, they are still someone else.
-  expect((await api('/v1/oidc/callback', victim)).status).toBe(400);
-  expect((await api('/v1/oidc/callback', { ...victim, browserSecret: 'A'.repeat(43) })).status).toBe(400);
-  expect((await api('/v1/oidc/callback', { ...victim, browserSecret })).status).toBe(403);
-  const other = await signUp();
-  expect((await api('/v1/oidc/callback', { ...victim, browserSecret }, { token: other.token })).status).toBe(403);
-  expect((await api('/v1/oidc/callback', { ...victim, browserSecret }, { token: attacker.token })).status).toBe(200);
-});
-
-it('the token of a command can not change the account or give access to it', async () => {
+it('CLI tokens cannot manage the account or approve other computers', async () => {
   const person = await signUp();
   const { body: { data } } = await (await command(person.token)).poll();
   const token = data.accessToken;
   expect(await me(token)).toBe(200);
   for (const [method, path, body] of [
-    ['POST', '/v1/account/link', { provider: 'oidc' }], ['POST', '/v1/account/unlink', { providerKey: 'firebase' }], ['DELETE', '/v1/account', {}],
-    ['POST', '/v1/cli/lookup', { userCode: 'AAAA-AAAA' }], ['POST', '/v1/cli/approve', { userCode: 'AAAA-AAAA' }],
-    ['GET', '/v1/cli/grants', undefined], ['DELETE', `/v1/cli/grants/${data.grantId}`, undefined],
+    ['DELETE', '/v1/account', undefined],
+    ['POST', '/v1/cli/lookup', { userCode: 'AAAA-AAAA' }],
+    ['POST', '/v1/cli/approve', { userCode: 'AAAA-AAAA' }],
+    ['GET', '/v1/cli/grants', undefined],
+    ['DELETE', `/v1/cli/grants/${data.grantId}`, undefined],
   ] as const) expect((await api(path, body, { method, token })).status, path).toBe(403);
 });
 
-it('every linked sign-in is shown and can be removed, also two of the same service', async () => {
-  const person = await signUp();
-  const other = { email: newEmail(), idToken: '' };
-  await api('/v1/signup', { email: other.email, password: PASSWORD });
-  await confirmEmail(firebase, other.email);
-  other.idToken = firebase.usersByEmail.get(other.email)!.idToken;
-  const linked = await api('/v1/account/link', { provider: 'firebase', firebaseIdToken: other.idToken }, { token: person.token });
-  const { providers } = linked.body.data.user;
-  expect(providers.map((one: any) => one.providerKey)).toEqual(['firebase', 'firebase']);
-  expect((await api('/v1/account/unlink', { providerKey: 'firebase' }, { token: person.token })).status).toBe(409);
-
-  // What began with the removed sign-in ends, except where it is removed.
-  const elsewhere = (await api('/v1/signin', { email: person.email, password: PASSWORD })).body.data;
-  const removed = await api('/v1/account/unlink', { identityId: providers[0].id }, { token: person.token });
-  expect(removed.body.data.user).toMatchObject({ email: other.email, providers: [{ id: providers[1].id }] });
-  expect([await me(person.token), await me(elsewhere.accessToken)]).toEqual([200, 401]);
-  const fresh = (await api('/v1/signin', { email: person.email, password: PASSWORD })).body.data;
-  expect(fresh.user.id).not.toBe(person.id);
-});
-
-it('a new password signs everyone out, also when it was changed on a page of Firebase', async () => {
+it('password reset ends all active sessions and pending CLI approvals', async () => {
   const person = await signUp();
   const cli = await command(person.token);
   await api('/v1/password/reset/send', { email: person.email });
-  expect((await api('/v1/password/reset/confirm', { oobCode: [...firebase.oobResetCodes.keys()].pop()!, newPassword: 'Another123!' })).status).toBe(200);
+  const reset = await mailTo(person.email, 2);
+  expect((await api('/v1/password/reset/confirm', { oobCode: reset.code, newPassword: NEW })).status).toBe(200);
   expect((await refresh(person.refreshToken)).status).toBe(401);
-  // This one was approved before, and had not started.
   expect((await cli.poll()).status).toBe(410);
-
-  const now = (await api('/v1/signin', { email: person.email, password: 'Another123!' })).body.data;
-  later(HOUR);
-  Object.assign(firebase.usersByEmail.get(person.email)!, { password: 'Third123!', passwordUpdatedAt: Date.now() });
-  const latest = await api('/v1/signin', { email: person.email, password: 'Third123!' });
-  expect(latest.status).toBe(200);
-  expect((await refresh(now.refreshToken)).status).toBe(401);
-  expect((await refresh(latest.body.data.refreshToken)).status).toBe(200);
 });
 
-it('gives no access and stores nothing before the email is confirmed', async () => {
+it('sign-up and reset never reveal whether an email has an account', async () => {
+  const person = await signUp();
+  const nobody = newEmail();
+  const [knownSignUp, unknownSignUp] = [
+    await api('/v1/signup', { email: person.email, password: NEW }),
+    await api('/v1/signup', { email: nobody, password: NEW }),
+  ];
+  expect([knownSignUp.status, unknownSignUp.status]).toEqual([200, 200]);
+  expect(knownSignUp.body.data).toMatchObject({ checkEmail: true, emailToken: expect.any(String) });
+  expect(unknownSignUp.body.data).toMatchObject({ checkEmail: true, emailToken: expect.any(String) });
+  expect(Object.keys(knownSignUp.body.data).sort()).toEqual(Object.keys(unknownSignUp.body.data).sort());
+
+  // Both signup emailTokens work identically with /v1/email/verify/send (reset vs confirm).
+  const [knownResend, unknownResend] = [
+    await api('/v1/email/verify/send', { emailToken: knownSignUp.body.data.emailToken }),
+    await api('/v1/email/verify/send', { emailToken: unknownSignUp.body.data.emailToken }),
+  ];
+  expect([knownResend.status, knownResend.body]).toEqual([unknownResend.status, unknownResend.body]);
+  expect(knownResend.status).toBe(200);
+  expect((await mailTo(person.email, 3)).mode).toBe('resetPassword');
+  expect((await mailTo(nobody, 2)).mode).toBe('verifyEmail');
+
+  const [knownReset, unknownReset] = [
+    await api('/v1/password/reset/send', { email: person.email }),
+    await api('/v1/password/reset/send', { email: nobody }),
+  ];
+  expect([knownReset.status, knownReset.body]).toEqual([unknownReset.status, unknownReset.body]);
+
+  // /v1/signin returns uniform 401 for wrong password, unconfirmed sign-up, and unknown email.
+  expect((await signIn(person.email, NEW)).status).toBe(401);
+  expect((await signIn(person.email)).status).toBe(200);
+  const [wrong, unconfirmed, missing] = [
+    await signIn(person.email, 'wrong password'),
+    await signIn(nobody, NEW),
+    await signIn(newEmail(), 'wrong password'),
+  ];
+  expect([wrong.status, wrong.body]).toEqual([unconfirmed.status, unconfirmed.body]);
+  expect([wrong.status, wrong.body]).toEqual([missing.status, missing.body]);
+});
+
+it('a stranger signing up first changes nothing for the owner and cannot inject displayName on reset', async () => {
   const email = newEmail();
-  const before = await stored();
-  expect((await api('/v1/signup', { email, password: PASSWORD })).body.data).toEqual({ checkEmail: true });
-  const early = await signIn(email);
-  expect([early.status, early.body.data.errors]).toEqual([403, 'confirm your email first']);
-  expect([early.body.data.accessToken, early.body.data.refreshToken]).toEqual([undefined, undefined]);
-  const { firebaseIdToken } = early.body.data;
-  expect((await api('/v1/signin/google', { firebaseIdToken })).status).toBe(403);
-  expect(await stored()).toBe(before);
+  await api('/v1/signup', { email, password: 'of the stranger', displayName: 'Fake Admin' });
+  const stranger = await mailTo(email);
+  await api('/v1/signup', { email, password: PASSWORD, displayName: 'Real Owner' });
+  await api('/v1/email/verify/confirm', { oobCode: (await mailTo(email, 2)).code });
+  expect((await signIn(email)).body.data.user.displayName).toBe('Real Owner');
+  expect((await signIn(email, 'of the stranger')).status).toBe(401);
+  expect((await api('/v1/email/verify/confirm', { oobCode: stranger.code })).status).toBe(400);
 
-  // The first email got lost. A wrong password does not get another one.
-  firebase.oobVerifyCodes.clear();
-  expect((await signIn(email, 'Wrong123!')).body.data.firebaseIdToken).toBeUndefined();
-  expect((await api('/v1/email/verify/send', { firebaseIdToken })).status).toBe(200);
-  expect((await confirmEmail(firebase, email)).status).toBe(200);
-  expect(await stored()).toBe(before);
-  expect((await signIn(email)).body.data.user).toMatchObject({ email, emailVerified: true });
+  // Confirming an unconfirmed sign-up via password reset must not keep a stranger's displayName.
+  const late = newEmail();
+  await api('/v1/signup', { email: late, password: 'of the stranger', displayName: 'Injected Name' });
+  await mailTo(late);
+  await api('/v1/password/reset/send', { email: late });
+  expect((await api('/v1/password/reset/confirm', { oobCode: (await mailTo(late, 2)).code, newPassword: NEW })).status).toBe(200);
+  const signedIn = await signIn(late, NEW);
+  expect(signedIn.status).toBe(200);
+  expect(signedIn.body.data.user.displayName).toBeUndefined();
 });
 
-it('sign-up does not say who has an account, and only the owner of the address hears it', async () => {
-  const person = await signUp();
-  const [known, unknown] = [await api('/v1/signup', { email: person.email, password: 'Attacker123!' }), await api('/v1/signup', { email: newEmail(), password: PASSWORD })];
-  expect([known.status, known.body]).toEqual([unknown.status, unknown.body]);
-  // The account did not change, and its owner got an email to set a new password.
-  expect([(await signIn(person.email, 'Attacker123!')).status, (await signIn(person.email)).status, await me(person.token)]).toEqual([401, 200, 200]);
-  expect([...firebase.oobResetCodes.values()]).toEqual([person.email]);
-
-  // Also when no email can be sent.
-  firebase.answers.set('accounts:signUp', { idToken: 'x' });
-  const failed = await api('/v1/signup', { email: newEmail(), password: PASSWORD });
-  expect([failed.status, failed.body]).toEqual([known.status, known.body]);
-});
-
-it('whoever signs up with the address of someone else gets no access when its owner comes', async () => {
-  const email = newEmail();
-  await api('/v1/signup', { email, password: 'Attacker123!' });
-  await api('/v1/signup', { email, password: PASSWORD });
-  const oobCode = [...firebase.oobResetCodes].find(([, address]) => address === email)![0];
-  expect((await api('/v1/password/reset/confirm', { oobCode, newPassword: PASSWORD })).status).toBe(200);
-  expect([(await signIn(email, 'Attacker123!')).status, (await signIn(email)).status]).toEqual([401, 200]);
-});
-
-it('a sign-in whose email is not confirmed can not be linked', async () => {
-  const person = await signUp();
-  const link = (body: object) => api('/v1/account/link', { ...body }, { token: person.token });
-  const victim = newEmail();
-  await api('/v1/signup', { email: victim, password: PASSWORD });
-  const { firebaseIdToken } = (await signIn(victim)).body.data;
-  const refused = await link({ provider: 'firebase', firebaseIdToken });
-  expect([refused.status, refused.body.data.errors]).toEqual([403, 'confirm the email of that sign-in first']);
-
-  oidc.emailVerified = undefined;
-  const start = (await link({ provider: 'oidc' })).body.data;
-  expect((await api('/v1/oidc/callback', callbackOf(start, crypto.randomUUID(), victim), { token: person.token })).status).toBe(403);
-  expect(await stored()).not.toContain(victim);
-
-  // The owner of the address gets an account of their own.
-  await confirmEmail(firebase, victim);
-  expect((await signIn(victim)).body.data.user.id).not.toBe(person.id);
-  expect((await link({ provider: 'firebase', firebaseIdToken })).status).toBe(409);
-});
-
-it('an answer of Firebase that does not finish the sign-in signs nobody in', async () => {
-  for (const [endpoint, path, body] of [
-    ['accounts:signInWithPassword', '/v1/signin', { email: 'a@example.com', password: PASSWORD }],
-    ['accounts:signInWithIdp', '/v1/signin/google', { idToken: 'google_x' }],
-  ] as const) {
-    for (const answer of [{ needConfirmation: true }, { localId: 'someone', mfaPendingCredential: 'x' }, { idToken: 'x' }]) {
-      firebase.answers.set(endpoint, answer);
-      expect((await api(path, body)).status).toBe(401);
-    }
-  }
-  firebase.answers.set('accounts:lookup', { users: [{ email: 'a@example.com' }] });
-  expect((await api('/v1/signin/google', { firebaseIdToken: 'x' })).status).toBe(401);
-});
-
-it('new accounts only start with AUTH_PROVIDER, and people from before can still sign in and link', async () => {
-  const person = await signUp();
-  expect((await api('/v1/signup', { email: newEmail(), password: PASSWORD }, { vars: VIA_OIDC })).status).toBe(403);
-  expect((await api('/v1/signin/google', { idToken: `google_${crypto.randomUUID()}` }, { vars: VIA_OIDC })).status).toBe(403);
-  const signedIn = await api('/v1/signin', { email: person.email, password: PASSWORD }, { vars: VIA_OIDC });
-  expect(signedIn.body.data.user.id).toBe(person.id);
-  const start = (await api('/v1/oidc/start', {})).body.data;
-  expect((await api('/v1/oidc/callback', callbackOf(start, 'stranger'))).status).toBe(403);
-});
-
-it('an OpenID service must say that the email is confirmed', async () => {
-  const subject = crypto.randomUUID();
-  for (const says of ['false', false, undefined, 1]) {
-    oidc.emailVerified = says;
-    expect((await signInWithOidc(subject, 'one@oidc.test')).status, String(says)).toBe(403);
-  }
-  oidc.emailVerified = 'true';
-  const { user } = (await signInWithOidc(subject, 'one@oidc.test')).body.data;
-  expect(user).toMatchObject({ email: 'one@oidc.test', emailVerified: true });
-  // Nor can they take another address later without confirming it.
-  oidc.emailVerified = false;
-  expect((await signInWithOidc(subject, 'boss@oidc.test')).status).toBe(403);
-  oidc.emailVerified = true;
-  expect((await signInWithOidc(subject, 'one@oidc.test')).body.data.user).toEqual(user);
-
-  // Another linked service does not replace the email.
-  const person = await signUp();
-  const start = (await api('/v1/account/link', { provider: 'oidc' }, { token: person.token })).body.data;
-  const linked = crypto.randomUUID();
-  expect((await api('/v1/oidc/callback', callbackOf(start, linked, 'boss@oidc.test'), { token: person.token })).status).toBe(200);
-  expect((await signInWithOidc(linked, 'boss@oidc.test')).body.data.user).toMatchObject({ id: person.id, email: person.email, emailVerified: true });
-});
-
-it('a person sees which command asks before they approve it', async () => {
+it('shows CLI request metadata before approval', async () => {
   const person = await signUp();
   const { userCode } = (await api('/v1/cli/start', { label: 'Work laptop' })).body.data;
   const shown = await api('/v1/cli/lookup', { userCode: userCode.toLowerCase() }, { token: person.token });
@@ -245,45 +159,45 @@ it('a person sees which command asks before they approve it', async () => {
   expect((await api('/v1/cli/lookup', { userCode: 'AAAA-AAAA' }, { token: person.token })).status).toBe(404);
 });
 
-it('two refreshes at once get the same token, and an old one ends the session', async () => {
+it('allows concurrent refresh within grace window and revokes session on old token reuse', async () => {
   const { refreshToken } = await signUp();
   const [one, two] = await Promise.all([refresh(refreshToken), refresh(refreshToken)]);
   expect([one.status, two.status]).toEqual([200, 200]);
-  expect(two.body.data.refreshToken).toBe(one.body.data.refreshToken);
-  const next = (await refresh(one.body.data.refreshToken)).body.data.refreshToken;
-  // Two behind.
+  expect(two.refreshToken).toBe(one.refreshToken);
+  const next = (await refresh(one.refreshToken)).refreshToken;
   expect((await refresh(refreshToken)).status).toBe(401);
   expect((await refresh(next)).status).toBe(401);
 
   const late = await signUp();
-  const after = (await refresh(late.refreshToken)).body.data.refreshToken;
+  const after = (await refresh(late.refreshToken)).refreshToken;
   later(2 * 60 * 1000);
   expect((await refresh(late.refreshToken)).status).toBe(401);
   expect((await refresh(after)).status).toBe(401);
 });
 
-it('a made-up refresh token does nothing to the session it names', async () => {
+it('forged refresh tokens cannot harm the session they name', async () => {
   const { refreshToken } = await signUp();
   const [session] = refreshToken.split('.');
-  for (const wrong of [`${session}.1.${'A'.repeat(43)}`, `${session}.0.${refreshToken.split('.')[2]}`, 'grt_x', '']) expect((await refresh(wrong || 'x')).status).toBe(401);
+  for (const wrong of [`${session}.1.${'A'.repeat(43)}`, `${session}.0.${refreshToken.split('.')[2]}`, 'grt_x']) {
+    expect((await refresh(wrong)).status).toBe(401);
+  }
   expect((await refresh(refreshToken)).status).toBe(200);
 });
 
-it('a command that is removed while it refreshes stays removed', async () => {
+it('a CLI grant revoked mid-refresh stays revoked', async () => {
   const person = await signUp();
   const { grantId, refreshToken } = (await (await command(person.token)).poll()).body.data;
   await inStore(async instance => {
     const inner = instance as any;
     const sign = inner.accessTokenOf.bind(inner);
-    // The person removes it just while the new tokens are being made.
     inner.accessTokenOf = async (...parts: unknown[]) => { await instance.revokeCliGrant(person.id, grantId); return sign(...parts); };
-    try { expect((await instance.refreshSession(refreshToken)).status).toBe(401); } finally { delete inner.accessTokenOf; }
+    try { expect((await instance.refreshSession(refreshToken, 'cli')).status).toBe(401); } finally { delete inner.accessTokenOf; }
     expect((await instance.listCliGrants(person.id)).data!.grants).toEqual([]);
   });
   expect((await refresh(refreshToken)).status).toBe(401);
 });
 
-it('commands whose access ran out do not count toward the limit', async () => {
+it('expired CLI grants do not count toward MAX_CLI_GRANTS', async () => {
   const person = await signUp();
   const values = await inStore(instance => (instance as any).env);
   await inStore(instance => { (instance as any).env = { ...values, MAX_CLI_GRANTS: '1' }; });
@@ -291,26 +205,24 @@ it('commands whose access ran out do not count toward the limit', async () => {
     expect((await (await command(person.token)).poll()).status).toBe(200);
     expect((await command(person.token)).approved.status).toBe(409);
     later(8 * 24 * HOUR);
-    const { accessToken } = (await api('/v1/signin', { email: person.email, password: PASSWORD })).body.data;
+    const { accessToken } = (await signIn(person.email)).body.data;
     expect((await api('/v1/cli/grants', undefined, { token: accessToken })).body.data.grants).toEqual([]);
     const next = await command(accessToken);
     expect([next.approved.status, (await next.poll()).status]).toEqual([200, 200]);
   } finally { await inStore(instance => { (instance as any).env = values; }); }
 });
 
-it('what ran out is removed, and what was used since stays', async () => {
-  // Other tests move the clock, so their records can end later than these.
+it('alarm removes expired CLI sessions and idle web sessions while keeping active ones', async () => {
   const others = new Set(await inStore((_, { storage }) => [...storage.kv.list()].map(([key]) => key)));
   const [old, active] = [await signUp(), await signUp()];
   await api('/v1/cli/start', {});
-  await api('/v1/oidc/start', {});
   const keys = () => inStore((_, { storage }) => [...storage.kv.list()].map(([key]) => key)).then(all => all.filter(key => !others.has(key)));
-  expect((await keys()).filter(key => /^(oidcState|cliSession|cliCode):/.test(key))).toHaveLength(3);
+  expect((await keys()).filter(key => /^(cliSession|cliCode):/.test(key))).toHaveLength(2);
   const isLeft = async (id: string) => (await keys()).some(key => key.startsWith(`userSession:${id}:`));
   later(5 * 24 * HOUR);
-  const { refreshToken } = (await refresh(active.refreshToken)).body.data;
+  const { refreshToken } = await refresh(active.refreshToken);
   expect(await runDurableObjectAlarm(store() as any)).toBe(true);
-  expect((await keys()).filter(key => /^(oidcState|cliSession|cliCode):/.test(key))).toEqual([]);
+  expect((await keys()).filter(key => /^(cliSession|cliCode):/.test(key))).toEqual([]);
   expect([await isLeft(old.id), await isLeft(active.id)]).toEqual([true, true]);
   later(3 * 24 * HOUR);
   await runDurableObjectAlarm(store() as any);
@@ -318,21 +230,15 @@ it('what ran out is removed, and what was used since stays', async () => {
   expect((await refresh(refreshToken)).status).toBe(200);
 });
 
-it('an account is only deleted together with its Firebase account and its goals', async () => {
+it('retries deleting goals on SERVER_URL via alarm when the server is temporarily down', async () => {
   const person = await signUp();
-  const remove = (body: object, vars?: Partial<Env>) => api('/v1/account', { ...body }, { method: 'DELETE', token: person.token, vars });
-  expect((await remove({ firebaseIdToken: person.firebaseIdToken }, { SERVER_URL: '' })).status).toBe(503);
-  // Without a new sign-in, with one of someone else, and with one that Firebase finds too old.
-  const other = await signUp();
-  expect((await remove({})).status).toBe(401);
-  expect((await remove({ firebaseIdToken: other.firebaseIdToken })).status).toBe(401);
-  expect([await me(person.token), firebase.usersByEmail.has(person.email), firebase.usersByEmail.has(other.email)]).toEqual([200, true, true]);
+  expect((await api('/v1/account', undefined, { method: 'DELETE', token: person.token, vars: { SERVER_URL: '' } })).status).toBe(503);
 
-  // The Goaal server does not answer. It is asked again until it does.
   server.isDown = true;
-  const deleted = await remove({ firebaseIdToken: person.firebaseIdToken });
+  const deleted = await api('/v1/account', undefined, { method: 'DELETE', token: person.token });
   expect(deleted.body.data).toEqual({ deleted: true, goalsDeleted: false });
-  expect([await me(person.token), (await refresh(person.refreshToken)).status, firebase.usersByEmail.has(person.email)]).toEqual([401, 401, false]);
+  expect([await me(person.token), (await refresh(person.refreshToken)).status]).toEqual([401, 401]);
+
   server.isDown = false;
   await runDurableObjectAlarm(store() as any);
   expect(server.deleted).toEqual([person.id]);
@@ -340,124 +246,148 @@ it('an account is only deleted together with its Firebase account and its goals'
   expect([left.includes(person.id), left.includes(person.email)]).toEqual([false, false]);
 });
 
-it('an account of an OpenID service is only deleted soon after a sign-in', async () => {
-  const subject = crypto.randomUUID();
-  const { accessToken: first, refreshToken, user } = (await signInWithOidc(subject)).body.data;
-  later(11 * 60 * 1000);
-  const { accessToken } = (await refresh(refreshToken)).body.data;
-  const remove = (token: string) => api('/v1/account', {}, { method: 'DELETE', token });
-  const refused = await remove(accessToken);
-  expect([first !== accessToken, refused.status, refused.body.data.signInAgain, await me(accessToken)]).toEqual([true, 403, true, 200]);
-  expect((await remove((await signInWithOidc(subject)).body.data.accessToken)).status).toBe(200);
-  expect(server.deleted).toContain(user.id);
-});
-
-it('a sign-in that the OpenID service did by itself does not count as a new one', async () => {
-  const subject = crypto.randomUUID();
-  const mayDelete = async (token: string) => (await api('/v1/account', {}, { method: 'DELETE', token })).status;
-  const again = async () => {
-    const start = (await api('/v1/oidc/start', { again: true })).body.data;
-    return api('/v1/oidc/callback', callbackOf(start, subject), { vars: VIA_OIDC });
-  };
-  for (const authTime of [Math.floor(Date.now() / 1000) - 3600, null]) {
-    oidc.authTime = authTime;
-    const signedIn = await signInWithOidc(subject);
-    expect([signedIn.status, await me(signedIn.body.data.accessToken), await mayDelete(signedIn.body.data.accessToken)]).toEqual([200, 200, 403]);
-    // Someone took the check out of the address, or the service does not do it.
-    expect((await again()).status).toBe(403);
-  }
-  oidc.authTime = undefined;
-  expect(await mayDelete((await again()).body.data.accessToken)).toBe(200);
-});
-
-it('an account is deleted to the end when the answer of Firebase gets lost', async () => {
-  const person = await signUp();
-  firebase.losesAnswerOf = 'accounts:delete';
-  const deleted = await api('/v1/account', { firebaseIdToken: person.firebaseIdToken }, { method: 'DELETE', token: person.token });
-  expect([deleted.status, deleted.body.data]).toEqual([200, { deleted: true, goalsDeleted: true }]);
-  expect([server.deleted, firebase.usersByEmail.has(person.email), await me(person.token)]).toEqual([[person.id], false, 401]);
-  await runDurableObjectAlarm(store() as any);
-  const left = await stored();
-  expect([left.includes(person.id), left.includes(person.firebaseIdToken)]).toEqual([false, false]);
-  // The same address starts again with nothing.
-  expect((await signUp(person.email)).id).not.toBe(person.id);
-});
-
-it('a deletion that Firebase did not get, or that was cut off, goes on by itself', async () => {
-  const [person, other] = [await signUp(), await signUp()];
-  const isGone = async ({ email, token }: typeof person) => [firebase.usersByEmail.has(email), await me(token)];
-  const handle = firebase.handle.bind(firebase);
-  firebase.handle = async (url, init) => { if (url.pathname.endsWith('accounts:delete')) throw new Error('no connection'); return handle(url, init); };
-  expect((await api('/v1/account', { firebaseIdToken: person.firebaseIdToken }, { method: 'DELETE', token: person.token })).status).toBe(200);
-  expect(await isGone(person)).toEqual([true, 401]);
-  firebase.handle = handle;
-  await runDurableObjectAlarm(store() as any);
-  expect(await isGone(person)).toEqual([false, 401]);
-
-  await store().beginDeletion(other.id, [other.firebaseIdToken]);
-  await runDurableObjectAlarm(store() as any);
-  expect(await isGone(other)).toEqual([true, 200]);
-  later(3 * 60 * 1000);
-  await runDurableObjectAlarm(store() as any);
-  expect(await isGone(other)).toEqual([false, 401]);
-  expect([server.deleted, (await stored()).includes('firebaseDeletion')]).toEqual([[person.id, other.id], false]);
-});
-
-it('an account stays when Firebase says no', async () => {
-  const person = await signUp();
-  const handle = firebase.handle.bind(firebase);
-  firebase.handle = async (url, init) => url.pathname.endsWith('accounts:delete') ? new Response(JSON.stringify({ error: { message: 'CREDENTIAL_TOO_OLD_LOGIN_AGAIN' } }), { status: 400 }) : handle(url, init);
-  expect((await api('/v1/account', { firebaseIdToken: person.firebaseIdToken }, { method: 'DELETE', token: person.token })).status).toBe(401);
-  later(5 * 60 * 1000);
-  await runDurableObjectAlarm(store() as any);
-  expect([await me(person.token), server.deleted, (await stored()).includes('firebaseDeletion')]).toEqual([200, [], false]);
-});
-
-it('works with a service that wants the client secret in the form, and with one that wants it in the header', async () => {
-  for (const methods of [undefined, ['client_secret_basic'], ['client_secret_basic', 'client_secret_post']]) {
-    clearOidcCaches();
-    oidc.methods = methods;
-    expect((await signInWithOidc(crypto.randomUUID())).status, String(methods)).toBe(200);
-  }
-});
-
-it('a new signing key has a new name, and the old one stays public until its tokens end', async () => {
-  const { accessToken } = (await signInWithOidc(crypto.randomUUID())).body.data;
+it('rotates signing keys cleanly and caches JWKS responses', async () => {
+  const { token } = await signUp();
   const values = await inStore(instance => (instance as any).env);
   const use = (key?: string) => inStore(instance => { Object.assign(instance as any, { cachedKey: undefined, env: { ...values, AUTH_SIGNING_JWK: key } }); return instance.publicJwks(); });
   try {
     const names = new Set<string>();
     for (let round = 0; round < 2; round++) {
-      // The same kid each time, as someone would write it by hand.
       const keys = await use(JSON.stringify({ ...(await generateSigningKeyPair()).privateJwk, kid: 'mine' }));
       names.add(keys[0]!.kid!);
-      await verifyJwt(accessToken, keys, { issuer: 'https://auth.test' });
-      expect(await me(accessToken)).toBe(200);
+      await verifyJwt(token, keys, { issuer: 'https://auth.test' });
+      expect(await me(token)).toBe(200);
     }
     expect([names.size, names.has('mine')]).toEqual([2, false]);
     later(HOUR);
     expect(await inStore(instance => instance.publicJwks())).toHaveLength(1);
   } finally { await use(); }
-});
 
-it('asking for the public keys many times does not reach the store', async () => {
   await api('/.well-known/jwks.json');
   const asked = await inStore(instance => vi.spyOn(instance, 'publicJwks'));
-  for (let count = 0; count < 20; count++) expect((await api('/.well-known/jwks.json')).status).toBe(200);
+  for (let count = 0; count < 10; count++) expect((await api('/.well-known/jwks.json')).status).toBe(200);
   expect(asked).not.toHaveBeenCalled();
 });
 
-it('starting many sign-ins is limited, for a whole IPv6 network', async () => {
+it('rate-limits CLI starts per IPv6 /64 prefix and strips IPv4 ports', async () => {
   const from = (ip: string) => addressOf({ request: new Request('https://auth.test', { headers: { 'cf-connecting-ip': ip } }) } as RouteContext);
   expect(new Set(['2001:db8:0:7::1', '2001:0db8:0000:0007:abcd::', '2001:db8::7:1:2:3:4'].map(from))).toEqual(new Set(['2001:db8:0:7::/64']));
-  expect([from('2001:db8:0:8::1'), from('192.0.2.1'), from('::1')]).toEqual(['2001:db8:0:8::/64', '192.0.2.1', '0:0:0:0::/64']);
+  expect([from('2001:db8:0:8::1'), from('192.0.2.1'), from('1.2.3.4:54321'), from('::1')]).toEqual(['2001:db8:0:8::/64', '192.0.2.1', '1.2.3.4', '0:0:0:0::/64']);
   const answers = [];
   for (let count = 0; count < 21; count++) answers.push((await api('/v1/cli/start', {}, { ip: `2001:db8:1:1::${count + 1}` })).status);
   expect([answers.filter(status => status === 200).length, answers.at(-1)]).toEqual([20, 429]);
 });
 
-it('a password reset does not say who has an account', async () => {
-  const { email } = await signUp();
-  const [known, unknown] = [await api('/v1/password/reset/send', { email }), await api('/v1/password/reset/send', { email: newEmail() })];
-  expect([unknown.status, unknown.body]).toEqual([known.status, known.body]);
+it('prevents Google JWKS cache-busting, deduplicates fetches, and applies fetch timeout', async () => {
+  clearGoogleKeysCache();
+  const keyA = await generateSigningKeyPair();
+  const keyB = await generateSigningKeyPair();
+  let activeKeys = [keyA.publicJwk];
+  let fetches = 0;
+  let sawSignal = false;
+  let releaseFetch!: () => void;
+  let blockFirstFetch = true;
+
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.href !== 'https://www.googleapis.com/oauth2/v3/certs') throw new Error(`unexpected ${url.href}`);
+    fetches++;
+    sawSignal = init?.signal instanceof AbortSignal;
+    if (blockFirstFetch) {
+      await new Promise<void>(resolve => { releaseFetch = resolve; });
+    }
+    return Response.json({ keys: activeKeys });
+  });
+
+  const cfg = serviceConfig({ GOOGLE_CLIENT_ID: GOOGLE_CLIENT, GOOGLE_CLIENT_SECRET: 'x' } as Env);
+  const validA = await googleToken({ email: 'a@gmail.com' }, keyA);
+  // Concurrent calls deduplicate into a single in-flight JWKS fetch.
+  const p1 = checkGoogleToken(cfg, validA);
+  const p2 = checkGoogleToken(cfg, validA);
+  await vi.waitFor(() => expect(fetches).toBe(1));
+  blockFirstFetch = false;
+  releaseFetch();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  expect([r1.status, r2.status, fetches, sawSignal]).toEqual([200, 200, 1, true]);
+
+  // Known kid with bad signature does NOT trigger a refresh fetch.
+  const tamperedA = `${validA.slice(0, -4)}AAAA`;
+  expect((await checkGoogleToken(cfg, tamperedA)).status).toBe(401);
+  expect(fetches).toBe(1);
+
+  // Unknown kid within 30s cooldown does NOT trigger a refresh fetch.
+  const validB = await googleToken({ email: 'b@gmail.com' }, keyB);
+  activeKeys = [keyB.publicJwk];
+  expect((await checkGoogleToken(cfg, validB)).status).toBe(401);
+  expect(fetches).toBe(1);
+
+  // Unknown kid after 30s cooldown refreshes JWKS once and succeeds.
+  later(31_000);
+  expect((await checkGoogleToken(cfg, validB)).status).toBe(200);
+  expect(fetches).toBe(2);
+});
+
+it('validates JWT nbf and multi-audience azp claims', async () => {
+  const key = await generateSigningKeyPair();
+  const now = Math.floor(Date.now() / 1000);
+  const base = { iss: 'https://auth.test', sub: 'usr_1', aud: 'goaal', iat: now, exp: now + 300 };
+
+  const futureNbf = await signJwt({ ...base, nbf: now + 60 }, key.privateJwk, key.kid);
+  await expect(verifyJwt(futureNbf, [key.publicJwk], { audience: 'goaal' })).rejects.toThrow(/not yet valid/);
+
+  const multiNoAzp = await signJwt({ ...base, aud: ['goaal', 'other'] }, key.privateJwk, key.kid);
+  await expect(verifyJwt(multiNoAzp, [key.publicJwk], { audience: 'goaal' })).rejects.toThrow(/azp/);
+
+  const wrongAzp = await signJwt({ ...base, azp: 'other' }, key.privateJwk, key.kid);
+  await expect(verifyJwt(wrongAzp, [key.publicJwk], { audience: 'goaal' })).rejects.toThrow(/azp/);
+
+  const multiGoodAzp = await signJwt({ ...base, aud: ['goaal', 'other'], azp: 'goaal', nbf: now - 1 }, key.privateJwk, key.kid);
+  expect((await verifyJwt(multiGoodAzp, [key.publicJwk], { audience: 'goaal' })).payload.sub).toBe('usr_1');
+});
+
+it('caps scrypt queue and maps PasswordBusyError to 503 with Retry-After', async () => {
+  const res = errorHandler(new PasswordBusyError(), 'signin');
+  expect([res.status, res.headers.get('retry-after')]).toEqual([503, '5']);
+  expect((await res.json() as any).data.errors).toBe('too busy, try again shortly');
+
+  // 4 active + 16 queued = 20 allowed; 21st concurrent scrypt rejects immediately with PasswordBusyError.
+  const results = await Promise.allSettled(Array.from({ length: 22 }, (_, i) => hashPassword(`Pass${i}!1234`)));
+  const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  expect(rejected.length).toBeGreaterThanOrEqual(2);
+  expect(rejected.every(r => r.reason instanceof PasswordBusyError)).toBe(true);
+});
+
+it('keeps the refresh token of a browser in a cookie that no script can read', async () => {
+  const email = newEmail();
+  await signUp(email);
+  const answer = await signIn(email);
+  const { sessionId } = answer.body.data;
+  expect(JSON.stringify(answer.body)).not.toContain('grt_');
+  expect(answer.cookie).toBe(`__Host-goaal-refresh-${sessionId}=${answer.refreshToken}; Path=/; Max-Age=604800; HttpOnly; SameSite=Strict; Secure`);
+
+  const cookie = `__Host-goaal-refresh-${sessionId}=${answer.refreshToken}`;
+  const ask = (path: string, options: object) => api(path, { sessionId }, options);
+  // Without the page that asks, from another page, and without the cookie.
+  expect((await ask('/v1/token/refresh', { cookie })).status).toBe(403);
+  expect((await ask('/v1/token/refresh', { cookie, origin: 'https://evil.test' })).status).toBe(403);
+  expect((await ask('/v1/token/refresh', { origin: APP })).status).toBe(401);
+  // A copy of the token is of no use outside the cookie.
+  expect((await api('/v1/token/refresh', { refreshToken: answer.refreshToken })).status).toBe(401);
+
+  const next = await ask('/v1/token/refresh', { cookie, origin: APP });
+  expect([next.status, next.body.data.sessionId, next.refreshToken === answer.refreshToken]).toEqual([200, sessionId, false]);
+  expect(JSON.stringify(next.body)).not.toContain('grt_');
+
+  // Another sign-in in the same browser has a cookie of its own.
+  expect((await signIn(email)).cookie.split('=')[0]).not.toBe(answer.cookie.split('=')[0]);
+
+  const over = await ask('/v1/token/revoke', { cookie: `__Host-goaal-refresh-${sessionId}=${next.refreshToken}`, origin: APP });
+  expect([over.status, over.cookie]).toEqual([200, `__Host-goaal-refresh-${sessionId}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure`]);
+  const ended = await ask('/v1/token/refresh', { cookie: `__Host-goaal-refresh-${sessionId}=${next.refreshToken}`, origin: APP });
+  expect([ended.status, ended.cookie.includes('Max-Age=0')]).toEqual([401, true]);
+});
+
+it('leaves `Secure` out only for a service without HTTPS, which browsers need for local tests', () => {
+  const config = serviceConfig({ AUTH_ISSUER: 'http://localhost:4319' } as Env);
+  expect(refreshCookie(config, 'ws_12345678', 'x')).toBe('goaal-refresh-ws_12345678=x; Path=/; Max-Age=604800; HttpOnly; SameSite=Strict');
 });

@@ -4,14 +4,14 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::io::{self, Read as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use goaal_base::{Json, Object, object};
 use tokio::time::timeout;
 
-use crate::output::print;
+use crate::output::{plain, print};
 use crate::sign_in::now;
 use crate::{Error, runtime, server};
 
@@ -19,6 +19,9 @@ use crate::{Error, runtime, server};
 const STALE_AFTER: Duration = Duration::from_secs(180);
 /// CLI-started claims have no persistent stdio pipe; match the 15-minute server idle window.
 const CLI_STALE_AFTER: Duration = Duration::from_secs(900);
+/// Ignore `cli.json` timestamps further than this in the future (protects against clock tampering / bogus entries).
+const MAX_FUTURE_SKEW: Duration = Duration::from_secs(300);
+const MAX_TITLE_CHARS: usize = 160;
 const CLAIMS_DIR: &str = "active-claims";
 const CLI_FILE: &str = "cli.json";
 const MAX_STDIN: u64 = 64 * 1024;
@@ -36,7 +39,7 @@ pub struct ActiveClaim {
     pub claim_id: String,
     /// The session of Claude Code that made the claim. Not known for other agents, and in files of older versions.
     pub session: Option<String>,
-    /// When it was claimed, in milliseconds since 1970. Files of older versions don't have it.
+    /// When it was claimed or last renewed, in milliseconds since 1970. Files of older versions don't have it.
     pub claimed_at: Option<i64>,
     pub last_summary: Option<String>,
     pub last_next_step: Option<String>,
@@ -92,15 +95,15 @@ impl ActiveClaim {
     }
 }
 
-/// A task whose claim ended by a tool, as the server and the user name it.
-pub struct EndedTask {
+/// A task whose claim ended, or goes on, by a tool, as the server and the user name it.
+pub struct NamedTask {
     resolved: Option<String>,
     asked: Option<String>,
 }
 
-impl EndedTask {
+impl NamedTask {
     /// `None` when this call ended no claim. `input` and `result`: of the tool.
-    pub fn from_call(tool: &str, input: &Json, result: &Json) -> Option<Self> {
+    pub fn ended_by(tool: &str, input: &Json, result: &Json) -> Option<Self> {
         let is_ended = match tool {
             "finish_task" | "hand_off_task" | "set_work_status" | "delete_node" => true,
             "goaal_chat_complete_task" | "goaal_chat_release_task" | "goaal_chat_pause_task" | "goaal_chat_cancel_task" => true,
@@ -108,11 +111,39 @@ impl EndedTask {
             "set_task_state" => matches!(input["state"].as_str(), Some("complete" | "review")),
             _ => false,
         };
+        is_ended.then(|| Self::of(input, result))
+    }
+
+    /// `None` when this call renewed no claim. The server renews one with each of these: see `touchActiveClaim` there.
+    pub fn renewed_by(tool: &str, input: &Json, result: &Json) -> Option<Self> {
+        let is_renewed = matches!(
+            tool,
+            "save_progress"
+                | "renew_claim"
+                | "goaal_chat_save_checkpoint"
+                | "goaal_chat_renew_claim"
+                | "check_note"
+                | "set_notes"
+                | "add_task"
+                | "add_tasks"
+                | "add_attachment"
+        );
+        is_renewed.then(|| Self::of(input, result))
+    }
+
+    fn of(input: &Json, result: &Json) -> Self {
         let first = |ids: &[&Json]| ids.iter().find_map(|id| id.as_str()).map(str::to_owned);
-        is_ended.then(|| Self {
-            resolved: first(&[&result["task"]["taskId"], &result["task"]["node"]["id"], &result["nodeId"], &result["deletedNodeId"]]),
-            asked: first(&[&input["taskId"], &input["nodeId"]]),
-        })
+        Self {
+            resolved: first(&[
+                &result["task"]["taskId"],
+                &result["task"]["node"]["id"],
+                &result["taskId"],
+                &result["nodeId"],
+                &result["parentId"],
+                &result["deletedNodeId"],
+            ]),
+            asked: first(&[&input["taskId"], &input["nodeId"], &input["parentId"], &input["targetId"]]),
+        }
     }
 
     pub fn is(&self, claim: &ActiveClaim) -> bool {
@@ -152,6 +183,22 @@ fn pid_file(data_dir: &Path, pid: u32) -> PathBuf {
     claims_dir(data_dir).join(format!("{pid}.json"))
 }
 
+fn write_private_json(dir: &Path, file: &Path, payload: &str) {
+    if server::create_private_dir(dir).is_err() {
+        return;
+    }
+    let suffix = goaal_base::hex(&goaal_base::random_bytes::<8>());
+    let tmp = dir.join(format!(".{suffix}.tmp"));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options.open(&tmp).and_then(|mut out| out.write_all(payload.as_bytes()).and_then(|()| out.sync_all())).and_then(|()| fs::rename(&tmp, file));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
 /// Writes the current local MCP session's active claims to `<data_dir>/active-claims/<pid>.json`,
 /// or deletes the file when no claims remain.
 pub fn write_session_claims(data_dir: &Path, pid: u32, cwd: &Path, claims: &BTreeMap<String, ActiveClaim>) {
@@ -161,9 +208,6 @@ pub fn write_session_claims(data_dir: &Path, pid: u32, cwd: &Path, claims: &BTre
         return;
     }
     let dir = claims_dir(data_dir);
-    if fs::create_dir_all(&dir).is_err() {
-        return;
-    }
     let list: Vec<Json> = claims.values().map(ActiveClaim::to_json).collect();
     let payload = object! {
         "pid": i64::from(pid),
@@ -171,10 +215,7 @@ pub fn write_session_claims(data_dir: &Path, pid: u32, cwd: &Path, claims: &BTre
         "claims": list,
     }
     .to_string();
-    let tmp = dir.join(format!("{pid}.tmp"));
-    if fs::write(&tmp, payload).is_ok() {
-        let _ = fs::rename(&tmp, &file);
-    }
+    write_private_json(&dir, &file, &payload);
 }
 
 pub fn clear_session_claims(data_dir: &Path, pid: u32) {
@@ -229,9 +270,6 @@ fn write_cli_entries(data_dir: &Path, entries: &[(String, ActiveClaim)]) {
         let _ = fs::remove_file(&file);
         return;
     }
-    if fs::create_dir_all(&dir).is_err() {
-        return;
-    }
     let list: Vec<Json> = entries
         .iter()
         .map(|(cwd, claim)| {
@@ -244,10 +282,7 @@ fn write_cli_entries(data_dir: &Path, entries: &[(String, ActiveClaim)]) {
         })
         .collect();
     let payload = object! { "entries": list }.to_string();
-    let tmp = dir.join(format!("cli-{}.tmp", std::process::id()));
-    if fs::write(&tmp, payload).is_ok() {
-        let _ = fs::rename(&tmp, &file);
-    }
+    write_private_json(&dir, &file, &payload);
 }
 
 /// Records a task claimed via the `goaal` CLI so `goaal hook stop` catches CLI-started work too.
@@ -265,8 +300,24 @@ pub fn note_cli_call(data_dir: &Path, tool: &str, input: &Json, result: &Json) {
         if let Some(claim) = claim_from_result(result) {
             record_cli_claim(data_dir, &env::current_dir().unwrap_or_default(), claim);
         }
-    } else if let Some(ended) = EndedTask::from_call(tool, input, result) {
+    } else if let Some(ended) = NamedTask::ended_by(tool, input, result) {
         clear_cli_claims(data_dir, |claim| ended.is(claim));
+    } else {
+        renew_cli_claims(data_dir, tool, input, result);
+    }
+}
+
+/// A claim counts from when the agent last did something on its task, as on the server.
+pub fn renew_cli_claims(data_dir: &Path, tool: &str, input: &Json, result: &Json) {
+    let Some(renewed) = NamedTask::renewed_by(tool, input, result) else { return };
+    let mut entries = read_cli_entries(&claims_dir(data_dir).join(CLI_FILE));
+    let mut is_changed = false;
+    for (_, claim) in entries.iter_mut().filter(|(_, claim)| renewed.is(claim)) {
+        claim.claimed_at = Some(now());
+        is_changed = true;
+    }
+    if is_changed {
+        write_cli_entries(data_dir, &entries);
     }
 }
 
@@ -293,7 +344,7 @@ fn normalize_path(path: &Path) -> String {
 /// `cwd` (when available). Cleans up stale files left by crashed processes, and stale entries of `cli.json`.
 pub fn find_open_claims(data_dir: &Path, cwd: Option<&Path>, now: SystemTime) -> Vec<ActiveClaim> {
     let Ok(entries) = fs::read_dir(claims_dir(data_dir)) else { return Vec::new() };
-    let wanted_cwd = cwd.map(normalize_path);
+    let wanted_cwd = cwd.map(normalize_path).filter(|path| !path.is_empty());
     let mut found = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
@@ -301,10 +352,19 @@ pub fn find_open_claims(data_dir: &Path, cwd: Option<&Path>, now: SystemTime) ->
             continue;
         }
         if path.file_name().and_then(|name| name.to_str()) == Some(CLI_FILE) {
-            let oldest = milliseconds(now).saturating_sub(CLI_STALE_AFTER.as_millis() as i64);
+            let now_ms = milliseconds(now);
+            let oldest = now_ms.saturating_sub(CLI_STALE_AFTER.as_millis() as i64);
+            let newest = now_ms.saturating_add(MAX_FUTURE_SKEW.as_millis() as i64);
             clear_cli_claims(data_dir, |claim| claim.claimed_at.is_some_and(|claimed_at| claimed_at < oldest));
             for (entry_cwd, claim) in read_cli_entries(&path) {
-                if wanted_cwd.as_ref().is_none_or(|wanted| entry_cwd.is_empty() || normalize_path(Path::new(&entry_cwd)) == *wanted) {
+                if claim.claimed_at.is_some_and(|claimed_at| claimed_at > newest) {
+                    continue;
+                }
+                let cwd_matches = match &wanted_cwd {
+                    Some(wanted) => !entry_cwd.is_empty() && normalize_path(Path::new(&entry_cwd)) == *wanted,
+                    None => true,
+                };
+                if cwd_matches {
                     found.push(claim);
                 }
             }
@@ -358,7 +418,9 @@ fn still_open(data_dir: &Path, claims: Vec<ActiveClaim>) -> Vec<ActiveClaim> {
 /// Builds a concise, single-sentence reminder for any open claimed tasks.
 pub fn stop_reason(claims: &[ActiveClaim]) -> Option<String> {
     let first = claims.first()?;
-    let label = format!("{} (\"{}\")", first.display_id(), first.title.trim());
+    let id = plain(first.display_id());
+    let title: String = plain(&first.title).trim().chars().take(MAX_TITLE_CHARS).collect();
+    let label = format!("{id} (\"{title}\")");
     Some(if claims.len() == 1 {
         format!("Goaal task {label} is still claimed. Call finish_task if done, save_progress if waiting on the user, or hand_off_task if blocked.")
     } else {
@@ -561,7 +623,7 @@ mod tests {
         record_cli_claim(dir.path(), &proj_a, sample("node_2", "gl_cli2", "Ship CLI"));
         assert_eq!(find_open_claims(dir.path(), Some(&proj_a), SystemTime::now()).len(), 1);
         assert_eq!(find_open_claims(dir.path(), Some(&proj_b), SystemTime::now()).len(), 0);
-        let ended = EndedTask::from_call("finish_task", &object! { "taskId": "gl_cli2" }, &object! {}).unwrap();
+        let ended = NamedTask::ended_by("finish_task", &object! { "taskId": "gl_cli2" }, &object! {}).unwrap();
         clear_cli_claims(dir.path(), |claim| ended.is(claim));
         assert!(find_open_claims(dir.path(), Some(&proj_a), SystemTime::now()).is_empty());
     }
@@ -582,7 +644,7 @@ mod tests {
     #[test]
     fn knows_which_calls_end_a_claim() {
         let claim = sample("node_1", "gl_abc1", "Fix login");
-        let ends = |tool: &str, input: Json, result: Json| EndedTask::from_call(tool, &input, &result).is_some_and(|ended| ended.is(&claim));
+        let ends = |tool: &str, input: Json, result: Json| NamedTask::ended_by(tool, &input, &result).is_some_and(|ended| ended.is(&claim));
         let node = || object! { "nodeId": "GL_ABC1" };
         assert!(ends("toggle_task", node(), object! { "nodeId": "node_1", "completed": true }));
         assert!(!ends("toggle_task", node(), object! { "nodeId": "node_1", "completed": false }));
@@ -620,6 +682,35 @@ mod tests {
     }
 
     #[test]
+    fn work_on_a_task_renews_its_cli_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = SystemTime::now();
+        let later = start + Duration::from_secs(60 * 6);
+        let claim = |id: &str, short: &str| ActiveClaim { claimed_at: Some(milliseconds(start) - 10 * 60 * 1000), ..sample(id, short, "Task") };
+        let open = || find_open_claims(dir.path(), None, later).into_iter().map(|claim| claim.task_id).collect::<Vec<_>>();
+        let nothing = || object! {};
+        for (tool, input, result) in [
+            ("save_progress", object! { "taskId": "gl_abc1" }, nothing()),
+            ("renew_claim", object! { "taskId": "GL_ABC1" }, object! { "taskId": "node_1" }),
+            ("check_note", object! { "nodeId": "gl_abc1" }, object! { "nodeId": "node_1" }),
+            ("add_task", object! { "parentId": "gl_abc1" }, object! { "parentId": "node_1" }),
+            ("add_tasks", object! { "parentId": "gl_abc1" }, object! { "parentId": "node_1" }),
+            ("add_attachment", object! { "targetId": "gl_abc1" }, nothing()),
+        ] {
+            clear_cli_claims(dir.path(), |_| true);
+            record_cli_claim(dir.path(), dir.path(), claim("node_1", "gl_abc1"));
+            record_cli_claim(dir.path(), dir.path(), claim("node_2", "gl_abc2"));
+            note_cli_call(dir.path(), tool, &input, &result);
+            assert_eq!(open(), ["node_1"], "{tool}");
+        }
+        // Only looking at a task does not.
+        clear_cli_claims(dir.path(), |_| true);
+        record_cli_claim(dir.path(), dir.path(), claim("node_1", "gl_abc1"));
+        note_cli_call(dir.path(), "get_task_work", &object! { "taskId": "gl_abc1" }, &nothing());
+        assert!(open().is_empty());
+    }
+
+    #[test]
     fn parses_hook_stop_with_optional_data_dir() {
         let args = |parts: &[&str]| parts.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert!(parse_args(&args(&["list"])).is_none());
@@ -632,5 +723,54 @@ mod tests {
         assert_eq!(parse_args(&args(&["hook", "stop", "--client=gemini"])).unwrap().unwrap(), ("stop", None, Some(HookClient::Gemini)));
         assert!(parse_args(&args(&["hook", "stop", "--client", "unknown"])).unwrap().is_err());
         assert!(parse_args(&args(&["hook", "unknown"])).unwrap().is_err());
+    }
+
+    #[test]
+    fn sanitizes_and_truncates_stop_reason_title() {
+        let noisy = format!("Fix \x1b[31mlogin\n\u{202e} {}", "a".repeat(200));
+        let claim = sample("node_1", "gl_abc1", &noisy);
+        let reason = stop_reason(&[claim]).unwrap();
+        assert!(!reason.contains('\x1b') && !reason.contains('\n') && !reason.contains('\u{202e}'), "{reason}");
+        let start = reason.find("(\"").unwrap() + 2;
+        let end = reason[start..].find("\")").unwrap();
+        assert_eq!(reason[start..start + end].chars().count(), MAX_TITLE_CHARS);
+    }
+
+    #[test]
+    fn ignores_far_future_and_empty_cwd_cli_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let proj = dir.path().join("proj");
+        fs::create_dir_all(&proj).unwrap();
+        let now = SystemTime::now();
+
+        let future = ActiveClaim { claimed_at: Some(milliseconds(now + Duration::from_secs(600))), ..sample("future", "gl_f1", "Future") };
+        let near = ActiveClaim { claimed_at: Some(milliseconds(now + Duration::from_secs(60))), ..sample("near", "gl_n1", "Near") };
+        let empty_cwd = ActiveClaim { claimed_at: Some(milliseconds(now)), ..sample("empty", "gl_e1", "Empty cwd") };
+
+        record_cli_claim(dir.path(), &proj, future);
+        record_cli_claim(dir.path(), &proj, near);
+        record_cli_claim(dir.path(), Path::new(""), empty_cwd);
+
+        let ids: Vec<String> = find_open_claims(dir.path(), Some(&proj), now).into_iter().map(|claim| claim.task_id).collect();
+        assert_eq!(ids, ["near"]);
+        // Without a caller cwd, empty-cwd entries remain visible while far-future entries are still ignored.
+        let ids_no_cwd: Vec<String> = find_open_claims(dir.path(), None, now).into_iter().map(|claim| claim.task_id).collect();
+        assert_eq!(ids_no_cwd, ["near", "empty"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creates_active_claims_with_restrictive_permissions() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut claims = BTreeMap::new();
+        claims.insert("node_1".into(), sample("node_1", "gl_abc1", "Fix login"));
+        write_session_claims(dir.path(), 4242, dir.path(), &claims);
+        record_cli_claim(dir.path(), dir.path(), sample("node_2", "gl_cli2", "Ship CLI"));
+
+        assert_eq!(fs::metadata(claims_dir(dir.path())).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(fs::metadata(pid_file(dir.path(), 4242)).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(claims_dir(dir.path()).join(CLI_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

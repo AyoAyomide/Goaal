@@ -17,8 +17,9 @@ import { touchActiveClaim } from '../models/task-work.ts';
 
 export const TOOLS = { ...GOAL_TOOLS, ...WORK_TOOLS, ...CHAT_TOOLS, ...ATTACHMENT_TOOLS };
 // `agent`: who asks, as far as the connection shows it. Without it, an agent is taken at its word. `rights`: what the person may
-// do here. Without it: everything. `place`: Drafts, or the workspace.
-export interface ToolEnv extends AttachmentToolOptions { repository: FileRepository; chats: ChatRepository; agents?: Agents; agent?: GroupedAgent; rights?: Rights; place?: { id: string; name: string } }
+// do here. Without it: everything. `session`: the same for all calls over one connection, and different for each. `isCommand`: it
+// comes from the goaal command, and not over MCP. `place`: Drafts, or the workspace.
+export interface ToolEnv extends AttachmentToolOptions { repository: FileRepository; chats: ChatRepository; agents?: Agents; agent?: GroupedAgent; session?: string; isCommand?: boolean; rights?: Rights; place?: { id: string; name: string } }
 
 // The tools in which an agent says who it is.
 const IDENTIFIES = new Set(['claim_task', 'goaal_chat_claim_task', 'goaal_chat_join', 'goaal_chat_on_call']);
@@ -84,19 +85,19 @@ async function run(env: ToolEnv, name: string, input: Record<string, unknown>): 
   const args = IDENTIFIES.has(name) ? await withIdentity(env, input) : withWorker(env, input);
   // One that says who it is gets its ID checked with its name.
   if (!IDENTIFIES.has(name) || args.providerHandle === undefined) requireOwnId(env, args);
-  if (isWorkToolName(name)) return callWorkTool(chats, name, args, env.agent);
-  if (Object.hasOwn(CHAT_TOOLS, name)) return callChatTool(chats, name, args);
+  if (isWorkToolName(name)) return callWorkTool(chats, name, args, env);
+  if (Object.hasOwn(CHAT_TOOLS, name)) return callChatTool(chats, name, args, env.session);
   if (Object.hasOwn(ATTACHMENT_TOOLS, name)) {
     const result = await callAttachmentTool(repository, name, args, { maxFileBytes, createUpload, fileFetch });
     if (name === 'add_attachment' && typeof result.nodeId === 'string') {
-      await touchActiveClaim(chats, result.nodeId, env.agent).catch(() => {});
+      await touchActiveClaim(chats, result.nodeId, env).catch(() => {});
     }
     return result;
   }
-  const result = await callGoalToolWithChats(chats, name, args) as Record<string, unknown>;
+  const result = await callGoalToolWithChats(chats, name, args, maxFileBytes) as Record<string, unknown>;
   const touched = (name === 'check_note' || name === 'set_notes') && typeof result.nodeId === 'string' ? result.nodeId
-    : name === 'add_task' && typeof result.parentId === 'string' ? result.parentId : null;
-  if (touched) await touchActiveClaim(chats, touched, env.agent).catch(() => {});
+    : (name === 'add_task' || name === 'add_tasks') && typeof result.parentId === 'string' ? result.parentId : null;
+  if (touched) await touchActiveClaim(chats, touched, env).catch(() => {});
   return result;
 }
 

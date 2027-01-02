@@ -1,65 +1,77 @@
 # Goaal Auth (`packages/auth`)
 
-Cloudflare Worker for optional Goaal sign-in. It supports **Firebase Auth** (Google, email & password, email confirmation, password reset) and **any standard OpenID Connect provider** (configured by issuer URL, client ID and client secret).
+Optional sign-in service for Goaal supporting **Email + Password** (via SMTP) and **Sign in with Google** (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`). Runs the same code either **self-hosted on Node.js** (SQLite, single bundled file) or **deployed on Cloudflare Workers** (Durable Object).
 
-After sign-in, `packages/auth` issues Goaal's own ES256 JWT access tokens with Goaal's user ID (`usr_...`) and publishes its public keys at `/.well-known/jwks.json`. `packages/server` only verifies Goaal's tokens via JWKS (`GOAAL_AUTH_ISSUER`, `GOAAL_AUTH_AUDIENCE`, `GOAAL_AUTH_KEYS_URL`), so it never depends on Firebase or any specific identity provider.
+| Method | Required settings |
+|---|---|
+| Email & password | `SMTP_HOST`, `SMTP_FROM` (plus `SMTP_USER` & `SMTP_PASS` if your mail server requires auth) |
+| Sign in with Google | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (a Web client in Google Cloud Console, with `<APP_URL>/auth/google` as redirect URI). It needs both |
 
-## Structure
+Enable either one or both. After sign-in, `packages/auth` issues Goaal's own ES256 JWT access tokens (`usr_...`) and publishes its public keys at `/.well-known/jwks.json`. `packages/server` verifies those tokens via JWKS (`GOAAL_AUTH_ISSUER`, `GOAAL_AUTH_AUDIENCE`, `GOAAL_AUTH_KEYS_URL`).
 
-Follows the same layout as `packages/relay`:
+## Self-hosting on Node.js
 
-- `src/constants/` — environment config and validation patterns
-- `src/errors/` — fallback error handler (logs only error names)
-- `src/helpers/` — crypto, ES256/RS256 Web Crypto JWT helpers, small checks (`@rules.ts`), logging, response envelope
-- `src/models/account/` — `AuthStore` Durable Object (Goaal user IDs, linked providers, signing keys, sessions, OIDC state, CLI sign-ins). Its alarm removes what ran out
-- `src/models/providers/` — `firebase.ts` (the only file that knows about Firebase) and `oidc.ts` (generic OpenID Connect)
-- `src/routes/` — lightweight Workers router, and one middleware chain and one service per route
-  - `middleware/index.ts` — the chain of each route, in order
-  - `middleware/header/`, `provider/`, `body/`, `params/` — check who asks and what they send, and put it in `c.locals`. `validate…` can refuse, `read…` only reads
-  - `service/` — only does the action, with `c.locals`. It never reads `c.body`
-- `src/types/` — shared enums and interfaces
-- `test/` — Vitest + `@cloudflare/vitest-plugin` test suite
+Requires Node.js 22.13 or newer. No Cloudflare account or external auth vendor needed.
 
-## For the web app and the `goaal` command
+```bash
+cd packages/auth
+npm ci
+cp .env.example .env     # fill in core URLs + SMTP_* and/or GOOGLE_*
+npm start                # http://127.0.0.1:4319, SQLite data in ./data/auth.db
+```
 
-- **Signing up:** `/v1/signup` signs nobody in. It always answers `{ checkEmail: true }`, also for an address that has an account, so show "Check your email" each time. The owner of the address gets an email to confirm it, or to set a new password when they already have an account.
-- **Confirmed emails:** nobody gets access before the service says that their email is confirmed, and Goaal stores nothing about them until then. This holds for OpenID services too: one that never sends `email_verified` can't be used. After `/v1/email/verify/confirm`, the person signs in.
-- **A lost email:** `/v1/signin` with the right password answers 403 with a `firebaseIdToken`. Send it to `/v1/email/verify/send` for a new one.
-- **OpenID sign-in:** `/v1/oidc/start` and `/v1/account/link` answer with a `browserSecret`. Keep it in this browser, for example in `sessionStorage`, and send it to `/v1/oidc/callback` with `code` and `state`. Without it the sign-in is refused, so nobody can start one and let someone else finish it. To finish a link, also send the access token.
-- **Refresh tokens:** each works once. The one before still gives the same answer for a minute (`REFRESH_GRACE_SECONDS`), for a second tab or a lost answer. After that, an old token ends the session.
-- **Commands:** before someone approves a command, show what `/v1/cli/lookup` says about it: the name, the rough place and the time. Ask them to approve only a command that they just started.
-- **What ends sessions:** 7 days without use (`REFRESH_TOKEN_DAYS`; each refresh gives 7 new days), a new password, and a removed sign-in. A removed sign-in also stops a command that it approved and that has not connected yet.
-- **Sign in again:** approving a command and linking a sign-in need a sign-in of the last 10 minutes (`RECENT_SIGN_IN_MINUTES`). Otherwise the answer is a 403 with `signInAgain: true`. Ask for the password, Google or the OpenID service again, check that it is the same person, and repeat the request with the new token. For OpenID, send `again: true` to `/v1/oidc/start`: the service then has to check who it is. It must say in `auth_time` when it did that, or the sign-in does not count as a new one. Most services do. In Microsoft Entra, turn on the optional claim `auth_time`.
-- **Wrong passwords:** after 10 (`MAX_PASSWORD_TRIES`), password sign-in for that address waits 15 minutes (`PASSWORD_WAIT_MINUTES`). The answer is a 429 with `retryAfterSeconds`. It is the same for an address without an account. Google and a password reset still work.
-- **Emails:** one address gets at most 3 of each kind in an hour (`MAX_EMAILS_PER_HOUR`). The answers for a reset and for signing up do not say so.
-- **Google:** with `GOOGLE_CLIENT_ID`, `/v1/status` gives the client ID. The page makes a random `nonce`, gives Google its SHA-256 as hex, and sends the nonce itself with the `idToken`. A token that was made for another browser is refused.
-- **Linking:** the email of the sign-in that is linked must be confirmed too.
-- **Changing the service:** `AUTH_PROVIDER` says where new accounts start. People from before can still sign in with the other service while it is set up, and then link the new one.
-- **Deleting an account:** ask who it is again, whatever they sign in with. A sign-in of more than `RECENT_SIGN_IN_MINUTES` ago gets 403 with `signInAgain`. With a password or Google, also send the new `firebaseIdToken`. Someone with two linked Firebase accounts sends `firebaseIdTokens`. This deletes the Firebase account, then the goals on the server at `SERVER_URL`, then the Goaal account. When the answer of Firebase gets lost, the rest goes on and Firebase is asked again later. When the server does not answer, `goalsDeleted` is false and it is tried again each hour.
+- `npm run build` bundles everything into a single file `dist/server.js`. Copy `dist/server.js` next to `.env` on your server and run `node server.js`.
+- Put it behind HTTPS (Caddy, nginx, etc.). If the proxy is on another host, set `AUTH_HOST=0.0.0.0`. Set `ADDRESS_HEADER` (e.g. `X-Forwarded-For`) when behind a reverse proxy so rate limits apply per client IP.
+- Back up `AUTH_DATA_DIR` while the service is stopped — it contains all accounts and the ES256 signing key.
 
-After a session ends here, `packages/server` still accepts its last access token until that runs out, at most 15 minutes (`ACCESS_TOKEN_SECONDS`).
+## Deploying on Cloudflare Workers
+
+Fill in `vars` in `wrangler.jsonc` (`AUTH_ISSUER`, `APP_URL`, `ALLOWED_ORIGINS`, `SERVER_URL`, `SMTP_HOST`, `SMTP_FROM`, `GOOGLE_CLIENT_ID`), set secrets (`npx wrangler secret put SMTP_PASS`, `npx wrangler secret put GOOGLE_CLIENT_SECRET`), and run:
+
+```bash
+cd packages/auth
+npm run deploy
+```
+
+> Note: scrypt password hashing uses ~150 ms CPU per sign-in/sign-up, which requires a Cloudflare Workers paid plan (or use Google-only on the free tier).
+
+## Connecting `packages/server` and `packages/app`
+
+In `packages/server`:
+
+```env
+GOAAL_AUTH=openid
+GOAAL_AUTH_ISSUER=https://auth.example.com
+GOAAL_AUTH_AUDIENCE=goaal
+GOAAL_AUTH_KEYS_URL=https://auth.example.com/.well-known/jwks.json
+GOAAL_AUTH_URL=https://auth.example.com
+```
+
+In `packages/app/.env`:
+
+```env
+GOAAL_SIGN_IN_URL=https://auth.example.com
+```
+
+The web app and this service must be on the **same site**: `app.example.com` and `auth.example.com` work, and two different domains don't. Otherwise browsers don't send the cookie that keeps people signed in, and they have to sign in again when the access token ends (`ACCESS_TOKEN_SECONDS`).
+
+## Security & Protocol Notes
+
+- **Browser sessions:** The refresh token is only in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie, one for each session. No script can read it, and it is never in an answer. The web app keeps the session's ID and the short-lived access token. Refreshing and signing out need the cookie, the ID and an allowed `Origin`. The `goaal` command has no browser, so it gets its refresh token in the answer, and a token of a browser session doesn't work there.
+- **Google:** Authorization code flow with PKCE (`S256`), `state` and `nonce`. Google sends the browser back with a code that works once. This service exchanges it with the client secret, so no token of Google reaches the browser.
+- **Email confirmation:** `/v1/signup` never signs anyone in and always returns `{ checkEmail: true }` with constant scrypt timing so accounts cannot be enumerated. Pending sign-ups expire automatically after `CONFIRM_LINK_HOURS`.
+- **Unified accounts:** One email address maps to one Goaal account across password and Google. Google automatically joins an existing password account only when Google hosts the mail for that address (Gmail or Google Workspace); otherwise `/v1/signin/google` returns `409` so the user signs in with their password.
+- **Passwords:** Hashed with OWASP-recommended `scrypt` (`N=16384, r=8, p=5`) with bounded concurrency. Failed attempts lock out per-email after `MAX_PASSWORD_TRIES`.
+- **Refresh tokens:** Single-use HMAC-signed rotating tokens with a short grace window (`REFRESH_GRACE_SECONDS`); reuse outside the grace window terminates the session.
+- **SMTP:** Requires TLS or STARTTLS by default (`SMTP_SECURITY=none` is opt-in for local tests only).
+- **Account deletion:** Requires a recent sign-in (`RECENT_SIGN_IN_MINUTES`), revokes all sessions/grants immediately, and deletes goals on `SERVER_URL` (retrying hourly via alarm if the server is temporarily unreachable).
 
 ## Local development & tests
 
 ```bash
 cd packages/auth
-npm install
 npm run typecheck
 npm test
 ```
 
-Copy `.env.example` to `.dev.vars` for `npm run dev`. To test against the Firebase Auth emulator, set `FIREBASE_EMULATOR_HOST=http://127.0.0.1:9099`.
-
-## Connecting `packages/server`
-
-Point `packages/server` at this Worker:
-
-```env
-GOAAL_AUTH_ISSUER=https://auth.goaal.app
-GOAAL_AUTH_AUDIENCE=goaal
-GOAAL_AUTH_KEYS_URL=https://auth.goaal.app/.well-known/jwks.json
-GOAAL_AUTH_NAME=goaal
-GOAAL_AUTH_URL=https://auth.goaal.app
-```
-
-The server finds people's goals by `GOAAL_AUTH_NAME` and the user ID. Without that name it uses the issuer, and then a new address gives everyone an empty Goaal. For a server that ran without a name, set it to the issuer that it had. Never change it after people signed in.
+`npm test` runs the full suite on both Cloudflare's Workers runtime (`vitest.config.ts`) and Node.js (`vitest.node.config.ts`).

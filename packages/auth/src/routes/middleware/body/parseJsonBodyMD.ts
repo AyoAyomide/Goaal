@@ -6,7 +6,8 @@ const TOO_LARGE = 'request body is too large';
 async function readJson(c: RouteContext, required: boolean): Promise<Response | void> {
   const { request } = c;
   const contentType = request.headers.get('content-type') ?? '';
-  if (!contentType.startsWith('application/json')) {
+  const mediaType = contentType.split(';', 1)[0]!.trim().toLowerCase();
+  if (mediaType !== 'application/json') {
     if (!required) {
       c.body = {};
       return;

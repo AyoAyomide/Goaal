@@ -99,7 +99,7 @@
   const staticLocale = match(document.documentElement.getAttribute('data-static-locale'));
   let code = staticLocale || 'en';
   let catalog = {};
-  const translate = (key, values) => (catalog[key] || key).replace(/\{(\w+)\}/g, (all, name) => values?.[name] ?? all);
+  const translate = (key, values) => ((Object.hasOwn(catalog, key) && catalog[key]) || key).replace(/\{(\w+)\}/g, (all, name) => values?.[name] ?? all);
 
   function show(element) {
     const { key, parts, values } = texts.get(element);
@@ -121,7 +121,7 @@
     const target = wanted;
     if (save) try { localStorage.setItem(KEY, target); localStorage.setItem(`${KEY}_at`, String(Date.now())); } catch { /* storage is off */ }
     if (staticLocale && save && target !== staticLocale) {
-      const rest = location.pathname.replace(new RegExp(`^/${staticLocale}(?=/|$)`), '') || '/';
+      const rest = '/' + location.pathname.replace(new RegExp(`^/${staticLocale}(?=/|$)`), '').replace(/^\/+/, '');
       location.href = (target === 'en' ? rest : `/${target}${rest}`) + location.search + location.hash;
       return;
     }

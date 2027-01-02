@@ -8,7 +8,7 @@ import { dropSampleGoal, TEMPLATES } from '../shared/templates.ts';
 import { moveTask } from '../shared/move-task.ts';
 import { relinkCopies } from '../shared/task-links.ts';
 import { resolveIdArgs, resolveNodeId } from '../shared/short-ids.ts';
-import { attachPlaybook, buildPlaybookFromTask, isInsideAttachedPlaybook, isPlaybookTab, keptPlaybookMarks, playbookFingerprint, playbookOwner, playbookTabs, regularTabs, removeAttachedPlaybook } from '../shared/playbooks.ts';
+import { attachPlaybook, buildPlaybookFromTask, isInsideAttachedPlaybook, isPlaybookTab, isStepDone, keptPlaybookMarks, playbookFingerprint, playbookOwner, playbookTabs, regularTabs, removeAttachedPlaybook } from '../shared/playbooks.ts';
 import { editNotes, MAX_NOTES_LENGTH, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../shared/task-notes.ts';
 import type { NoteCheck } from '../shared/task-notes.ts';
 import { cloneAttachments } from '../shared/attachments.ts';
@@ -33,6 +33,13 @@ const person = z.string().min(1).max(300).transform((value, context) => {
 });
 const rules = z.array(z.string().trim().min(1).max(MAX_RULE_LENGTH)).min(1).max(MAX_RULES).describe(RULES_FORMAT);
 const rulesBy = person.optional().describe('Needed with rules: who you are, such as agent:claude-code:max. Shown beside each rule.');
+// Chat apps such as ChatGPT and Gemini ask their user before each call that changes something. So one call can add a whole plan.
+const taskShape = {
+  title: title.describe(TITLE_FORMAT), completed: z.boolean().default(false), notes: notes.optional(),
+  assignee: person.optional().describe(`Who should do it. Set it only when your user asks. ${PERSON_FORMAT}`), rules: rules.optional(),
+};
+const newTasks = z.array(z.object({ ...taskShape, subtasks: z.array(z.object(taskShape).strict()).max(100).optional() }).strict()).min(1).max(200);
+type NewTask = z.infer<typeof newTasks>[number];
 const ruleIdInput = z.string().min(1).max(100);
 const folderName = z.string().trim().min(1).max(MAX_FOLDER_NAME);
 const folderRef = id.max(MAX_FOLDER_NAME).describe('Folder ID from list_goals, or the exact name of the folder.');
@@ -62,8 +69,9 @@ export const GOAL_TOOLS = {
     state: z.enum(TASK_STATES).optional().describe('Only tasks in this state. review: finished, waiting for the user.'),
     limit: z.number().int().min(1).max(200).default(SEARCH_LIMIT),
   }, true),
-  create_goal: definition('Create a goal. It starts empty: add only the tasks this goal needs. Use a template other than blank only when the user asks for one.', {
+  create_goal: definition('Create a goal. It starts empty: add only the tasks this goal needs. When you know them, pass them in tasks, so your user approves one call. Use a template other than blank only when the user asks for one.', {
     title: title.optional(), template: z.enum(['blank', 'webapp', 'skill', 'fitness']).default('blank'), deadline: deadline.optional(),
+    tasks: newTasks.optional().describe('The first tasks, in order, each with its subtasks.'),
     rules: rules.optional(), by: rulesBy, folderId: folderRef.optional(),
   }),
   create_folder: definition('Create a folder for goals. Only in a workspace: Drafts have none. A goal is in one folder at most, and a folder is never in another one.', { name: folderName }),
@@ -73,7 +81,10 @@ export const GOAL_TOOLS = {
   rename_goal: definition('Rename a saved goal.', { tabId, title }),
   close_goal: definition('Delete a goal and all its tasks.', { tabId: id }, false, true),
   set_deadline: definition('Set a goal deadline, or pass null to clear it.', { tabId, deadline }),
-  add_task: definition('Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId).', { tabId, parentId: nodeRef.optional(), title: title.describe(TITLE_FORMAT), completed: z.boolean().default(false), notes: notes.optional(), assignee: person.optional().describe(`Who should do it. Set it only when your user asks. ${PERSON_FORMAT}`), rules: rules.optional(), by: rulesBy }),
+  add_task: definition('Add a task under a goal root or parent task. Split work with several parts into subtasks (parentId) instead of one long task. Also use it for follow-up work you find while doing a task: add it under that task (parentId). For more than one task, use add_tasks.', { tabId, parentId: nodeRef.optional(), ...taskShape, by: rulesBy }),
+  add_tasks: definition('Add several tasks in one call, each with its subtasks. Use it instead of repeated add_task calls: many apps ask the user to approve every call. Either all are added, or none.', {
+    tabId, parentId: nodeRef.optional().describe('The task to put them under. Leave out for the top level of the goal.'), tasks: newTasks.describe('The tasks, in order.'), by: rulesBy,
+  }),
   add_rules: definition('Add rules to a task, or to a whole goal. Use it while you plan with your user, or when they give a new rule: turn what they say into short rules, then list them in your reply so they can spot a wrong one. While you work on a task, do not add rules for yourself; suggest them to your user.', {
     tabId, nodeId: nodeRef.optional().describe('The task the rules are for. Leave out for the whole goal.'), rules, by: rulesBy,
   }),
@@ -90,8 +101,9 @@ export const GOAL_TOOLS = {
   add_note: definition('Add a paragraph of text or Markdown to the end of a task\'s notes, or a step to tick off with checkbox: true.', {
     tabId, nodeId: nodeRef, text: z.string().trim().min(1).max(2000), checkbox: z.boolean().default(false), done: z.boolean().default(false),
   }),
-  check_note: definition("Tick or untick a checkbox in a task's notes by its number (1 = first checkbox). Omitting done toggles it. In a goal with a review step, ticking the last one moves the task to Review.", {
-    tabId, nodeId: nodeRef, item: z.number().int().min(1), done: z.boolean().optional(),
+  check_note: definition("Tick or untick a checkbox in a task's notes by its number (1 = first checkbox), or several in one call with items. Omitting done toggles each. In a goal with a review step, ticking the last one moves the task to Review.", {
+    tabId, nodeId: nodeRef, item: z.number().int().min(1).optional().describe('One checkbox. Pass this or items.'),
+    items: z.array(z.number().int().min(1)).min(1).max(500).optional().describe('Several checkboxes, such as [1, 2, 3].'), done: z.boolean().optional(),
   }),
   rename_node: definition('Rename a task by ID.', { tabId, nodeId: nodeRef, title }),
   move_task: definition('Put a task, with everything under it, under another task of the same goal, or in another place in its list. It keeps its ID, notes, files, chats and rules, so never delete a task and add it again to move it.', {
@@ -205,7 +217,7 @@ function findPlaybookTab(workspace: Workspace, ref: string): Tab {
   return tab;
 }
 
-function freshTree(node: unknown, depth = 0): GoalNode {
+function freshTree(node: unknown, depth = 0, maxFileBytes?: number): GoalNode {
   if (!isRecord(node) || depth > 100 || typeof node.title !== 'string' || !node.title.trim() ||
       (node.children !== undefined && !Array.isArray(node.children))) throw new Error('Invalid imported task tree.');
   return {
@@ -215,10 +227,10 @@ function freshTree(node: unknown, depth = 0): GoalNode {
     ...keptWorkers(node.workers),
     ...importedRules(node.rules),
     ...keptPlaybookMarks(node),
-    ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments) } : {}),
+    ...(node.attachments !== undefined ? { attachments: cloneAttachments(node.attachments, maxFileBytes) } : {}),
     ...(node.review && validReview(node) ? { review: node.review as GoalNode['review'] } : {}), ...(node.reviewStep === true ? { reviewStep: true } : {}),
     collapsed: Boolean(node.collapsed), deadline: node.deadline ? new Date(deadline.unwrap().parse(node.deadline)).toISOString() : null,
-    children: (Array.isArray(node.children) ? node.children : []).map(child => freshTree(child, depth + 1)),
+    children: (Array.isArray(node.children) ? node.children : []).map(child => freshTree(child, depth + 1, maxFileBytes)),
   };
 }
 
@@ -248,8 +260,21 @@ function requireAnswers(root: GoalNode, node: GoalNode, by: string | undefined):
   }
 }
 
+function newTask(task: NewTask, by: string | undefined): GoalNode {
+  const node = freshTree({ title: task.title, completed: task.completed, notes: task.notes, assignee: task.assignee });
+  if (task.rules) addRules(node, task.rules, ruleWriter(by));
+  node.children = (task.subtasks ?? []).map(subtask => newTask(subtask, by));
+  return node;
+}
+
+// The short IDs come with saving, which is after this.
+interface AddedTask { id: string; readonly shortId: string | undefined; title: string; subtasks?: AddedTask[] }
+const addedTask = (node: GoalNode): AddedTask => ({
+  id: node.id, get shortId() { return node.shortId; }, title: node.title, ...(node.children?.length ? { subtasks: node.children.map(addedTask) } : {}),
+});
+
 // `mayDelete`: false for someone who is not the owner.
-function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayDelete = true) {
+function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayDelete = true, maxFileBytes?: number) {
   const args: GoalArgs = withTaskHint(() => resolveIdArgs(workspace, input));
   if (name === 'list_goals') {
     return { ...(workspace.folders ? { folders: workspace.folders.map(({ id, name }) => ({ folderId: id, name })) } : {}), goals: regularTabs(workspace.tabs).map(tab => ({ tabId: tab.id, ...(tab.folderId ? { folderId: tab.folderId } : {}), shortId: tab.tree.shortId, rootId: tab.tree.id, title: tab.tree.title, deadline: tab.tree.deadline || null, ...(usesReview(tab.tree) ? { reviewStep: true } : {}), ...progress(tab.tree) })) };
@@ -274,7 +299,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayD
       const sourceTab = workspace.tabs.find(tab => find(tab.tree, taskId));
       const sourceNode = sourceTab && find(sourceTab.tree, taskId)?.node;
       if (!sourceNode) throw new Error(`Task not found: ${args.fromTaskId}. ${FIND_TASK_HINT}`);
-      const tree = buildPlaybookFromTask(sourceNode, freshId, args.title);
+      const tree = buildPlaybookFromTask(sourceNode, freshId, args.title, maxFileBytes);
       if (args.rules) addRules(tree, args.rules, ruleWriter(args.by));
       const tab: Tab = { id: `tab_${randomUUID()}`, tree };
       workspace.tabs.push(tab);
@@ -341,13 +366,13 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayD
     const target = find(targetTab.tree, taskId);
     if (!target) throw new Error(`Task not found: ${args.taskId}. ${FIND_TASK_HINT}`);
     const before = workLeft(targetTab.tree, target.node);
-    const { copy, updated } = attachPlaybook(target.node, playbook, () => `node_${randomUUID()}`, { update: args.update });
+    const { copy, updated } = attachPlaybook(target.node, playbook, () => `node_${randomUUID()}`, { update: args.update, maxFileBytes });
     target.node.collapsed = false;
     reviewAfterEdit(targetTab.tree, target.node, before);
     return {
       tabId: targetTab.id, taskId: target.node.id, shortId: target.node.shortId ?? null,
       playbookId: copy.id, sourceId: playbook.id, title: copy.title, updated,
-      steps: (copy.children ?? []).map(step => ({ taskId: step.id, title: step.title, completed: Boolean(step.completed) })),
+      steps: (copy.children ?? []).map(step => ({ taskId: step.id, title: step.title, completed: isStepDone(step) })),
     };
   }
   if (name === 'remove_playbook') {
@@ -374,13 +399,15 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayD
     if (args.title) tree.title = args.title;
     tree.deadline = args.deadline ? new Date(args.deadline).toISOString() : null;
     if (args.rules) addRules(tree, args.rules, ruleWriter(args.by));
+    const added = (args.tasks ?? []).map(task => newTask(task, args.by));
+    tree.children = [...tree.children ?? [], ...added];
     const tab: Tab = { id: `tab_${randomUUID()}`, tree };
     if (args.folderId) tab.folderId = folderNamed(workspace.folders, args.folderId).id;
     // Only Drafts start with a sample.
     if (!workspace.folders && mayDelete) dropSampleGoal(workspace);
     workspace.tabs.push(tab);
     // The short ID comes with saving, which is after this.
-    return { tabId: tab.id, rootId: tree.id, get shortId() { return tree.shortId; }, title: tree.title, deadline: tree.deadline, ...(tab.folderId ? { folderId: tab.folderId } : {}) };
+    return { tabId: tab.id, rootId: tree.id, get shortId() { return tree.shortId; }, title: tree.title, deadline: tree.deadline, ...(tab.folderId ? { folderId: tab.folderId } : {}), ...(added.length ? { addedTasks: added.map(addedTask) } : {}) };
   }
   if (name === 'create_folder') {
     // The schemas of these tools require name and folderId.
@@ -401,7 +428,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayD
     const file = openGoalFile(args.data!);
     if (!file || (file.kind === 'workspace' && file.workspace.tabs.length > 500)) throw new Error('Expected a nonempty workspace or goal tree.');
     const originals = file.kind === 'goal' ? [file.tree] : file.workspace.tabs.map(tab => isRecord(tab) ? tab.tree : undefined);
-    const imported: Tab[] = originals.map(tree => ({ id: `tab_${randomUUID()}`, tree: freshTree(tree) }));
+    const imported: Tab[] = originals.map(tree => ({ id: `tab_${randomUUID()}`, tree: freshTree(tree, 0, maxFileBytes) }));
     // Drafts have no folders: there the goals of a backup come without them.
     const folders = (file.kind === 'workspace' ? file.workspace.folders : undefined) ?? [];
     if (!validFolders(folders)) throw new Error('The folders in this file are damaged.');
@@ -451,16 +478,17 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayD
     tab.tree.deadline = args.deadline ? new Date(args.deadline).toISOString() : null;
     return { tabId: tab.id, deadline: tab.tree.deadline };
   }
-  if (name === 'add_task') {
+  if (name === 'add_task' || name === 'add_tasks') {
     const found = find(tab.tree, args.parentId || tab.tree.id);
     if (!found) throw new Error(`Parent task not found: ${args.parentId}. ${FIND_TASK_HINT}`);
-    const node = freshTree({ title: args.title, completed: args.completed, notes: args.notes, assignee: args.assignee });
-    if (args.rules) addRules(node, args.rules, ruleWriter(args.by));
+    // The schemas require title, and tasks.
+    const nodes = (name === 'add_tasks' ? args.tasks! : [{ title: args.title!, completed: args.completed!, notes: args.notes, assignee: args.assignee ?? undefined, rules: args.rules }])
+      .map(task => newTask(task, args.by));
     keepOwnWork(found.node);
     found.node.children ??= [];
-    found.node.children.push(node);
+    found.node.children.push(...nodes);
     found.node.collapsed = false;
-    return { tabId: tab.id, parentId: found.node.id, added: node };
+    return { tabId: tab.id, parentId: found.node.id, ...(name === 'add_tasks' ? { addedTasks: nodes.map(addedTask) } : { added: nodes[0]! }) };
   }
   const found = find(tab.tree, args.nodeId ?? (name === 'add_rules' ? tab.tree.id : undefined));
   if (!found) throw new Error(`Task not found: ${args.nodeId}. ${FIND_TASK_HINT}`);
@@ -544,9 +572,9 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayD
 
 export type GoalToolResult = ReturnType<typeof execute> | GoalFile | { version: number; exportedAt: string; workspace: Workspace };
 
-export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: 'get_goal_map', input?: unknown): Promise<{ tabId: string; tree: GoalSummary }>;
-export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: string, input?: unknown): Promise<GoalToolResult>;
-export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: string, input: unknown = {}): Promise<GoalToolResult> {
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: 'get_goal_map', input?: unknown, maxFileBytes?: number): Promise<{ tabId: string; tree: GoalSummary }>;
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: string, input?: unknown, maxFileBytes?: number): Promise<GoalToolResult>;
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: string, input: unknown = {}, maxFileBytes?: number): Promise<GoalToolResult> {
   if (!isGoalToolName(name)) throw new Error(`Unknown tool: ${name}`);
   const tool = GOAL_TOOLS[name];
   const args: GoalArgs = tool.schema.parse(input);
@@ -560,9 +588,9 @@ export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'up
     const { tabs } = await repository.attachments.inlineWorkspace({ tabs: [goal] });
     return goalFile(tabs[0]!.tree);
   }
-  if (tool.readOnly) return execute((await repository.read()).workspace || { tabs: [] }, name, args);
+  if (tool.readOnly) return execute((await repository.read()).workspace || { tabs: [] }, name, args, true, maxFileBytes);
   return repository.update(workspace => {
-    const result = execute(workspace, name, args, repository.mayDelete);
+    const result = execute(workspace, name, args, repository.mayDelete, maxFileBytes);
     workspace.tabs.forEach(tab => settleReview(tab.tree));
     return result;
   });

@@ -296,3 +296,73 @@ test('changing the steps of a playbook keeps what is on them, and an update keep
   assert.equal(attached.playbookCopy!.sourceId, shelf.id);
   assert.deepEqual(attached.children.map(child => child.playbookStep), shelf.tree.children.map(child => child.id));
 });
+
+test('an update keeps the work on steps that did not change: ticks, files that someone added and who it is for', async t => {
+  const one = goaal(t, { name: 'playbooks-work' });
+  const goal = await one.tool<{ rootId: string }>('create_goal', { title: 'Plan' });
+  const add = async (title: string, parentId: string) => (await one.tool<{ added: { id: string } }>('add_task', { title, parentId })).added.id;
+  const source = await add('Release', goal.rootId);
+  const step = await add('Test', source);
+  await one.tool('set_notes', { nodeId: step, notes: '- [ ] Run the tests\n- [ ] Read the log' });
+  for (const name of ['kept.txt', 'old.txt']) await one.tool('add_attachment', { targetId: step, name, content: name });
+  await one.tool('add_attachment', { targetId: source, name: 'checklist.txt', content: 'All' });
+  const { playbookId } = await one.tool<{ playbookId: string }>('save_playbook', { fromTaskId: source });
+  const names = (files?: unknown[]) => (files as { name: string }[] | undefined ?? []).map(file => file.name).sort();
+  const library = async () => (await treesOf(one)).find(tab => tab.id === playbookId)!.tree;
+  assert.deepEqual(names((await library()).attachments), ['checklist.txt'], 'the files of the task itself are in the playbook too');
+
+  const host = await add('Version 2', goal.rootId);
+  await one.tool('attach_playbook', { playbookId, taskId: host });
+  const copyOf = async () => (await treesOf(one)).flatMap(tab => tab.tree.children).find(task => task.id === host)!.children.find(child => child.playbookCopy)! as Kept & { children: (Kept & { assignee?: string })[] };
+  const before = (await copyOf()).children[0]!;
+  await one.tool('toggle_task', { nodeId: before.id, completed: true });
+  await one.tool('add_attachment', { targetId: before.id, name: 'result.txt', content: 'Passed' });
+  await one.tool('add_attachment', { targetId: (await copyOf()).id, name: 'summary.txt', content: 'Good' });
+  await one.tool('assign_task', { nodeId: before.id, assignee: 'person:Sam' });
+
+  // The playbook gets a step, and loses a file.
+  const [librarySteps] = [(await library()).children];
+  const old = (librarySteps[0]!.attachments as { id: string; name: string }[]).find(file => file.name === 'old.txt')!;
+  await one.tool('remove_attachment', { targetId: librarySteps[0]!.id, attachmentId: old.id });
+  await one.tool('save_playbook', { playbookId, steps: [{ title: 'Test' }, { title: 'Ship' }] });
+  for (let time = 0; time < 2; time++) {
+    await one.tool('attach_playbook', { playbookId, taskId: host, update: true });
+    const copy = await copyOf();
+    const after = copy.children[0]!;
+    assert.deepEqual([after.id, after.shortId, after.completed, after.notes, after.assignee], [before.id, before.shortId, true, '- [x] Run the tests\n- [x] Read the log', 'person:Sam']);
+    assert.deepEqual(names(after.attachments), ['kept.txt', 'result.txt']);
+    assert.deepEqual(names(copy.attachments), ['checklist.txt', 'summary.txt']);
+    assert.deepEqual(copy.children.map(child => child.title), ['Test', 'Ship']);
+  }
+
+  // Other text in the notes is a change, so the step starts again. Files that someone added stay.
+  await one.tool('set_notes', { nodeId: librarySteps[0]!.id, notes: '- [ ] Run all tests' });
+  await one.tool('attach_playbook', { playbookId, taskId: host, update: true });
+  const changed = (await copyOf()).children[0]!;
+  assert.deepEqual([changed.completed, changed.notes, names(changed.attachments)], [false, '- [ ] Run all tests', ['kept.txt', 'result.txt']]);
+});
+
+test('a playbook step counts as done by its checkboxes, and open again when one is cleared', async t => {
+  const one = goaal(t, { name: 'playbooks-checks' });
+  for (const review of [false, true]) {
+    const goal = await one.tool<{ tabId: string; rootId: string }>('create_goal', { title: review ? 'With review' : 'Without' });
+    if (review) await one.tool('set_review_step', { tabId: goal.tabId, on: true });
+    const { added: task } = await one.tool<{ added: { id: string } }>('add_task', { title: 'Ship', parentId: goal.rootId });
+    const { playbookId } = await one.tool<{ playbookId: string }>('save_playbook', { title: `Checks ${review}`, steps: [{ title: 'Look', notes: '- [ ] one\n- [ ] two' }] });
+    const { steps } = await one.tool<{ steps: { taskId: string }[] }>('attach_playbook', { playbookId, taskId: task.id });
+    const claimed = await one.tool<{ agentId: string; claim: { id: string } }>('claim_task', { taskId: task.id, ...MAX });
+    const check = (item: number, done: boolean) => one.tool('check_note', { nodeId: steps[0]!.taskId, item, done });
+    const finish = () => one.tool<{ task: { state: string } }>('finish_task', { taskId: task.id, agentId: claimed.agentId, claimId: claimed.claim.id, summary: 'Done' });
+    const progress = async () => (await one.tool<{ playbooks: { done: number; steps: { completed: boolean }[] }[] }>('get_task_work', { taskId: task.id })).playbooks[0]!;
+
+    await check(1, true);
+    await assert.rejects(finish(), /open playbook steps/);
+    await check(2, true);
+    assert.deepEqual([(await progress()).done, (await progress()).steps[0]!.completed], [1, true]);
+    await check(1, false);
+    assert.equal((await progress()).done, 0);
+    await assert.rejects(finish(), /open playbook steps/);
+    await check(1, true);
+    assert.equal((await finish()).task.state, review ? 'review' : 'complete');
+  }
+});

@@ -3,7 +3,7 @@
 //   Online: the page came from the hosted site (goaal.app), and asks the server for goals online, as a guest who
 //     has nothing installed (src/app/guest.ts), or as someone who signed in (src/app/session.ts).
 // The hosted site never talks to the goaal app on someone's computer.
-import { accessToken, copiesOf, personFetch, readSession } from './app/session.ts';
+import { copiesOf, personFetch, readSession } from './app/session.ts';
 import { cloudUrl } from './site.ts';
 
 export { cloudUrl, hosted, popularPlaybooksUrl, signInUrl, siteRelay, website } from './site.ts';
@@ -58,6 +58,7 @@ export function forgetGuest(): void {
     const session = readSession();
     for (const key of Object.keys(localStorage)) if (key.startsWith('goaal.cloud.') && !(session && key.startsWith(copiesOf(session.user.id)))) localStorage.removeItem(key);
   } catch { /* storage unavailable */ }
+  if (typeof caches !== 'undefined') void caches.delete('goaal-images').catch(() => {});
 }
 
 export const apiUrl = (path: string): string => inCloud ? cloudUrl + path : path;
@@ -65,20 +66,24 @@ export const apiUrl = (path: string): string => inCloud ? cloudUrl + path : path
 export const ACCESS_HEADER = 'Goaal-Access';
 export const PLACE_HEADER = 'Goaal-Workspace';
 
-// The socket that says when something changed: src/news.ts. A browser can't send headers with it, and a token in the
-// address would end up in logs, so the token and the workspace are in the list of protocols. Null: not signed in anymore.
+// The socket that says when something changed: src/news.ts. A browser can't send headers with it, so online the page first
+// asks for a ticket, with its sign-in and workspace as always. The ticket opens one socket, and only it is in the list of
+// protocols, which a log may keep. Null: no ticket, such as when they are not signed in anymore.
 export async function newsSocket(): Promise<WebSocket | null> {
-  const token = person ? await accessToken(person.id) : openGuest;
-  if (inCloud && !token) return null;
-  return new WebSocket(new URL(apiUrl('/api/news'), location.href).href.replace(/^http/, 'ws'),
-    ['goaal-v1', ...(token ? [`goaal-auth.${token}`] : []), ...(person ? [`goaal-workspace.${person.workspace}`] : [])]);
+  let ticket = '';
+  if (inCloud) {
+    const response = await apiFetch('/api/news/ticket', { method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) return null;
+    ({ ticket } = await response.json() as { ticket: string });
+  }
+  return new WebSocket(new URL(apiUrl('/api/news'), location.href).href.replace(/^http/, 'ws'), ['goaal-v1', ...(ticket ? [`goaal-ticket.${ticket}`] : [])]);
 }
 
 let onAnswer: ((access: string | null, code: string, ok: boolean) => void) | null = null;
 // src/app/access.ts asks to hear what each answer about the goals of this page says about the access of this person.
 export function whenAnswered(handler: NonNullable<typeof onAnswer>): void { onAnswer = handler; }
 // These are about the account, or about more than one place.
-const NOT_GOALS = /^\/api\/(workspaces|invites|account|apps|agents|guest|info|goals)\b/;
+const NOT_GOALS = /^\/api\/(workspaces|invites|account|apps|agents|guest|info|goals|news)\b/;
 
 // The code of a refusal, without using up the answer.
 export async function refusalCode(response: Response): Promise<string> {

@@ -42,7 +42,8 @@ const addresses = (): Plugin => ({
 });
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud} ${cloud.replace(/^http/, 'ws')}`}${signIn && ` ${signIn}`}${popularOrigin}`,
+  "img-src 'self' blob: data:", "media-src 'self' blob:", "frame-src 'self' blob:",
+  "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud} ${cloud.replace(/^http/, 'ws')}`}${signIn && ` ${signIn}`}${popularOrigin}`,
   "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 const contentSecurityPolicy = (): Plugin => ({

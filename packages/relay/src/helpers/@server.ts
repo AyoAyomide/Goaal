@@ -6,7 +6,9 @@ export const tellsServer = (env: Env): boolean => Boolean(env.SERVER || env.SERV
 
 // False: it did not arrive. `goals`: others saved these. `members`: people joined, left, or came online.
 export async function tellServer(env: Env, said: { goals?: string[]; members?: string[] }): Promise<boolean> {
-  const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(said) };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (env.SERVER_SECRET) headers['X-Goaal-Relay-Secret'] = env.SERVER_SECRET;
+  const init = { method: 'POST', headers, body: JSON.stringify(said) };
   try {
     const response = await (env.SERVER ? env.SERVER.fetch('https://goaal-server/api/shares/changed', init) : fetch(`${env.SERVER_URL!.replace(/\/$/, '')}/api/shares/changed`, init));
     await response.body?.cancel();

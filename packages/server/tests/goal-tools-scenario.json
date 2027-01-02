@@ -1225,5 +1225,48 @@
     "tabs": []
    }
   }
+ },
+ {
+  "tool": "create_goal",
+  "result": {
+   "tabId": "tab_<uuid 25>",
+   "rootId": "node_<uuid 26>",
+   "shortId": "<goal 5>",
+   "title": "Plan",
+   "deadline": null,
+   "addedTasks": [
+    {
+     "id": "node_<uuid 27>",
+     "shortId": "<goal 5>1",
+     "title": "First",
+     "subtasks": [
+      {
+       "id": "node_<uuid 28>",
+       "shortId": "<goal 5>2",
+       "title": "Part"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "tool": "add_tasks",
+  "result": {
+   "tabId": "tab_<uuid 25>",
+   "parentId": "node_<uuid 26>",
+   "addedTasks": [
+    {
+     "id": "node_<uuid 29>",
+     "shortId": "<goal 5>3",
+     "title": "Second"
+    },
+    {
+     "id": "node_<uuid 30>",
+     "shortId": "<goal 5>4",
+     "title": "Third"
+    }
+   ]
+  }
  }
 ]

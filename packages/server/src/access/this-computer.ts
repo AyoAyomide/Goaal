@@ -6,7 +6,8 @@ import { isSocket, ROUTE_PREFIX, routePath } from '../routes/path.ts';
 
 // Node's own request and answer, and who asks (with sign-in).
 // `fromRelay`: Cloudflare says that this is the relay of the same account.
-export interface AppEnv { Bindings: { req: IncomingMessage; res: ServerResponse; fromRelay?: boolean }; Variables: { who?: Who; maxBytes?: number } }
+// `RELAY`: set on Cloudflare when the server uses a Service Binding to reach the relay.
+export interface AppEnv { Bindings: { req: IncomingMessage; res: ServerResponse; fromRelay?: boolean; RELAY?: unknown }; Variables: { who?: Who; maxBytes?: number } }
 type AppMiddleware = MiddlewareHandler<AppEnv>;
 
 export interface Computer {

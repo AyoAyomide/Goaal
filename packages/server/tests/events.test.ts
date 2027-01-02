@@ -108,6 +108,20 @@ test('typed task completion, review, send-back, handoff events and goaal wait wa
   const handedOff = await stream.next('task.handed_off');
   assert.equal(handedOff.taskId, taskA.id);
 
+  // A chat on that task is no second hand-off. The next one is.
+  const { added: taskC } = await state.cli<{ added: { id: string; shortId: string } }>('task', 'add', 'Talk', '--parent', goal.rootId);
+  const handOff = async (taskId: string) => {
+    await state.cli('task', 'start', taskId, '--provider', 'claude-code', '--name', 'Max');
+    await state.cli('task', 'handoff', taskId, '--summary', 'Begun', '--next', 'Write more');
+    return (await stream.next('task.handed_off')).taskId;
+  };
+  assert.equal(await handOff(taskC.shortId), taskC.id);
+  await state.cli('chat', 'create', taskC.shortId, '--request', 'Any news?', '--accept', 'An answer.');
+  await stream.next('tick', 'messages.jsonl');
+  assert.equal(await handOff(taskB.shortId), taskB.id);
+  assert.equal(await handOff(taskC.shortId), taskC.id);
+  await state.cli('task', 'toggle', taskC.shortId, '--done');
+
   // Start -> finish in a review goal emits task.review; sending back emits task.sent_back
   await state.cli('task', 'start', taskA.shortId, '--provider', 'claude-code', '--name', 'Zoe');
   const waitReview = state.run(['wait', taskA.shortId, '--state', 'review', '--timeout', '15']);

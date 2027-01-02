@@ -1,28 +1,43 @@
 import type { Locals, RouteContext } from '../../types/_interface.ts';
+import { hashToken, randomToken } from '../../helpers/@crypto.ts';
 import { logger } from '../../helpers/@logger.ts';
+import { hashPassword } from '../../helpers/@password.ts';
 import Echo from '../../helpers/@response.ts';
 import { authStoreOf } from '../../models/account/index.ts';
-import { firebaseSendEmailVerification, firebaseSendPasswordReset, firebaseSignUp } from '../../models/providers/index.ts';
+import { goaalSendConfirm, goaalSendReset } from '../../models/providers/index.ts';
 import { EMAIL_KIND } from '../../types/_enums.ts';
 
-// Signs nobody in: that takes a confirmed email. The answer is the same for an address that has an account, so nobody
-// can find out here who has one. Its owner gets an email in both cases: to confirm the address, or to set a new password.
+// Signs nobody in: that requires confirming the email address first.
+// Always returns { checkEmail: true, emailToken } with constant hashing time so nobody can enumerate accounts.
 export default class PasswordSignUp {
   constructor(private readonly c: RouteContext) {}
 
   async execute(): Promise<Response> {
     const { config, email, password, displayName } = this.c.locals as Required<Locals>;
-    const created = await firebaseSignUp(config, email, password, displayName);
-    if (!created.data) return Echo.Error(created.status, created.errors);
+    const store = authStoreOf(this.c.env);
+    const hash = await hashPassword(password);
+    const emailToken = randomToken();
+    const emailTokenHash = await hashToken(emailToken);
+    const againExpiresAt = Date.now() + config.resetLinkMs;
 
-    const { hasAccount, firebaseIdToken } = created.data;
-    if (await authStoreOf(this.c.env).mayEmail(hasAccount ? EMAIL_KIND.reset : EMAIL_KIND.confirm, email)) {
-      const sent = hasAccount
-        ? await firebaseSendPasswordReset(config, email)
-        : await firebaseSendEmailVerification(config, firebaseIdToken);
-      // Not in the answer: only one of the two may have failed. Signing in offers the email again.
-      if (sent.status !== 200) logger.error({ route: 'signup', error: `email not sent: ${sent.status}` });
+    if (await store.hasAccount(email)) {
+      await store.saveResetAgainCode(emailTokenHash, email, againExpiresAt);
+      if (await store.mayEmail(EMAIL_KIND.reset, email)) {
+        this.c.ctx.waitUntil(goaalSendReset(config, store, email));
+      }
+    } else if (await store.mayEmail(EMAIL_KIND.confirm, email)) {
+      const signUpId = await store.signUpHere(email, hash, displayName, Date.now() + config.confirmLinkMs);
+      if (signUpId) {
+        await store.saveSignUpCode(emailTokenHash, 'again', signUpId, againExpiresAt);
+        this.c.ctx.waitUntil(goaalSendConfirm(config, store, signUpId).then(sent => {
+          if (sent.status !== 200) logger.error({ route: 'signup', error: `email not sent: ${sent.errors}` });
+        }));
+      } else {
+        await store.saveResetAgainCode(emailTokenHash, email, againExpiresAt);
+      }
+    } else {
+      await store.saveAgainCode(emailTokenHash, email, againExpiresAt);
     }
-    return Echo.Passed({ checkEmail: true });
+    return Echo.Passed({ checkEmail: true, emailToken });
   }
 }

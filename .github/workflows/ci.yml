@@ -29,6 +29,9 @@ jobs:
       # Goaal's relay, which the sharing tests use.
       - run: npm ci --prefix packages/relay
       - run: npm run typecheck --prefix packages/relay && npm test --prefix packages/relay
+      # Goaal's sign-in service.
+      - run: npm ci --prefix packages/auth
+      - run: npm run typecheck --prefix packages/auth && npm test --prefix packages/auth
       - run: npm run cloudflare:typecheck -w @goaal/server
       # The npm package of the server, as it goes to Cloudflare.
       - run: npm run build && npx wrangler deploy --dry-run --config build/goaal-server/wrangler.jsonc

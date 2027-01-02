@@ -49,4 +49,4 @@ export const makeAccess = (): Promise<void> => ask<{ token: string }>('POST', ({
 export const endAccess = (): Promise<void> => ask('DELETE', () => { agentAccess.key = ''; agentAccess.since = ''; });
 // Without an app: all of them.
 export const removeApps = (app?: ConnectedApp): Promise<void> =>
-  ask('DELETE', () => { agentAccess.apps = app ? agentAccess.apps.filter(({ id }) => id !== app.id) : []; }, app ? `/api/apps/${app.id}` : '/api/apps');
+  ask('DELETE', () => { agentAccess.apps = app ? agentAccess.apps.filter(({ id }) => id !== app.id) : []; }, app ? `/api/apps/${encodeURIComponent(app.id)}` : '/api/apps');

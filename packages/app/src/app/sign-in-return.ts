@@ -1,19 +1,19 @@
-// What the page does first when sign-in is on: goes on after Google or the OpenID service, opens a link of the sign-in,
+// What the page does first when sign-in is on: goes on after Google, opens a link of the sign-in,
 // or opens the goals of someone who just signed in.
 import { guestToken, person, signInUrl } from '../local-api.ts';
 import { afterDeleteProof } from './account.ts';
 import { approveComputer, showComputer } from './connect-computer.ts';
 import { openAccount } from './open-account.ts';
-import { askService, isSignIn, readSession, SESSION_KEY } from './session.ts';
+import { askService, endOldSessions, isSignIn, readSession, SESSION_KEY } from './session.ts';
 import type { Tokens } from './session.ts';
-import { arrival, next, takeTrip } from './sign-in-address.ts';
+import { arrival, next, pageUrl, takeTrip } from './sign-in-address.ts';
 import type { Arrival, Why } from './sign-in-address.ts';
 import { FAILED, finish, OFFLINE, openLink, reopen, show, signIn } from './sign-in.ts';
 import type { Problem } from './sign-in.ts';
 
 const AFTER: Partial<Record<Why, (tokens: Tokens) => Promise<void>>> = { prove: approveComputer, delete: afterDeleteProof };
 
-async function comeBack({ page, sent }: Arrival): Promise<void> {
+async function comeBack({ sent }: Arrival): Promise<void> {
   const trip = takeTrip();
   const session = readSession();
   const why = trip?.why ?? 'sign-in';
@@ -24,14 +24,16 @@ async function comeBack({ page, sent }: Arrival): Promise<void> {
   };
   // Another page may have started it, to get this browser into an account of someone else.
   if (!trip?.state || sent.get('state') !== trip.state) return stop({ key: 'problem.notHere' });
-  const proof = sent.get(page === 'google' ? 'id_token' : 'code');
-  if (!proof) return stop({ key: 'problem.stopped' });
+  const code = sent.get('code');
+  if (!code) return stop({ key: 'problem.stopped' });
   show('wait');
   try {
-    const answer = page === 'google'
-      ? await askService<Tokens>('/v1/signin/google', { body: { idToken: proof, nonce: trip.secret } })
-      : await askService<Tokens>('/v1/oidc/callback', { body: { code: proof, state: trip.state, browserSecret: trip.secret } });
-    if (!answer.ok || !isSignIn(answer.data)) return stop(answer.status === 429 ? { key: 'problem.tooMany' } : FAILED);
+    const answer = await askService<Tokens>('/v1/signin/google', {
+      body: { code, codeVerifier: trip.verifier, nonce: trip.secret, redirectUri: pageUrl('google') },
+    });
+    if (!answer.ok || !isSignIn(answer.data)) {
+      return stop(answer.status === 429 ? { key: 'problem.tooMany' } : answer.status === 409 ? { key: 'problem.hasPassword' } : FAILED);
+    }
     await finish(answer.data, why, AFTER[why]);
   } catch { stop(OFFLINE); }
 }
@@ -53,6 +55,7 @@ function followSession(): void {
 export async function startSignIn(): Promise<boolean> {
   if (!signInUrl) return true;
   followSession();
+  void endOldSessions();
   const session = readSession();
   const isOver = Boolean(session?.ended);
   const waits = arrival?.page === 'cli' ? showComputer(arrival.sent.get('code') ?? '') : next().cli !== undefined && !isOver;
@@ -61,7 +64,7 @@ export async function startSignIn(): Promise<boolean> {
     void openAccount();
     return false;
   }
-  if (arrival?.page === 'google' || arrival?.page === 'callback') void comeBack(arrival);
+  if (arrival?.page === 'google') void comeBack(arrival);
   else if (arrival?.page === 'action') void openLink(arrival.sent);
   else if (isOver) show('again');
   else if (waits && arrival?.page !== 'cli') showComputer(next().cli!);

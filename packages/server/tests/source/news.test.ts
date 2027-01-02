@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -47,8 +48,15 @@ async function start(t: TestContext, values: Record<string, string | undefined> 
 }
 
 interface Page { socket: WebSocket; said: any[]; next(): Promise<any>; closed: Promise<number>; quiet(ms?: number): Promise<void> }
+// What a page asks for before it opens its socket.
+async function ticketFor(url: string, token: string, workspace?: string): Promise<string> {
+  const response = await fetch(`${url}/api/news/ticket`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Origin: SITE, ...(workspace ? { 'Goaal-Workspace': workspace } : {}) } });
+  if (!response.ok) throw new Error(String(response.status));
+  return ((await response.json()) as { ticket: string }).ticket;
+}
 async function openPage(t: TestContext, url: string, token: string | null, { origin = SITE, workspace }: { origin?: string; workspace?: string } = {}): Promise<Page> {
-  const socket = new WebSocket(`${url.replace('http', 'ws')}/api/news`, ['goaal-v1', ...(token ? [`goaal-auth.${token}`] : []), ...(workspace ? [`goaal-workspace.${workspace}`] : [])], { origin });
+  const ticket = token ? await ticketFor(url, token, workspace) : null;
+  const socket = new WebSocket(`${url.replace('http', 'ws')}/api/news`, ['goaal-v1', ...(ticket ? [`goaal-ticket.${ticket}`] : [])], { origin });
   t.after(() => socket.terminate());
   const said: any[] = [];
   let seen = 0;
@@ -207,6 +215,38 @@ test('nobody else hears anything, and only an allowed page with a sign-in gets a
   assert.equal((await call(sam, 'GET', 'news')).status, 426);
 });
 
+test('a ticket opens one socket, soon, and the sign-in itself is never in the list of protocols', async t => {
+  const { url, call, directory } = await start(t, { GOAAL_SOCKET_TICKET_SECONDS: '0.3' });
+  const sam = await tokenFor(signer, 'sam');
+  await call(sam, 'GET', 'workspace');
+  const open = (protocols: string[], headers: Record<string, string> = {}) => new Promise<number>((done, fail) => {
+    const socket = new WebSocket(`${url.replace('http', 'ws')}/api/news`, ['goaal-v1', ...protocols], { headers });
+    t.after(() => socket.terminate());
+    socket.on('open', () => done(101));
+    socket.on('unexpected-response', (_request, response) => done(response.statusCode!));
+    socket.on('error', fail);
+  });
+  const ticket = await ticketFor(url, sam);
+  // Nobody who reads the database can use it.
+  const database = new DatabaseSync(join(directory, 'control.db'), { readOnly: true });
+  const rows = JSON.stringify(database.prepare('SELECT * FROM socket_tickets').all());
+  database.close();
+  assert.match(rows, /ticket_hash/);
+  assert.ok(!rows.includes(ticket) && !rows.includes(sam));
+
+  // Two at the same moment: only one of them.
+  assert.deepEqual((await Promise.all([open([`goaal-ticket.${ticket}`]), open([`goaal-ticket.${ticket}`])])).sort(), [101, 401]);
+  assert.equal(await open([`goaal-ticket.${ticket}`]), 401);
+  const late = await ticketFor(url, sam);
+  await delay(400);
+  assert.equal(await open([`goaal-ticket.${late}`]), 401);
+  assert.equal(await open(['goaal-ticket.']), 401);
+  assert.equal(await open([`goaal-auth.${sam}`]), 401);
+  // The goaal command can send headers. A ticket that is wrong is not made good by them.
+  assert.equal(await open([], { Authorization: `Bearer ${sam}` }), 101);
+  assert.equal(await open([`goaal-ticket.${late}`], { Authorization: `Bearer ${sam}` }), 401);
+});
+
 test('a page can check its connection, and ask if it missed something', async t => {
   const { url, call } = await start(t);
   const sam = await tokenFor(signer, 'sam');
@@ -298,7 +338,7 @@ test('a page hears about the workspace it shows, and only for as long as its per
   await allow(me, { read: true, write: true });
   const [open, laptop] = [await there(ben), await there(computer)];
   await Promise.all([open.next(), laptop.next()]);
-  assert.equal((await call(ben, 'PUT', `workspaces/${team}/connections/laptop`, { read: false, write: true })).status, 200);
+  assert.equal((await call(ben, 'PUT', `workspaces/${team}/connections/cli_laptop`, { read: false, write: true })).status, 200);
   assert.equal(await laptop.closed, 4001);
   await assert.rejects(there(computer), /403/);
 

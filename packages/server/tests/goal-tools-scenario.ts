@@ -94,5 +94,7 @@ export async function runScenario(call: CallTool): Promise<Step[]> {
   await step('add_task', { title: '' });
   await step('no_such_tool');
   await step('export_workspace');
+  const plan = await step('create_goal', { title: 'Plan', tasks: [{ title: 'First', subtasks: [{ title: 'Part' }] }] });
+  await step('add_tasks', { tabId: plan.tabId, tasks: [{ title: 'Second', notes: '- [ ] One\n- [ ] Two' }, { title: 'Third' }] });
   return steps;
 }

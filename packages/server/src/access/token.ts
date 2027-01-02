@@ -21,27 +21,25 @@ function keysOf({ keys: own, keysUrl }: SignIn): JWTVerifyGetKey {
 const isOutage = (error: unknown): boolean =>
   !(error instanceof errors.JOSEError) || ['ERR_JOSE_GENERIC', 'ERR_JWKS_TIMEOUT', 'ERR_JWKS_INVALID'].includes(error.code);
 
-// A browser can't send that header with a socket. The token must not be in the address either, which servers log. So it is
-// in the list of protocols: [ "goaal-v1", "goaal-auth.<token>" ].
-const SOCKET_TOKEN = 'goaal-auth.';
-const SOCKET_WORKSPACE = 'goaal-workspace.';
-const protocolItem = ({ headers }: Request, start: string): string | undefined =>
-  headers.get('sec-websocket-protocol')?.split(',').map(item => item.trim()).find(item => item.startsWith(start))?.slice(start.length);
-// The workspace that the socket of a web page is for: a page can't send a header with it.
-export const socketWorkspace = (request: Request): string | undefined => protocolItem(request, SOCKET_WORKSPACE);
-const tokenOf = (request: Request, isSocket: boolean): string | undefined => isSocket
-  ? protocolItem(request, SOCKET_TOKEN)
-  : /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+// Namespace CLI device/sid connection IDs so they can never collide with `agents` or `app_*`.
+export const CLI_CONNECTION = 'cli_';
+const tokenOf = (request: Request): string | undefined => /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+
+// A browser can't send that header with a socket. So a page asks for a ticket that works once, and sends it in the list of
+// protocols: [ "goaal-v1", "goaal-ticket.<ticket>" ]. Never the sign-in itself, which a log of that header would keep.
+const SOCKET_TICKET = 'goaal-ticket.';
+export const ticketOf = ({ headers }: Request): string | undefined =>
+  headers.get('sec-websocket-protocol')?.split(',').map(item => item.trim()).find(item => item.startsWith(SOCKET_TICKET))?.slice(SOCKET_TICKET.length);
 
 // When a sign-in that identityOf() accepted ends. Goaal's own tokens have no time in them.
-export function endOf(request: Request, isSocket: boolean): number | undefined {
-  const token = tokenOf(request, isSocket);
+export function endOf(request: Request): number | undefined {
+  const token = tokenOf(request);
   return token && !isAccessToken(token) ? decodeJwt(token).exp! * 1000 : undefined;
 }
 
-export async function identityOf(request: Request, signIn: SignIn, isSocket = false): Promise<Who> {
+export async function identityOf(request: Request, signIn: SignIn): Promise<Who> {
   const { issuer, audience, name } = signIn;
-  const token = tokenOf(request, isSocket);
+  const token = tokenOf(request);
   if (!token) throw new RefusedError(401, 'Sign in first.');
   if (isAccessToken(token)) return { tokenHash: hashToken(token) };
   let subject: string | undefined;
@@ -55,7 +53,7 @@ export async function identityOf(request: Request, signIn: SignIn, isSocket = fa
     // And which computer it is on: what the person sees in their list, and can give less access. `device` stays the same
     // when the computer connects again, and `sid` does not. An older sign-in service has only that one.
     const device = payload.device ?? payload.sid;
-    if (isCommand && typeof device === 'string') computer = device;
+    if (isCommand && typeof device === 'string' && device.length > 0 && device.length <= 124) computer = CLI_CONNECTION + device;
   } catch (error) {
     if (!isOutage(error)) throw new RefusedError(401, 'Your sign-in has ended. Sign in again.');
     console.error('Could not check a sign-in:', (error as Error).name);

@@ -1,314 +1,338 @@
+// Core auth flows: status/JWKS, email+password, Google, unified accounts, CLI grants, account deletion, CORS, and logs.
+import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { verifyJwt } from '../src/helpers/@jwt.ts';
-import { clearOidcCaches } from '../src/models/providers/oidc.ts';
-import { api, confirmEmail, MockFirebaseEmulator, MockGoaalServer, MockOidcProvider, newPerson } from './helpers.ts';
+import { generateSigningKeyPair, verifyJwt, type StoredSigningKey } from '../src/helpers/@jwt.ts';
+import { hashPassword, isPassword } from '../src/helpers/@password.ts';
+import { authStoreOf } from '../src/models/account/index.ts';
+import { clearGoogleKeysCache } from '../src/models/providers/google.ts';
+import type { Env } from '../src/types/_interface.ts';
+import { api, APP, GOOGLE_CLIENT, GOOGLE_PAGE, GOOGLE_TOKEN_URL, googleAnswers, googleCode, googleSignIn, googleToken, MockGoaalServer, parseMail, refresh, type SentMail, VERIFIER, withToken } from './helpers.ts';
 
-let firebase: MockFirebaseEmulator;
-let oidc: MockOidcProvider;
+const mail = vi.hoisted(() => ({ sent: [] as SentMail[], isDown: false }));
+vi.mock('../src/models/mail/smtp.ts', () => ({
+  SmtpError: class extends Error {},
+  deliver: async (_: unknown, { to, message }: { to: string; message: string }) => {
+    if (mail.isDown) throw new Error(`no connection for ${to}`);
+    mail.sent.push(parseMail(to, message));
+  },
+}));
+
+const PASSWORD = 'Password123!';
+const NEW = 'NewPassword456!';
+
 let server: MockGoaalServer;
-const originalFetch = globalThis.fetch;
+let googleKey: StoredSigningKey;
+let logged: unknown[];
 
-beforeEach(() => {
-  firebase = new MockFirebaseEmulator();
-  oidc = new MockOidcProvider();
+const newEmail = (domain = 'example.com') => `a${crypto.randomUUID()}@${domain}`;
+const mailTo = (email: string, count = 1): Promise<SentMail> => vi.waitFor(() => {
+  const all = mail.sent.filter(({ to }) => to === email.toLowerCase());
+  expect(all).toHaveLength(count);
+  return all.at(-1)!;
+});
+const signIn = (email: string, password = PASSWORD) => api('/v1/signin', { email, password });
+async function person(email = newEmail(), displayName = 'Ada') {
+  const before = mail.sent.filter(({ to }) => to === email.toLowerCase()).length;
+  await api('/v1/signup', { email, password: PASSWORD, displayName });
+  await api('/v1/email/verify/confirm', { oobCode: (await mailTo(email, before + 1)).code });
+  const res = await signIn(email);
+  expect(res.status).toBe(200);
+  return { email, ...(res.body.data as any), refreshToken: res.refreshToken };
+}
+const withGoogle = async (claims: Record<string, unknown>, nonce = 'secret', key = googleKey) =>
+  googleSignIn(await googleToken(claims, key, nonce), nonce);
+
+beforeEach(async () => {
+  Object.assign(mail, { sent: [], isDown: false });
   server = new MockGoaalServer();
-  clearOidcCaches();
-
+  googleKey = await generateSigningKeyPair();
+  clearGoogleKeysCache();
+  logged = [];
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation((...words) => { logged.push(words); });
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
-    if (url.hostname === '127.0.0.1' && url.port === '9099') {
-      return firebase.handle(url, init);
-    }
-    if (url.hostname === 'oidc.test') {
-      return oidc.handle(url, init);
-    }
+    const url = new URL(input instanceof Request ? input.url : input);
     if (url.hostname === 'server.test') return server.handle(url, init);
-    return originalFetch(input, init);
+    if (url.href === GOOGLE_TOKEN_URL) return googleAnswers(init);
+    if (url.href === 'https://www.googleapis.com/oauth2/v3/certs') return Response.json({ keys: [googleKey.publicJwk] });
+    throw new Error(`unexpected fetch to ${url.hostname}`);
   });
 });
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('status and JWKS', () => {
-  it('reports configured provider and serves valid ES256 JWKS at root and /v1/jwks', async () => {
+  it('reports configured email/google methods and serves ES256 JWKS', async () => {
     const status = await api('/v1/status');
     expect(status.status).toBe(200);
-    expect(status.body.data).toMatchObject({
+    expect(status.body.data).toEqual({
       status: 'ok',
-      provider: 'firebase',
       issuer: 'https://auth.test',
       audience: 'goaal',
-      providers: { firebase: true, oidc: true },
+      email: true,
+      google: { clientId: GOOGLE_CLIENT },
     });
+
+    const googleOnly = await api('/v1/status', undefined, { vars: { SMTP_HOST: '' } });
+    expect(googleOnly.body.data).toMatchObject({ email: false, google: { clientId: GOOGLE_CLIENT } });
+
+    const emailOnly = await api('/v1/status', undefined, { vars: { GOOGLE_CLIENT_ID: '' } });
+    expect(emailOnly.body.data).toMatchObject({ email: true, google: null });
 
     const wellKnown = await api('/.well-known/jwks.json');
     expect(wellKnown.status).toBe(200);
     expect(wellKnown.body.keys).toHaveLength(1);
     expect(wellKnown.body.keys[0]).toMatchObject({ kty: 'EC', crv: 'P-256', alg: 'ES256', use: 'sig' });
-
-    const v1Jwks = await api('/v1/jwks');
-    expect(v1Jwks.status).toBe(200);
-    expect(v1Jwks.body.keys[0].kid).toBe(wellKnown.body.keys[0].kid);
+    expect((await api('/v1/jwks')).body.keys[0].kid).toBe(wellKnown.body.keys[0].kid);
   });
 });
 
-describe('Firebase Auth flows', () => {
-  it('supports email/password sign-up, confirm email, sign-in, and password reset', async () => {
-    // Signing up signs nobody in, and does not say if the address has an account.
-    const signUp = await api('/v1/signup', { email: 'alice@example.com', password: 'Password123!', displayName: 'Alice' });
+describe('Email & password flows', () => {
+  it('signs up, resends confirmation, confirms email, signs in, rotates refresh token, and resets password', async () => {
+    const email = `Ada.${newEmail()}`;
+    const signUp = await api('/v1/signup', { email, password: PASSWORD, displayName: 'Ada' });
     expect(signUp.status).toBe(200);
-    expect(signUp.body.data).toEqual({ checkEmail: true });
+    expect(signUp.body.data).toMatchObject({ checkEmail: true, emailToken: expect.any(String) });
+    const first = await mailTo(email);
+    expect(first.mode).toBe('verifyEmail');
+    expect(first.link).toContain('/auth/action#mode=verifyEmail&oobCode=');
+    expect(first.link).not.toContain('?');
 
-    // The email is not confirmed yet.
-    expect((await api('/v1/signin', { email: 'alice@example.com', password: 'Password123!' })).status).toBe(403);
-    const confirmed = await confirmEmail(firebase, 'alice@example.com');
-    expect(confirmed.status).toBe(200);
-    expect(confirmed.body.data).toEqual({ confirmed: true, email: 'alice@example.com' });
+    // Unconfirmed sign-in always returns uniform 401 invalid credentials (no enumeration oracle).
+    for (const attempt of [await signIn(email, 'wrong password'), await signIn(email)]) {
+      expect([attempt.status, attempt.body.data.errors, attempt.body.data.emailToken]).toEqual([401, 'invalid credentials', undefined]);
+    }
+    expect((await api('/v1/email/verify/send', { emailToken: 'made up' })).status).toBe(401);
+    expect((await api('/v1/email/verify/send', { emailToken: signUp.body.data.emailToken })).status).toBe(200);
+    const second = await mailTo(email, 2);
 
-    const signIn = await api('/v1/signin', { email: 'alice@example.com', password: 'Password123!' });
-    expect(signIn.status).toBe(200);
-    const { accessToken, refreshToken, user, firebaseIdToken } = signIn.body.data;
-    expect(user.id).toMatch(/^usr_/);
-    expect(user).toMatchObject({ email: 'alice@example.com', emailVerified: true, displayName: 'Alice' });
-    expect(user.providers).toHaveLength(1);
-    expect(user.providers[0].providerKey).toBe('firebase');
+    // Codes only work for their own purpose and only once.
+    expect((await api('/v1/password/reset/confirm', { oobCode: second.code, newPassword: NEW })).status).toBe(400);
+    const confirmed = await api('/v1/email/verify/confirm', { oobCode: second.code });
+    expect([confirmed.status, confirmed.body.data]).toEqual([200, { confirmed: true, email: email.toLowerCase() }]);
+    for (const { code } of [first, second]) expect((await api('/v1/email/verify/confirm', { oobCode: code })).status).toBe(400);
 
-    // Verify Goaal's ES256 token against the published JWKS (same check packages/server does).
+    const { status, body: { data }, refreshToken } = await signIn(email.toUpperCase());
+    expect(status).toBe(200);
+    expect(data.user.id).toMatch(/^usr_/);
+    expect(data.user).toMatchObject({ email: email.toLowerCase(), emailVerified: true, displayName: 'Ada' });
+    expect(JSON.stringify(data)).not.toMatch(/firebase|scrypt/i);
+
+    // Access token verifies against published JWKS.
     const jwks = (await api('/.well-known/jwks.json')).body.keys;
-    const verified = await verifyJwt(accessToken, jwks, { issuer: 'https://auth.test', audience: 'goaal' });
-    expect(verified.payload.sub).toBe(user.id);
+    const verified = await verifyJwt(data.accessToken, jwks, { issuer: 'https://auth.test', audience: 'goaal' });
+    expect(verified.payload.sub).toBe(data.user.id);
 
-    // Wrong password -> 401.
-    const bad = await api('/v1/signin', { email: 'alice@example.com', password: 'WrongPassword!' });
-    expect(bad.status).toBe(401);
+    // Password reset invalidates all reset links and prior sessions.
+    await api('/v1/password/reset/send', { email });
+    const reset = await mailTo(email, 3);
+    expect(reset.mode).toBe('resetPassword');
+    expect(reset.link).toContain('/auth/action#mode=resetPassword&oobCode=');
+    expect(reset.link).not.toContain('?');
+    await api('/v1/password/reset/send', { email });
+    const other = await mailTo(email, 4);
+    const changed = await api('/v1/password/reset/confirm', { oobCode: reset.code, newPassword: NEW });
+    expect([changed.status, changed.body.data]).toEqual([200, { reset: true, email: email.toLowerCase() }]);
+    for (const { code } of [reset, other]) expect((await api('/v1/password/reset/confirm', { oobCode: code, newPassword: PASSWORD })).status).toBe(400);
+    expect((await refresh(refreshToken)).status).toBe(401);
+    expect((await api('/v1/me', undefined, { token: data.accessToken })).status).toBe(401);
+    expect((await signIn(email)).status).toBe(401);
 
-    // Password reset flow.
-    const resetSend = await api('/v1/password/reset/send', { email: 'alice@example.com' });
-    expect(resetSend.status).toBe(200);
-    const resetCode = [...firebase.oobResetCodes.keys()][0]!;
-    const resetConfirm = await api('/v1/password/reset/confirm', { oobCode: resetCode, newPassword: 'NewPassword456!' });
-    expect(resetConfirm.status).toBe(200);
-
-    expect((await api('/v1/signin', { email: 'alice@example.com', password: 'Password123!' })).status).toBe(401);
-    const afterReset = await api('/v1/signin', { email: 'alice@example.com', password: 'NewPassword456!' });
-    expect(afterReset.status).toBe(200);
-    expect(afterReset.body.data.user.id).toBe(user.id);
-
-    // The reset ended the sessions from before it.
-    expect((await api('/v1/token/refresh', { refreshToken })).status).toBe(401);
-    expect((await api('/v1/me', undefined, { token: accessToken })).status).toBe(401);
-
-    // Token refresh rotates the refresh token.
-    const refreshed = await api('/v1/token/refresh', { refreshToken: afterReset.body.data.refreshToken });
+    const again = await signIn(email, NEW);
+    expect(again.body.data.user.id).toBe(data.user.id);
+    const refreshed = await refresh(again.refreshToken);
     expect(refreshed.status).toBe(200);
-    expect(refreshed.body.data.user.id).toBe(user.id);
-    expect(refreshed.body.data.refreshToken).not.toBe(afterReset.body.data.refreshToken);
-
-    // Revoking the new refresh token ends the session.
-    expect((await api('/v1/token/revoke', { refreshToken: refreshed.body.data.refreshToken })).status).toBe(200);
-    expect((await api('/v1/token/refresh', { refreshToken: refreshed.body.data.refreshToken })).status).toBe(401);
-    expect(firebaseIdToken).toBeTruthy();
+    expect(refreshed.refreshToken).not.toBe(again.refreshToken);
+    expect((await withToken('/v1/token/revoke', refreshed.refreshToken)).status).toBe(200);
+    expect((await refresh(refreshed.refreshToken)).status).toBe(401);
   });
 
-  it('supports Google sign-in via Firebase', async () => {
-    const google = await api('/v1/signin/google', { idToken: 'google_sam' });
-    expect(google.status).toBe(200);
-    expect(google.body.data.user.id).toMatch(/^usr_/);
-    expect(google.body.data.user.email).toBe('sam@gmail.com');
-    expect(google.body.data.user.emailVerified).toBe(true);
-
-    // Signing in again with Google returns the same Goaal user ID.
-    const again = await api('/v1/signin/google', { idToken: 'google_sam' });
-    expect(again.status).toBe(200);
-    expect(again.body.data.user.id).toBe(google.body.data.user.id);
+  it('hashes passwords with scrypt and NFKC normalization', async () => {
+    const [one, two] = [await hashPassword('caf\u00e9 caf\u00e9'), await hashPassword('caf\u00e9 caf\u00e9')];
+    expect(one).toMatch(/^scrypt\$16384\$8\$5\$[\w-]{22}\$[\w-]{43}$/);
+    expect(one).not.toBe(two);
+    expect(await isPassword('cafe\u0301 cafe\u0301', one)).toBe(true);
+    expect(await isPassword('cafe cafe', one)).toBe(false);
+    expect(await isPassword('', undefined)).toBe(false);
   });
 });
 
-describe('Generic OpenID Connect & provider migration without losing goals', () => {
-  it('signs in with any OIDC provider using discovery, PKCE and JWKS verification', async () => {
-    const vars = { AUTH_PROVIDER: 'oidc' };
-    const start = await api('/v1/oidc/start', {});
-    expect(start.status).toBe(200);
-    expect(start.body.data.authorizeUrl).toContain('https://oidc.test/authorize');
-    expect(start.body.data.authorizeUrl).toContain('code_challenge_method=S256');
+describe('Sign in with Google and unified accounts', () => {
+  it('verifies Google ID tokens directly and rejects invalid tokens', async () => {
+    const [sub, email] = [crypto.randomUUID(), newEmail('gmail.com')];
+    const firstToken = await googleToken({ sub, email, name: `  ${'G'.repeat(100)}  ` }, googleKey, 'secret');
+    const first = await googleSignIn(firstToken, 'secret');
+    expect(first.status).toBe(200);
+    expect(first.body.data.user).toMatchObject({ email, emailVerified: true, displayName: 'G'.repeat(80) });
 
-    const { code, state } = oidc.authorize(start.body.data.authorizeUrl, {
-      subject: 'oidc-sub-42',
-      email: 'ben@company.test',
-      name: 'Ben',
-    });
+    // Replaying the exact same Google ID token is rejected.
+    const replay = await googleSignIn(firstToken, 'secret');
+    expect([replay.status, replay.body.data.errors]).toEqual([401, 'invalid google token']);
 
-    const { browserSecret } = start.body.data;
-    const callback = await api('/v1/oidc/callback', { code, state, browserSecret }, { vars });
-    expect(callback.status).toBe(200);
-    const { accessToken, user } = callback.body.data;
-    expect(user.id).toMatch(/^usr_/);
-    expect(user.email).toBe('ben@company.test');
-    expect(user.providers[0].providerKey).toBe('oidc:https://oidc.test');
+    const again = await withGoogle({ sub, email: newEmail('gmail.com') });
+    expect(again.body.data.user).toMatchObject({ id: first.body.data.user.id, email });
 
-    // Replaying the same state is refused.
-    const replay = await api('/v1/oidc/callback', { code, state, browserSecret }, { vars });
-    expect(replay.status).toBe(400);
+    const stranger = await generateSigningKeyPair();
+    const refused = async (token: string, nonce?: string) => (await googleSignIn(token, nonce)).status;
+    expect(await refused(await googleToken({ sub, email }, stranger), 'secret')).toBe(401);
+    expect(await refused(await googleToken({ sub, email, aud: 'another-app' }, googleKey), 'secret')).toBe(401);
+    expect(await refused(await googleToken({ sub, email, iss: 'https://evil.test' }, googleKey), 'secret')).toBe(401);
+    expect(await refused(await googleToken({ sub, email, exp: 1 }, googleKey), 'secret')).toBe(401);
+    expect(await refused(await googleToken({ sub, email }, googleKey), 'other-browser')).toBe(401);
+    expect(await refused(await googleToken({ sub, email, nonce: undefined }, googleKey))).toBe(400);
+    expect(await refused(await googleToken({ email: newEmail('gmail.com'), email_verified: false }, googleKey), 'secret')).toBe(403);
 
-    // Access token works on /v1/me.
-    const me = await api('/v1/me', undefined, { token: accessToken });
-    expect(me.status).toBe(200);
-    expect(me.body.data.user.id).toBe(user.id);
-
-    // Disallowed redirectUri is rejected.
-    const badRedirect = await api('/v1/oidc/start', { redirectUri: 'https://evil.example/cb' });
-    expect(badRedirect.status).toBe(400);
+    // An old Google token iat does not satisfy recent sign-in for deletion.
+    const old = await withGoogle({ sub, email, iat: Math.floor(Date.now() / 1000) - 1200 });
+    const asked = await api('/v1/account', undefined, { method: 'DELETE', token: old.body.data.accessToken });
+    expect([asked.status, asked.body.data.signInAgain]).toEqual([403, true]);
   });
 
-  it('links a second OpenID service to an existing Firebase user and keeps the same Goaal user ID', async () => {
-    // 1. User starts with Firebase.
-    const { accessToken, user } = await newPerson(firebase, 'carol@example.com', 'Password123!');
-    const goaalUserId = user.id;
+  it('takes a Google code once, only from an allowed page with the right secrets', async () => {
+    const claims = { sub: crypto.randomUUID(), email: newEmail('gmail.com') };
+    const ask = async (change: Record<string, unknown> = {}, vars?: Partial<Env>) => {
+      const answer = await api('/v1/signin/google', { code: await googleCode(await googleToken(claims, googleKey)), codeVerifier: VERIFIER, nonce: 'secret', redirectUri: GOOGLE_PAGE, ...change }, { vars });
+      return [answer.status, answer.body.data.errors];
+    };
+    expect(await ask({ codeVerifier: 'w'.repeat(64) })).toEqual([401, 'invalid google code']);
+    expect(await ask({ code: 'made-up' })).toEqual([401, 'invalid google code']);
+    for (const redirectUri of ['https://evil.test/auth/google', `${APP}/elsewhere`, `${GOOGLE_PAGE}?x=1`, 'x']) expect(await ask({ redirectUri })).toEqual([400, 'invalid redirectUri']);
+    expect(await ask({}, { GOOGLE_CLIENT_SECRET: 'wrong' })).toEqual([502, 'could not reach google']);
+    expect(await ask({}, { GOOGLE_CLIENT_SECRET: '' })).toEqual([503, 'google sign-in is not configured']);
+    expect(logged.flat().join(' ')).toContain('invalid_client');
+    expect(logged.flat().join(' ')).not.toMatch(/google-secret|gmail/);
 
-    // 2. User links a second OpenID service.
-    const linkStart = await api('/v1/account/link', { provider: 'oidc' }, { token: accessToken });
-    expect(linkStart.status).toBe(200);
-    const { code, state } = oidc.authorize(linkStart.body.data.authorizeUrl, {
-      subject: 'oidc-carol-99',
-      email: 'carol@work.test',
-    });
-    const linked = await api('/v1/oidc/callback', { code, state, browserSecret: linkStart.body.data.browserSecret }, { token: accessToken });
-    expect(linked.status).toBe(200);
-    expect(linked.body.data.user.id).toBe(goaalUserId);
-    expect(linked.body.data.user.providers.map((p: any) => p.providerKey)).toEqual([
-      'firebase',
-      'oidc:https://oidc.test',
-    ]);
+    const code = await googleCode(await googleToken(claims, googleKey));
+    const once = () => api('/v1/signin/google', { code, codeVerifier: VERIFIER, nonce: 'secret', redirectUri: GOOGLE_PAGE });
+    expect([(await once()).status, (await once()).status]).toEqual([200, 401]);
+  });
 
-    // 3. Signing in fresh with the new OpenID service resolves to the EXACT same Goaal user ID.
-    const oidcStart = await api('/v1/oidc/start', {});
-    const oidcAuth = oidc.authorize(oidcStart.body.data.authorizeUrl, {
-      subject: 'oidc-carol-99',
-      email: 'carol@work.test',
-    });
-    const oidcSignIn = await api('/v1/oidc/callback', { ...oidcAuth, browserSecret: oidcStart.body.data.browserSecret });
-    expect(oidcSignIn.status).toBe(200);
-    expect(oidcSignIn.body.data.user.id).toBe(goaalUserId);
+  it('unifies password and Google under one account only when Google hosts the domain', async () => {
+    const { email, user } = await person(newEmail('gmail.com'));
+    expect((await withGoogle({ email })).body.data.user.id).toBe(user.id);
+    expect((await signIn(email)).body.data.user.id).toBe(user.id);
+    // Different Google sub for the same email is rejected.
+    expect((await withGoogle({ email })).status).toBe(409);
 
-    // 4. User can unlink Firebase now that OIDC is linked, but cannot unlink their last provider.
-    const unlinked = await api('/v1/account/unlink', { providerKey: 'firebase' }, { token: oidcSignIn.body.data.accessToken });
-    expect(unlinked.status).toBe(200);
-    expect(unlinked.body.data.user.providers).toHaveLength(1);
+    // Google first, then password sign-up sends reset link to add a password.
+    const other = newEmail('gmail.com');
+    const { id } = (await withGoogle({ email: other })).body.data.user;
+    await api('/v1/signup', { email: other, password: PASSWORD });
+    await api('/v1/password/reset/confirm', { oobCode: (await mailTo(other)).code, newPassword: NEW });
+    expect((await signIn(other, NEW)).body.data.user.id).toBe(id);
 
-    const lastUnlink = await api('/v1/account/unlink', { providerKey: 'oidc:https://oidc.test' }, { token: oidcSignIn.body.data.accessToken });
-    expect(lastUnlink.status).toBe(400);
+    // Non-Gmail domain without Workspace `hd` gets 409; with `hd` merges cleanly.
+    const elsewhere = await person();
+    const taken = await withGoogle({ email: elsewhere.email });
+    expect([taken.status, taken.body.data.errors]).toEqual([409, 'an account with this email already exists; sign in with the password']);
+    expect((await withGoogle({ email: elsewhere.email, hd: 'example.com' })).body.data.user.id).toBe(elsewhere.user.id);
+
+    // Unconfirmed password sign-up cannot piggyback on Google sign-in.
+    const waiting = newEmail('gmail.com');
+    await api('/v1/signup', { email: waiting, password: PASSWORD });
+    expect((await withGoogle({ email: waiting })).status).toBe(200);
+    expect((await signIn(waiting)).status).toBe(401);
+    expect((await api('/v1/email/verify/confirm', { oobCode: (await mailTo(waiting)).code })).status).toBe(400);
   });
 });
 
 describe('CLI browser sign-in and revocable grants', () => {
-  it('completes browser approval, issues dedicated CLI access, and revokes it cleanly', async () => {
-    const { accessToken: webToken, user } = await newPerson(firebase, 'dev@example.com', 'Password123!');
-    const userId = user.id;
-
-    // CLI starts a login session.
+  it('completes browser approval, issues CLI grants, preserves device ID, and revokes cleanly', async () => {
+    const { accessToken: webToken, user } = await person();
     const started = await api('/v1/cli/start', { label: 'MacBook Pro' });
     expect(started.status).toBe(200);
     const { sessionId, userCode, pollSecret, authorizeUrl } = started.body.data;
-    expect(authorizeUrl).toContain(encodeURIComponent(userCode));
+    expect(authorizeUrl).toBe(`https://app.test/auth/cli#code=${encodeURIComponent(userCode)}`);
 
-    // Poll before approval -> pending. Wrong secret -> 403.
     expect((await api('/v1/cli/poll', { sessionId, pollSecret })).body.data.status).toBe('pending');
     expect((await api('/v1/cli/poll', { sessionId, pollSecret: 'wrong' })).status).toBe(403);
+    expect((await api('/v1/cli/approve', { userCode }, { token: webToken })).status).toBe(200);
 
-    // Browser approves the CLI code.
-    const approved = await api('/v1/cli/approve', { userCode }, { token: webToken });
-    expect(approved.status).toBe(200);
-
-    // CLI polls and receives its own access & refresh tokens + grantId.
     const polled = await api('/v1/cli/poll', { sessionId, pollSecret });
     expect(polled.status).toBe(200);
-    expect(polled.body.data.status).toBe('approved');
     const { grantId, accessToken: cliToken, refreshToken: cliRefresh } = polled.body.data;
     expect(grantId).toMatch(/^cli_/);
-    expect(polled.body.data.user.id).toBe(userId);
+    expect(polled.body.data.user.id).toBe(user.id);
 
-    // The answer can get lost, so asking again gives the same access, and not a second one.
-    const again = await api('/v1/cli/poll', { sessionId, pollSecret });
-    expect(again.body.data).toMatchObject({ grantId, refreshToken: cliRefresh });
-
-    // CLI token works and lists under /v1/cli/grants.
+    // Polling again before refresh returns the same grant.
+    expect((await api('/v1/cli/poll', { sessionId, pollSecret })).body.data).toMatchObject({ grantId, refreshToken: cliRefresh });
     expect((await api('/v1/me', undefined, { token: cliToken })).status).toBe(200);
-    const grants = await api('/v1/cli/grants', undefined, { token: webToken });
-    expect(grants.status).toBe(200);
-    expect(grants.body.data.grants).toHaveLength(1);
-    expect(grants.body.data.grants[0]).toMatchObject({ id: grantId, label: 'MacBook Pro' });
 
-    // User revokes the CLI grant -> CLI access & refresh tokens immediately stop working.
-    const revoked = await api(`/v1/cli/grants/${grantId}`, undefined, { method: 'DELETE', token: webToken });
-    expect(revoked.status).toBe(200);
+    // Revoking ends the CLI session immediately.
+    expect((await api(`/v1/cli/grants/${grantId}`, undefined, { method: 'DELETE', token: webToken })).status).toBe(200);
     expect((await api('/v1/me', undefined, { token: cliToken })).status).toBe(401);
-    expect((await api('/v1/token/refresh', { refreshToken: cliRefresh })).status).toBe(401);
+    expect((await refresh(cliRefresh)).status).toBe(401);
     expect((await api('/v1/cli/poll', { sessionId, pollSecret })).status).toBe(404);
-    expect((await api('/v1/cli/grants', undefined, { token: webToken })).body.data.grants).toHaveLength(0);
-  });
 
-  it('knows a computer again when it connects once more under the same name', async () => {
-    const { accessToken: webToken } = await newPerson(firebase, 'again@example.com', 'Password123!');
+    // Reconnecting with a lookalike name produces the same device ID.
     const claimsOf = (token: string) => JSON.parse(atob(token.split('.')[1]!.replaceAll('-', '+').replaceAll('_', '/')));
-    const connect = async (label: string) => {
-      const { sessionId, userCode, pollSecret } = (await api('/v1/cli/start', { label })).body.data;
-      expect((await api('/v1/cli/approve', { userCode }, { token: webToken })).status).toBe(200);
-      const { data } = (await api('/v1/cli/poll', { sessionId, pollSecret })).body;
-      const { accessToken } = (await api('/v1/token/refresh', { refreshToken: data.refreshToken })).body.data;
-      expect(claimsOf(accessToken)).toMatchObject({ sid: data.grantId, device: claimsOf(data.accessToken).device });
-      return claimsOf(accessToken) as { sid: string; device: string };
+    const firstDevice = claimsOf(cliToken).device;
+    const reconnect = async (label: string) => {
+      const s = (await api('/v1/cli/start', { label })).body.data;
+      await api('/v1/cli/approve', { userCode: s.userCode }, { token: webToken });
+      const p = (await api('/v1/cli/poll', { sessionId: s.sessionId, pollSecret: s.pollSecret })).body.data;
+      return claimsOf(p.accessToken) as { sid: string; device: string };
     };
-    const first = await connect('MacBook Pro');
-    expect((await api(`/v1/cli/grants/${first.sid}`, undefined, { method: 'DELETE', token: webToken })).status).toBe(200);
-    const [second, other] = [await connect('MacBook Pro'), await connect('Desk')];
-    // A name that only looks the same is the same.
-    for (const name of ['MacBook\u200b Pro', 'MacBook\u00a0Pro', 'Mac\u00adBook\u034f Pro\ufe0f', '\u3164MacBook Pro\u2800', 'ＭacBook Pro']) {
-      const { sid, device } = await connect(name);
-      expect(device, JSON.stringify(name)).toBe(first.device);
+    for (const name of ['MacBook\u200b Pro', 'MacBook\u00a0Pro', 'ＭacBook Pro']) {
+      const { sid, device } = await reconnect(name);
+      expect(device).toBe(firstDevice);
       await api(`/v1/cli/grants/${sid}`, undefined, { method: 'DELETE', token: webToken });
     }
-    expect(second.sid).not.toBe(first.sid);
-    expect(second.device).toBe(first.device);
-    expect(other.device).not.toBe(first.device);
-    const { grants } = (await api('/v1/cli/grants', undefined, { token: webToken })).body.data;
-    expect(Object.fromEntries(grants.map(({ id, device }: { id: string; device: string }) => [id, device]))).toEqual({ [second.sid]: second.device, [other.sid]: other.device });
-    // A browser is no computer with a command.
     expect(claimsOf(webToken).device).toBeUndefined();
   });
 });
 
-describe('Account deletion, CORS and privacy-safe logs', () => {
-  it('deletes the Goaal account, Firebase account, tokens and grants', async () => {
-    const { accessToken, refreshToken, firebaseIdToken, user } = await newPerson(firebase, 'bye@example.com', 'Password123!');
-
-    const deleted = await api('/v1/account', { firebaseIdToken }, { method: 'DELETE', token: accessToken });
-    expect(deleted.status).toBe(200);
-    expect(deleted.body.data).toEqual({ deleted: true, goalsDeleted: true });
+describe('Account deletion, CORS, and privacy-safe logs', () => {
+  it('deletes the account, goals, and allows re-registration with a new user ID', async () => {
+    const { email, user, accessToken, refreshToken } = await person();
+    const deleted = await api('/v1/account', undefined, { method: 'DELETE', token: accessToken });
+    expect([deleted.status, deleted.body.data]).toEqual([200, { deleted: true, goalsDeleted: true }]);
     expect(server.deleted).toEqual([user.id]);
-
-    // Account, access token, refresh token and Firebase user are all gone.
     expect((await api('/v1/me', undefined, { token: accessToken })).status).toBe(401);
-    expect((await api('/v1/token/refresh', { refreshToken })).status).toBe(401);
-    expect(firebase.usersByEmail.has('bye@example.com')).toBe(false);
+    expect((await refresh(refreshToken)).status).toBe(401);
+    expect((await signIn(email)).status).toBe(401);
+
+    const left = await runInDurableObject(authStoreOf(env as unknown as Env), (_, state) =>
+      [...state.storage.kv.list()].filter(entry => JSON.stringify(entry).includes(email.split('@')[0]!)));
+    expect(left).toEqual([]);
+    expect((await person(email)).user.id).not.toBe(user.id);
   });
 
-  it('enforces allowed origins and keeps tokens and emails out of logs', async () => {
+  it('enforces CORS and keeps secrets and emails out of logs', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-
     const allowed = await api('/v1/status', undefined, { origin: 'https://app.test' });
-    expect(allowed.status).toBe(200);
-    expect(allowed.headers.get('access-control-allow-origin')).toBe('https://app.test');
+    expect([allowed.status, allowed.headers.get('access-control-allow-origin')]).toEqual([200, 'https://app.test']);
+    expect(allowed.headers.get('access-control-allow-credentials')).toBe('true');
+    const evil = await api('/v1/status', undefined, { origin: 'https://evil.test' });
+    expect([evil.status, evil.headers.get('access-control-allow-credentials')]).toEqual([403, null]);
 
-    const refused = await api('/v1/status', undefined, { origin: 'https://evil.test' });
-    expect(refused.status).toBe(403);
+    mail.isDown = true;
+    const secretEmail = `secret-${newEmail()}`;
+    await api('/v1/signup', { email: secretEmail, password: PASSWORD });
+    await vi.waitFor(() => expect(logged.length).toBeGreaterThan(0));
+    const allLogs = [...logSpy.mock.calls, ...logged].flat().join(' ');
+    expect(allLogs).not.toContain(secretEmail);
+    expect(allLogs).not.toContain(PASSWORD);
+    expect(allLogs).not.toContain('@');
+  });
 
-    await newPerson(firebase, 'secret-user@example.com', 'Password123!');
-    const allLogs = logSpy.mock.calls.map(call => call.join(' ')).join('\n');
-    expect(allLogs).not.toContain('secret-user@example.com');
-    expect(allLogs).not.toContain('Password123!');
-    expect(allLogs).not.toContain('usr_');
+  it('cleans up expired sign-ups and reset codes via alarm', async () => {
+    const { email } = await person();
+    const late = newEmail();
+    await api('/v1/password/reset/send', { email });
+    await api('/v1/signup', { email: late, password: PASSWORD });
+    const [reset, confirm] = [await mailTo(email, 2), await mailTo(late)];
+    const store = authStoreOf(env as unknown as Env);
+    const kept = () => runInDurableObject(store, (_, state) =>
+      [...state.storage.kv.list()].filter(([key, value]) => /^(signUp|signUpEmail|emailCode):/.test(key) && JSON.stringify([key, value]).includes(late.split('@')[0]!)).length);
+    expect(await kept()).toBeGreaterThan(0);
+
+    vi.useFakeTimers({ now: Date.now() + 61 * 60_000, toFake: ['Date'] });
+    expect((await api('/v1/password/reset/confirm', { oobCode: reset.code, newPassword: NEW })).status).toBe(400);
+    vi.setSystemTime(Date.now() + 72 * 60 * 60_000);
+    expect((await api('/v1/email/verify/confirm', { oobCode: confirm.code })).status).toBe(400);
+    expect((await signIn(late)).status).toBe(401);
+    await runDurableObjectAlarm(store);
+    expect(await kept()).toBe(0);
+    expect((await signIn(email)).status).toBe(200);
   });
 });

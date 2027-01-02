@@ -22,15 +22,9 @@ async function requireAuth(c: RouteContext): Promise<Response | void> {
 
 export default requireAuth;
 
-// For everything that changes the account or gives access to it. The token of a command is on some computer, and must
-// not be enough to keep that access after the person removed the command.
+// Account management and CLI approvals require a browser session, never a CLI grant token.
 export const requireBrowserMD = async (c: RouteContext): Promise<Response | void> => {
   const refused = await requireAuth(c);
   if (refused) return refused;
   if (c.locals.claims?.kind !== GRANT_KIND.web) return Echo.Error(403, 'sign in with a browser to do this');
-};
-
-// Signed in or not. A token that is there must work.
-export const optionalAuthMD = (c: RouteContext): Promise<Response | void> | void => {
-  if (c.request.headers.has('authorization')) return requireBrowserMD(c);
 };

@@ -1,8 +1,9 @@
 //! Small requests to Goaal's server: plain HTTP on this computer, and HTTPS online.
 use std::convert::Infallible;
 use std::future::poll_fn;
+use std::net::IpAddr;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -42,22 +43,54 @@ impl Body for Whole {
 }
 
 const LONGEST_CONNECT: Duration = Duration::from_secs(15);
+const LONGEST_LOCAL: Duration = Duration::from_secs(30);
+
+/// Maximum response body size for small endpoints (auth, info, status).
+pub const SMALL_MAX_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum response body size for general API calls (including workspace exports).
+pub const DEFAULT_MAX_BYTES: usize = 64 * 1024 * 1024;
 
 /// Tells the server which agent asks.
 pub const CLIENT: HeaderName = HeaderName::from_static("goaal-client");
+
+/// Tells two agents of the same app apart: each has its own `goaal mcp`.
+pub const SESSION: HeaderName = HeaderName::from_static("goaal-session");
+
+/// Another one each time that this program runs.
+pub static SESSION_ID: LazyLock<String> = LazyLock::new(goaal_base::random_uuid);
 
 type Headers<'a> = &'a [(HeaderName, &'a str)];
 
 /// Asks the server on this computer.
 pub async fn ask(port: u16, method: Method, path: &str, headers: Headers<'_>, body: impl Into<Bytes>) -> Result<Response<Incoming>, Error> {
-    let stream = TcpStream::connect(("127.0.0.1", port)).await?;
-    exchange(TokioIo::new(stream), &format!("127.0.0.1:{port}"), method, path, headers, body.into()).await
+    let too_slow = |_| "It did not answer in time.";
+    let stream = timeout(LONGEST_CONNECT, TcpStream::connect(("127.0.0.1", port))).await.map_err(too_slow)??;
+    timeout(LONGEST_LOCAL, exchange(TokioIo::new(stream), &format!("127.0.0.1:{port}"), method, path, headers, body.into())).await.map_err(too_slow)?
+}
+
+/// True when `address` points to a loopback or unspecified host on this computer.
+pub fn is_loopback(address: &Uri) -> bool {
+    let Some(host) = address.host() else { return false };
+    let clean = host.trim_matches(['[', ']']).trim_end_matches('.');
+    if clean.eq_ignore_ascii_case("localhost") || clean.to_ascii_lowercase().ends_with(".localhost") {
+        return true;
+    }
+    match clean.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unspecified() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback() || v4.is_unspecified()),
+        Err(_) => false,
+    }
 }
 
 /// HTTPS, or HTTP to this computer: nobody in between can read or change what is sent.
 pub fn is_safe(address: &Uri) -> bool {
     let is_here = matches!(address.host(), Some("localhost" | "127.0.0.1" | "[::1]"));
     address.scheme_str() == Some("https") || (is_here && address.scheme_str() == Some("http"))
+}
+
+/// True when `address` is a remote HTTPS server (not a loopback host on this computer).
+pub fn is_remote_https(address: &Uri) -> bool {
+    address.scheme_str() == Some("https") && !is_loopback(address)
 }
 
 /// Asks a server by its address: https://, or http:// for one on this computer.
@@ -113,10 +146,68 @@ pub async fn next(answer: &mut Response<Incoming>) -> Result<Option<Bytes>, Erro
     Ok(None)
 }
 
-pub async fn text(mut answer: Response<Incoming>) -> Result<String, Error> {
+pub async fn text(mut answer: Response<Incoming>, max_bytes: usize) -> Result<String, Error> {
+    if answer.body().size_hint().lower() > max_bytes as u64 {
+        return Err(format!("The server response exceeded the {max_bytes}-byte limit.").into());
+    }
     let mut bytes = Vec::new();
     while let Some(chunk) = next(&mut answer).await? {
+        if bytes.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("The server response exceeded the {max_bytes}-byte limit.").into());
+        }
         bytes.extend_from_slice(&chunk);
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+    use std::net::TcpListener;
+    use std::thread;
+
+    use super::*;
+
+    #[test]
+    fn distinguishes_remote_https_from_loopback() {
+        for remote in ["https://api.goaal.app", "https://auth.goaal.app:8443/v1", "https://127.0.0.1.example.com"] {
+            let uri: Uri = remote.parse().unwrap();
+            assert!(is_remote_https(&uri), "{remote}");
+        }
+        for local_or_http in [
+            "http://api.goaal.app",
+            "http://127.0.0.1:4317",
+            "http://localhost:8080",
+            "http://[::1]:4317",
+            "https://localhost",
+            "https://LOCALHOST:8443",
+            "https://sub.localhost",
+            "https://127.0.0.1",
+            "https://127.0.0.2:8443",
+            "https://[::1]:8443",
+            "https://[::ffff:127.0.0.1]:8443",
+            "https://0.0.0.0:8443",
+        ] {
+            let uri: Uri = local_or_http.parse().unwrap();
+            assert!(!is_remote_https(&uri), "{local_or_http}");
+        }
+    }
+
+    #[test]
+    fn rejects_response_exceeding_max_bytes() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            for stream in listener.incoming().take(2).flatten() {
+                let mut stream = stream;
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789");
+            }
+        });
+        let rt = crate::runtime().unwrap();
+        let ok = rt.block_on(async { text(ask(port, Method::GET, "/", &[], "").await?, 10).await }).unwrap();
+        assert_eq!(ok, "0123456789");
+        let err = rt.block_on(async { text(ask(port, Method::GET, "/", &[], "").await?, 9).await }).unwrap_err().to_string();
+        assert!(err.contains("exceeded"), "{err}");
+        server.join().unwrap();
+    }
 }

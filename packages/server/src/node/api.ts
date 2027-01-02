@@ -52,13 +52,17 @@ function bodyOf(req: IncomingMessage): ReadableStream<Uint8Array> {
 }
 
 export function toRequest(req: IncomingMessage): Request {
+  const rawUrl = req.url;
+  if (!rawUrl || !rawUrl.startsWith('/') || rawUrl.startsWith('//')) {
+    throw new Error('Invalid request URL.');
+  }
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) for (const item of [value ?? []].flat()) headers.append(name, item);
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
   // `duplex` is needed for a stream, and missing from the types.
   const options: RequestInit & { duplex: 'half' } = { method: req.method, headers, duplex: 'half', ...(hasBody ? { body: bodyOf(req) } : {}) };
   // The host was checked by the server; the routes only use the path.
-  return new Request(new URL(req.url!, 'http://localhost'), options);
+  return new Request(new URL(rawUrl, 'http://localhost'), options);
 }
 
 async function send(res: ServerResponse, response: Response): Promise<void> {

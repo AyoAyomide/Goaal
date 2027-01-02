@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { SUPPORTED_LOCALES } from '../../src/i18n/index.ts';
-import { AUDIENCE, ISSUER, OPENID, startSignInService } from './sign-in-service.ts';
+import { AUDIENCE, ISSUER, SIGN_IN, startSignInService } from './sign-in-service.ts';
 import type { SignInService } from './sign-in-service.ts';
 
 const SITE = 'https://goaal.test';
@@ -31,7 +31,7 @@ const server = async (...args: string[]): Promise<string> => (await promisify(ex
     GOAAL_APP_PORT: '4427',
     GOAAL_AUTH: 'openid', GOAAL_AUTH_ISSUER: ISSUER, GOAAL_AUTH_AUDIENCE: AUDIENCE, GOAAL_AUTH_KEYS: service.keys,
     GOAAL_RELAY_URL: process.env.GOAAL_TEST_RELAY_URL,
-    GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_MCP_URL: MCP, GOAAL_GUESTS_PER_ADDRESS: '1000',
+    GOAAL_ALLOWED_ORIGINS: SITE, GOAAL_MCP_URL: MCP, GOAAL_GUESTS_PER_ADDRESS: '1000', GOAAL_ADDRESS_REQUESTS: '100000',
   },
 })).stdout;
 
@@ -45,7 +45,7 @@ test.afterAll(async () => {
   await service.stop();
   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
-test.beforeEach(() => { Object.assign(service, { provider: 'firebase', lifetime: 900, grace: 60_000, fresh: 600_000, down: false, asked: [], mails: [] }); });
+test.beforeEach(() => { Object.assign(service, { email: true, google: true, taken: false, lifetime: 900, grace: 60_000, fresh: 600_000, down: false, asked: [], mails: [] }); });
 
 test.use({ serviceWorkers: 'block' });
 
@@ -59,7 +59,14 @@ async function browserFor(context: BrowserContext, baseURL: string, { signIn = t
     const url = new URL(request.url());
     if (url.origin === cloud && request.headers().authorization?.startsWith('Bearer eyJ')) seen.asPerson.push(`${request.method()} ${url.pathname}`);
     // Codes and tokens are only in the address of the link itself, and of the page that it opens.
-    if (!request.isNavigationRequest() && !url.href.startsWith(GOOGLE) && !url.href.startsWith(OPENID)) expect(url.search).not.toMatch(/token|secret|code|password|nonce/i);
+    if (!request.isNavigationRequest() && !url.href.startsWith(GOOGLE)) expect(url.search).not.toMatch(/token|secret|code|password|nonce/i);
+  });
+  await context.route(`${SIGN_IN}/**`, async route => {
+    const request = route.request();
+    try {
+      const answer = await fetch(request.url().replace(SIGN_IN, service.url), { method: request.method(), headers: await request.allHeaders(), ...(request.postData() ? { body: request.postData()! } : {}) });
+      await route.fulfill({ status: answer.status, headers: Object.fromEntries(answer.headers), body: await answer.text() });
+    } catch { await route.abort().catch(() => {}); }
   });
   context.on('console', message => seen.logs.push(message.text()));
   await context.route('http://127.0.0.1:4317/**', route => route.abort());
@@ -71,20 +78,18 @@ async function browserFor(context: BrowserContext, baseURL: string, { signIn = t
       const html = body.toString();
       expect(html).toContain('<meta name="goaal-sign-in" content="">');
       body = Buffer.from(html.replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`)
-        .replace('<meta name="goaal-sign-in" content="">', signIn ? `<meta name="goaal-sign-in" content="${service.url}">` : '$&')
-        .replace('connect-src', `connect-src ${cloud}${signIn ? ` ${service.url}` : ''}`));
+        .replace('<meta name="goaal-sign-in" content="">', signIn ? `<meta name="goaal-sign-in" content="${SIGN_IN}">` : '$&')
+        .replace('connect-src', `connect-src ${cloud}${signIn ? ` ${SIGN_IN}` : ''}`));
     }
     await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body });
   });
   await context.route(`${GOOGLE}/**`, route => {
     const asked = new URL(route.request().url()).searchParams;
-    expect([asked.get('response_type'), asked.get('redirect_uri'), asked.get('prompt')]).toEqual(['id_token', `${SITE}/auth/google`, 'select_account']);
-    const back = google ? new URLSearchParams({ state: state || asked.get('state')!, id_token: service.googleToken(google, asked.get('nonce')!) }) : new URLSearchParams({ state: asked.get('state')!, error: 'access_denied' });
-    return route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(`${asked.get('redirect_uri')}#${back}`)})</script>` });
-  });
-  await context.route(`${OPENID}/**`, route => {
-    const asked = new URL(route.request().url()).searchParams;
-    return route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(`${asked.get('redirect_uri')}?${new URLSearchParams({ state: asked.get('state')!, code: google })}`)})</script>` });
+    expect([asked.get('response_type'), asked.get('redirect_uri'), asked.get('prompt')])
+      .toEqual(['code', `${SITE}/auth/google`, 'select_account']);
+    expect([asked.get('code_challenge_method'), asked.get('code_challenge')]).toEqual(['S256', expect.stringMatching(/^[\w-]{43}$/)]);
+    const back = google ? new URLSearchParams({ state: state || asked.get('state')!, code: service.googleCode(google, asked.get('nonce')!, asked.get('code_challenge')!) }) : new URLSearchParams({ state: asked.get('state')!, error: 'access_denied' });
+    return route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(`${asked.get('redirect_uri')}?${back}`)})</script>` });
   });
   return seen;
 }
@@ -211,13 +216,13 @@ test('a guest makes an account, confirms the email, and keeps the goals', async 
   await expect(check).toContainText('We sent it again.');
   expect(service.mails.filter(({ to }) => to === email)).toHaveLength(2);
 
-  // Before the email is confirmed.
+  // Before the email is confirmed: uniform invalid-credentials response (anti-enumeration).
   await page.locator('#check-sign-in').click();
   await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'current-password');
   await fill(page, email, 'a wrong password');
   await expect(page.locator('#sign-in-problem')).toHaveText('The email or the password is wrong.');
   await fill(page, email);
-  await expect(check).toContainText('Your email is not confirmed yet.');
+  await expect(page.locator('#sign-in-problem')).toHaveText('The email or the password is wrong.');
 
   await page.goto(SITE + service.lastMail(email));
   await expect(page.locator('#sign-in-note')).toHaveText('Your email is confirmed.');
@@ -424,6 +429,34 @@ test('a reload and two tabs stay signed in when the access token is over', async
   service.down = false;
   await page.reload();
   await isSaved(page);
+});
+
+test('no script in the page can read the refresh token, and signing out takes its cookie away', async ({ page, context, baseURL }) => {
+  const email = await accountWith('ivy', 'Plant a tree');
+  const cookies = async () => (await context.cookies(SIGN_IN)).map(({ name, httpOnly, secure, sameSite }) => ({ name, httpOnly, secure, sameSite }));
+  await browserFor(context, baseURL!);
+  const answers: string[] = [];
+  page.on('response', async response => { if (response.url().startsWith(SIGN_IN)) answers.push(await response.text().catch(() => '')); });
+  await page.goto(SITE);
+  await page.locator('#start-sign-in').click();
+  await signIn(page, email);
+  const { id } = JSON.parse((await stored(page))['goaal.session']!) as { id: string };
+  expect(await cookies()).toEqual([{ name: `__Host-goaal-refresh-${id}`, httpOnly: true, secure: true, sameSite: 'Strict' }]);
+  const secrets = (await context.cookies(SIGN_IN)).map(({ value }) => value);
+  const seen = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
+  for (const secret of secrets) expect(seen + answers.join('')).not.toContain(secret);
+
+  // Nobody hears that they sign out here. The next page says it again.
+  service.down = true;
+  await (await openAccount(page)).locator('#sign-out').click();
+  await expect.poll(async () => { const all = await stored(page); return [all['goaal.session'], all['goaal.sign-out']]; }).toEqual([undefined, expect.stringContaining(id)]);
+  expect(await cookies()).toHaveLength(1);
+  service.down = false;
+  const open = service.openSessions(email);
+  await page.reload();
+  await expect.poll(cookies).toEqual([]);
+  expect(service.openSessions(email)).toBe(open - 1);
+  await expect.poll(async () => (await stored(page))['goaal.sign-out']).toBeUndefined();
 });
 
 test('when a session has ended, only the same person gets back what this browser kept', async ({ page, context, baseURL }) => {
@@ -670,7 +703,7 @@ test('an answer of Google that this tab did not ask for is refused', async ({ pa
   await page.locator('#sign-in-google').click();
   await expect(page.locator('#sign-in-problem')).toContainText('did not start in this tab');
   expect(page.url()).toBe(`${SITE}/`);
-  await page.goto(`${SITE}/auth/google#state=undefined&id_token=${service.googleToken(victim, 'x')}`);
+  await page.goto(`${SITE}/auth/google?state=undefined&code=${service.googleCode(victim, 'x', 'x')}`);
   await expect(page.locator('#sign-in-problem')).toContainText('did not start in this tab');
   expect(page.url()).toBe(`${SITE}/`);
   expect(service.asked.filter(line => line.includes('google'))).toEqual([]);
@@ -682,27 +715,62 @@ test('an answer of Google that this tab did not ask for is refused', async ({ pa
   await expect(page.locator('#sign-in-problem')).toHaveText('The sign-in was stopped. Try again.');
 });
 
-test('with an OpenID service there is one button for it', async ({ page, context, baseURL }) => {
-  service.provider = 'oidc';
+test('with Google-only configured, only the Google button shows', async ({ page, context, baseURL }) => {
+  service.email = false;
+  service.google = true;
   const email = newEmail('oli');
   await browserFor(context, baseURL!, { google: email });
   await page.goto(SITE);
   await start(page, 'Goal of the guest');
   await page.locator('#btn-guest').click();
   await page.locator('#guest-sign-in').click();
-  await expect(page.locator('#sign-in-openid')).toBeVisible();
-  await expect(page.locator('#sign-in-google, #sign-in-form, #sign-in-create')).toHaveCount(0);
-  await page.locator('#sign-in-openid').click();
+  await expect(page.locator('#sign-in-google')).toBeVisible();
+  await expect(page.locator('#sign-in-form, #sign-in-create')).toHaveCount(0);
+  await page.locator('#sign-in-google').click();
   await expect(page.locator('#btn-account')).toHaveAccessibleName(`Your account: ${email}`);
   await expect(goal(page, 'Goal of the guest')).toBeVisible();
   expect(page.url()).toBe(`${SITE}/`);
-  // Deleting the account asks the service again who it is.
+  // Deleting the account asks Google again who it is.
   await (await openAccount(page)).locator('#account-delete').click();
   const warning = card(page, 'Delete your account?');
-  await expect(warning.locator('#sign-in-openid')).toBeVisible();
+  await expect(warning.locator('#sign-in-google')).toBeVisible();
   await expect(warning.locator('#delete-now')).toHaveCount(0);
-  await page.locator('#sign-in-openid').click();
+  await page.locator('#sign-in-google').click();
   await warning.locator('#delete-now').click();
+  await expect(card(page, 'Your account is deleted')).toBeVisible();
+  expect(service.idOf(email)).toBe('');
+});
+
+test('people sign up, resend, handle Google conflict, sign in, and delete their account', async ({ page, context, baseURL }) => {
+  const email = newEmail('gwen');
+  await browserFor(context, baseURL!, { google: email });
+  await page.goto(SITE);
+  await start(page, 'Goal of the guest');
+  await page.locator('#btn-guest').click();
+  await page.locator('#guest-sign-in').click();
+  await expect(page.locator('#sign-in-google')).toBeVisible();
+  await page.locator('#sign-in-create').click();
+  await fill(page, email);
+  const check = card(page, 'Check your email');
+  await check.getByRole('button', { name: 'Send it again' }).click();
+  await expect(check).toContainText('We sent it again.');
+  expect(service.mails.filter(({ to }) => to === email)).toHaveLength(2);
+  await page.locator('#check-sign-in').click();
+  await fill(page, email);
+  await expect(page.locator('#sign-in-problem')).toHaveText('The email or the password is wrong.');
+  await page.goto(SITE + service.lastMail(email));
+  await expect(page.locator('#sign-in-note')).toHaveText('Your email is confirmed.');
+
+  // Google does not know whose address this is, so the page says what does work.
+  service.taken = true;
+  await page.locator('#sign-in-google').click();
+  await expect(page.locator('#sign-in-problem')).toHaveText('There is already an account with this email. Sign in with the password.');
+  await signIn(page, email);
+  await expect(goal(page, 'Goal of the guest')).toBeVisible();
+
+  await (await openAccount(page)).locator('#account-delete').click();
+  await fill(page, email);
+  await card(page, 'Delete your account?').locator('#delete-now').click();
   await expect(card(page, 'Your account is deleted')).toBeVisible();
   expect(service.idOf(email)).toBe('');
 });

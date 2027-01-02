@@ -19,7 +19,7 @@ export function createShareFile(directory: string): ShareStore & { file: string 
       return { relay: state.relay || null, shares: list(state.shares), notices: list(state.notices), past: list(state.past) };
     } catch (error) {
       if (errorCode(error) === 'ENOENT') return { relay: null, shares: [], notices: [], past: [] };
-      throw new Error(`Could not read ${file}: ${(error as Error).message}`);
+      throw new Error(`Could not read ${file}: ${(error as Error).message}`, { cause: error });
     }
   }
 

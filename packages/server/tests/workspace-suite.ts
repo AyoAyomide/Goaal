@@ -176,6 +176,9 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     assert.deepEqual([added.ok, typeof added.nodeId, Object.keys(added).sort()], [true, 'string', ['nodeId', 'ok', 'parentId', 'shortId', 'tabId']]);
     const made = (await command_('create_goal', { title: 'A goal of Ben' })).result;
     assert.match(made.shortId, /^gl_/, 'the ID to add tasks to it with');
+    // Several in one call give back IDs too, and no titles.
+    const { addedTasks } = (await command_('add_tasks', { tabId: made.tabId, tasks: [{ title: 'Secret plan', subtasks: [{ title: 'Secret part' }] }] })).result;
+    assert.deepEqual([Object.keys(addedTasks[0]).sort(), Object.keys(addedTasks[0].subtasks[0]).sort()], [['nodeId', 'shortId', 'subtasks'], ['nodeId', 'shortId']]);
     assert.deepEqual(Object.keys(made).sort(), ['ok', 'rootId', 'shortId', 'tabId']);
     // Changing something shows nothing of it, and an error does not either.
     for (const [name, input] of [
@@ -294,7 +297,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     const limits = async () => (await owner.account('GET', `workspaces/${id}/connections`)).body.connections;
     assert.deepEqual(await limits(), []);
 
-    for (const [connection, token] of [['s_laptop', laptop], ['agents', key], [appId, app]] as const) {
+    for (const [connection, token] of [['cli_s_laptop', laptop], ['agents', key], [appId, app]] as const) {
       assert.equal((await call(token, 'list_goals')).result.workspace.access, 'owner', connection);
       assert.deepEqual((await limit(connection, LOOK)).body.connections, [{ id: connection, ...LOOK }]);
       assert.equal((await call(token, 'list_goals')).result.workspace.access, 'read');
@@ -320,7 +323,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     }
 
     // The command can do more than tools.
-    await limit('s_laptop', LOOK);
+    await limit('cli_s_laptop', LOOK);
     const ask = (token: string, method: string, path: string, body?: object) => server.call(token, method, path, body);
     const [drafts, team] = (await ask(laptop, 'GET', 'workspaces')).body.workspaces;
     assert.deepEqual([drafts.write, team.read, team.write], [true, true, false]);
@@ -330,25 +333,25 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     await owner.account('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('d', 'Draft')] } });
     assert.deepEqual(refusal(await ask(laptop, 'POST', 'goals/move', { from: drafts.id, to: id, goals: ['tab_d'] })), [403, 'limited']);
     // An upload link that it made before.
-    await limit('s_laptop', BOTH);
+    await limit('cli_s_laptop', BOTH);
     const { uploadUrl } = (await call(laptop, 'create_attachment_upload', { targetId: 'node_x', name: 'a.txt' })).result;
-    await limit('s_laptop', LOOK);
+    await limit('cli_s_laptop', LOOK);
     assert.equal((await server.call(null, 'PUT', uploadUrl.split('/api/')[1], new TextEncoder().encode('Hello'))).status, 403);
 
     // Only the person can change it, for their own, and never to more than they have.
-    for (const token of [laptop, desk, key, app]) assert.equal((await server.call(token, 'PUT', `workspaces/${id}/connections/s_laptop`, BOTH)).status, 403);
-    assert.deepEqual(refusal(await limit('s_laptop', { read: false, write: false })), [400, 'access']);
+    for (const token of [laptop, desk, key, app]) assert.equal((await server.call(token, 'PUT', `workspaces/${id}/connections/cli_s_laptop`, BOTH)).status, 403);
+    assert.deepEqual(refusal(await limit('cli_s_laptop', { read: false, write: false })), [400, 'access']);
     assert.equal((await limit(appId, LOOK, { api: ben!.account })).status, 404);
     assert.equal((await limit(appId, LOOK, undefined, drafts.id)).status, 404, 'an app uses one place only');
-    assert.deepEqual(refusal(await limit('s_laptop', LOOK, await newUser(server))), [404, 'no-workspace']);
-    assert.equal((await limit('s_laptop', BOTH, { api: ben!.account })).status, 200);
-    assert.deepEqual(await limits(), [{ id: 's_laptop', ...LOOK }], 'of someone else with the same ID');
+    assert.deepEqual(refusal(await limit('cli_s_laptop', LOOK, await newUser(server))), [404, 'no-workspace']);
+    assert.equal((await limit('cli_s_laptop', BOTH, { api: ben!.account })).status, 200);
+    assert.deepEqual(await limits(), [{ id: 'cli_s_laptop', ...LOOK }], 'of someone else with the same ID');
     const phone = await computer('s_phone', ben!.user);
     await set(ben!.id, LOOK);
-    await limit('s_phone', ADD, { api: ben!.account });
+    await limit('cli_s_phone', ADD, { api: ben!.account });
     assert.ok((await call(phone, 'list_goals')).error);
     assert.ok((await call(phone, 'add_task', { title: 'No' })).error);
-    await limit('s_phone', BOTH, { api: ben!.account });
+    await limit('cli_s_phone', BOTH, { api: ben!.account });
     assert.equal((await call(phone, 'add_task', { title: 'No' })).code, 'no-write');
 
     // A new key keeps the limit.
@@ -365,7 +368,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     const [me, him] = [{ api: owner.account }, { api: ben!.account }];
     // Each sign-in of a computer has an ID of its own. What stays is `device`.
     const computer = (sid: string, device: string, user = owner.user) => tokenFor(server, user, { claims: { kind: 'cli', sid, device } });
-    assert.equal((await limit(me, 'c_laptop', LOOK)).status, 200);
+    assert.equal((await limit(me, 'cli_c_laptop', LOOK)).status, 200);
     for (const sid of ['s_1', 's_2']) assert.equal(await access(await computer(sid, 'c_laptop')), 'read');
     assert.equal(await access(await computer('s_3', 'c_desk')), 'owner');
 
@@ -383,7 +386,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     assert.equal(await access(again), 'owner');
 
     const laptop = await computer('s_4', 'c_ben', ben!.user);
-    await limit(him, 'c_ben', LOOK);
+    await limit(him, 'cli_c_ben', LOOK);
     for (const by of [me, him]) {
       assert.equal((await by.api('DELETE', `workspaces/${id}/people/${ben!.id}`)).status, 200);
       assert.equal(await access(laptop), undefined);
@@ -410,7 +413,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
 
     // An empty Drafts with a limit is not replaced by that of a guest.
     const [{ id: drafts }] = (await newcomer.api('GET', 'workspaces')).body.workspaces;
-    await limit(newcomer, drafts, 's_laptop');
+    await limit(newcomer, drafts, 'cli_s_laptop');
     await other.save(0, goal('o', 'Other'));
     await connectApp(server, other);
     assert.equal((await newcomer.api('POST', 'guest/keep', { token: other.token })).status, 200);
@@ -713,7 +716,7 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
   async 'a computer with nothing left to do is refused, and says why'(server) {
     const { id, people: [ben], set } = await teamOf(server, BOTH);
     const laptop = await tokenFor(server, ben!.user, { claims: { kind: 'cli', sid: 's_laptop' } });
-    assert.equal((await ben!.account('PUT', `workspaces/${id}/connections/s_laptop`, ADD)).status, 200);
+    assert.equal((await ben!.account('PUT', `workspaces/${id}/connections/cli_s_laptop`, ADD)).status, 200);
     await set(ben!.id, { write: false });
     const headers = { 'Goaal-Workspace': id };
     for (const name of ['list_goals', 'add_task']) assert.deepEqual(refusal(await server.call(laptop, 'POST', 'call', { name, input: {} }, headers)), [403, 'limited'], name);
@@ -788,10 +791,14 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     assert.equal(shared.status, 200, JSON.stringify(shared.body));
     const { relay, shareId, key } = parseInvite(shared.body.code, 'https://none.test');
     const [auth, memberId] = [await deriveRoomAuth(key, shareId), generateMemberId()];
+    let memberToken: string | undefined;
     const ask = async (action: string, body: object): Promise<any> => (await fetch(`${relay}/v2/share/${action}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${auth}` }, body: JSON.stringify({ shareId, memberId, ...body }),
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${auth}`, ...(memberToken ? { 'x-member-token': memberToken } : {}) },
+      body: JSON.stringify({ shareId, memberId, ...body }),
     })).json();
-    const { data: { payload, version } } = await ask('read', { knownVersion: 0 });
+    const { data: { payload, version, memberToken: issued } } = await ask('read', { knownVersion: 0 });
+    memberToken = issued;
     const value = await decryptGoal(key, shareId, payload) as any;
     assert.ok(!JSON.stringify(value).includes(ben.id), 'nobody outside learns the ID');
     const [x, y] = value.tree.children;

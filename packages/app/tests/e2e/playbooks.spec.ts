@@ -47,6 +47,16 @@ test('create a playbook on the map, attach via modal, open its graph to tick ste
   await page.locator('#btn-playbook-done').click();
   await expect(page.getByRole('heading', { name: 'Goaal', exact: true })).toBeVisible();
   await expect(page.locator('#tabs-container')).not.toContainText('Export format');
+  // Nor is it a goal for the agent console, which could close it otherwise.
+  const inConsole = await page.evaluate(() => {
+    const executeMCPTool = window.GoalOrganogramAgent.callTool as (name: string, input?: object) => any;
+    const playbook = executeMCPTool('export_workspace').workspace.tabs.find((tab: any) => tab.tree.playbook).id;
+    const refused = (tool: string): boolean => { try { executeMCPTool(tool, { tabId: playbook }); return false; } catch { return true; } };
+    return { goals: executeMCPTool('list_goals').goals.map((goal: any) => goal.title), refused: [refused('switch_goal'), refused('close_goal')] };
+  });
+  expect(inConsole.goals).toContain('3D Assets');
+  expect(inConsole.goals).not.toContain('Export format');
+  expect(inConsole.refused).toEqual([true, true]);
 
   // Open the task card -> Playbooks tab -> click "Add playbook" box -> modal opens -> select "Export format".
   const nodeId = (await page.locator('[data-node-card]', { hasText: 'Model chair' }).first().getAttribute('data-node-card'))!;

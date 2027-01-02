@@ -175,7 +175,12 @@ fn connects_after_someone_approves_it() {
     let label = fake.state().labels[0].clone();
     assert!((1..=80).contains(&label.chars().count()), "{label}");
     #[cfg(unix)]
-    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(home.file()).unwrap().permissions()) & 0o777, 0o600);
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(fs::metadata(home.0.join(".goaal")).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(fs::metadata(home.file()).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(home.0.join(".goaal").join("online.lock")).unwrap().permissions().mode() & 0o777, 0o600);
+    }
     assert!(home.run(&["list"]).works().contains("Online"));
 
     let status = home.run(&["auth", "status"]).works();
@@ -480,4 +485,15 @@ fn keeps_the_workspace_for_the_same_person_only() {
     home.run(&["auth", "logout"]).works();
     home.login(&fake.url).works();
     assert!(!home.saved().contains("ws_1"));
+}
+
+#[cfg(unix)]
+#[test]
+fn fails_clearly_when_home_is_empty() {
+    let home = Home::new("no-home");
+    let mut cmd = home.command(&["auth", "status"]);
+    cmd.env("HOME", "");
+    let said = Said::from(cmd.stdin(Stdio::null()).output().unwrap());
+    let err = said.fails();
+    assert!(err.contains("Could not determine your home folder (HOME is not set)."), "{err}");
 }

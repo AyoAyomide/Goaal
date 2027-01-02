@@ -40,7 +40,7 @@ import type { NewsState, Tab, TabInfo, Tabs } from './news.ts';
 import { createShardRepository } from './shard-repository.ts';
 import type { Hooks, ShardRepository } from './shard-repository.ts';
 import type { ChatTables } from './sqlite/chat-tables.ts';
-import { findShareCode } from './sqlite/share-tables.ts';
+import { findShareCodes } from './sqlite/share-tables.ts';
 import type { ShareTables } from './sqlite/share-tables.ts';
 import type { ArrivalTables } from './sqlite/arrival-tables.ts';
 import type { Access, Who } from './sqlite/control-tables.ts';
@@ -344,9 +344,8 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
     closed(info) { if (!tabs?.of(info.workspaceId).length) followShares(info); },
     closeTabs: workspaceId => news?.close(workspaceId),
     sharesChanged(goals, members) {
-      const found = (codes: string[], isMembers: boolean) => codes.flatMap(code => findShareCode(database, code, isMembers) ?? []);
-      for (const { workspaceId } of found(members, true)) void hold(workspaceId, async () => {}).catch(() => { /* The goals moved or were deleted. */ });
-      for (const { workspaceId, shareId } of found(goals, false)) {
+      for (const { workspaceId } of findShareCodes(database, members, true)) void hold(workspaceId, async () => {}).catch(() => { /* The goals moved or were deleted. */ });
+      for (const { workspaceId, shareId } of findShareCodes(database, goals, false)) {
         // Without an open page, the next one that opens asks the relay itself.
         const tab = tabs?.of(workspaceId)[0];
         if (!tab) { synced.delete(workspaceId); continue; }

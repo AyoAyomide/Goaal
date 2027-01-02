@@ -48,7 +48,7 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     const { tabs, ...index } = goals.read();
     if (!index.revision) return { revision: 0, workspace: null, index: null };
     const workspace: Workspace = { tabs, ...foldersHere(index.folders) };
-    if (!validWorkspace(workspace)) throw new Error('The saved goals are damaged.');
+    if (!validWorkspace(workspace, limits.maxFileBytes)) throw new Error('The saved goals are damaged.');
     return { revision: index.revision, workspace, index };
   }
 
@@ -93,7 +93,7 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
   }
 
   async function write(saved: SavedWorkspace, before: Before, { history = true, lostFiles, also }: UpdateOptions = {}): Promise<void> {
-    if (!validWorkspace(saved.workspace)) throw new Error('Invalid workspace: check goal IDs, titles, folders, and task trees.');
+    if (!validWorkspace(saved.workspace, limits.maxFileBytes)) throw new Error('Invalid workspace: check goal IDs, titles, folders, and task trees.');
     settleFolders(saved.workspace);
     const { folders } = saved.workspace;
     delete saved.workspace.folders;
@@ -128,13 +128,13 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
   async function versionOf(workspace: Workspace, id: string, version: string): Promise<GoalNode | null> {
     const saved = versions.read(id, version);
     const goal = saved && (saved.goal ?? await files.readHistory(saved.file));
-    return versionTree(workspace, id, goal && await openVersion(goal));
+    return versionTree(workspace, id, goal && await openVersion(goal), limits.maxFileBytes);
   }
 
   return {
     inOrder,
     // In the queue, so that a file is never stored and removed at the same time.
-    attachments: { save: bytes => inOrder(() => files.save(bytes)), read: files.read, inline: files.inline, inlineWorkspace: files.inlineWorkspace },
+    attachments: { save: bytes => inOrder(() => files.save(bytes)), read: files.read, head: files.head, inline: files.inline, inlineWorkspace: files.inlineWorkspace },
     async removeUnusedFiles(now) {
       let failed: unknown;
       // Each file is one step in the queue, so that nobody waits long.
@@ -147,7 +147,7 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     }),
     readSince: since => inOrder(() => {
       const found = goals.readSince(since);
-      if (found?.changed.length && !validWorkspace({ tabs: found.changed })) throw new Error('The saved goals are damaged.');
+      if (found?.changed.length && !validWorkspace({ tabs: found.changed }, limits.maxFileBytes)) throw new Error('The saved goals are damaged.');
       return found && { ...found, folders: undefined, ...foldersHere(found.folders) };
     }),
     update: (mutator, options) => change(async (current, before) => {
@@ -159,10 +159,10 @@ export function createShardRepository({ goals, versions }: Pick<WorkspaceTables,
     compareAndSwap: (revision, sent, changes, prepare) => change(async (current, before) => {
       const workspace = prepare ? structuredClone(sent) : sent;
       prepare?.(workspace, current.workspace);
-      const next = acceptSave(current, revision, workspace, changes);
+      const next = acceptSave(current, revision, workspace, changes, limits.maxFileBytes);
       if (!next) return { conflict: true as const, saved: { revision: current.revision, workspace: current.workspace } };
       // Only now: what `prepare` put back can be in the way of an old version, and then that is a conflict.
-      if (prepare && !validWorkspace(next)) throw new RefusedError(400, 'Invalid workspace.');
+      if (prepare && !validWorkspace(next, limits.maxFileBytes)) throw new RefusedError(400, 'Invalid workspace.');
       const saved: SavedWorkspace = { revision: current.revision + 1, workspace: next };
       await write(saved, before);
       return { conflict: false as const, saved };

@@ -53,6 +53,7 @@
     "GOAAL_AGENT_DAYS": "30",
     "GOAAL_MAX_AGENTS": "100",
     // All shared goals go through this relay. Empty: goals can't be shared.
+    // Set GOAAL_RELAY_SECRET via `wrangler secret put` if the relay calls /api/shares/changed over HTTP instead of the RELAY service binding.
     "GOAAL_RELAY_URL": "https://relay.goaal.app",
     "GOAAL_SHARE_SYNC_SECONDS": "8",
     "GOAAL_MAX_SHARE_MB": "8",
@@ -90,8 +91,8 @@
     "GOAAL_GUEST_MAX_TASKS": "1000",
     "GOAAL_GUEST_MAX_DATA_MB": "2",
     "GOAAL_GUEST_MAX_HISTORY_MB": "5",
-    "GOAAL_GUEST_MAX_FILES_MB": "100",
-    "GOAAL_GUESTS_PER_ADDRESS": "50",
+    "GOAAL_GUEST_MAX_FILES_MB": "10",
+    "GOAAL_GUESTS_PER_ADDRESS": "10",
     "GOAAL_LOG_REQUESTS": "1",
     "GOAAL_POPULAR_PLAYBOOKS": "1"
   }

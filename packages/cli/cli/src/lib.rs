@@ -62,7 +62,7 @@ impl App {
         let (result, notes) = runtime()?.block_on(server::call(&self.place, name, input, self.ids.replace(Json::List(Vec::new()))))?;
         // An ID from an old note or message can have changed. Say so on stderr, so that stdout stays JSON.
         for note in notes.items() {
-            eprintln!("{}", note.as_text().map(Text::to_lossy).unwrap_or_default());
+            eprintln!("{}", output::plain(&note.as_text().map(Text::to_lossy).unwrap_or_default()));
         }
         result
     }

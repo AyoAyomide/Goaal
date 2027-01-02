@@ -176,9 +176,16 @@ export async function relay(_t: TestContext): Promise<{ url: string }> {
 // The goal as the relay has it: encrypted. `computer` is one that shares it.
 export async function onRelay(computer: Goaal, code: string): Promise<{ text: string; payload: EncryptedPayload }> {
   const { shareId, key, relay: address } = parseCode(code);
-  const { memberId } = JSON.parse(readFileSync(computer.shares.file, 'utf8')).shares.find((share: { shareId: string }) => share.shareId === shareId);
+  const { memberId, hostToken, memberToken } = JSON.parse(readFileSync(computer.shares.file, 'utf8')).shares.find((share: { shareId: string }) => share.shareId === shareId);
   const response = await fetch(`${address}/v2/share/read`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${await deriveRoomAuth(key, shareId)}` }, body: JSON.stringify({ shareId, memberId, knownVersion: 0 }),
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Goaal ${await deriveRoomAuth(key, shareId)}`,
+      ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      ...(memberToken ? { 'x-member-token': memberToken } : {}),
+    },
+    body: JSON.stringify({ shareId, memberId, knownVersion: 0 }),
   });
   const text = await response.text();
   return { text, payload: JSON.parse(text).data.payload };

@@ -1,8 +1,11 @@
 import type { Locals, RouteContext } from '../../types/_interface.ts';
+import { hashToken } from '../../helpers/@crypto.ts';
 import Echo from '../../helpers/@response.ts';
 import { authStoreOf } from '../../models/account/index.ts';
-import { firebaseConfirmEmail, firebaseLookupIdToken, firebaseSendEmailVerification } from '../../models/providers/index.ts';
+import { goaalConfirmEmail, goaalSendConfirm, goaalSendReset } from '../../models/providers/index.ts';
 import { EMAIL_KIND } from '../../types/_enums.ts';
+
+const TOO_MANY = 'this address got enough emails; try again in an hour';
 
 export default class ConfirmEmail {
   constructor(
@@ -11,17 +14,22 @@ export default class ConfirmEmail {
   ) {}
 
   async execute(): Promise<Response> {
-    const { config, firebaseIdToken, oobCode } = this.c.locals as Required<Locals>;
+    const { config, emailToken, oobCode } = this.c.locals as Required<Locals>;
+    const store = authStoreOf(this.c.env);
     if (this.mode === 'send') {
-      const found = await firebaseLookupIdToken(config, firebaseIdToken);
-      if (!found.data?.email) return Echo.Error(found.data ? 401 : found.status, found.errors);
-      if (!await authStoreOf(this.c.env).mayEmail(EMAIL_KIND.confirm, found.data.email)) return Echo.Error(429, 'this address got enough emails; try again in an hour');
-      return Echo.Result(await firebaseSendEmailVerification(config, firebaseIdToken));
+      const asked = await store.resendOfToken(await hashToken(emailToken));
+      if (!asked) return Echo.Error(401, 'sign up again to get this email');
+      if (asked.kind === 'reset') {
+        if (!await store.mayEmail(EMAIL_KIND.reset, asked.email)) return Echo.Error(429, TOO_MANY);
+        return Echo.Result(await goaalSendReset(config, store, asked.email));
+      }
+      if (!await store.mayEmail(EMAIL_KIND.confirm, asked.email)) return Echo.Error(429, TOO_MANY);
+      if (!asked.signUpId) return Echo.Error(429, TOO_MANY);
+      return Echo.Result(await goaalSendConfirm(config, store, asked.signUpId));
     }
 
-    const result = await firebaseConfirmEmail(config, oobCode);
+    const result = await goaalConfirmEmail(store, oobCode);
     if (result.status !== 200 || !result.data) return Echo.Result(result);
-    // Now they can sign in. Only then does Goaal store something about them.
     return Echo.Passed({ confirmed: true, email: result.data.email });
   }
 }

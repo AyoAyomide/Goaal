@@ -29,18 +29,42 @@ export default class AttachmentRead {
   async execute(): Promise<Response> {
     const { env: { repository }, req } = this.c;
     const sha256 = req.param('sha256') ?? '';
-    const bytes = SHA256_PATTERN.test(sha256) ? await repository.attachments.read(sha256).catch(error => { if (isMissing(error)) return null; throw error; }) : null;
-    if (!bytes) return Echo.Error(404, 'File not found.');
-    const mediaMime = safeMediaMime(bytes);
-    const headers: Record<string, string> = {
-      'Content-Type': mediaMime || 'application/octet-stream',
-      'Accept-Ranges': 'bytes',
-      // The name is the content hash, so a stored file never changes.
-      'Cache-Control': 'private, max-age=31536000, immutable',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
-      ...(mediaMime ? {} : { 'Content-Disposition': 'attachment' }),
+    if (!SHA256_PATTERN.test(sha256)) return Echo.Error(404, 'File not found.');
+
+    const responseHeaders = (sample: Uint8Array): Record<string, string> => {
+      const mediaMime = safeMediaMime(sample);
+      return {
+        'Content-Type': mediaMime || 'application/octet-stream',
+        'Accept-Ranges': 'bytes',
+        // The name is the content hash, so a stored file never changes.
+        'Cache-Control': 'private, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        ...(mediaMime ? {} : { 'Content-Disposition': 'attachment' }),
+      };
     };
+
+    if (req.method === 'HEAD' && repository.attachments.head) {
+      const info = await repository.attachments.head(sha256).catch(error => { if (isMissing(error)) return null; throw error; });
+      if (!info) return Echo.Error(404, 'File not found.');
+      const headers = responseHeaders(info.prefix);
+      const range = parseRange(req.header('range'), info.size);
+      if (range === 'invalid') {
+        return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${info.size}` } });
+      }
+      if (range) {
+        const [start, end] = range;
+        return new Response(null, {
+          status: 206,
+          headers: { ...headers, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${info.size}` },
+        });
+      }
+      return new Response(null, { headers: { ...headers, 'Content-Length': String(info.size) } });
+    }
+
+    const bytes = await repository.attachments.read(sha256).catch(error => { if (isMissing(error)) return null; throw error; });
+    if (!bytes) return Echo.Error(404, 'File not found.');
+    const headers = responseHeaders(bytes);
     const range = parseRange(req.header('range'), bytes.length);
     if (range === 'invalid') {
       return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${bytes.length}` } });

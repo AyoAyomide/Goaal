@@ -177,7 +177,7 @@ export async function callAttachmentTool(repository: GoalRepository, name: strin
       uploadUrl: upload.uploadUrl,
       expiresAt: upload.expiresAt,
       maxBytes: upload.maxBytes,
-      curlExample: `curl -fsS -X PUT --data-binary @/path/to/${args.name!} "${upload.uploadUrl}"`,
+      curlExample: `curl -fsS -X PUT --data-binary '@/path/to/file' '${upload.uploadUrl}'`,
     };
   }
 

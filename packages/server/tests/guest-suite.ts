@@ -245,6 +245,15 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     // The task was given to max @claude before Claude Code had a handle of its own.
     assert.match((await run(token, 'claim_task', { taskId: 'node_y', providerHandle: 'claude', agentName: 'max' }, session)).agentId, /^claude-code:max:/);
     assert.equal((await ask(token, 'initialize', hello('mcp-test-client'))).status, 200);
+    // Someone else with the same app has a session of their own, and is not told to finish the work of the first one.
+    const claimWith = async (headers: Record<string, string>, taskId: string) => (await ask(token, 'tools/call', { name: 'claim_task', arguments: { taskId, providerHandle: 'claude-code', agentName: 'Claude Code' } }, headers)).body.result.content[0].text;
+    const second = { 'Mcp-Session-Id': (await ask(token, 'initialize', hello('claude-code'))).headers.get('mcp-session-id')! };
+    assert.notEqual(second['Mcp-Session-Id'], session['Mcp-Session-Id']);
+    const more = async (title: string) => (await run(token, 'add_task', { title, parentId: 'node_z' }, session)).added.id;
+    const [one, two] = [await more('One'), await more('Two')];
+    assert.doesNotMatch(await claimWith(second, one), /^Reminder:/);
+    assert.match(await claimWith(session, two), /^Reminder:/);
+    for (const nodeId of [one, two]) await run(token, 'delete_node', { nodeId }, session);
     // A made up session is just a name.
     assert.equal((await ask(token, 'tools/list', {}, { 'Mcp-Session-Id': 'agent.%%%' })).status, 200);
 

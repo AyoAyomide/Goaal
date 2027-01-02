@@ -38,7 +38,8 @@ export async function createJsonEvents(goals: Pick<OwnGoals, 'directory' | 'chan
   const bootId = randomUUID();
   const signatures = new Map<string, string>();
   const taskStateMap = new Map<string, TaskState>();
-  const threadStatusMap = new Map<string, { status: string; revision: number }>();
+  // When the status of each task last changed. Only a new time is a new hand-off: other changes, such as a new chat, leave it.
+  const lastStatusAt = new Map<string, string | undefined>();
   let stateSeeded = false;
   let timer: NodeJS.Timeout | undefined;
   let running = Promise.resolve();
@@ -92,12 +93,13 @@ export async function createJsonEvents(goals: Pick<OwnGoals, 'directory' | 'chan
     const collectIds = (node: GoalNode): void => { shortIds.set(node.id, node.shortId ?? null); node.children?.forEach(collectIds); };
     if (tab) collectIds(tab.tree);
     for (const thread of threads) {
-      const prev = threadStatusMap.get(thread.taskId);
-      threadStatusMap.set(thread.taskId, { status: thread.status, revision: thread.revision });
+      const isKnown = lastStatusAt.has(thread.taskId);
+      const isNew = lastStatusAt.get(thread.taskId) !== thread.statusAt;
+      lastStatusAt.set(thread.taskId, thread.statusAt);
       const handedOff = (thread.status === 'ready' || thread.status === 'blocked')
         && Boolean(thread.statusAt)
         && thread.checkpoint.updatedAt === thread.statusAt
-        && (prev ? prev.revision !== thread.revision : thread.agents.length > 0);
+        && (isKnown ? isNew : thread.agents.length > 0);
       if (emit && handedOff) {
         const nextAgent = taskNeeds(team, thread.taskId)?.nextAgent ?? null;
         publish('task.handed_off', {

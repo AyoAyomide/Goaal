@@ -34,13 +34,18 @@ const pick = (value: unknown, names: string[]): Record<string, unknown> => Objec
   return typeof found === 'number' || (typeof found === 'string' && found.length <= 500) ? [[name, found]] : [];
 }));
 export function onlyIds(result: unknown): Record<string, unknown> {
-  const { added, claim, thread, message, attachment, lease } = Object(result) as Record<string, unknown>;
+  const { added, addedTasks, claim, thread, message, attachment, lease } = Object(result) as Record<string, unknown>;
   const node = pick(added, ['id', 'shortId']);
+  const idsOf = (tasks: unknown): Record<string, unknown>[] => (Array.isArray(tasks) ? tasks : []).map((task: { subtasks?: unknown }) => {
+    const { id, shortId } = pick(task, ['id', 'shortId']);
+    return { nodeId: id, shortId, ...(task.subtasks ? { subtasks: idsOf(task.subtasks) } : {}) };
+  });
   const { id: threadId, ...work } = pick(thread, ['id', 'taskId', 'revision']);
   const held = claim ?? lease ?? (Object(thread) as Record<string, unknown>).lease;
   return {
     ok: true, ...work, ...(threadId ? { threadId } : {}),
     ...(node.id ? { nodeId: node.id, shortId: node.shortId } : {}),
+    ...(addedTasks ? { addedTasks: idsOf(addedTasks) } : {}),
     ...pick(result, IDS),
     ...(held ? { claim: pick(held, ['id', 'expiresAt']) } : {}),
     ...(message ? { messageId: pick(message, ['id']).id } : {}),

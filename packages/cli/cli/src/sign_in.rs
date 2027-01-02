@@ -69,7 +69,7 @@ async fn ask(service: &Uri, path: &str, body: &Json) -> Result<Json, Problem> {
     let headers = [(CONTENT_TYPE, "application/json"), (ACCEPT, "application/json"), (USER_AGENT, agent.as_str())];
     let asked = async {
         let answer = http::ask_online(service, Method::POST, path, &headers, body.to_string()).await?;
-        Ok::<_, Error>((answer.status().as_u16(), http::text(answer).await?))
+        Ok::<_, Error>((answer.status().as_u16(), http::text(answer, http::SMALL_MAX_BYTES).await?))
     };
     let name = service.host().unwrap_or_default();
     let (status, answer) = timeout(LONGEST_ANSWER, asked)
@@ -139,8 +139,13 @@ fn short_name(name: &str) -> String {
 }
 
 /// A web page. The system would also start programs for other kinds of addresses.
-fn page(text: &str) -> Option<Uri> {
-    text.parse().ok().filter(|page| http::is_safe(page) && is_token(text))
+/// When the sign-in service is a remote HTTPS server, require `https://` and reject loopback hosts.
+fn page(text: &str, require_remote_https: bool) -> Option<Uri> {
+    text.parse().ok().filter(|page: &Uri| {
+        let allowed = if require_remote_https { http::is_remote_https(page) } else { http::is_safe(page) };
+        let no_userinfo = page.authority().is_some_and(|authority| !authority.as_str().contains('@'));
+        allowed && no_userinfo && is_token(text)
+    })
 }
 
 /// Connects this computer to the account of the person who approves it in the browser.
@@ -151,7 +156,7 @@ pub async fn connect(service: &Uri, may_open: bool) -> Result<Session, Error> {
     else {
         return Err(UNREADABLE.into());
     };
-    let page = text("authorizeUrl").and_then(page).ok_or(UNREADABLE)?;
+    let page = text("authorizeUrl").and_then(|url| page(url, http::is_remote_https(service))).ok_or(UNREADABLE)?;
     // When the clock of this computer is wrong, this makes no sense. The service still says when it is too late.
     let left = Some(ends_at.saturating_sub(now())).filter(|left| (1..=60 * MINUTE).contains(left)).unwrap_or(5 * MINUTE);
     let end = Instant::now() + Duration::from_millis(left.unsigned_abs());
@@ -192,10 +197,21 @@ mod tests {
     #[test]
     fn opens_only_web_pages() {
         for good in ["https://goaal.app/auth/cli?code=ABCD-1234", "http://127.0.0.1:4317/auth/cli?code=ABCD-1234"] {
-            assert_eq!(page(good).unwrap().to_string(), good);
+            assert_eq!(page(good, false).unwrap().to_string(), good);
+        }
+        assert_eq!(page("https://goaal.app/auth/cli?code=ABCD-1234", true).unwrap().to_string(), "https://goaal.app/auth/cli?code=ABCD-1234");
+        for bad in [
+            "http://127.0.0.1:4317/auth/cli?code=ABCD-1234",
+            "https://127.0.0.1:8443/auth/cli?code=ABCD-1234",
+            "https://localhost:8443/auth/cli?code=ABCD-1234",
+            "https://[::1]:8443/auth/cli?code=ABCD-1234",
+            "http://goaal.app/auth/cli?code=ABCD-1234",
+            "https://user@goaal.app/auth/cli",
+        ] {
+            assert!(page(bad, true).is_none(), "{bad}");
         }
         for bad in ["", "file:///etc/passwd", "http://goaal.app/", "javascript:alert(1)", "/auth/cli", "https://goaal.app/\u{202e}x", "-a Calculator"] {
-            assert!(page(bad).is_none(), "{bad}");
+            assert!(page(bad, false).is_none(), "{bad}");
         }
     }
 

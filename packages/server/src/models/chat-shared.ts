@@ -250,21 +250,33 @@ export function mergeWire(threads: ChatThread[], shared: SharedChats, wire: Wire
     const work = thread && !hasChat(thread) ? thread : undefined;
     if (work) thread = undefined;
     const messages = thread?.messages ?? earlier(chat.taskId);
-    for (const message of messages) seen.add(message.id);
-    const waiting = new Map(chat.messages.filter(message => !seen.has(message.id)).sort(oldestFirst).map(message => [message.id, message]));
-    const add = (message: WireMessage): void => {
-      waiting.delete(message.id);
-      // A reply goes after the message it answers.
-      const parent = message.replyTo ? waiting.get(message.replyTo) : undefined;
-      if (parent) add(parent);
-      // Our own messages are always here already, so one that claims to be ours is not.
-      // Nor can it be from someone of this workspace: they do not write through the relay.
-      const author = memberAuthorId(message.member === me || isPersonId(message.member) ? 'unknown' : message.member, message.agent);
+    const presentIds = new Set<string>();
+    for (const message of messages) {
       seen.add(message.id);
-      messages.push({
-        id: message.id, clientRequestId: message.id, sequence: messages.length + 1, author: { kind: message.kind, id: author }, type: message.type,
-        createdAt: message.createdAt, replyTo: messages.some(item => item.id === message.replyTo) ? message.replyTo : null, body: message.body,
-      });
+      presentIds.add(message.id);
+    }
+    const waiting = new Map(chat.messages.filter(message => !seen.has(message.id)).sort(oldestFirst).map(message => [message.id, message]));
+    // Iterative traversal so deep replyTo chains cannot overflow the call stack.
+    const add = (start: WireMessage): void => {
+      const chain: WireMessage[] = [];
+      let current: WireMessage | undefined = start;
+      while (current && waiting.has(current.id)) {
+        waiting.delete(current.id);
+        chain.push(current);
+        current = current.replyTo ? waiting.get(current.replyTo) : undefined;
+      }
+      for (let i = chain.length - 1; i >= 0; i--) {
+        const message = chain[i]!;
+        // Our own messages are always here already, so one that claims to be ours is not.
+        // Nor can it be from someone of this workspace: they do not write through the relay.
+        const author = memberAuthorId(message.member === me || isPersonId(message.member) ? 'unknown' : message.member, message.agent);
+        seen.add(message.id);
+        presentIds.add(message.id);
+        messages.push({
+          id: message.id, clientRequestId: message.id, sequence: messages.length + 1, author: { kind: message.kind, id: author }, type: message.type,
+          createdAt: message.createdAt, replyTo: message.replyTo && presentIds.has(message.replyTo) ? message.replyTo : null, body: message.body,
+        });
+      }
     };
     if (!thread) {
       const incoming = waiting.get(chat.request.messageId);

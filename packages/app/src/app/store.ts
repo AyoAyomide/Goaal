@@ -1941,10 +1941,15 @@ export function updateTaskPlaybook(nodeId: string, copyNodeId: string): boolean 
     const copy = found?.node.children?.find(child => child.id === copyNodeId);
     const playbook = copy?.playbookCopy ? playbookLibrary.value.find(tab => tab.id === copy.playbookCopy!.sourceId) : undefined;
     if (!found || !copy || !playbook) return false;
-    updateAttachedPlaybook(found.node, copyNodeId, playbook, generateId);
-    saveWorkspace();
-    showToast(`Updated "${playbook.tree.title}"`);
-    return true;
+    try {
+        updateAttachedPlaybook(found.node, copyNodeId, playbook, generateId);
+        saveWorkspace();
+        showToast(`Updated "${playbook.tree.title}"`);
+        return true;
+    } catch (error) {
+        showToast((error as Error).message);
+        return false;
+    }
 }
 
 export function removePlaybookFromTask(nodeId: string, copyNodeId: string): void {

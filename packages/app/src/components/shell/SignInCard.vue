@@ -11,7 +11,7 @@ import { readSession } from '../../app/session.ts';
 import { next } from '../../app/sign-in-address.ts';
 import type { Why } from '../../app/sign-in-address.ts';
 import {
-  canSignIn, closeSignIn, confirmAgain, goGoogle, goOpenId, loadWays, reopen, sendAgain, show, signIn, submitForgot, submitNewPassword, submitSignIn, submitSignUp,
+  canSignIn, closeSignIn, confirmAgain, goGoogle, loadWays, reopen, sendAgain, show, signIn, submitForgot, submitNewPassword, submitSignIn, submitSignUp,
 } from '../../app/sign-in.ts';
 import { exportWorkspaceFile } from '../../app/store.ts';
 import { isGuest, person } from '../../local-api.ts';
@@ -27,8 +27,8 @@ const WHY: Partial<Record<typeof signIn.view, Why>> = { in: 'sign-in', up: 'sign
 const why = computed<Why>(() => WHY[signIn.view] ?? 'sign-in');
 const hasForm = computed(() => ['in', 'up', 'again', 'prove'].includes(signIn.view) || (signIn.view === 'delete' && !deleting.proved));
 const isNew = computed(() => signIn.view === 'up');
-const hasEmailForm = computed(() => Boolean(signIn.ways && (isNew.value ? signIn.ways.signUp : signIn.ways.email)));
-const hasOther = computed(() => Boolean(signIn.ways?.google || signIn.ways?.openId));
+const hasEmailForm = computed(() => Boolean(signIn.ways?.email));
+const hasOther = computed(() => Boolean(signIn.ways?.google));
 
 const title = computed(() => {
   switch (signIn.view) {
@@ -195,8 +195,7 @@ const linkButton = 'rounded font-medium text-indigo-600 dark:text-indigo-300 hov
     <template v-if="hasForm">
       <template v-if="signIn.ways">
         <div v-if="hasOther" class="mt-4 space-y-2">
-          <Button v-if="signIn.ways.openId && !isNew" id="sign-in-openid" type="button" class="w-full" :severity="hasEmailForm ? 'secondary' : undefined" :label="t('signIn.openId')" :disabled="signIn.busy" @click="goOpenId(why)" />
-          <Button v-if="signIn.ways.google" id="sign-in-google" type="button" class="w-full" severity="secondary" :label="t('signIn.google')" :disabled="signIn.busy" @click="goGoogle(why)" />
+          <Button v-if="signIn.ways.google" id="sign-in-google" type="button" class="w-full" :severity="hasEmailForm ? 'secondary' : undefined" :label="t('signIn.google')" :disabled="signIn.busy" @click="goGoogle(why)" />
         </div>
         <p v-if="hasOther && hasEmailForm" class="mt-3 text-center text-[11px] text-slate-500 dark:text-neutral-400">{{ t('signIn.or') }}</p>
         <form v-if="hasEmailForm" id="sign-in-form" class="mt-3 space-y-3" @submit.prevent="submit()">
@@ -208,7 +207,7 @@ const linkButton = 'rounded font-medium text-indigo-600 dark:text-indigo-300 hov
         <p v-if="hasEmailForm && !isNew && (signIn.view === 'in' || signIn.view === 'again')" class="mt-3 text-xs">
           <button id="sign-in-forgot" type="button" :class="linkButton" @click="show('forgot')">{{ t('signIn.forgot') }}</button>
         </p>
-        <p v-if="signIn.view === 'in' && signIn.ways.signUp" class="mt-3 text-xs text-slate-600 dark:text-neutral-300">{{ t('signIn.noAccount') }} <button id="sign-in-create" type="button" :class="linkButton" @click="show('up')">{{ t('signIn.create') }}</button></p>
+        <p v-if="signIn.view === 'in' && signIn.ways.email" class="mt-3 text-xs text-slate-600 dark:text-neutral-300">{{ t('signIn.noAccount') }} <button id="sign-in-create" type="button" :class="linkButton" @click="show('up')">{{ t('signIn.create') }}</button></p>
         <p v-if="isNew" class="mt-3 text-xs text-slate-600 dark:text-neutral-300">{{ t('signIn.haveAccount') }} <button type="button" :class="linkButton" @click="show('in')">{{ t('signIn.title') }}</button></p>
       </template>
       <Button v-else-if="signIn.problem" type="button" size="small" class="mt-4" :label="t('signIn.tryAgain')" @click="signIn.problem = null; loadWays()" />

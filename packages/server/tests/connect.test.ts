@@ -151,3 +151,47 @@ test('goaal mcp auto-releases unfinished claims on stdio EOF and piggybacks drif
   assert.match(workA.progress.summary, /Agent session ended/);
   assert.equal(workA.progress.nextStep, 'Add refresh token');
 });
+
+test('an agent is reminded of its own tasks only, not of those of another session of the same app', async t => {
+  const one = goaal(t, { name: 'two-sessions', agent: 'claude-code' });
+  // The same goals, and another `goaal mcp`.
+  const other = goaal(t, { name: 'two-sessions-b', agent: 'claude-code', directory: one.directory, app: 'the server of the first' });
+  const { rootId } = await one.tool<{ rootId: string }>('create_goal', { title: 'Two sessions' });
+  const add = async (title: string) => (await one.tool<{ added: { id: string; shortId: string } }>('add_task', { title, parentId: rootId })).added;
+  const [first, second, third] = [await add('First'), await add('Second'), await add('Third')];
+  const me = { providerHandle: 'claude-code', agentName: 'Claude Code' };
+  const claim = async (by: typeof one, taskId: string) => {
+    const { result } = await (await by.mcp()).call('claim_task', { taskId, ...me });
+    assert.ok(!result!.isError, result!.content[0]!.text);
+    return { reminder: result!.content.find(part => part.text.startsWith('Reminder:'))?.text, agentId: result!.structuredContent.agentId as string };
+  };
+  const a = await claim(one, first.id);
+  const b = await claim(other, second.id);
+  assert.equal(b.reminder, undefined, 'the first task is not its own');
+  assert.notEqual(a.agentId, b.agentId);
+  const own = (await claim(other, third.id)).reminder!;
+  assert.match(own, new RegExp(`${second.shortId}\\b`));
+  assert.doesNotMatch(own, new RegExp(`${first.shortId}\\b`));
+  // By its agent ID too, such as after it was started again.
+  const { result } = await (await other.mcp()).call('claim_task', { taskId: (await add('Fourth')).id, ...me, agentId: a.agentId });
+  assert.match(result!.content[0]!.text, /agentId|Join|Reminder/);
+});
+
+test('an edit by anyone keeps a claim going, but the goaal command does not bring back one that ended', async t => {
+  const one = goaal(t, { name: 'claim-edits', agent: 'claude-code' });
+  const { rootId } = await one.tool<{ rootId: string }>('create_goal', { title: 'Claims' });
+  const { added: task } = await one.tool<{ added: { id: string } }>('add_task', { title: 'Long work', parentId: rootId });
+  await one.tool('set_notes', { nodeId: task.id, notes: '- [ ] one\n- [ ] two' });
+  await one.tool('claim_task', { taskId: task.id, providerHandle: 'claude-code', agentName: 'Claude Code' });
+  const workingNow = async () => (await one.cli<{ workingNow: string | null }>('task', 'work', task.id)).workingNow;
+  one.wait(10 * 60);
+  await one.cli('task', 'note', 'check', task.id, '1');
+  one.wait(10 * 60);
+  assert.equal(await workingNow(), 'Claude Code', 'the edit renewed it');
+  one.wait(10 * 60);
+  assert.equal(await workingNow(), null);
+  await one.cli('task', 'note', 'check', task.id, '2');
+  assert.equal(await workingNow(), null, 'it ended, and someone at a terminal is not the agent');
+  await one.tool('check_note', { nodeId: task.id, item: 2, done: false });
+  assert.equal(await workingNow(), 'Claude Code');
+});

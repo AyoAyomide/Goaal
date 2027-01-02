@@ -97,12 +97,18 @@ fn whole_number(value: &str, most: f64, message: &str) -> Result<Json, Error> {
     number.map(Json::from).ok_or_else(|| message.into())
 }
 
-/// The size of a file that the user named, with plain errors for a missing path or a folder.
+/// The size of a file that the user named, with plain errors for a missing path, folder, or special file.
 fn user_file(file: &str) -> Result<u64, Error> {
     let details = fs::metadata(file).map_err(|error| -> Error {
         if error.kind() == ErrorKind::NotFound { format!("File not found: {file}").into() } else { error.into() }
     })?;
-    if details.is_dir() { Err(format!("{file} is a folder, not a file.").into()) } else { Ok(details.len()) }
+    if details.is_dir() {
+        Err(format!("{file} is a folder, not a file.").into())
+    } else if !details.is_file() {
+        Err(format!("{file} is not a regular file.").into())
+    } else {
+        Ok(details.len())
+    }
 }
 
 /// The text of a file, or of stdin for `-`. Bytes that are no text become U+FFFD, and a byte order
@@ -593,9 +599,10 @@ fn attachment(app: &App, call: &Call, name: &str) -> Result<(), Error> {
             } else {
                 String::from_utf8(bytes).map_err(|_| format!("{path} is not UTF-8 text. Save it as UTF-8 first."))?
             };
-            Ok(print_json(
-                &app.call("add_attachment", &object! { "targetId": arg(0), "name": file_name, "content": content, "encoding": &format["encoding"] })?,
-            )?)
+            let input = object! { "targetId": arg(0), "name": file_name, "content": content, "encoding": &format["encoding"] };
+            let result = app.call("add_attachment", &input)?;
+            note_claims(app, "add_attachment", &input, &result);
+            Ok(print_json(&result)?)
         }
         "list" => Ok(print_json(&app.call("list_attachments", &object! { "targetId": arg(0) })?)?),
         "remove" => Ok(print_json(&app.call("remove_attachment", &object! { "targetId": arg(0), "attachmentId": arg(1) })?)?),
@@ -670,5 +677,19 @@ mod tests {
         let ascii = ascii_json(json);
         assert_eq!(ascii, "{\"title\":\"Zo\\u00eb \\ud83d\\udc4d\"}");
         assert!(ascii.parse::<Json>().unwrap().same(&json.parse::<Json>().unwrap()));
+    }
+
+    #[test]
+    fn user_file_accepts_regular_files_and_rejects_directories_and_devices() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.txt");
+        fs::write(&file, "hello").unwrap();
+        assert_eq!(user_file(file.to_str().unwrap()).unwrap(), 5);
+        assert!(user_file(dir.path().to_str().unwrap()).unwrap_err().to_string().contains("folder"));
+        #[cfg(unix)]
+        {
+            let err = user_file("/dev/null").unwrap_err().to_string();
+            assert!(err.contains("not a regular file"), "{err}");
+        }
     }
 }

@@ -84,6 +84,6 @@ export async function answerCommand(env: CommandEnv, request: Request, maxBytes 
     const isCommand = Object.hasOwn(COMMANDS, name);
     if (isCommand && !FOR_ALL.includes(name) && env.rights && !env.rights.owner) throw ownerOnly('share goals by code', env.rights);
     notes.push(...await movedNotes(env, ids));
-    return { result: isCommand ? await COMMANDS[name]!(env, input) : await runTool(env, name, input), notes };
+    return { result: isCommand ? await COMMANDS[name]!(env, input) : await runTool({ ...env, isCommand: true }, name, input), notes };
   } catch (error) { return { error: error instanceof Error ? error.message : String(error), ...(error instanceof RefusedError && error.code ? { code: error.code } : {}), notes }; }
 }

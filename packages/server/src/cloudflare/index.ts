@@ -11,12 +11,13 @@ import { createGateway } from '../models/gateway.ts';
 import type { RemoteMoves } from '../models/goal-move.ts';
 import { createShard } from '../models/shard.ts';
 import type { Shard, SocketShard, ToolAnswer } from '../models/shard.ts';
-import { createControlTables, keyOf } from '../models/sqlite/control-tables.ts';
+import { createControlTables, createUserKeyResolver } from '../models/sqlite/control-tables.ts';
 import type { Access, Account, ControlTables, Identity, KeepGuest, Move, Place, Who } from '../models/sqlite/control-tables.ts';
 import type { AskingApp, ConnectedApp, TokenPair } from '../models/sqlite/app-tables.ts';
 import type { ConnectionAccess } from '../models/sqlite/connection-tables.ts';
 import type { PageCheck, PagePlace, RowPage } from '../models/sqlite/move-tables.ts';
 import type { May, No, People, WorkspaceRow } from '../models/sqlite/people-tables.ts';
+import type { SocketTicket } from '../models/sqlite/socket-tables.ts';
 import type { FileContents } from '../models/workspace-files.ts';
 import { createBucket } from './bucket.ts';
 import { openDatabase } from './database.ts';
@@ -58,9 +59,12 @@ export class ControlDatabase extends DurableObject<WorkerEnv> {
   }
 
   find(who: Who, workspaceId?: string): Place { return this.tables.find(who, workspaceId); }
+  userIdOf(tokenHash: string): string | null { return this.tables.userIdOf(tokenHash); }
   account(who: Who): Account { return this.tables.account(who); }
   agentsSince(who: Who): number | null { return this.tables.agentsSince(who); }
   setAgents(who: Who, tokenHash: string | null): void { this.tables.setAgents(who, tokenHash); }
+  addTicket(ticketHash: string, ticket: SocketTicket): void { this.tables.addTicket(ticketHash, ticket); }
+  useTicket(ticketHash: string): SocketTicket | null { return this.tables.useTicket(ticketHash); }
   apps(who: Who): ConnectedApp[] { return this.tables.apps(who); }
   addCode(who: Who, workspaceId: string, codeHash: string, app: AskingApp): 'ended' | 'full' | null { return this.tables.addCode(who, workspaceId, codeHash, app); }
   endApps(who: Who, id?: string): void { this.tables.endApps(who, id); }
@@ -234,8 +238,10 @@ const listenOn = (env: WorkerEnv) => (shardId: string, access: Access, until?: n
   headers: { Upgrade: 'websocket', [LISTENER]: encodeURIComponent(JSON.stringify({ access, shardId, until } satisfies Listener)) },
 });
 
+const controlOf = (env: WorkerEnv) => () => env.CONTROL.get(env.CONTROL.idFromName('control'));
+
 const gatewayOf = (env: WorkerEnv, { shards }: Settings) => createGateway({
-  control: () => env.CONTROL.get(env.CONTROL.idFromName('control')),
+  control: controlOf(env),
   shard: shardOf(env),
   listen: listenOn(env),
   hasShard: shardId => Number(shardId.replace('shard_', '')) < shards,
@@ -248,9 +254,10 @@ function start(env: WorkerEnv) {
   const settings = { ...readSettings(env), addressHeader: 'CF-Connecting-IP' };
   // Each shard opens the files itself. This says at once when they are not set up.
   filesOf(env, settings);
+  const keyFor = createUserKeyResolver(controlOf(env));
   return createApp(settings, { users: {
     ...gatewayOf(env, settings),
-    mayAsk: who => passes(env.USER_LIMITER, keyOf(who)),
+    mayAsk: async who => passes(env.USER_LIMITER, await keyFor(who)),
     mayTry: (address, forApps) => passes(forApps ? env.APP_LIMITER : env.REQUEST_LIMITER, address),
   } });
 }
@@ -267,6 +274,6 @@ export default {
       return Echo.Error(503, 'This server is not set up yet.');
     }
     // Only the binding of the relay to this Worker can set these props.
-    return started.app.fetch(request, { fromRelay: ctx.props?.relay === true } as AppEnv['Bindings']);
+    return started.app.fetch(request, { fromRelay: ctx.props?.relay === true, ...(env.RELAY ? { RELAY: env.RELAY } : {}) } as AppEnv['Bindings']);
   },
 };

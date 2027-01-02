@@ -7,6 +7,11 @@ export const createBucket = (bucket: R2Bucket): FileContents => ({
     const file = await bucket.get(key);
     return file && new Uint8Array(await file.arrayBuffer());
   },
+  async head(key) {
+    const file = await bucket.get(key, { range: { offset: 0, length: 64 } });
+    if (!file) return null;
+    return { size: file.size, prefix: new Uint8Array(await file.arrayBuffer()) };
+  },
   delete: key => bucket.delete(key),
   async deleteAll(workspaceId) {
     // R2 lists, and deletes, at most 1000 at a time.

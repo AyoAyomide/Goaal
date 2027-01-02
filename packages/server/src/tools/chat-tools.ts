@@ -167,9 +167,9 @@ async function requireRuleAnswers(repository: ChatRepository, name: string, args
   throw new Error('This task has rules, and nobody has answered them. If you did the work, call claim_task, then finish_task with rules. If your user did it, or wants it complete anyway, pass by with their name, such as person:Sam.');
 }
 
-export async function callGoalToolWithChats(repository: ChatRepository, name: string, args: Record<string, unknown> = {}): Promise<GoalToolResult & { chatReopened?: boolean; chatNotReopened?: string }> {
+export async function callGoalToolWithChats(repository: ChatRepository, name: string, args: Record<string, unknown> = {}, maxFileBytes?: number): Promise<GoalToolResult & { chatReopened?: boolean; chatNotReopened?: string }> {
   await requireRuleAnswers(repository, name, args);
-  const result = await callGoalTool(repository.workspace, name, args);
+  const result = await callGoalTool(repository.workspace, name, args, maxFileBytes);
   if (!('sentBack' in result) || !result.sentBack) return result;
   try {
     return { ...result, chatReopened: await reopenChat(repository, result.tabId, result.nodeId, typeof args.reason === 'string' && args.reason.trim() ? args.reason.trim() : undefined) };
@@ -279,7 +279,7 @@ async function view(repository: ChatRepository, thread: ChatThread, team: Team, 
   };
 }
 
-export async function callChatTool(repository: ChatRepository, name: string, input: unknown = {}): Promise<Record<string, unknown>> {
+export async function callChatTool(repository: ChatRepository, name: string, input: unknown = {}, session?: string): Promise<Record<string, unknown>> {
   if (!isChatToolName(name)) throw new Error(`Unknown chat tool: ${name}`);
   const tool = CHAT_TOOLS[name];
   const args: ChatArgs = tool.schema.parse(input);
@@ -397,7 +397,7 @@ export async function callChatTool(repository: ChatRepository, name: string, inp
     }
 
     requireRevision(thread, args.expectedRevision);
-    const work = await changeWork(repository, { thread, team, shared }, WORK_ACTIONS[name]!, { ...args, status: args.status === 'blocked' ? 'blocked' : 'ready' }, TOOLS);
+    const work = await changeWork(repository, { thread, team, shared }, WORK_ACTIONS[name]!, { ...args, session, status: args.status === 'blocked' ? 'blocked' : 'ready' }, TOOLS);
     changed = work;
     const { message: posted, agentId, reopened } = work;
     return { ...await view(repository, thread, team, shared, reopened ? {} : { agentId }), message: posted, ...(reopened ? { reopened } : {}) };

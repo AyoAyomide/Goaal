@@ -110,6 +110,10 @@ export class FakeServer {
       this.apps.push({ id: `app_${this.apps.length}`, name: 'Helper', host: 'helper.test', since: NOW, usedAt: NOW, workspace: header('goaal-workspace') || this.draftsOf(me).id });
       return { json: { url: `${SITE}/connected` } };
     }
+    if (path === '/api/news/ticket') {
+      const place = header('goaal-workspace') || this.draftsOf(me).id;
+      return { json: { ticket: `ticket-${place}-${this.asked.filter(one => one === `POST ${path} ${place}`).length}` } };
+    }
     if (path === '/api/agents') return { json: { since: this.agentsSince } };
     if (path === '/api/seen-agents') return { json: { agents: [] } };
 
@@ -219,9 +223,9 @@ export class FakeServer {
     await context.route(`${API}/**`, route => this.handle(route));
     await context.route(`${SIGN_IN}/**`, route => {
       const { pathname } = new URL(route.request().url());
-      const headers = { 'access-control-allow-origin': SITE, 'access-control-allow-headers': '*, Authorization, Content-Type' };
-      if (pathname === '/v1/status') return route.fulfill({ headers, json: { data: { provider: 'firebase', providers: { firebase: true, oidc: false }, google: null } } });
-      if (pathname === '/v1/signin') return route.fulfill({ headers, json: { data: { accessToken: `token-${SAM}`, refreshToken: 'refresh', expiresIn: 90_000, user: { id: SAM, email: 'sam@example.com', providers: [{ kind: 'password' }] } } } });
+      const headers = { 'access-control-allow-origin': SITE, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'Authorization, Content-Type' };
+      if (pathname === '/v1/status') return route.fulfill({ headers, json: { data: { status: 'ok', email: true, google: null } } });
+      if (pathname === '/v1/signin') return route.fulfill({ headers, json: { data: { accessToken: `token-${SAM}`, sessionId: 'ws_test', expiresIn: 90_000, user: { id: SAM, email: 'sam@example.com' } } } });
       if (pathname === '/v1/cli/grants') return route.fulfill({ headers, json: { data: { grants: this.computers } } });
       return route.fulfill({ headers, json: { data: {} } });
     });
@@ -236,7 +240,7 @@ export class FakeServer {
       await route.fulfill({ status: response.status, headers: { 'content-type': response.headers.get('content-type') ?? '' }, body });
     });
     if (!as) return;
-    const session = { access: `token-${as}`, refresh: 'refresh', until: Date.now() + 86_400_000, user: { id: as, email: 'sam@example.com', kinds: ['password'] }, workspace: this.draftsOf(as).id };
+    const session = { access: `token-${as}`, id: 'ws_test', until: Date.now() + 86_400_000, user: { id: as, email: 'sam@example.com', kinds: ['password'] }, workspace: this.draftsOf(as).id };
     await context.addInitScript(text => { if (location.origin === 'https://goaal.test' && !sessionStorage.getItem('test.started')) { if (!localStorage.getItem('goaal.session')) localStorage.setItem('goaal.session', text); sessionStorage.setItem('test.started', '1'); } }, JSON.stringify(session));
   }
 }

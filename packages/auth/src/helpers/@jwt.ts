@@ -173,6 +173,9 @@ export async function verifyJwt(
   if (typeof payload.iat !== 'number' || payload.iat - tolerance > now) {
     throw new Error('Invalid JWT iat');
   }
+  if (payload.nbf !== undefined && (typeof payload.nbf !== 'number' || payload.nbf - tolerance > now)) {
+    throw new Error('JWT not yet valid');
+  }
   if (typeof payload.sub !== 'string' || !payload.sub) {
     throw new Error('Missing JWT sub');
   }
@@ -183,6 +186,9 @@ export async function verifyJwt(
     const aud = payload.aud;
     const matchesAud = Array.isArray(aud) ? aud.includes(options.audience) : aud === options.audience;
     if (!matchesAud) throw new Error('JWT audience mismatch');
+    if ((Array.isArray(aud) && aud.length > 1) || payload.azp !== undefined) {
+      if (payload.azp !== options.audience) throw new Error('JWT azp mismatch');
+    }
   }
   if (options.nonce !== undefined && payload.nonce !== options.nonce) {
     throw new Error('JWT nonce mismatch');

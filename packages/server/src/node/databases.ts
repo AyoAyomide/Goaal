@@ -9,7 +9,7 @@ import type { Gateway } from '../models/gateway.ts';
 import { CLOSED } from '../models/news.ts';
 import { createShard } from '../models/shard.ts';
 import type { LocalShard, SocketShard } from '../models/shard.ts';
-import { createControlTables, hasWorkspace, keyOf, usesShard } from '../models/sqlite/control-tables.ts';
+import { createControlTables, createUserKeyResolver, hasWorkspace, usesShard } from '../models/sqlite/control-tables.ts';
 import type { ControlTables, Who } from '../models/sqlite/control-tables.ts';
 import { openDatabase } from '../models/sqlite/database.ts';
 import type { SqlDatabase } from '../models/sqlite/database.ts';
@@ -19,8 +19,31 @@ import { createFileFolder } from './file-folder.ts';
 import { createTabs } from './tabs.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
-// The same as USER_LIMITER in wrangler.jsonc.
+// The same as USER_LIMITER and APP_LIMITER in wrangler.jsonc.
 export const REQUESTS_A_MINUTE = 300;
+export const APP_ADDRESS_REQUESTS_A_MINUTE = 6000;
+const MAX_LIMITER_KEYS = 50_000;
+
+function createMinuteLimiter(maxKeys = MAX_LIMITER_KEYS) {
+  let minute = 0;
+  let counts = new Map<string, number>();
+  return (key: string, limit: number): boolean => {
+    const now = Math.floor(Date.now() / 60_000);
+    if (now !== minute) [minute, counts] = [now, new Map()];
+    const prev = counts.get(key);
+    if (prev !== undefined) {
+      counts.delete(key);
+      counts.set(key, prev + 1);
+      return prev + 1 <= limit;
+    }
+    if (counts.size >= maxKeys) {
+      const oldest = counts.keys().next().value;
+      if (oldest !== undefined) counts.delete(oldest);
+    }
+    counts.set(key, 1);
+    return 1 <= limit;
+  };
+}
 
 export const missingDatabase = (path: string): Error => new Error(`Missing database: ${path}. Restore it from the backups folder first.`);
 
@@ -174,25 +197,27 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
   };
 }
 
-export interface NodeUsers extends Gateway, Pick<Users, 'mayAsk'> { close(): void }
+export interface NodeUsers extends Gateway, Pick<Users, 'mayAsk' | 'mayTry'> { close(): void }
 
 export function createUsers(directory: string, settings: Settings): NodeUsers {
-  const { gateway, tidyDaily, close } = openDatabases(directory, settings);
+  const { gateway, control, tidyDaily, close } = openDatabases(directory, settings);
   tidyDaily();
 
-  let minute = 0;
-  let asked = new Map<string, number>();
+  const askLimiter = createMinuteLimiter();
+  const tryGeneralLimiter = createMinuteLimiter();
+  const tryAppLimiter = createMinuteLimiter();
+  const keyFor = createUserKeyResolver(() => control());
 
   return {
     close,
     ...gateway,
-    mayAsk(who: Who) {
-      const now = Math.floor(Date.now() / 60_000);
-      if (now !== minute) [minute, asked] = [now, new Map()];
-      const key = keyOf(who);
-      const count = (asked.get(key) ?? 0) + 1;
-      asked.set(key, count);
-      return count <= REQUESTS_A_MINUTE;
+    async mayAsk(who: Who) {
+      return askLimiter(await keyFor(who), REQUESTS_A_MINUTE);
+    },
+    mayTry(address: string, forApps: boolean) {
+      return forApps
+        ? tryAppLimiter(address, APP_ADDRESS_REQUESTS_A_MINUTE)
+        : tryGeneralLimiter(address, settings.addressRequests);
     },
   };
 }

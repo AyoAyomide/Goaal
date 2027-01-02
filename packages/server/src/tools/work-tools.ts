@@ -146,7 +146,7 @@ function openParts({ node, root }: FoundTask): string[] {
   ];
 }
 
-export async function callWorkTool(repository: ChatRepository, name: string, input: unknown = {}, agent?: GroupedAgent): Promise<Record<string, unknown>> {
+export async function callWorkTool(repository: ChatRepository, name: string, input: unknown = {}, { agent, session }: { agent?: GroupedAgent; session?: string } = {}): Promise<Record<string, unknown>> {
   if (!isWorkToolName(name)) throw new Error(`Unknown task tool: ${name}`);
   const args = WORK_TOOLS[name].schema.parse(input) as unknown as Args;
   if ([args.userId, args.agentId].some(id => id?.startsWith(MEMBER_PREFIX))) throw new Error(`IDs that start with ${MEMBER_PREFIX} belong to other members of a shared goal. Use your own.`);
@@ -195,7 +195,7 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
       const providerHandle = given?.provider ?? agent?.provider ?? 'agent';
       const agentName = given?.name ?? agent?.name ?? 'agent';
       const claimed = await changeWork(repository, { thread, team, shared }, 'claim', {
-        providerHandle, agentName, ...(args.agentId && thread.agents.some(item => item.id === args.agentId) ? { agentId: args.agentId } : {}),
+        providerHandle, agentName, session, ...(args.agentId && thread.agents.some(item => item.id === args.agentId) ? { agentId: args.agentId } : {}),
       }, TOOLS);
       args.agentId = claimed.agentId;
       args.claimId = thread.lease?.id;
@@ -233,7 +233,7 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
     };
     const { dataDirectory: _, ...oldContext } = thread.context;
     done = await changeWork(repository, { thread, team, shared }, action!, {
-      ...args, reopens: true, leaseId, checkpoint, status: args.status === 'blocked' ? 'blocked' : 'ready',
+      ...args, reopens: true, leaseId, session, checkpoint, status: args.status === 'blocked' ? 'blocked' : 'ready',
       context: args.context ? { ...oldContext, ...args.context } : undefined,
     }, TOOLS);
     const { lease } = thread;
