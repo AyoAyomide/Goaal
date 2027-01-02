@@ -9,6 +9,7 @@ use base64::prelude::BASE64_STANDARD;
 use goaal_base::{Json, Object, Text, object, random_uuid};
 
 use crate::command_line::Call;
+use crate::hook;
 use crate::output::{plain, print_json, write};
 use crate::{App, Error};
 
@@ -96,12 +97,18 @@ fn whole_number(value: &str, most: f64, message: &str) -> Result<Json, Error> {
     number.map(Json::from).ok_or_else(|| message.into())
 }
 
-/// The size of a file that the user named, with plain errors for a missing path or a folder.
+/// The size of a file that the user named, with plain errors for a missing path, folder, or special file.
 fn user_file(file: &str) -> Result<u64, Error> {
     let details = fs::metadata(file).map_err(|error| -> Error {
         if error.kind() == ErrorKind::NotFound { format!("File not found: {file}").into() } else { error.into() }
     })?;
-    if details.is_dir() { Err(format!("{file} is a folder, not a file.").into()) } else { Ok(details.len()) }
+    if details.is_dir() {
+        Err(format!("{file} is a folder, not a file.").into())
+    } else if !details.is_file() {
+        Err(format!("{file} is not a regular file.").into())
+    } else {
+        Ok(details.len())
+    }
 }
 
 /// The text of a file, or of stdin for `-`. Bytes that are no text become U+FFFD, and a byte order
@@ -236,6 +243,13 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
             object! { "nodeId": arg(0), "tabId"?: tab, "assignee": assignee }
         }
         "task rename" => object! { "nodeId": arg(0), "title": arg(1), "tabId"?: tab },
+        "task move" => {
+            let position = given
+                .filled("position")
+                .map(|position| whole_number(position, 9_007_199_254_740_991.0, "--position must be a whole number, 1 or more."))
+                .transpose()?;
+            object! { "nodeId": arg(0), "parentId": arg(1), "position"?: position, "tabId"?: tab }
+        }
         "task toggle" => object! { "nodeId": arg(0), "tabId"?: tab, "completed"?: given.completion()?, "by"?: given.person()? },
         "task review" => {
             if given.get("reason").is_some() && !given.is_on("back") {
@@ -261,6 +275,24 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "task delete" => object! { "nodeId": arg(0), "tabId"?: tab },
         "deadline set" => object! { "deadline": arg(0), "tabId"?: tab },
         "deadline clear" => object! { "deadline": Json::Null, "tabId"?: tab },
+        "playbook list" => object! {},
+        "playbook save" => {
+            let mut input = object! {
+                "playbookId"?: given.get("id"),
+                "title"?: Some(arg(0)).filter(|value| value.as_str().is_some_and(|s| !s.is_empty())),
+                "notes"?: given.get("notes"),
+                "fromTaskId"?: given.get("from"),
+            };
+            if let Some(steps) = given.get("step") {
+                let items: Vec<Json> = steps.items().iter().filter_map(Json::as_str).map(|title| object! { "title": title }).collect();
+                input.set("steps", items);
+            }
+            given.rules(&mut input);
+            input
+        }
+        "playbook attach" => object! { "playbookId": arg(0), "taskId": arg(1), "update": given.is_on("update"), "tabId"?: tab },
+        "playbook remove" => object! { "playbookId": arg(0), "taskId": arg(1), "tabId"?: tab },
+        "playbook delete" => object! { "playbookId": arg(0) },
         "import" => {
             let file = arg(0);
             let file = file.as_str().unwrap_or_default();
@@ -282,6 +314,7 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "task add" => "add_task",
         "task assign" => "assign_task",
         "task rename" => "rename_node",
+        "task move" => "move_task",
         "task toggle" => "toggle_task",
         "task review" => "set_task_state",
         "task collapse" => "set_collapsed",
@@ -293,9 +326,15 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
         "task note set" => "set_notes",
         "task delete" => "delete_node",
         "deadline set" | "deadline clear" => "set_deadline",
+        "playbook list" => "list_playbooks",
+        "playbook save" => "save_playbook",
+        "playbook attach" => "attach_playbook",
+        "playbook remove" => "remove_playbook",
+        "playbook delete" => "delete_playbook",
         _ => "import_workspace",
     };
     let result = app.call(tool, &input)?;
+    note_claims(app, tool, &input, &result);
     if matches!(tool, "export_goal" | "export_workspace") {
         export(&result, given.text("output"))?;
     } else {
@@ -305,12 +344,21 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
 }
 
 fn tree(app: &App, call: &Call) -> Result<(), Error> {
-    let id = call.args[0].as_str().filter(|id| !id.is_empty()).map(Json::from).or_else(|| call.options.get("tab").cloned());
-    let map = app.call("get_goal_map", &object! { "tabId"?: id })?;
+    let given = Given(&call.options);
+    let (outline, finished) = (given.is_on("outline"), given.is_on("finished"));
+    if finished && !outline {
+        return Err("Use --finished together with --outline. Without --outline, finished tasks are always shown.".into());
+    }
+    let id = call.args[0].as_str().filter(|id| !id.is_empty()).map(Json::from).or_else(|| given.get("tab").cloned());
+    let map = app.call(
+        "get_goal_map",
+        &object! { "tabId"?: id, "nodeId"?: given.filled("task"), "detail"?: outline.then_some("outline"), "finished"?: finished.then_some(true) },
+    )?;
     let mut people = Vec::new();
     each(&map["tree"], "", &mut |task, _| people.extend(task.get("assignee").filter(|assignee| assignee.is_truthy()).cloned()));
     let mut labels = if people.is_empty() { Vec::new() } else { app.call("person_labels", &object! { "people": people })?.items().to_vec() }.into_iter();
     let mut lines = String::new();
+    let mut hidden = 0.0;
     let mut line = |text: String| {
         lines.push_str(&text);
         lines.push('\n');
@@ -324,6 +372,22 @@ fn tree(app: &App, call: &Call) -> Result<(), Error> {
         };
         let assignee = task.get("assignee").filter(|assignee| assignee.is_truthy()).and_then(|_| labels.next());
         let assignee = assignee.map(|label| format!(" → {}", shown(&label))).unwrap_or_default();
+        if outline {
+            let count = |name: &str| task[name].as_number().unwrap_or_default();
+            hidden += count("finishedLeftOut");
+            let marks = [
+                ("rules", "rule", "rules"),
+                ("rulesToAgree", "rule not agreed yet", "rules not agreed yet"),
+                ("finishedLeftOut", "finished task left out", "finished tasks left out"),
+            ]
+            .into_iter()
+            .filter(|(name, ..)| count(name) > 0.0)
+            .map(|(name, one, many)| format!("{} {}", count(name), if count(name) == 1.0 { one } else { many }))
+            .collect::<Vec<_>>();
+            let marks = if marks.is_empty() { String::new() } else { format!(" ({})", marks.join(", ")) };
+            line(format!("{indent}{mark} {} [{}]{assignee}{marks}", shown(&task["title"]), shown(&task["taskId"])));
+            return;
+        }
         line(format!("{indent}{mark} {} ({}%) [{}]{assignee}", shown(&task["title"]), task["progress"], shown(&task["shortId"])));
         for rule in task["rules"].items() {
             let agreed = if rule["needsAgreement"].is_truthy() { " (not agreed yet)" } else { "" };
@@ -333,6 +397,12 @@ fn tree(app: &App, call: &Call) -> Result<(), Error> {
             line(if Text::from(note).trim().is_empty() { String::new() } else { format!("{indent}    {}", plain(note)) });
         }
     });
+    if outline {
+        lines.push_str("\nNotes, files and the text of rules are left out. Read one task in full: goaal task work <id>\n");
+        if hidden > 0.0 {
+            lines.push_str("Finished tasks are left out too. Show them with --finished.\n");
+        }
+    }
     Ok(write(&lines)?)
 }
 
@@ -341,6 +411,13 @@ fn each(task: &Json, indent: &str, visit: &mut dyn FnMut(&Json, &str)) {
     visit(task, indent);
     for child in task["children"].items() {
         each(child, &format!("{indent}  "), visit);
+    }
+}
+
+/// For `goaal hook stop`, which only looks at work on this computer.
+fn note_claims(app: &App, tool: &str, input: &Json, result: &Json) {
+    if app.place.online.is_none() {
+        hook::note_cli_call(app.directory(), tool, input, result);
     }
 }
 
@@ -420,7 +497,9 @@ fn work(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         }
         _ => return Ok(false),
     };
-    print_json(&app.call(tool, &input)?)?;
+    let result = app.call(tool, &input)?;
+    note_claims(app, tool, &input, &result);
+    print_json(&result)?;
     Ok(true)
 }
 
@@ -529,7 +608,10 @@ fn chat(app: &App, call: &Call, name: &str) -> Result<bool, Error> {
         "on-call list" => ("on_call", object! { "action": "list", "goalId"?: get("goal") }),
         _ => return Ok(false),
     };
-    print_json(&app.call(&format!("goaal_chat_{tool}"), &input)?)?;
+    let full = format!("goaal_chat_{tool}");
+    let result = app.call(&full, &input)?;
+    note_claims(app, &full, &input, &result);
+    print_json(&result)?;
     Ok(true)
 }
 
@@ -548,9 +630,10 @@ fn attachment(app: &App, call: &Call, name: &str) -> Result<(), Error> {
             } else {
                 String::from_utf8(bytes).map_err(|_| format!("{path} is not UTF-8 text. Save it as UTF-8 first."))?
             };
-            Ok(print_json(
-                &app.call("add_attachment", &object! { "targetId": arg(0), "name": file_name, "content": content, "encoding": &format["encoding"] })?,
-            )?)
+            let input = object! { "targetId": arg(0), "name": file_name, "content": content, "encoding": &format["encoding"] };
+            let result = app.call("add_attachment", &input)?;
+            note_claims(app, "add_attachment", &input, &result);
+            Ok(print_json(&result)?)
         }
         "list" => Ok(print_json(&app.call("list_attachments", &object! { "targetId": arg(0) })?)?),
         "remove" => Ok(print_json(&app.call("remove_attachment", &object! { "targetId": arg(0), "attachmentId": arg(1) })?)?),
@@ -625,5 +708,19 @@ mod tests {
         let ascii = ascii_json(json);
         assert_eq!(ascii, "{\"title\":\"Zo\\u00eb \\ud83d\\udc4d\"}");
         assert!(ascii.parse::<Json>().unwrap().same(&json.parse::<Json>().unwrap()));
+    }
+
+    #[test]
+    fn user_file_accepts_regular_files_and_rejects_directories_and_devices() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.txt");
+        fs::write(&file, "hello").unwrap();
+        assert_eq!(user_file(file.to_str().unwrap()).unwrap(), 5);
+        assert!(user_file(dir.path().to_str().unwrap()).unwrap_err().to_string().contains("folder"));
+        #[cfg(unix)]
+        {
+            let err = user_file("/dev/null").unwrap_err().to_string();
+            assert!(err.contains("not a regular file"), "{err}");
+        }
     }
 }

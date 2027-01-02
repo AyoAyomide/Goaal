@@ -34,6 +34,11 @@
     // Sign-in must be on. With an empty list of keys, only guests can use the server.
     "GOAAL_AUTH": "openid",
     "GOAAL_AUTH_KEYS_URL": "",
+    // People are saved under this name, so that the issuer can get another address. Empty, as in the npm package: under
+    // the issuer. Never change it after people signed in.
+    "GOAAL_AUTH_NAME": "goaal",
+    // Where people sign in. Empty until packages/auth is online: the goaal command asks for a key.
+    "GOAAL_AUTH_URL": "",
     // These five are goaal.app's own. In the npm package they are empty, and then every request is refused.
     "GOAAL_AUTH_ISSUER": "https://goaal.app",
     "GOAAL_AUTH_AUDIENCE": "goaal",
@@ -48,18 +53,35 @@
     "GOAAL_AGENT_DAYS": "30",
     "GOAAL_MAX_AGENTS": "100",
     // All shared goals go through this relay. Empty: goals can't be shared.
+    // Set GOAAL_RELAY_SECRET via `wrangler secret put` if the relay calls /api/shares/changed over HTTP instead of the RELAY service binding.
     "GOAAL_RELAY_URL": "https://relay.goaal.app",
     "GOAAL_SHARE_SYNC_SECONDS": "8",
     "GOAAL_MAX_SHARE_MB": "8",
+    // Open pages hear about changes over a socket. 0: they ask for news themselves. The rest is explained in .env.example.
+    "GOAAL_SOCKETS": "1",
+    "GOAAL_MAX_TABS": "50",
+    "GOAAL_SOCKET_HOURS": "12",
+    "GOAAL_NEWS_WAIT_MS": "300",
+    "GOAAL_NEWS_LONGEST_WAIT_SECONDS": "5",
+    "GOAAL_NEWS_CHECK_SECONDS": "300",
+    "GOAAL_PING_SECONDS": "60",
+    "GOAAL_HIDDEN_TAB_SECONDS": "300",
     "GOAAL_SHARDS": "1",
     "GOAAL_FILES": "r2",
     "GOAAL_MAX_GOALS": "100",
     "GOAAL_MAX_TASKS": "5000",
+    "GOAAL_MAX_FOLDERS": "100",
     "GOAAL_MAX_DATA_MB": "100",
     "GOAAL_MAX_HISTORY_MB": "100",
     "GOAAL_MAX_FILES_MB": "100",
     "GOAAL_MAX_FILE_MB": "10",
+    "GOAAL_MAX_UPLOAD_LINKS": "100",
+    "GOAAL_MAX_MESSAGE_LENGTH": "10000",
+    "GOAAL_MESSAGES_PER_MINUTE": "30",
     "GOAAL_MAX_WORKSPACES": "5",
+    "GOAAL_MAX_PEOPLE": "50",
+    "GOAAL_MAX_CONNECTION_LIMITS": "200",
+    "GOAAL_INVITE_DAYS": "7",
     "GOAAL_MAX_BODY_MB": "8",
     "GOAAL_MAX_VERSIONS": "20",
     "GOAAL_HISTORY_DELAY_MINUTES": "10",
@@ -72,7 +94,8 @@
     "GOAAL_GUEST_MAX_DATA_MB": "2",
     "GOAAL_GUEST_MAX_HISTORY_MB": "5",
     "GOAAL_GUEST_MAX_FILES_MB": "10",
-    "GOAAL_GUESTS_PER_ADDRESS": "50",
-    "GOAAL_LOG_REQUESTS": "1"
+    "GOAAL_GUESTS_PER_ADDRESS": "10",
+    "GOAAL_LOG_REQUESTS": "1",
+    "GOAAL_POPULAR_PLAYBOOKS": "1"
   }
 }

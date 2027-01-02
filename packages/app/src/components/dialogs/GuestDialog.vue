@@ -6,6 +6,7 @@ import Button from 'primevue/button';
 import { UserRound } from '@lucide/vue';
 import { closeDialog, exportWorkspaceFile, requestConfirm, state } from '../../app/store.ts';
 import { deleteDate, deleteOnline, guest } from '../../app/guest.ts';
+import { canSignIn, openSignIn } from '../../app/sign-in.ts';
 import { showComputer } from '../../app/start-page.ts';
 import { websiteLink } from '../../app/website.ts';
 import { t } from '../../i18n/index.ts';
@@ -52,6 +53,11 @@ function onVisible(value: boolean): void {
       <p v-if="date">{{ deletedParts.before }}<strong id="guest-delete-date" class="text-ink">{{ date }}</strong>{{ deletedParts.after }}</p>
       <p>{{ t('guest.browserOnly') }}</p>
       <p>{{ t('guest.serverNote') }} <a v-if="privacy" id="guest-privacy" :href="privacy" target="_blank" rel="noopener" class="font-medium text-emerald-600 dark:text-emerald-400 underline">{{ t('guest.privacy') }}</a></p>
+      <div v-if="canSignIn" id="guest-keep" class="border-t border-line pt-3">
+        <h3 class="font-semibold text-ink">{{ t('guest.keepTitle') }}</h3>
+        <p>{{ t('guest.keepBody') }}</p>
+        <Button id="guest-sign-in" type="button" size="small" class="mt-2" :label="t('signIn.title')" @click="closeDialog(); openSignIn()" />
+      </div>
       <div class="border-t border-line pt-3">
         <Button id="guest-delete" type="button" :label="t('guest.deleteNow')" severity="danger" text size="small" class="-ml-2" :loading="guest.deleting" @click="askDelete()" />
         <p v-if="guest.error" role="alert" class="mt-1 text-red-600 dark:text-red-400">{{ guest.error }}</p>

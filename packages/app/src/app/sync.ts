@@ -4,9 +4,10 @@
 // browser tabs through `storage` events). Storage keys and behaviour are unchanged from the
 // legacy src/main.ts. The store (store.ts) owns the state; this module has no state of its own
 // beyond the view state read once at start-up.
-import { createWorkspaceSync, readSyncCache, sharedWorkspace, SYNC_KEY } from '../workspace-sync.ts';
-import { inCloud, mayKeepCopy, storageKey } from '../local-api.ts';
-import type { SyncState, WorkspaceSync } from '../workspace-sync.ts';
+import { createWorkspaceSync, readSyncCache, SYNC_KEY } from '../workspace-sync.ts';
+import { knownPlaces } from './access.ts';
+import { inCloud, inDrafts, mayKeepCopy, person, storageKey } from '../local-api.ts';
+import type { WorkspaceSync, WorkspaceSyncOptions } from '../workspace-sync.ts';
 import { assignShortIds } from '../../../server/src/shared/short-ids.ts';
 import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../../../server/src/shared/templates.ts';
 import { cloneWithFreshIds, createTabObject, normalizeDeadline } from './model.ts';
@@ -81,6 +82,12 @@ export function loadInitialWorkspace(): AppWorkspace {
         console.warn('Failed to load workspace from storage:', err);
     }
 
+    // The sample goal is only for the first visit of someone, and that is in Drafts. This browser may have no copy of
+    // goals that someone does have: see copies.ts.
+    // Only workspaces have folders, and not the Drafts of someone else. When this browser does not know which one it is,
+    // the list of places says so: see readPlaces.
+    if (!inDrafts()) return { tabs: [], ...(knownPlaces().find(({ id }) => id === person?.workspace)?.kind === 'workspace' ? { folders: [] } : {}) };
+    if (knownPlaces().length) return { tabs: [] };
     const firstTab = createTabObject(cloneWithFreshIds(TEMPLATES.webapp), false);
     firstTab.id = firstTab.id.replace('tab_', SAMPLE_TAB_PREFIX);
     return { tabs: [firstTab], activeTabId: firstTab.id };
@@ -118,34 +125,25 @@ export function mergeSharedWorkspace(current: AppWorkspace, incoming: Workspace)
             ...tab,
             viewport: existing.get(tab.id)?.viewport || storedView.viewports?.[tab.id] || { x: 0, y: 0, scale: 1, initialized: false },
         })),
-        activeTabId: [current.activeTabId, storedView.activeTabId].find(id => shared.tabs.some(tab => tab.id === id)) || shared.tabs[0].id,
+        ...(shared.folders ? { folders: shared.folders } : {}),
+        activeTabId: [current.activeTabId, storedView.activeTabId].find(id => shared.tabs.some(tab => tab.id === id)) || shared.tabs[0]?.id,
     };
 }
 
 // The goals cached by the file sync on a previous visit, if any.
 export function cachedWorkspace(): Workspace | null {
     const syncCache = readSyncCache();
-    return syncCache?.local?.tabs?.length ? syncCache.local : null;
+    // No goals is something else than no copy: someone deleted them all.
+    return Array.isArray(syncCache?.local?.tabs) ? syncCache.local : null;
 }
 
-export interface SyncWiring {
-    getWorkspace: () => AppWorkspace;
-    applyWorkspace: (workspace: Workspace, restored?: boolean) => void;
-    isEditing: () => boolean;
-    onStatus: (message: string, state: SyncState) => void;
-}
+export type SyncWiring = Omit<WorkspaceSyncOptions, 'hasLocalData' | 'key' | 'ask'>;
 
-// Creates and starts the file sync; resolves after the first sync attempt.
-export async function startWorkspaceSync({ getWorkspace, applyWorkspace, isEditing, onStatus }: SyncWiring): Promise<WorkspaceSync> {
-    const workspaceSync = createWorkspaceSync({
-        getWorkspace: () => sharedWorkspace(getWorkspace()),
-        applyWorkspace,
-        hasLocalData: hasLocalWorkspace,
-        isEditing,
-        onStatus,
-    });
+// Creates and starts the file sync; resolves after the first sync attempt. `created` gets it before the first question.
+export async function startWorkspaceSync(wiring: SyncWiring, created: (sync: WorkspaceSync) => void): Promise<void> {
+    const workspaceSync = createWorkspaceSync({ ...wiring, hasLocalData: hasLocalWorkspace });
+    created(workspaceSync);
     await workspaceSync.start();
     // The sync cache now holds the goals, so the old full copy only wastes quota.
     if (!inCloud && localStorage.getItem(SYNC_KEY) !== null) localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-    return workspaceSync;
 }

@@ -1,6 +1,7 @@
 // Fixed values of the /api protocol: the largest body each kind of request may have.
-export const MAX_SMALL_BODY = 4096;
 export const MAX_SHARE_BODY = 16 * 1024;
+// A chat message. How long it can be is GOAAL_MAX_MESSAGE_LENGTH; in JSON, one character can take six bytes.
+export const MAX_POST_BODY = 128 * 1024;
 
 // Bump when the API changes in a way the web app must know about. The web app asks users to
 // update goaal when their computer's version is older than it needs.

@@ -40,6 +40,8 @@ export interface TaskRule {
   by: string;
   // Kept on this computer only. The text that the user here agreed to.
   agreed?: string;
+  // The same for the people of a workspace, by their ID: only in the database, see models/person-view.ts.
+  agreedBy?: Record<string, string>;
   // Kept on this computer only. It says it is from here, but came from a file or another member.
   unconfirmed?: boolean;
 }
@@ -52,11 +54,22 @@ export interface RuleAnswer {
   note: string;
 }
 
+// Marks a playbook copy attached to a task as a child subtree.
+export interface PlaybookCopy {
+  // The library playbook tabId it was copied from.
+  sourceId: string;
+  // Deterministic content fingerprint of the playbook when copied or last updated.
+  version: string;
+}
+
 // One goal or task. The goal is the root of its tab's tree.
 export interface GoalNode {
   id: string;
   title: string;
   completed?: boolean;
+  // true: it was done before it got its first subtask, so its own work counts as one finished part.
+  // false: it was open when a done task moved under it, so it is open again without that task. See task-state.ts.
+  ownWorkDone?: boolean;
   collapsed?: boolean;
   children?: GoalNode[];
   notes?: string;
@@ -67,6 +80,12 @@ export interface GoalNode {
   workers?: TaskWorker[];
   // Also count for everything under it.
   rules?: TaskRule[];
+  // Set on a goal root: this goal is a reusable playbook in the library, hidden from goal tabs and lists.
+  playbook?: boolean;
+  // Set on a marked child subtree of a task: a fixed copy of an attached playbook.
+  playbookCopy?: PlaybookCopy;
+  // Set on a step inside an attached playbook copy: source step node ID in the library playbook.
+  playbookStep?: string;
   // Used only while the goal's review step is on; see task-state.ts.
   review?: 'waiting' | 'sent-back';
   // Set on a goal root: finished tasks can wait in Review for the user's approval.
@@ -93,14 +112,22 @@ export interface Viewport {
   scale: number;
 }
 
+// See folders.ts.
+export interface Folder {
+  id: string;
+  name: string;
+}
+
 export interface Tab {
   id: string;
   tree: GoalNode;
+  folderId?: string;
   viewport?: Viewport;
 }
 
 export interface Workspace {
   tabs: Tab[];
+  folders?: Folder[];
   activeTabId?: string;
 }
 
@@ -130,6 +157,8 @@ export interface ChatHistoryMessage {
   replies?: number;
   // Set when another member of a shared goal wrote it.
   member?: ChatMember;
+  // For your own messages: the ID that the page gave it, so that it knows that the message arrived.
+  sentAs?: string;
 }
 
 // A member of a shared goal, by the name they chose. Null: they set none.
@@ -213,4 +242,8 @@ export interface ChatHistory {
   // There are older messages.
   more?: boolean;
   onCall?: ChatOnCall[];
+  // After this, an agent on call that says nothing turns stale, or its time ends.
+  lookAgainMs?: number | null;
+  // People can write here, and how many characters at most. Older servers do not send it.
+  maxMessageLength?: number;
 }

@@ -3,9 +3,11 @@
 // API (agent.ts) and Vue components all build on these. Moved unchanged from the legacy
 // src/main.ts, except that the layout no longer writes `_subtreeWidth` onto nodes (it keeps
 // the widths in a local map so it can run inside a Vue `computed`).
+import { personText } from './people-names.ts';
 import { MAX_NOTES_LENGTH } from '../../../server/src/shared/task-notes.ts';
 import type { NoteCheck } from '../../../server/src/shared/task-notes.ts';
-import { keptWorkers, parsePerson, personLabel, validPeople } from '../../../server/src/shared/task-people.ts';
+import { keptWorkers, parsePerson, validPeople } from '../../../server/src/shared/task-people.ts';
+import { attachedPlaybooks, isAttachedPlaybook, keptPlaybookMarks, playbookProgress, regularChildren, validPlaybook } from '../../../server/src/shared/playbooks.ts';
 import { importedRules, ruleApplies, validRules } from '../../../server/src/shared/task-rules.ts';
 import { STATE_LABELS, measure, settleMark, usesReview, validReview } from '../../../server/src/shared/task-state.ts';
 import type { TaskState } from '../../../server/src/shared/task-state.ts';
@@ -52,8 +54,12 @@ export interface CloneSource {
     workers?: GoalNode['workers'];
     attachments?: Attachment[];
     completed?: boolean;
+    ownWorkDone?: boolean;
     review?: GoalNode['review'];
     reviewStep?: boolean;
+    playbook?: boolean;
+    playbookCopy?: GoalNode['playbookCopy'];
+    playbookStep?: string;
     collapsed?: boolean;
     deadline?: string | null;
     children?: CloneSource[];
@@ -112,7 +118,9 @@ export function cloneWithFreshIds(node: CloneSource): AppNode {
         ...(parsePerson(node.assignee) ? { assignee: node.assignee } : {}),
         ...keptWorkers(node.workers),
         ...importedRules(node.rules),
+        ...keptPlaybookMarks(node),
         completed: Boolean(node.completed),
+        ...(typeof node.ownWorkDone === 'boolean' ? { ownWorkDone: node.ownWorkDone } : {}),
         // An imported goal keeps its review step, so nothing waiting for approval is lost.
         ...(node.review && validReview(node) ? { review: node.review } : {}),
         ...(node.reviewStep === true ? { reviewStep: true } : {}),
@@ -142,6 +150,7 @@ export function validateTreeIds(tab: AppTab): void {
         if (!validPeople(node)) throw new Error('Backup contains an invalid person on a task.');
         if (!validRules(node)) throw new Error('Backup contains an invalid rule on a task.');
         if (!validReview(node)) throw new Error('Backup contains an invalid review state.');
+        if (!validPlaybook(node)) throw new Error('Backup contains an invalid playbook.');
         (Array.isArray(node.children) ? node.children : []).forEach(child => walk(child, depth + 1));
     };
     if (!tab || !isSafeId(tab.id)) throw new Error('Backup contains an invalid goal ID.');
@@ -283,7 +292,7 @@ export function findNodeAndParent(root: AppNode | null | undefined, targetId: st
 
 export function countDescendants(node: AppNode): number {
     let count = 0;
-    for (const child of node.children || []) {
+    for (const child of regularChildren(node)) {
         count += 1 + countDescendants(child);
     }
     return count;
@@ -295,7 +304,8 @@ export function describeNode(tab: AppTab, nodeId: string): string {
     if (!found) return '';
     const { node, parent } = found;
     const pct = node._progress ?? 0;
-    const children = node.children || [];
+    const children = regularChildren(node);
+    const playbooks = attachedPlaybooks(node);
     const lines = [
         `Task: ${node.title}`,
         `ID: ${node.shortId}`,
@@ -303,12 +313,19 @@ export function describeNode(tab: AppTab, nodeId: string): string {
         `Goal: ${tab.tree.title} (${tab.tree.shortId})`,
     ];
     if (parent) lines.push(`Parent: ${parent.title} (${parent.shortId})`);
-    if (node.assignee) lines.push(`Assigned to: ${personLabel(node.assignee)}`);
-    if (node.workers?.length) lines.push(`Worked on by: ${node.workers.map(worker => personLabel(worker.id)).join(', ')}`);
+    if (node.assignee) lines.push(`Assigned to: ${personText(node.assignee)}`);
+    if (node.workers?.length) lines.push(`Worked on by: ${node.workers.map(worker => personText(worker.id)).join(', ')}`);
     if (node.rules?.length) lines.push('Rules:', ...node.rules.map(rule => `  - ${rule.text}${ruleApplies(rule) ? '' : ' (not agreed yet)'}`));
     if (node.notes) {
         lines.push('Notes:');
         for (const line of node.notes.trimEnd().split('\n')) lines.push(line.trim() ? `  ${line}` : '');
+    }
+    if (playbooks.length) {
+        lines.push(`Playbooks (${playbooks.length}):`);
+        for (const pb of playbooks) {
+            const { done, total } = playbookProgress(pb);
+            lines.push(`  - ${pb.title} (${done}/${total})`);
+        }
     }
     if (children.length) {
         lines.push(`Sub-tasks (${children.length}):`);
@@ -316,6 +333,19 @@ export function describeNode(tab: AppTab, nodeId: string): string {
             lines.push(`  - [${child._state === 'complete' ? 'x' : child._state === 'review' ? 'r' : ' '}] ${child.title} (${child.shortId})`);
         }
     }
+    return lines.join('\n');
+}
+
+// A goal with all its tasks and notes, as text to paste somewhere.
+export function describeGoal({ tree }: { tree: GoalNode }): string {
+    const lines: string[] = [];
+    const walk = (node: GoalNode, depth: number): void => {
+        const indent = '  '.repeat(depth);
+        lines.push(`${indent}- [${node.completed ? 'x' : ' '}] ${node.title}`);
+        for (const line of node.notes?.trimEnd().split('\n') ?? []) lines.push(line.trim() ? `${indent}  ${line}` : '');
+        node.children?.forEach(child => walk(child, depth + 1));
+    };
+    walk(tree, 0);
     return lines.join('\n');
 }
 
@@ -333,6 +363,7 @@ export interface PositionedNode {
 export interface Connector {
     // Stable key for v-for: "<parentId>-><childId>".
     key: string;
+    childId: string;
     // SVG path data: a cubic bezier from the bottom centre of the parent to the top centre of the child.
     d: string;
     // True when the child is 100% done; draw it with stroke 'var(--state-done, #10B981)', else 'var(--connector-color)'.
@@ -351,7 +382,7 @@ export interface TreeLayout {
 }
 
 function childrenShown(node: AppNode): AppNode[] {
-    return (!node.collapsed && Array.isArray(node.children)) ? node.children : [];
+    return (!node.collapsed && Array.isArray(node.children)) ? node.children.filter(child => !isAttachedPlaybook(child)) : [];
 }
 
 function measureSubtree(node: AppNode, widths: Map<AppNode, number>): number {
@@ -397,6 +428,12 @@ function layoutSubtree(node: AppNode, leftX: number, topY: number, depth: number
     return positioned;
 }
 
+// A line from the bottom centre of a card to the top centre of one below it.
+export function wirePath(from: { x: number; y: number }, to: { x: number; y: number }): string {
+    const midY = (from.y + to.y) / 2;
+    return `M ${from.x} ${from.y} C ${from.x} ${midY}, ${to.x} ${midY}, ${to.x} ${to.y}`;
+}
+
 // Positions every visible card (collapsed branches hide their children) and the connectors
 // between them. Pure: safe to call from a Vue computed.
 export function layoutTree(root: AppNode): TreeLayout {
@@ -428,11 +465,11 @@ export function layoutTree(root: AppNode): TreeLayout {
             if (!childPos) continue;
             const endX = childPos.x + NODE_WIDTH / 2;
             const endY = childPos.y;
-            const midY = (startY + endY) / 2;
             const done = child._progress === 100;
             connectors.push({
                 key: `${item.node.id}->${child.id}`,
-                d: `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${endY}`,
+                childId: child.id,
+                d: wirePath({ x: startX, y: startY }, { x: endX, y: endY }),
                 done,
                 stroke: done ? 'var(--state-done, #10B981)' : 'var(--connector-color)',
             });

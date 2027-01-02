@@ -1,9 +1,10 @@
 import type { RouteContext } from '../../../types/_interface.ts';
 import Echo from '../../../helpers/@response.ts';
 import { authStoreOf } from '../../../models/account/index.ts';
+import { GRANT_KIND } from '../../../types/_enums.ts';
 
 // Verifies the Goaal Bearer access token and populates c.locals.userId and c.locals.claims.
-export default async (c: RouteContext): Promise<Response | void> => {
+async function requireAuth(c: RouteContext): Promise<Response | void> {
   const match = /^Bearer (\S+)$/i.exec(c.request.headers.get('authorization') ?? '');
   if (!match) return Echo.Error(401, 'sign in first');
 
@@ -16,4 +17,14 @@ export default async (c: RouteContext): Promise<Response | void> => {
   c.locals.bearerToken = token;
   c.locals.userId = verified.data.user.id;
   c.locals.claims = verified.data.claims;
+  c.locals.signedInAt = verified.data.signedInAt;
+}
+
+export default requireAuth;
+
+// Account management and CLI approvals require a browser session, never a CLI grant token.
+export const requireBrowserMD = async (c: RouteContext): Promise<Response | void> => {
+  const refused = await requireAuth(c);
+  if (refused) return refused;
+  if (c.locals.claims?.kind !== GRANT_KIND.web) return Echo.Error(403, 'sign in with a browser to do this');
 };

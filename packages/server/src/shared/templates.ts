@@ -220,11 +220,15 @@ function untouched(node: GoalNode, template: GoalNode): boolean {
     const expected = template.children ?? [];
     return node.title === template.title && Boolean(node.completed) === Boolean(template.completed)
         && !node.notes && !node.deadline && !node.attachments?.length
+        && !node.assignee && !node.workers?.length && !node.rules?.length && !node.review && !node.reviewStep && !node.sharedIds
         && children.length === expected.length && children.every((child, i) => untouched(child, expected[i]));
 }
 
+// Whether a goal is that sample, and nobody has changed it.
+export const isSampleGoal = (id: string, tree: GoalNode): boolean => id.startsWith(SAMPLE_TAB_PREFIX) && untouched(tree, TEMPLATES.webapp);
+
 // Removes that sample goal once real goals are being made, unless someone has changed it.
 export function dropSampleGoal(workspace: Pick<Workspace, 'tabs'>): void {
-    const index = workspace.tabs.findIndex(tab => tab.id.startsWith(SAMPLE_TAB_PREFIX) && untouched(tab.tree, TEMPLATES.webapp));
+    const index = workspace.tabs.findIndex(tab => isSampleGoal(tab.id, tab.tree));
     if (index >= 0) workspace.tabs.splice(index, 1);
 }

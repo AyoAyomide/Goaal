@@ -245,8 +245,9 @@ impl<'a> Reader<'a> {
         if !command["commands"].items().is_empty() {
             return match words.first() {
                 Some(name) => Err(self.unknown_command(command, name)),
-                // `goaal` on its own opens the app. A group on its own, such as `goaal task`, shows its help.
-                None if self.levels.len() == 1 => self.call(Vec::new()),
+                // `goaal` on its own opens the app. A group on its own, such as `goaal task`, shows its help,
+                // unless it is a command too, such as `goaal workspace`.
+                None if self.levels.len() == 1 || command["runs_alone"].is_truthy() => self.call(Vec::new()),
                 None => Err(Outcome::Show(self.help())),
             };
         }

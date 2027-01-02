@@ -193,9 +193,38 @@ export function linksToShortIds<T extends GoalNode>(tree: T, workspace: Workspac
     return tree;
 }
 
+function relinkPlaybooks(workspace: Workspace, originals: unknown[], copies: GoalNode[], originalTabs: unknown[]): void {
+    const tabIds = new Map(workspace.tabs.map(tab => [tab.tree.id, tab.id]));
+    const playbooks = new Map<unknown, { tabId: string; steps: Map<unknown, string> }>();
+    copies.forEach((tree, index) => {
+        const sourceId = (originalTabs[index] as { id?: unknown } | null | undefined)?.id;
+        const tabId = tabIds.get(tree.id);
+        if (!tree.playbook || !tabId || !isSafeId(sourceId)) return;
+        const steps = new Map<unknown, string>();
+        const pair = (source: Partial<GoalNode> | null | undefined, copy: GoalNode): void => {
+            steps.set(source?.id, copy.id);
+            copy.children?.forEach((child, at) => pair(source?.children?.[at], child));
+        };
+        pair(originals[index] as GoalNode, tree);
+        playbooks.set(sourceId, { tabId, steps });
+    });
+    if (!playbooks.size) return;
+    const walk = (node: GoalNode, steps?: Map<unknown, string>): void => {
+        const source = node.playbookCopy && playbooks.get(node.playbookCopy.sourceId);
+        if (source) node.playbookCopy!.sourceId = source.tabId;
+        const within = node.playbookCopy ? source?.steps : steps;
+        const step = node.playbookStep === undefined ? undefined : within?.get(node.playbookStep);
+        if (step) node.playbookStep = step;
+        for (const child of node.children ?? []) walk(child, within);
+    };
+    for (const tree of copies) walk(tree);
+}
+
 // Importing a copy gives it fresh IDs. Match the original and copied trees by
 // position so links within the import follow the copy, even across goals.
-export function relinkCopies(workspace: Workspace, originals: unknown[], copies: GoalNode[]): void {
+// `originalTabs`: the goals of a backup as they were, in the same order. An attached playbook follows its playbook if that is in the
+// backup too. Else it keeps the playbook that is here.
+export function relinkCopies(workspace: Workspace, originals: unknown[], copies: GoalNode[], originalTabs: unknown[] = []): void {
     assignShortIds(workspace);
     // Goals in one backup can share an ID, so each looks in itself first.
     const all = new Map<string, string>();
@@ -213,6 +242,7 @@ export function relinkCopies(workspace: Workspace, originals: unknown[], copies:
         for (const [id, shortId] of targets) if (!all.has(id)) all.set(id, shortId);
         return targets;
     });
+    relinkPlaybooks(workspace, originals, copies, originalTabs);
     copies.forEach((tree, index) => eachNote(tree, notes => rewriteTaskLinks(notes, id => own[index].get(key(id)) ?? all.get(key(id)) ?? null)));
 }
 

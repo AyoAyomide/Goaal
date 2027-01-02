@@ -26,7 +26,7 @@ function setUp(t: TestContext): MoveServer {
   const control = createControlTables(open('control'), settings);
   const shards: Record<string, Shard> = {};
   const shard = (id: string) => shards[id] ??= createShard(open(id), settings, createFileFolder(join(folder, 'files')));
-  return { databases: { control: () => control, shard }, sql: async (name, text) => open(name).all(text) };
+  return { databases: { control: () => control, shard, listen: (id, access) => shard(id).listen(access, id) }, sql: async (name, text) => open(name).all(text) };
 }
 
 for (const [name, run] of Object.entries(moveTests)) test(name, t => run(setUp(t)));

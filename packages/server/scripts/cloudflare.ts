@@ -53,7 +53,7 @@ delete config.services;
 config.ratelimits = config.ratelimits.filter((limit: { name: string }) => !['REQUEST_LIMITER', 'APP_LIMITER'].includes(limit.name));
 config.main = join(ROOT, config.main);
 // Not goaal.app's own values.
-for (const name of ['GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS', 'GOAAL_ALLOWED_ORIGINS', 'GOAAL_MCP_URL', 'GOAAL_RELAY_URL']) config.vars[name] = '';
+for (const name of ['GOAAL_AUTH_NAME', 'GOAAL_AUTH_URL', 'GOAAL_AUTH_ISSUER', 'GOAAL_AUTH_AUDIENCE', 'GOAAL_AUTH_KEYS', 'GOAAL_ALLOWED_ORIGINS', 'GOAAL_MCP_URL', 'GOAAL_RELAY_URL']) config.vars[name] = '';
 for (const name of Object.keys(config.vars)) config.vars[name] = process.env[name] ?? config.vars[name];
 const isLocalSignIn = !config.vars.GOAAL_AUTH_ISSUER;
 if (isLocalSignIn) Object.assign(config.vars, LOCAL, { GOAAL_AUTH_KEYS_URL: '', GOAAL_AUTH_KEYS: JSON.stringify({ keys: [(await localKey()).publicKey] }) });

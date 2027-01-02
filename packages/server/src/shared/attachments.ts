@@ -112,7 +112,8 @@ function imageMatches(bytes: Uint8Array, mime: string): boolean {
 
 function cleanAddedBy(value: unknown): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== 'string' || !value.trim() || value.length > 300 || /[\x00-\x1f\x7f]/.test(value)) {
+  // Online it can have the ID of a person in front.
+  if (typeof value !== 'string' || !value.trim() || value.replace(/^member\/[\w-]{1,64}\//, '').length > 300 || /[\x00-\x1f\x7f]/.test(value)) {
     throw new Error('Invalid addedBy value.');
   }
   return value.trim();
@@ -204,11 +205,18 @@ export function validAttachments(attachments: unknown, maxFileBytes = DEFAULT_MA
   });
 }
 
+// A file that came with a playbook has this in its ID. So an update knows it from one that someone added to the copy.
+const FROM_PLAYBOOK = 'attachment_playbook_';
+export const isPlaybookFile = ({ id }: Pick<Attachment, 'id'>): boolean => id.startsWith(FROM_PLAYBOOK);
+
 export function cloneAttachments(attachments: unknown, maxFileBytes = DEFAULT_MAX_FILE_BYTES): Attachment[] | undefined {
   if (attachments === undefined) return undefined;
   if (!validAttachments(attachments, maxFileBytes)) throw new Error('Invalid imported attachments.');
-  return attachments.map(attachment => ({ ...attachment, id: `attachment_${crypto.randomUUID()}` }));
+  return attachments.map(attachment => ({ ...attachment, id: `${isPlaybookFile(attachment) ? FROM_PLAYBOOK : 'attachment_'}${crypto.randomUUID()}` }));
 }
+
+export const clonePlaybookFiles = (attachments: Attachment[], maxFileBytes = DEFAULT_MAX_FILE_BYTES): Attachment[] =>
+  cloneAttachments(attachments, maxFileBytes)!.map(attachment => ({ ...attachment, id: `${FROM_PLAYBOOK}${crypto.randomUUID()}` }));
 
 export function validateTreeAttachments(node: unknown, depth = 0, maxFileBytes = DEFAULT_MAX_FILE_BYTES): void {
   const tree = node as { attachments?: unknown; children?: unknown } | null | undefined;

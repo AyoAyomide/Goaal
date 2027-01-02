@@ -19,23 +19,31 @@ const base = settings.GOAAL_BASE || '/';
 // Production builds carry their CSP in the page, so it works on any host. frame-ancestors only
 // works as a header: see public/_headers.
 const cloud = settings.GOAAL_CLOUD_URL?.trim() ? new URL(settings.GOAAL_CLOUD_URL.trim()).origin : '';
+const signIn = settings.GOAAL_SIGN_IN_URL?.trim() ? new URL(settings.GOAAL_SIGN_IN_URL.trim()).origin : '';
 // Its landing page, privacy/ and terms/ belong to whoever hosts this site.
 const websiteUrl = settings.GOAAL_WEBSITE_URL?.trim() ? new URL(settings.GOAAL_WEBSITE_URL.trim()) : null;
 const website = websiteUrl ? `${websiteUrl.origin}${websiteUrl.pathname.replace(/\/$/, '')}` : '';
 // The page never calls the relay itself: Goaal's server on the computer does. So it is not in the CSP.
 const relay = settings.GOAAL_RELAY_URL?.trim() ? relayUrl(settings.GOAAL_RELAY_URL) : '';
+// Popular playbooks catalog URL: only shown when configured via GOAAL_POPULAR_PLAYBOOKS_URL.
+const popularPlaybooksUrl = settings.GOAAL_POPULAR_PLAYBOOKS_URL?.trim() ? new URL(settings.GOAAL_POPULAR_PLAYBOOKS_URL.trim()) : null;
+const popularPlaybooks = popularPlaybooksUrl ? popularPlaybooksUrl.href : '';
+const popularOrigin = popularPlaybooksUrl && popularPlaybooksUrl.origin !== cloud ? ` ${popularPlaybooksUrl.origin}` : '';
 const addresses = (): Plugin => ({
   name: 'goaal-addresses',
   transformIndexHtml: html => html
     .replace('<meta name="goaal-cloud" content="">', `<meta name="goaal-cloud" content="${cloud}">`)
+    .replace('<meta name="goaal-sign-in" content="">', `<meta name="goaal-sign-in" content="${signIn}">`)
     .replace('<meta name="goaal-relay" content="">', `<meta name="goaal-relay" content="${relay}">`)
     .replace('<meta name="goaal-website" content="">', `<meta name="goaal-website" content="${website}">`)
+    .replace('<meta name="goaal-popular-playbooks" content="">', `<meta name="goaal-popular-playbooks" content="${popularPlaybooks}">`)
     // The text for search engines, before the app starts.
     .replace(/ · <a href="https:\/\/www\.goaal\.app\/(privacy|terms)\/">(\w+)<\/a>/g, (_, page, name) => website && ` · <a href="${website}/${page}/">${name}</a>`),
 });
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:", "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud}`}`,
+  "img-src 'self' blob: data:", "media-src 'self' blob:", "frame-src 'self' blob:",
+  "font-src 'self'", `connect-src 'self'${cloud && ` ${cloud} ${cloud.replace(/^http/, 'ws')}`}${signIn && ` ${signIn}`}${popularOrigin}`,
   "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 const contentSecurityPolicy = (): Plugin => ({

@@ -16,6 +16,28 @@ const titles = async (who: Goaal, tabId: string) => {
   return tab ? (tab.tree.children ?? []).map(node => node.title).filter(title => !title.startsWith('Milestone')).sort() : null;
 };
 
+test('two people move the same task at once: it is there once, with every edit, and both see the same', async t => {
+  const hub = await relay(t);
+  const ada = computer(t, 'ada');
+  const ben = computer(t, 'ben');
+  const goal = await ada.tool('create_goal', { title: 'Moves' });
+  const add = async (title: string) => (await ada.tool('add_task', { tabId: goal.tabId, title, notes: `About ${title}` })).added.shortId as string;
+  const [first, second, task] = [await add('First'), await add('Second'), await add('Task')];
+  const joined = await ben.shares.join((await ada.shares.share(goal.tabId, hub.url)).code);
+
+  await ada.cli('task', 'move', task, first);
+  await ben.tool('move_task', { nodeId: task, parentId: second });
+  await ben.tool('rename_node', { nodeId: task, title: 'Renamed' });
+  for (const who of [ada, ben, ada, ben]) await who.shares.sync();
+
+  const [here, there] = [await ada.cli<string>('tree', goal.tabId), await ben.cli<string>('tree', joined.tabId)];
+  assert.equal(here, there);
+  assert.equal(here.split(`[${task}]`).length, 2, 'the task is there once');
+  assert.match(here, /Renamed/);
+  assert.match(here, /About Task/);
+  for (const who of [ada, ben]) assert.equal((await who.shares.status()).shares[0].error, null);
+});
+
 test('two people share one goal: edits merge both ways and the host sees who joined', async t => {
   const hub = await relay(t);
   const ada = computer(t, 'ada');
@@ -51,7 +73,7 @@ test('two people share one goal: edits merge both ways and the host sees who joi
   assert.deepEqual(await titles(ada, goal.tabId), ['Ada task', 'Ben task', 'Write plan']);
   assert.deepEqual(await titles(ben, joined.tabId), ['Ada task', 'Ben task', 'Write plan']);
   for (const member of [ada, ben]) {
-    const { tree } = await member.tool<{ tree: { children: { title: string; shortId: string }[] } }>('get_goal_map', { tabId: `${root.shortId}3` });
+    const { tree } = await member.tool<{ tree: { children: { title: string; shortId: string }[] } }>('get_goal_map', { tabId: `${root.shortId}3`, detail: 'full' });
     const ids = Object.fromEntries(tree.children.map(node => [node.title, node.shortId]));
     assert.deepEqual(ids, { 'Write plan': `${root.shortId}1`, 'Ada task': `${root.shortId}2`, 'Ben task': `${root.shortId}3` }, 'the first to sync keeps its number');
   }

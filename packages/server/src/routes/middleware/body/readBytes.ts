@@ -1,6 +1,6 @@
 // Reads a body, and stops as soon as it is larger than allowed: then the answer is null.
-export default async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
-  const reader = request.body?.getReader();
+export default async function readBytes(source: Pick<Request, 'body'>, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  const reader = source.body?.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
   while (reader) {

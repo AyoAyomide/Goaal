@@ -11,6 +11,14 @@ export interface Env {
   REQUEST_LIMITER?: RateLimit;
   // 1: only for the Goaal server in the same account.
   SERVER_ONLY?: string;
+  // The Goaal server that hears about changes: in the same account, or at an address.
+  SERVER?: Fetcher;
+  SERVER_URL?: string;
+  // Optional shared secret sent as X-Goaal-Relay-Secret on server notifications.
+  SERVER_SECRET?: string;
+  // Header containing the caller's IP address when behind a trusted reverse proxy.
+  ADDRESS_HEADER?: string;
+  LOOKING_MINUTES?: string;
   MAX_BODY_MB?: string;
   MAX_MEMBERS?: string;
   ONLINE_SECONDS?: string;
@@ -43,9 +51,12 @@ export interface Locals {
   verifier: string;
   // undefined: no change, null: remove the stored name.
   name: EncryptedPayload | null | undefined;
+  // undefined: no change, null: nobody looks at the goal there anymore.
+  follow: string | null | undefined;
   // The room proof from `Authorization: Goaal <proof>`, or from the socket subprotocol.
   proof: string | null;
   hostToken: string | null;
+  memberToken: string | null;
 }
 
 export interface RouteContext {

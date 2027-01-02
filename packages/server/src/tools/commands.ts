@@ -6,6 +6,8 @@ import { memberProfile } from '../shared/member-profile.ts';
 import { resolveTabId } from '../shared/short-ids.ts';
 import { personLabel } from '../shared/task-people.ts';
 import type { Shares } from '../models/shares.ts';
+import RefusedError from '../errors/refusedError.ts';
+import { ownerOnly } from './rights.ts';
 import { movedNotes, runTool } from './run-tool.ts';
 import type { ToolEnv } from './run-tool.ts';
 import readBytes from '../routes/middleware/body/readBytes.ts';
@@ -26,6 +28,7 @@ async function goalId({ repository }: CommandEnv, value: unknown): Promise<strin
   const name = text(value);
   if (!name) {
     if (workspace.tabs.length === 1) return workspace.tabs[0]!.id;
+    if (!workspace.tabs.length) throw new Error('No goals yet. Create one first: goaal goal create "My goal"');
     throw new Error('Several goals exist. Pass the goal ID (from goaal list).');
   }
   const id = resolveTabId(workspace, name);
@@ -68,14 +71,19 @@ const COMMANDS: Record<string, Command> = {
   share_leave: async (env, { goal }) => env.shares.leave(await goalId(env, goal)),
 };
 
-// A request is {name, input, ids}. The answer is {result} or {error}, and notes: IDs that have changed.
-export async function answerCommand(env: CommandEnv, request: Request, maxBytes = MAX_CALL_BYTES): Promise<{ result?: unknown; error?: string; notes: string[] }> {
+// Those that show nothing of the goals, so that everyone in a workspace may use them.
+const FOR_ALL = ['attachment_format', 'person_labels'];
+
+// A request is {name, input, ids}. The answer is {result} or {error, code?}, and notes: IDs that have changed.
+export async function answerCommand(env: CommandEnv, request: Request, maxBytes = MAX_CALL_BYTES): Promise<{ result?: unknown; error?: string; code?: string; notes: string[] }> {
   const notes: string[] = [];
   try {
     const bytes = await readBytes(request, maxBytes);
     if (!bytes) throw new Error(maxBytes < MAX_CALL_BYTES ? `This is larger than ${maxBytes / 1024 / 1024} MB, the most that this server takes.` : 'This is too large to send to Goaal.');
     const { name, input = {}, ids = [] } = JSON.parse(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)) as { name: string; input?: Input; ids?: unknown[] };
+    const isCommand = Object.hasOwn(COMMANDS, name);
+    if (isCommand && !FOR_ALL.includes(name) && env.rights && !env.rights.owner) throw ownerOnly('share goals by code', env.rights);
     notes.push(...await movedNotes(env, ids));
-    return { result: Object.hasOwn(COMMANDS, name) ? await COMMANDS[name]!(env, input) : await runTool(env, name, input), notes };
-  } catch (error) { return { error: error instanceof Error ? error.message : String(error), notes }; }
+    return { result: isCommand ? await COMMANDS[name]!(env, input) : await runTool({ ...env, isCommand: true }, name, input), notes };
+  } catch (error) { return { error: error instanceof Error ? error.message : String(error), ...(error instanceof RefusedError && error.code ? { code: error.code } : {}), notes }; }
 }

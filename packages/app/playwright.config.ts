@@ -17,7 +17,8 @@ export default defineConfig({
   webServer: {
     // The scripts belong to the repo root.
     cwd: fileURLToPath(new URL('../..', import.meta.url)),
-    command: `npm run preview -- --port ${SITE_PORT} --strictPort`,
+    // Like the data of the program: nothing stays from an earlier run. Runs on other ports can go on at the same time.
+    command: `node -e "require('node:fs').rmSync(process.env.GOAAL_DATA_DIR, { recursive: true, force: true })" && npm run preview -- --port ${SITE_PORT} --strictPort --bypass-lock`,
     url: SITE_URL,
     reuseExistingServer: false,
     env: { GOAAL_DATA_DIR: `${TEST_DATA}-site` },

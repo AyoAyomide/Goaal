@@ -34,12 +34,45 @@ Mac. No workflow publishes anything: that is done from the Mac too, when every p
 4. Run `chmod +x release/goaal-*` and `node scripts/build-mcpb.ts` for the Claude Desktop file. Then run
    `(cd release && shasum -a 256 goaal-* goaal.mcpb > SHA256SUMS)`. Test how people get it, an update and an uninstall:
    `sh scripts/test-install.sh release ./goaal-server-<version>.tgz`. It doesn't touch the Goaal on this Mac.
+   If the installers have a release key, sign the list: `node scripts/sign-release.ts release`. That makes `SHA256SUMS.sig`.
 5. Publish the server: `npm publish ./goaal-server-<version>.tgz --access public`. For a beta, add `--tag beta`.
-6. When npm gives out that version, make the GitHub release from the tag, with the five programs, `goaal.mcpb` and `SHA256SUMS`.
+6. When npm gives out that version, make the GitHub release from the tag, with the five programs, `goaal.mcpb`, `SHA256SUMS` and
+   `SHA256SUMS.sig`. Without the last one, the installers refuse the release.
    A version with a dash is a pre-release.
 
 The programs need the server of their own version, so npm comes first. The program itself is not on npm any more:
 `goaal-cli` stays at 1.5.0.
+
+## The release key
+
+`SHA256SUMS` shows that a download is not damaged. `SHA256SUMS.sig` shows that it is from us. The programs come from GitHub, and
+the public key is in the installers on goaal.app. So someone who gets into our GitHub releases alone can't give people another
+program. The private key is only on our own Mac, with a passphrase, and never on GitHub.
+
+`RELEASE_KEY` is empty in both installers until the key is made. Until then they check only `SHA256SUMS`. To start signing:
+
+1. Run `node scripts/sign-release.ts new-key`, in a terminal. It asks for a passphrase, writes the private key to
+   `~/.goaal-release/key.pem`, and puts the public key in `install.sh` and `install.ps1`. Keep a copy of the key and the
+   passphrase in a safe place.
+2. Sign the releases that are on GitHub already, **before** the new installers go online. After that the installers refuse
+   every release without a signature: the latest one, and older ones that people ask for with `GOAAL_VERSION`.
+
+   ```bash
+   mkdir -p signing
+   for tag in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
+     gh release download "$tag" --pattern SHA256SUMS --dir "signing/$tag"
+   done
+   node scripts/sign-release.ts signing/*
+   for folder in signing/*; do gh release upload "$(basename "$folder")" "$folder/SHA256SUMS.sig"; done
+   ```
+
+3. Put the new installers online, with the app.
+
+Whoever gets the private key and our GitHub releases can sign programs. Then make a new key: move the old file away, and do
+these steps again. If the key is only lost, do the same.
+
+A mirror with the same files works as it is. Someone who builds their own programs signs them with their own key, and people
+install them with `GOAAL_DOWNLOAD_URL` and `GOAAL_RELEASE_KEY`. A `file://` folder needs no signature.
 
 ## The app and the server online
 

@@ -42,8 +42,10 @@ if (!bucket.ok && !(await wrangler(['r2', 'bucket', 'create', BUCKET])).ok) {
 
 // Goaal's own relay is never on workers.dev. Yours may have no domain yet, so it gets that address, from a copy of the settings.
 const settings = readFileSync(join(ROOT, 'wrangler.jsonc'), 'utf8');
-const own = settings.replace('"workers_dev": false', '"workers_dev": true').replace('"main": "src/', '"main": "../src/');
-if (!own.includes('"workers_dev": true') || !own.includes('"main": "../src/')) stop('wrangler.jsonc has changed. Update scripts/setup.mjs.');
+const own = settings.replace('"workers_dev": false', '"workers_dev": true').replace('"main": "src/', '"main": "../src/')
+  // There is no Goaal server in your account.
+  .replace(/^ *"services".*\n/m, '');
+if (!own.includes('"workers_dev": true') || !own.includes('"main": "../src/') || own.includes('"services"')) stop('wrangler.jsonc has changed. Update scripts/setup.mjs.');
 const config = join(ROOT, '.wrangler', 'setup.jsonc');
 mkdirSync(join(ROOT, '.wrangler'), { recursive: true });
 writeFileSync(config, own);

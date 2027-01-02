@@ -8,15 +8,21 @@ export default class ShareUpdate {
 
   async execute(): Promise<Response> {
     const { env, ctx, locals } = this.c;
-    const { shareId, memberId, baseVersion, payload, proof } = locals as Required<typeof locals>;
-    const input = { proof, memberId, baseVersion };
+    const { shareId, memberId, baseVersion, payload, proof, hostToken, memberToken } = locals as Required<typeof locals>;
+    const input = { proof, memberId, baseVersion, hostToken, memberToken };
     // A quick check first, so strangers cannot fill R2.
     const checked = await roomOf(env, shareId).canUpdate(input);
     if (checked.status !== 200) return Echo.Result(checked);
     // Write the new version first, then make it current in the room, then delete the old one.
     const ref = newPayloadRef(shareId, baseVersion + 1);
     await putPayload(env, ref, payload);
-    const result = await roomOf(env, shareId).commit({ ...input, ref });
+    let result;
+    try {
+      result = await roomOf(env, shareId).commit({ ...input, ref });
+    } catch (error) {
+      await deletePayload(env, ref).catch(() => {});
+      throw error;
+    }
     ctx.waitUntil(deletePayload(env, result.discard));
     return Echo.Result(result);
   }

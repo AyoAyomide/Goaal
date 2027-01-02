@@ -1,10 +1,15 @@
 import type { RouteContext } from '../../../types/_interface.ts';
-import Echo from '../../../helpers/@response.ts';
 import { addressOf } from '../../../helpers/@address.ts';
+import Echo from '../../../helpers/@response.ts';
 
-// Rate limits requests per address using REQUEST_LIMITER when configured.
-export default async (c: RouteContext): Promise<Response | void> => {
-  if (c.env.REQUEST_LIMITER && !(await c.env.REQUEST_LIMITER.limit({ key: addressOf(c) })).success) {
-    return Echo.Error(429, 'rate limit exceeded');
+const limitBy = (binding: 'REQUEST_LIMITER' | 'START_LIMITER') => async (c: RouteContext): Promise<Response | void> => {
+  const limiter = c.env[binding];
+  if (limiter && !(await limiter.limit({ key: addressOf(c) })).success) {
+    return Echo.Error(429, 'too many requests; try again in a minute');
   }
 };
+
+export default limitBy('REQUEST_LIMITER');
+
+// Sign-ups and CLI starts allocate expiring records, so they have a tighter limit.
+export const limitStartMD = limitBy('START_LIMITER');

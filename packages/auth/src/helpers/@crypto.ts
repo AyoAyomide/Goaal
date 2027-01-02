@@ -1,5 +1,7 @@
-// Hashing, random IDs, PKCE challenges and constant-time secret comparison.
+// Hashing, random IDs and constant-time secret comparison.
 // Secrets are stored only as SHA-256 hashes.
+
+import { timingSafeEqual } from 'node:crypto';
 
 export const toBase64Url = (bytes: ArrayBuffer | Uint8Array): string => {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -24,12 +26,24 @@ export async function sha256(value: string | Uint8Array): Promise<ArrayBuffer> {
 
 export const hashToken = async (token: string): Promise<string> => toBase64Url(await sha256(token));
 
+// Stable device hash for a CLI label so workspace limits survive reconnects.
+export const deviceOf = async (label = ''): Promise<string> => `c_${await hashToken(label)}`;
+
 export async function tokenMatches(token: unknown, expectedHash: string | undefined): Promise<boolean> {
   if (typeof token !== 'string' || !token || !expectedHash) return false;
   const given = new Uint8Array(await sha256(token));
   const expected = fromBase64Url(expectedHash);
-  return given.byteLength === expected.byteLength && crypto.subtle.timingSafeEqual(given, expected);
+  return given.byteLength === expected.byteLength && timingSafeEqual(given, expected);
 }
+
+const hmacKey = (secret: string): Promise<CryptoKey> =>
+  crypto.subtle.importKey('raw', fromBase64Url(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+
+export const hmacOf = async (secret: string, text: string): Promise<string> =>
+  toBase64Url(await crypto.subtle.sign('HMAC', await hmacKey(secret), new TextEncoder().encode(text)));
+
+export const hmacMatches = async (secret: string, text: string, code: string): Promise<boolean> =>
+  crypto.subtle.verify('HMAC', await hmacKey(secret), fromBase64Url(code), new TextEncoder().encode(text));
 
 export const randomBytes = (size = 32): Uint8Array<ArrayBuffer> => {
   const buf = new Uint8Array(new ArrayBuffer(size));
@@ -52,6 +66,3 @@ export function randomUserCode(): string {
   }
   return out;
 }
-
-// PKCE S256 challenge = BASE64URL(SHA256(verifier)).
-export const pkceChallenge = async (verifier: string): Promise<string> => toBase64Url(await sha256(verifier));

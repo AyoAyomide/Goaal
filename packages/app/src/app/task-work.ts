@@ -6,6 +6,7 @@
 import { reactive, watch } from 'vue';
 import type { RuleAnswer, TaskWorkState } from '../../../server/src/shared/types.ts';
 import { apiFetch, pollEvery } from '../local-api.ts';
+import { newsOf, untilNews } from '../news.ts';
 import { activeTab } from './store.ts';
 
 const POLL_MS = 4000;
@@ -47,16 +48,22 @@ function show(list: TaskWorkState[]): void {
 
 async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
     while (isCurrent()) {
+        const asked = newsOf.chats(goalId);
+        // When an agent that works now counts as gone, if it says nothing more.
+        let lookAgainAt = Infinity;
+        let isDone = false;
         if (!document.hidden) {
             try {
                 const response = await apiFetch(`/api/work?goalId=${encodeURIComponent(goalId)}`);
                 // An older goaal on this computer does not have it.
                 if (response.status === 404) return;
-                const { work } = await response.json() as { work?: TaskWorkState[] };
+                const { work, lookAgainMs } = await response.json() as { work?: TaskWorkState[]; lookAgainMs?: number | null };
+                if (lookAgainMs) lookAgainAt = Date.now() + lookAgainMs;
                 if (isCurrent() && response.ok && Array.isArray(work)) show(work);
+                isDone = response.ok;
             } catch { /* Offline: the cards keep what was last known until the next answer. */ }
         }
-        await new Promise(resolve => setTimeout(resolve, pollEvery(POLL_MS)));
+        await untilNews(waited => !isCurrent() || (!document.hidden && (newsOf.chats(goalId) !== asked || (waited && !isDone) || Date.now() >= lookAgainAt)), pollEvery(POLL_MS));
     }
 }
 
@@ -65,6 +72,8 @@ export function startTaskWork(): void {
         let isCurrent = true;
         onCleanup(() => { isCurrent = false; });
         current.clear();
+        // No goals.
+        if (!goalId) return;
         void follow(goalId, () => isCurrent);
     }, { immediate: true });
 }

@@ -5,16 +5,13 @@ export default class Status {
   constructor(private readonly c: RouteContext) {}
 
   async execute(): Promise<Response> {
-    const { provider, issuer, audience, firebase, oidc } = this.c.locals.config;
+    const { issuer, audience, smtp, needsPepper, google } = this.c.locals.config;
     return Echo.Passed({
       status: 'ok',
-      provider,
       issuer,
       audience,
-      providers: {
-        firebase: firebase.configured,
-        oidc: oidc.configured,
-      },
+      email: Boolean(smtp) && !needsPepper,
+      google: google ? { clientId: google.clientId } : null,
     });
   }
 }

@@ -4,16 +4,17 @@
 //
 //   on a computer   node/share-file.ts, in the background: node/share-watcher.ts
 //   with sign-in    models/shard-shares.ts
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { memberProfile } from '../shared/member-profile.ts';
 import type { MemberProfile } from '../shared/member-profile.ts';
 import { mergeWorkspace } from '../shared/merge.ts';
 import { validWorkspace } from './goal-rules.ts';
 import { adoptIds, assignShortIds, cleanWireIds, rememberIds } from '../shared/short-ids.ts';
 import { linksToInternalIds, linksToShortIds } from '../shared/task-links.ts';
-import { cleanWirePeople, peopleFromWire, peopleToWire } from '../shared/task-people.ts';
+import { isPersonId, MEMBER_PREFIX, parseMemberAuthor } from '../shared/agent-identity.ts';
+import { cleanWirePeople, eachPerson, parsePerson, peopleFromWire, peopleToWire } from '../shared/task-people.ts';
 import { checkArrivedRules, cleanWireRules } from '../shared/task-rules.ts';
-import type { GoalNode, Workspace } from '../shared/types.ts';
+import type { Attachment, GoalNode, TaskWorker, Workspace } from '../shared/types.ts';
 import type { EncryptedPayload } from './share-crypto.ts';
 import { createImageRecords } from './stored-images.ts';
 import type { ChatRepository } from './chat-repository.ts';
@@ -21,6 +22,7 @@ import type { GoalRepository } from './goal-rules.ts';
 import { fitChats, hasMore, MAX_CHAT_BYTES, mergeWire, needsRebuild, parseWire, toWire, wireDigest } from './chat-shared.ts';
 import type { ChatMember, WireChats } from './chat-shared.ts';
 import { HOSTED_RELAY_URL, makeCode, parseInvite, relayUrl } from '../shared/share-code.ts';
+import readBytes from '../routes/middleware/body/readBytes.ts';
 import { decryptGoal, decryptMember, deriveRoomAuth, encryptGoal, encryptName, generateKey, generateMemberId, roomVerifier } from './share-crypto.ts';
 
 const KEPT_NOTICES = 20;
@@ -59,6 +61,8 @@ export interface ShareEntry {
   version: number;
   base?: GoalNode;
   hostToken?: string;
+  // Members only: per-member secret from the relay. Never included in exports.
+  memberToken?: string;
   // A member's choice for this goal takes precedence over the computer's name.
   profile?: MemberProfile;
   // Members only: the name last sent to the relay ('' or missing: none).
@@ -76,6 +80,8 @@ export interface ShareEntry {
   pastIds?: string[];
   lastSyncAt?: string;
   error?: string;
+  // The relay says it when someone else changed this goal, so nobody has to keep asking.
+  live?: boolean;
 }
 
 // Why a shared goal stopped syncing, shown once in the app.
@@ -98,6 +104,7 @@ export interface ShareState {
 // The `data` of a relay reply ({ code, data, success }); which fields are set depends on the action.
 export interface RelayData {
   hostToken?: string;
+  memberToken?: string;
   version?: number;
   payload?: EncryptedPayload | null;
   errors?: unknown;
@@ -106,6 +113,7 @@ export interface RelayData {
   list?: RelayMember[];
   sockets?: boolean;
   removed?: boolean;
+  follows?: boolean;
 }
 
 // One person who joined a goal you host, as the relay lists them (the Cloudflare relay and
@@ -142,6 +150,8 @@ export interface ShareConnection {
   relay: string;
   memberId: string;
   auth: string;
+  hostToken?: string;
+  memberToken?: string;
 }
 
 export interface RelayReply {
@@ -161,6 +171,7 @@ export interface ShareSummary {
   code: string;
   lastSyncAt: string | null;
   error: string | null;
+  live?: boolean;
   members?: { joined?: number; online?: number };
 }
 
@@ -186,6 +197,9 @@ export interface ShareOptions {
   // Saved with chats that come from others. Only on a person's own computer.
   directory?: string;
   fetch?: typeof globalThis.fetch;
+  // On a server with sign-in: the code that the relay sends back when others changed this goal, or null while nobody
+  // looks at it here. The relay shows who looks as online.
+  follow?: (shareId: string) => string | null;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object';
@@ -195,14 +209,73 @@ const wasRemoved = (reply: RelayReply): boolean => reply.status === 403 && typeo
 
 // What is worked out on each computer. cleanWireIds() checks the parts of an ID that do travel.
 function strip<T>(tree: T): T {
-  return JSON.parse(JSON.stringify(tree), (key, value) => key === 'shortId' || key === 'localId' || key === 'sharedIds' || key === 'agreed' || key === 'unconfirmed' || key.startsWith('_') ? undefined : value);
+  return JSON.parse(JSON.stringify(tree), (key, value) => key === 'shortId' || key === 'localId' || key === 'sharedIds' || key === 'agreed' || key === 'agreedBy' || key === 'unconfirmed' || key.startsWith('_') ? undefined : value);
 }
 
 // Keep the wire format compatible with older clients.
-const outgoing = (tree: GoalNode, workspace: Workspace, me: string): GoalNode => peopleToWire(cleanWireIds(linksToInternalIds(strip(tree), workspace)), me);
+type Sender = Pick<ShareEntry, 'shareId' | 'memberId'>;
+const outgoing = (tree: GoalNode, workspace: Workspace, { shareId, memberId }: Sender): GoalNode =>
+  changeAll(peopleToWire(cleanWireIds(linksToInternalIds(strip(tree), workspace)), memberId), ref => withId(ref, wireId({ shareId, memberId })), sentName);
+
+// The goal of a workspace can be shared by code too. The people of the workspace then get another ID for the others, which
+// leads nowhere. So nobody outside learns who they are, or can write in their name. It is another one on each side: someone can
+// be in both.
+const wireId = ({ shareId, memberId }: Sender) => (id: string): string => isPersonId(id) ? `p${createHash('sha256').update(`${shareId}/${memberId}/${id}`).digest('hex').slice(0, 32)}` : id;
+function withId(ref: string, change: (id: string) => string): string {
+  const from = parseMemberAuthor(ref);
+  return from ? `${MEMBER_PREFIX}${change(from.memberId)}/${from.agentId}` : ref;
+}
+function eachNode(tree: GoalNode, visit: (node: GoalNode) => void): void {
+  visit(tree);
+  for (const child of tree.children ?? []) eachNode(child, visit);
+}
+// Who added a file is only a name for the others, as it always was. Here, one that came from them says so.
+const OUTSIDE = `${MEMBER_PREFIX}unknown/`;
+const sentName = (by: string): string => {
+  const from = parseMemberAuthor(by);
+  if (!from) return by;
+  const person = isPersonId(from.memberId) ? parsePerson(from.agentId) : null;
+  return person?.kind === 'person' ? person.name : from.agentId || 'Unknown';
+};
+// Everyone who is named in a goal, also who added a file.
+function changeAll(tree: GoalNode, change: (ref: string) => string, changeFile: (ref: string) => string): GoalNode {
+  eachPerson(tree, change);
+  eachNode(tree, node => node.attachments?.forEach(file => { if (file.addedBy) file.addedBy = changeFile(file.addedBy); }));
+  return tree;
+}
+const fileKey = (node: GoalNode, file: Attachment): string => JSON.stringify([node.id, file.id, file.name, file.sha256, file.content]);
+// Back again, for the people who were in the goal here. What the others say about the work of one of them does not count.
+function insiders(tree: GoalNode, { shareId, memberId, pastIds = [] }: Sender & Pick<ShareEntry, 'pastIds'>, before?: GoalNode): void {
+  const known = new Map<string, string>();
+  const workers = new Map<string, TaskWorker[]>();
+  const files = new Map<string, string | undefined>();
+  if (before) {
+    eachPerson(structuredClone(before), ref => {
+      const id = parseMemberAuthor(ref)?.memberId;
+      if (id && isPersonId(id)) for (const own of [memberId, ...pastIds]) known.set(wireId({ shareId, memberId: own })(id), id);
+      return ref;
+    });
+    eachNode(before, node => { if (node.workers) workers.set(node.id, node.workers); node.attachments?.forEach(file => files.set(fileKey(node, file), file.addedBy)); });
+  }
+  const isInside = (ref: string): boolean => isPersonId(parseMemberAuthor(ref)?.memberId ?? '');
+  // An ID of a person is never sent, so one that comes in is made up.
+  eachPerson(tree, ref => withId(ref, id => isPersonId(id) ? 'unknown' : known.get(id) ?? id));
+  eachNode(tree, node => {
+    if (node.workers?.some(({ id }) => isInside(id))) {
+      node.workers = node.workers.flatMap(worker => isInside(worker.id) ? (workers.get(node.id) ?? []).filter(({ id }) => id === worker.id) : [worker]);
+      if (!node.workers.length) delete node.workers;
+    }
+    node.attachments?.forEach(file => {
+      const key = fileKey(node, file);
+      const by = files.has(key) ? files.get(key) : file.addedBy && OUTSIDE + sentName(file.addedBy);
+      if (by === undefined) delete file.addedBy; else file.addedBy = by;
+    });
+  });
+}
 
 function localize(tree: GoalNode, workspace: Workspace, entry: ShareEntry, before?: GoalNode): void {
   peopleFromWire(tree, entry.memberId, entry.pastIds);
+  insiders(tree, entry, before);
   checkArrivedRules(tree, before);
   tree.sharedIds = true;
   assignShortIds(workspace);
@@ -217,7 +290,7 @@ function canonical(value: unknown): string {
 }
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
-export function createShares({ repository, chats: chatStore, store, name: nameSetting, relay: setRelayAddress, onlyRelay = false, maxBytes = MAX_RELAY_BYTES, directory, fetch: request = globalThis.fetch }: ShareOptions) {
+export function createShares({ repository, chats: chatStore, store, name: nameSetting, relay: setRelayAddress, onlyRelay = false, maxBytes = MAX_RELAY_BYTES, directory, fetch: request = globalThis.fetch, follow }: ShareOptions) {
   const maxText = maxBytes - ENVELOPE_BYTES;
   const words = onlyRelay ? SERVER_RELAY_TEXT : RELAY_TEXT;
   const mayUse = (address: string): boolean => onlyRelay ? address === setRelayAddress
@@ -248,17 +321,41 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     return proofs.get(cacheKey)!;
   };
 
+  const tokenOf = (entry: Pick<ShareEntry, 'role' | 'hostToken' | 'memberToken'>): { hostToken?: string; memberToken?: string } =>
+    entry.role === 'host' ? { hostToken: entry.hostToken } : { memberToken: entry.memberToken };
+  const saveMemberToken = (entry: ShareEntry, data: RelayData): void => {
+    if (entry.role === 'member' && typeof data.memberToken === 'string' && data.memberToken) {
+      entry.memberToken = data.memberToken;
+    }
+  };
+  async function readCappedText(response: Response, limit: number): Promise<string | null> {
+    if (response.body) {
+      const bytes = await readBytes(response, limit);
+      return bytes ? new TextDecoder().decode(bytes) : null;
+    }
+    if (response.body === undefined && typeof response.text === 'function') {
+      const text = await response.text();
+      return Buffer.byteLength(text) > limit ? null : text;
+    }
+    return '';
+  }
+
   // Every relay call is a POST to /v2/share/<action> that answers { code, data, success }.
   // Each call proves it holds the key (Authorization: Goaal <proof>); relays that do not
   // check the proof ignore the header.
-  async function relay(entry: Pick<ShareEntry, 'relay' | 'key' | 'shareId' | 'role'>, action: string, body: unknown, { hostToken, time = 20000 }: { hostToken?: string; time?: number } = {}): Promise<RelayReply> {
+  async function relay(entry: Pick<ShareEntry, 'relay' | 'key' | 'shareId' | 'role'>, action: string, body: unknown, { hostToken, memberToken, time = 20000 }: { hostToken?: string; memberToken?: string; time?: number } = {}): Promise<RelayReply> {
     // On a computer, ending a share there is still fine: it deletes what the relay holds.
     if (!mayUse(entry.relay) && (onlyRelay || (action !== 'stop' && action !== 'leave'))) throw new Error(words[entry.role]);
     const text = JSON.stringify(body);
     if (Buffer.byteLength(text) > maxText) throw new Error(`This goal is too large to share (${maxBytes / MB} MB at most, including attached files).`);
     const response = await request(`${entry.relay}/v2/share/${action}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Goaal ${await proofFor(entry)}`, ...(hostToken ? { 'x-host-token': hostToken } : {}) },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Goaal ${await proofFor(entry)}`,
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+        ...(memberToken ? { 'x-member-token': memberToken } : {}),
+      },
       body: text,
       signal: AbortSignal.timeout(time),
     });
@@ -266,8 +363,10 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
       await response.body?.cancel();
       throw new Error(`This shared goal is too large to open here (${maxBytes / MB} MB at most, including images).`);
     }
+    const raw = await readCappedText(response, maxBytes);
+    if (raw === null) throw new Error(`This shared goal is too large to open here (${maxBytes / MB} MB at most, including images).`);
     let data: RelayData = {};
-    try { data = ((JSON.parse(await response.text()) || {}).data || {}) as RelayData; } catch { data = {}; }
+    try { data = ((JSON.parse(raw) || {}).data || {}) as RelayData; } catch { data = {}; }
     return { status: response.status, data };
   }
   const relayError = (status: number, data: RelayData): Error => new Error(status === 413 ? 'This goal is too large for the relay.'
@@ -311,7 +410,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     if (cached?.stamp === stamp) return cached;
     const threads = await chatStore.readGoal(entry.tabId);
     const shared = await chatStore.readGoalShared(entry.tabId);
-    const wire = toWire(threads, shared, self, entry.role === 'member' ? entry.chatsSince ?? null : null);
+    const wire = toWire(threads, shared, self, entry.role === 'member' ? entry.chatsSince ?? null : null, wireId(entry));
     const result = { stamp, wire, digest: wireDigest(wire, self.id), rebuild: needsRebuild(shared, threads) };
     chatCache.set(entry.shareId, result);
     return result;
@@ -361,7 +460,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
   }
 
   // A goal, and the workspace it is in (task links are looked up across all goals).
-  async function findTab(tabId: string, me: string) {
+  async function findTab(tabId: string, me: Sender) {
     const { workspace } = await repository.read();
     const tab = workspace?.tabs.find(item => item.id === tabId);
     return tab && workspace ? { tab, sent: () => outgoing(tab.tree, workspace, me) } : undefined;
@@ -374,7 +473,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
       await repository.update(workspace => {
         const tab = workspace.tabs.find(item => item.id === entry.tabId);
         if (!tab) throw NO_CHANGE;
-        const local = outgoing(tab.tree, workspace, entry.memberId);
+        const local = outgoing(tab.tree, workspace, entry);
         // A copy: a merge can return parts of `local` and `remote` themselves, which are read again below.
         merged = structuredClone(mergeWorkspace(entry.base, local, remote) as GoalNode);
         // IDs the others already have stay. A task added here with a number that is taken gets another.
@@ -385,7 +484,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
         tab.tree = structuredClone(merged);
         localize(tab.tree, workspace, entry, before);
         // With the numbers that tasks just got here, so they are sent.
-        merged = outgoing(tab.tree, workspace, entry.memberId);
+        merged = outgoing(tab.tree, workspace, entry);
       });
     } catch (error) {
       if (error !== NO_CHANGE) throw error;
@@ -408,7 +507,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
 
   // ifChanged: contact the relay only when the goal changed here since the last sync.
   async function syncEntry(state: ShareState, entry: ShareEntry, ifChanged = false, tries = 1): Promise<boolean> {
-    const found = await findTab(entry.tabId, entry.memberId);
+    const found = await findTab(entry.tabId, entry);
     // A new name counts as a change, so it reaches the host soon.
     const name = entry.role === 'member' ? entry.profile?.name ?? await myName() : '';
     // Chat files that can't be read must not stop the goal from syncing.
@@ -423,16 +522,20 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     if (!found) {
       // The goal was deleted here: the host's deletion stops sharing; a member leaves.
       if (entry.role === 'host') await relay(entry, 'stop', { shareId: entry.shareId }, { hostToken: entry.hostToken });
-      else await relay(entry, 'leave', { shareId: entry.shareId, memberId: entry.memberId });
+      else await relay(entry, 'leave', { shareId: entry.shareId, memberId: entry.memberId }, { memberToken: entry.memberToken });
       drop(state, entry);
       return true;
     }
     const { tab } = found;
-    const got = await relay(entry, 'read', { shareId: entry.shareId, memberId: entry.memberId, knownVersion: rebuild ? 0 : entry.version, ...await nameField(entry, name) });
+    const got = await relay(entry, 'read', { shareId: entry.shareId, memberId: entry.memberId, knownVersion: rebuild ? 0 : entry.version, ...await nameField(entry, name), ...(follow ? { follow: follow(entry.shareId) } : {}) }, tokenOf(entry));
     if (got.status === 404) { end(state, entry, tab.tree.title, entry.role === 'host' ? 'Sharing was stopped.' : 'The host stopped sharing this goal. Your copy is kept.'); return true; }
     if (wasRemoved(got)) { end(state, entry, tab.tree.title, REMOVED_NOTICE); return true; }
     if (got.status !== 200) throw relayError(got.status, got.data);
+    saveMemberToken(entry, got.data);
     if (entry.role === 'member') entry.sentName = name;
+    if (got.data.follows) entry.live = true;
+    // Null only says that nobody looks now. The next page that opens follows again.
+    else if (entry.live) delete entry.live;
 
     let target = found.sent();
     let sendChats = Boolean(chats) && chats!.digest !== (entry.chatsSent ?? 'none');
@@ -451,12 +554,13 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     if (sendChats || !same(target, entry.base)) {
       if (chatError && !chats) {
         // Only the goal is new. Fetch the chats the relay has, to send them back with it.
-        const now = await relay(entry, 'read', { shareId: entry.shareId, memberId: entry.memberId, knownVersion: 0 });
+        const now = await relay(entry, 'read', { shareId: entry.shareId, memberId: entry.memberId, knownVersion: 0 }, tokenOf(entry));
         if (now.status !== 200 || !now.data.payload) throw relayError(now.status, now.data);
+        saveMemberToken(entry, now.data);
         const kept = (await fromPayload(entry, now.data.payload)).chats;
         chats = { wire: kept, digest: kept ? entry.chatsSent ?? 'none' : 'none' };
       }
-      const put = await relay(entry, 'update', { shareId: entry.shareId, baseVersion: entry.version, memberId: entry.memberId, payload: await toPayload(entry, target, chats?.wire ?? null) });
+      const put = await relay(entry, 'update', { shareId: entry.shareId, baseVersion: entry.version, memberId: entry.memberId, payload: await toPayload(entry, target, chats?.wire ?? null) }, tokenOf(entry));
       if (put.status === 404) { end(state, entry, tab.tree.title, 'The host stopped sharing this goal. Your copy is kept.'); return true; }
       if (wasRemoved(put)) { end(state, entry, tab.tree.title, REMOVED_NOTICE); return true; }
       if (put.status === 200) {
@@ -487,9 +591,11 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
 
   // Tells the relay that a share ends. A share on a relay that can't be used anymore ends here whatever it answers.
   async function endOnRelay(entry: ShareEntry): Promise<void> {
-    const { shareId, memberId, hostToken } = entry;
+    const { shareId, memberId, hostToken, memberToken } = entry;
     try {
-      const result = entry.role === 'host' ? await relay(entry, 'stop', { shareId }, { hostToken }) : await relay(entry, 'leave', { shareId, memberId });
+      const result = entry.role === 'host'
+        ? await relay(entry, 'stop', { shareId }, { hostToken })
+        : await relay(entry, 'leave', { shareId, memberId }, { memberToken });
       if (result.status !== 200 && result.status !== 404) throw relayError(result.status, result.data);
     } catch (error) { if (mayUse(entry.relay)) throw error; }
   }
@@ -498,14 +604,15 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     tabId: entry.tabId, title, role: entry.role, relay: entry.relay,
     chats: entry.chats ?? false, ...(entry.chatsTrimmed ? { chatsTrimmed: true } : {}),
     ...(entry.role === 'member' ? { memberId: entry.memberId } : {}), profile: entry.profile,
-    code: makeCode(entry, HOSTED_RELAY_URL), lastSyncAt: entry.lastSyncAt || null, error: (mayUse(entry.relay) ? entry.error : words[entry.role]) || null,
+    code: makeCode(entry, HOSTED_RELAY_URL), lastSyncAt: entry.lastSyncAt || null, error: (mayUse(entry.relay) ? entry.error : words[entry.role]) || null, ...(entry.live ? { live: true } : {}),
   });
 
   return {
     async share(tabId: string, relayAddress?: string, { chats = true }: { chats?: boolean } = {}) {
       const shared = await withState(async state => {
         const memberId = generateMemberId();
-        const found = await findTab(tabId, memberId);
+        const shareId = generateMemberId() + generateMemberId().slice(0, 6);
+        const found = await findTab(tabId, { shareId, memberId });
         if (!found) throw new Error(`Goal not found: ${tabId}`);
         const { tab } = found;
         const existing = state.shares.find(item => item.tabId === tabId);
@@ -516,7 +623,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
         const chosen = (!onlyRelay && relayAddress) || currentRelay(state);
         if (!chosen) throw new Error(words.none);
         const address = ownRelay(chosen);
-        const entry: ShareEntry = { tabId, role: 'host', relay: address, shareId: generateMemberId() + generateMemberId().slice(0, 6), key: generateKey(), memberId, version: 0, base: found.sent(), chats };
+        const entry: ShareEntry = { tabId, role: 'host', relay: address, shareId, key: generateKey(), memberId, version: 0, base: found.sent(), chats };
         const verifier = await roomVerifier(await proofFor(entry));
         const local = await localChats(entry);
         const created = await relay(entry, 'create', { shareId: entry.shareId, memberId: entry.memberId, verifier, payload: await toPayload(entry, entry.base!, local.wire) });
@@ -547,11 +654,12 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
         const pastIds = state.past.filter(item => item.shareId === shareId).map(item => item.memberId);
         const entry = { role: 'member', profile, relay: address, shareId, key, memberId: generateMemberId(), ...(pastIds.length ? { pastIds } : {}), version: 0 } as ShareEntry;
         const name = profile?.name ?? await myName();
-        const got = await relay(entry, 'read', { shareId, memberId: entry.memberId, knownVersion: 0, ...await nameField(entry, name) });
+        const got = await relay(entry, 'read', { shareId, memberId: entry.memberId, knownVersion: 0, ...await nameField(entry, name) }, tokenOf(entry));
         // Relays that check the proof answer a wrong key like a share that does not exist.
         if (got.status === 404) throw new Error('This share code no longer works. Check that you copied the whole code; the host may have stopped sharing.');
         if (wasRemoved(got)) throw new Error('The host removed you from this goal.');
         if (got.status !== 200) throw relayError(got.status, got.data);
+        saveMemberToken(entry, got.data);
         const { tree, chats } = await fromPayload(entry, got.data.payload!); // Versions start at 1, so a read from 0 always has a payload.
         entry.tabId = `tab_${randomUUID()}`;
         await repository.update(workspace => {
@@ -584,9 +692,10 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
         }
         const { shareId, memberId, version: knownVersion } = entry;
         const name = await encryptName(entry.key, shareId, memberId, profile);
-        const got = await relay(entry, 'read', { shareId, memberId, knownVersion, name });
+        const got = await relay(entry, 'read', { shareId, memberId, knownVersion, name }, tokenOf(entry));
         if (wasRemoved(got)) throw new Error(REMOVED_NOTICE);
         if (got.status !== 200) throw relayError(got.status, got.data);
+        saveMemberToken(entry, got.data);
         entry.profile = profile;
         entry.sentName = profile.name;
         return { tabId, memberId, profile };
@@ -599,7 +708,7 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
         const entry = state.shares.find(item => item.tabId === tabId);
         if (!entry) throw new Error('This goal is not shared.');
         await switchChats(state, entry, on);
-        return summary(entry, (await findTab(tabId, entry.memberId))?.tab.tree.title ?? null);
+        return summary(entry, (await findTab(tabId, entry))?.tab.tree.title ?? null);
       });
     },
 
@@ -623,15 +732,25 @@ export function createShares({ repository, chats: chatStore, store, name: nameSe
     // The shares the background watcher should hold a room socket for.
     async connections(): Promise<ShareConnection[]> {
       const { shares } = await readState();
-      return Promise.all(shares.filter(entry => mayUse(entry.relay)).map(async entry => ({ shareId: entry.shareId, relay: entry.relay, memberId: entry.memberId, auth: await proofFor(entry) })));
+      return Promise.all(shares.filter(entry => mayUse(entry.relay)).map(async entry => ({
+        shareId: entry.shareId,
+        relay: entry.relay,
+        memberId: entry.memberId,
+        auth: await proofFor(entry),
+        ...(entry.role === 'host' && entry.hostToken ? { hostToken: entry.hostToken } : {}),
+        ...(entry.role === 'member' && entry.memberToken ? { memberToken: entry.memberToken } : {}),
+      })));
     },
 
     // Whether a relay can push changes over WebSockets (GET /v2/status answers sockets: true).
     async relaySupportsSockets(address: string): Promise<boolean> {
       try {
         const response = await request(`${address}/v2/status`, { signal: AbortSignal.timeout(10000) });
-        const body = (await response.json()) as { data?: RelayData };
-        return response.ok && body?.data?.sockets === true;
+        if (!response.ok) { await response.body?.cancel(); return false; }
+        const raw = await readCappedText(response, 16 * 1024);
+        if (raw === null) return false;
+        const body = JSON.parse(raw) as { data?: RelayData };
+        return body?.data?.sockets === true;
       } catch { return false; }
     },
 

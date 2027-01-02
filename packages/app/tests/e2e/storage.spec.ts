@@ -53,6 +53,37 @@ test('saves to the database and syncs goals, edits, and deletions between separa
   await other.close();
 });
 
+test('two saves that cross: both pages show both goals', async ({ page, browser }) => {
+  await page.goto('/');
+  await saved(page);
+  const other = await browser.newContext();
+  const second = await other.newPage();
+  // The save of the second page waits until the first one is through, so it is from an older revision.
+  let release = (): void => {};
+  const isThrough = new Promise<void>(resolve => { release = resolve; });
+  let isHeld = false;
+  await second.route('**/api/workspace', async route => {
+    if (route.request().method() === 'PUT') { isHeld = true; await isThrough; }
+    await route.continue();
+  });
+  await second.goto(test.info().project.use.baseURL!);
+  await saved(second);
+  const [one, two] = [`One ${Date.now()}`, `Two ${Date.now()}`];
+  await cli(second, `goaal goal create "${two}"`);
+  await expect.poll(() => isHeld).toBe(true);
+  await cli(page, `goaal goal create "${one}"`);
+  await expect.poll(async () => (await readDisk()).workspace.tabs.some(tab => tab.tree.title === one)).toBe(true);
+  release();
+  for (const target of [page, second]) for (const title of [one, two]) await expect(target.locator('#tabs-container')).toContainText(title);
+  await saved(second);
+  // It is a goal like any other there: what is deleted right after stays deleted.
+  const { id } = (await readDisk()).workspace.tabs.find(tab => tab.tree.title === one)!;
+  await cli(second, `goaal goal close ${id}`);
+  await expect(page.locator('#tabs-container')).not.toContainText(one);
+  await expect.poll(async () => (await readDisk()).workspace.tabs.some(tab => tab.tree.title === one)).toBe(false);
+  await other.close();
+});
+
 test('keeps offline edits through reload and sends them to the file after reconnecting', async ({ page, context, request }) => {
   await page.goto('/');
   await saved(page);
@@ -152,7 +183,7 @@ test('rejects stale, invalid, and cross-site writes without changing the file', 
   const before = await (await request.get('/api/workspace')).json();
   const stale = await request.put('/api/workspace', { data: { revision: before.revision - 1, workspace: before.workspace } });
   expect(stale.status()).toBe(409);
-  const invalid = await request.put('/api/workspace', { data: { revision: before.revision, workspace: { tabs: [] } } });
+  const invalid = await request.put('/api/workspace', { data: { revision: before.revision, workspace: { tabs: 'none' } } });
   expect(invalid.status()).toBe(400);
   const crossSite = await request.put('/api/workspace', {
     headers: { Origin: 'https://example.com' },

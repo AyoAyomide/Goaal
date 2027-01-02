@@ -14,7 +14,10 @@ export default (c: RouteContext): Response | void => {
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Access-Control-Max-Age': '86400',
     });
-    if (origin) headers.set('Access-Control-Allow-Origin', origin);
+    if (origin) {
+      headers.set('Access-Control-Allow-Origin', origin);
+      headers.set('Access-Control-Allow-Credentials', 'true');
+    }
     return new Response(null, { status: 204, headers });
   }
 };

@@ -89,11 +89,18 @@ export function startShareWatcher(shares: Shares, options: ShareWatcherOptions =
 
   function connect(room: Room): void {
     if (stopped || rooms.get(room.connection.shareId) !== room) return;
-    const { relay, shareId, memberId, auth } = room.connection;
+    const { relay, shareId, memberId, auth, hostToken, memberToken } = room.connection;
     const url = `${relay.replace(/^http/, 'ws')}/v2/share/socket/${shareId}`;
     let socket: WebSocket;
-    // The proof goes in the protocol header, not the URL, so it stays out of request logs.
-    try { socket = new Socket(url, ['goaal-v1', `goaal-auth.${auth}`, `goaal-member.${memberId}`]); }
+    // The proof and role token go in the protocol header, not the URL, so they stay out of request logs.
+    const protocols = [
+      'goaal-v1',
+      `goaal-auth.${auth}`,
+      `goaal-member.${memberId}`,
+      ...(hostToken ? [`goaal-host.${hostToken}`] : []),
+      ...(memberToken ? [`goaal-member-token.${memberToken}`] : []),
+    ];
+    try { socket = new Socket(url, protocols); }
     catch (error) { onError(errorMessage(error)); return reconnect(room); }
     room.socket = socket;
     socket.addEventListener('open', () => {
@@ -151,6 +158,8 @@ export function startShareWatcher(shares: Shares, options: ShareWatcherOptions =
           room = { connection, open: false, attempts: 0, lastCheck: now };
           rooms.set(connection.shareId, room);
           connect(room);
+        } else {
+          room.connection = connection;
         }
         ifChanged.push(connection.shareId);
         if (!room.open && now - room.lastCheck >= fallbackMs) { room.lastCheck = now; full.push(connection.shareId); }

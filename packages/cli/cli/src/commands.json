@@ -15,7 +15,7 @@
       "name": "dataDir",
       "flags": "--data-dir <directory>",
       "long": "--data-dir",
-      "description": "Use another workspace folder (or set GOAAL_DATA_DIR)",
+      "description": "Use another data folder (or set GOAAL_DATA_DIR)",
       "value": true
     },
     {
@@ -44,6 +44,13 @@
       "flags": "--local",
       "long": "--local",
       "description": "Use the goals on this computer for this command (or set GOAAL_MODE=local)"
+    },
+    {
+      "name": "workspace",
+      "flags": "--workspace <workspace>",
+      "long": "--workspace",
+      "description": "Work in this workspace for this command: its name, its ID, or drafts",
+      "value": true
     }
   ],
   "commands": [
@@ -174,7 +181,7 @@
     },
     {
       "name": "list",
-      "description": "List saved goals and their IDs",
+      "description": "List goals and their IDs, and for goals online their place and folders",
       "group": "Goals and tasks:",
       "usage": "[options]"
     },
@@ -197,6 +204,25 @@
           "long": "--tab",
           "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
           "value": true
+        },
+        {
+          "name": "task",
+          "flags": "--task <id>",
+          "long": "--task",
+          "description": "Only this task and everything under it",
+          "value": true
+        },
+        {
+          "name": "outline",
+          "flags": "--outline",
+          "long": "--outline",
+          "description": "Only the titles of open tasks: no notes and no finished tasks"
+        },
+        {
+          "name": "finished",
+          "flags": "--finished",
+          "long": "--finished",
+          "description": "With --outline: show finished tasks too"
         }
       ]
     },
@@ -394,7 +420,7 @@
       "group": "Goals and tasks:",
       "group_of_commands": true,
       "usage": "[options] [command]",
-      "after": "\nExamples:\n  goaal task add \"Book a class\" --parent gl_kfm                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_kfm --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task assign gl_kfm2 --agent claude-code:max                                              Say who should do it\n  goaal task toggle gl_kfm2 --done                                                               Finish it\n  goaal task review gl_kfm2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_kfm2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n",
+      "after": "\nExamples:\n  goaal task add \"Book a class\" --parent gl_kfm                                                  Add a task\n  goaal task add \"Book the movers\" --parent gl_kfm --notes \"- Done when: the date is confirmed\"  Add one with notes\n  goaal task move gl_kfm5 gl_kfm2                                                                Put it under another task\n  goaal task assign gl_kfm2 --agent claude-code:max                                              Say who should do it\n  goaal task toggle gl_kfm2 --done                                                               Finish it\n  goaal task review gl_kfm2 --back --reason \"Add a test\"                                         Send it back from Review\n  goaal task note add gl_kfm2 \"Bring ID\" --check                                                 Add a checkbox to its notes\n",
       "commands": [
         {
           "name": "add",
@@ -526,6 +552,37 @@
               "flags": "--tab <id>",
               "long": "--tab",
               "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "move",
+          "description": "Put a task under another task, with everything under it",
+          "usage": "[options] <nodeId> <parentId>",
+          "arguments": [
+            {
+              "name": "nodeId",
+              "required": true
+            },
+            {
+              "name": "parentId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            },
+            {
+              "name": "position",
+              "flags": "--position <n>",
+              "long": "--position",
+              "description": "Its place among the tasks there: 1 is first (default: last)",
               "value": true
             }
           ]
@@ -927,7 +984,7 @@
         },
         {
           "name": "work",
-          "description": "See who works on a task, its last progress and its next step",
+          "description": "Read one task in full: its notes, rules, subtasks, progress and next step",
           "usage": "[options] <taskId>",
           "arguments": [
             {
@@ -994,7 +1051,7 @@
         },
         {
           "name": "renew",
-          "description": "Keep your claim for 120 more seconds; call about every 30 seconds",
+          "description": "Keep your claim for 15 more minutes",
           "usage": "[options] <taskId>",
           "arguments": [
             {
@@ -1008,16 +1065,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             }
           ]
         },
@@ -1037,16 +1092,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "summary",
@@ -1112,16 +1165,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "summary",
@@ -1210,16 +1261,14 @@
               "flags": "--agent <id>",
               "long": "--agent",
               "description": "Your agent ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "claim",
               "flags": "--claim <id>",
               "long": "--claim",
               "description": "Your claim ID from goaal task start",
-              "value": true,
-              "mandatory": true
+              "value": true
             },
             {
               "name": "summary",
@@ -1367,6 +1416,158 @@
               "description": "User who asked",
               "value": true,
               "default": "user"
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "playbook",
+      "description": "Save, list, attach, update or remove reusable playbooks",
+      "summary": "Manage reusable playbooks and attach them to tasks",
+      "group": "Goals and tasks:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal playbook list                                                        List saved playbooks\n  goaal playbook save \"Export\" --step \"Check scale\" --step \"Check UVs\"      Create a playbook\n  goaal playbook attach gl_pb1 gl_kfm12                                      Attach it to a task\n  goaal playbook attach gl_pb1 gl_kfm12 --update                             Update an older copy\n  goaal playbook remove gl_pb1 gl_kfm12                                      Remove it from a task\n",
+      "commands": [
+        {
+          "name": "list",
+          "description": "List saved playbooks in the library",
+          "usage": "[options]"
+        },
+        {
+          "name": "save",
+          "description": "Create or update a playbook, or save a task's subtasks as one (--from)",
+          "usage": "[options] [title]",
+          "arguments": [
+            {
+              "name": "title",
+              "required": false
+            }
+          ],
+          "options": [
+            {
+              "name": "id",
+              "flags": "--id <playbookId>",
+              "long": "--id",
+              "description": "Existing playbook ID to update",
+              "value": true
+            },
+            {
+              "name": "step",
+              "flags": "--step <title>",
+              "long": "--step",
+              "description": "A step in the playbook; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "notes",
+              "flags": "--notes <text>",
+              "long": "--notes",
+              "description": "Optional notes for the playbook",
+              "value": true
+            },
+            {
+              "name": "from",
+              "flags": "--from <taskId>",
+              "long": "--from",
+              "description": "Save this task's subtasks as a playbook",
+              "value": true
+            },
+            {
+              "name": "rule",
+              "flags": "--rule <text>",
+              "long": "--rule",
+              "description": "A rule agents must follow when this playbook is attached; repeat for more",
+              "value": true,
+              "read": "collect"
+            },
+            {
+              "name": "by",
+              "flags": "--by <person>",
+              "long": "--by",
+              "description": "Who adds the rules, such as agent:claude-code:max",
+              "value": true,
+              "default": "person:user"
+            }
+          ]
+        },
+        {
+          "name": "attach",
+          "description": "Attach a playbook to a task, or update an existing copy with --update",
+          "usage": "[options] <playbookId> <taskId>",
+          "arguments": [
+            {
+              "name": "playbookId",
+              "required": true
+            },
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "update",
+              "flags": "--update",
+              "long": "--update",
+              "description": "Update an existing copy while keeping ticks on unchanged steps"
+            },
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "description": "Remove an attached playbook from a task",
+          "usage": "[options] <playbookId> <taskId>",
+          "arguments": [
+            {
+              "name": "playbookId",
+              "required": true
+            },
+            {
+              "name": "taskId",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "tab",
+              "flags": "--tab <id>",
+              "long": "--tab",
+              "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "delete",
+          "description": "Delete a playbook from the library (attached copies stay on tasks)",
+          "usage": "[options] <playbookId>",
+          "arguments": [
+            {
+              "name": "playbookId",
+              "required": true
             }
           ]
         },
@@ -1787,17 +1988,18 @@
     },
     {
       "name": "auth",
-      "description": "Connect the goaal command to your goals online, with a key from the web app",
+      "description": "Connect the goaal command to your goals online",
       "summary": "Connect to your goals online",
       "group": "Goals online:",
       "group_of_commands": true,
       "usage": "[options] [command]",
-      "after": "\nExamples:\n  goaal auth login                                      Asks for your key\n  goaal auth login --server https://goals.example.com   Use a server that you host\n  goaal auth status                                     See if it works\n\nYou make the key in the web app, under More > Settings > MCP / CLI.\n",
+      "after": "\nExamples:\n  goaal auth login                                      Connect with your account, in the browser\n  goaal auth login --key                                Connect with a key, such as for a guest\n  goaal auth login --server https://goals.example.com   Use a server that you host\n  goaal auth status                                     See if it works\n\nYou make a key in the web app, under More > Settings > MCP / CLI.\n",
       "commands": [
         {
           "name": "login",
-          "description": "Save your key and use your goals online. Asks for the key, or reads it from stdin",
+          "description": "Connect this computer to your account and use your goals online. You approve it in the browser",
           "usage": "[options]",
+          "after": "\nWithout an account, such as for a guest, use --key.\nA script can give a key on stdin, with or without --key. Then no browser is needed.\nThe key is never an option, because other programs could read it there.\n",
           "options": [
             {
               "name": "server",
@@ -1805,17 +2007,30 @@
               "long": "--server",
               "description": "The server with your goals (default: https://api.goaal.app)",
               "value": true
+            },
+            {
+              "name": "key",
+              "flags": "--key",
+              "long": "--key",
+              "description": "Ask for a key from the web app instead"
+            },
+            {
+              "name": "open",
+              "flags": "--no-open",
+              "long": "--no-open",
+              "description": "Do not open a browser, only print the address",
+              "negate": true
             }
           ]
         },
         {
           "name": "logout",
-          "description": "Forget your key, and use the goals on this computer",
+          "description": "Sign this computer out or forget your key, and use the goals on this computer",
           "usage": "[options]"
         },
         {
           "name": "status",
-          "description": "Show which goals are used, and whether the key works",
+          "description": "Show which goals are used, how this computer is connected, and whether that works",
           "usage": "[options]"
         },
         {
@@ -1843,6 +2058,228 @@
         {
           "name": "where",
           "required": true
+        }
+      ]
+    },
+    {
+      "name": "workspace",
+      "description": "Show the workspace in use, or list, create, rename, delete and choose workspaces",
+      "summary": "See, make and choose workspaces for your goals online",
+      "group": "Goals online:",
+      "group_of_commands": true,
+      "runs_alone": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal workspace                            Show the workspace in use\n  goaal workspace list                       Show all of them, with their IDs\n  goaal workspace create \"Team\"              Make one\n  goaal workspace use \"Team\"                 Work in it from now on\n  goaal workspace use drafts                 Go back to Drafts\n  goaal list --workspace \"Team\"              Use it for one command only\n\nDrafts has the goals that belong to no workspace. It is used until you choose a workspace.\nName a workspace by its ID or its exact name. Workspaces need a sign-in: goaal auth login\n",
+      "commands": [
+        {
+          "name": "list",
+          "description": "List your workspaces, with their IDs and what you may do in them",
+          "usage": "[options]"
+        },
+        {
+          "name": "create",
+          "description": "Make a workspace. You are its owner",
+          "usage": "[options] <name>",
+          "arguments": [
+            {
+              "name": "name",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "rename",
+          "description": "Rename a workspace. Only its owner can",
+          "usage": "[options] <workspace> <name>",
+          "arguments": [
+            {
+              "name": "workspace",
+              "required": true
+            },
+            {
+              "name": "name",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "delete",
+          "description": "Delete a workspace and everything in it. Only its owner can. Nothing brings it back",
+          "after": "\nIt says how many goals go, and asks you to type the name of the workspace.\nA script must give the exact name with --confirm.\n",
+          "usage": "[options] <workspace>",
+          "arguments": [
+            {
+              "name": "workspace",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "confirm",
+              "flags": "--confirm <name>",
+              "long": "--confirm",
+              "description": "The exact name of the workspace, to delete it without a question",
+              "value": true
+            }
+          ]
+        },
+        {
+          "name": "use",
+          "description": "Work in this workspace from now on, or in drafts",
+          "after": "\nThis stays until you choose another one. For one command, use --workspace instead.\nA goaal mcp that runs already stays in its place. Restart the agent to change that.\n",
+          "usage": "[options] <workspace>",
+          "arguments": [
+            {
+              "name": "workspace",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "folder",
+      "description": "Sort the goals of a workspace into folders. Drafts have none",
+      "summary": "Sort the goals of a workspace into folders",
+      "group": "Goals online:",
+      "group_of_commands": true,
+      "usage": "[options] [command]",
+      "after": "\nExamples:\n  goaal folder create \"Clients\"              Make a folder in the workspace in use\n  goaal folder put gl_kfm \"Clients\"          Put a goal in it\n  goaal folder out gl_kfm                    Take the goal out again\n  goaal folder list --workspace \"Team\"       Show the folders of another workspace\n\nName a folder by its ID or its exact name.\n",
+      "commands": [
+        {
+          "name": "list",
+          "description": "List the folders, with their IDs and how many goals they have",
+          "usage": "[options]"
+        },
+        {
+          "name": "create",
+          "description": "Make a folder",
+          "usage": "[options] <name>",
+          "arguments": [
+            {
+              "name": "name",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "rename",
+          "description": "Rename a folder",
+          "usage": "[options] <folder> <name>",
+          "arguments": [
+            {
+              "name": "folder",
+              "required": true
+            },
+            {
+              "name": "name",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "delete",
+          "description": "Delete a folder and the goals in it. Only the owner of the workspace can",
+          "usage": "[options] <folder>",
+          "arguments": [
+            {
+              "name": "folder",
+              "required": true
+            }
+          ],
+          "options": [
+            {
+              "name": "yes",
+              "flags": "-y, --yes",
+              "short": "-y",
+              "long": "--yes",
+              "description": "Do not ask for confirmation"
+            }
+          ]
+        },
+        {
+          "name": "put",
+          "description": "Put a goal in a folder",
+          "usage": "[options] <goal> <folder>",
+          "arguments": [
+            {
+              "name": "goal",
+              "required": true
+            },
+            {
+              "name": "folder",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "out",
+          "description": "Take a goal out of its folder. It stays in the workspace",
+          "usage": "[options] <goal>",
+          "arguments": [
+            {
+              "name": "goal",
+              "required": true
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "description": "Show help, or help for one command: goaal help task add",
+          "hidden": true,
+          "usage": "[options] [command...]",
+          "arguments": [
+            {
+              "name": "command",
+              "required": false,
+              "variadic": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "move",
+      "description": "Move goals to a workspace or to Drafts, with their tasks, files and chats",
+      "summary": "Move goals to another workspace",
+      "group": "Goals online:",
+      "usage": "[options] <goal...>",
+      "after": "\nThe goals must be in the place in use, or in the one of --workspace. Only its owner can move goals out.\nStop sharing a goal before you move it.\n\nExamples:\n  goaal move gl_kfm --to \"Team\"                            From the place in use to Team\n  goaal move gl_kfm gl_abc --to \"Team\" --folder \"Clients\"  Two goals, into a folder\n  goaal move gl_kfm --workspace \"Team\" --to drafts         Back to Drafts\n",
+      "arguments": [
+        {
+          "name": "goal",
+          "required": true,
+          "variadic": true
+        }
+      ],
+      "options": [
+        {
+          "name": "to",
+          "flags": "--to <workspace>",
+          "long": "--to",
+          "description": "Where they go: the name or ID of a workspace, or drafts",
+          "value": true,
+          "mandatory": true
+        },
+        {
+          "name": "folder",
+          "flags": "--folder <folder>",
+          "long": "--folder",
+          "description": "Put them in this folder there: its name or ID",
+          "value": true
         }
       ]
     },
@@ -2816,8 +3253,8 @@
     },
     {
       "name": "events",
-      "description": "Listen for JSON file writes; print one JSON event per line",
-      "summary": "Print a line each time goals or chats change",
+      "description": "Listen for goal and task events; print one JSON event per line",
+      "summary": "Print a line each time goals or tasks change",
       "group": "Advanced:",
       "usage": "[options]",
       "options": [
@@ -2825,7 +3262,44 @@
           "name": "once",
           "flags": "--once",
           "long": "--once",
-          "description": "Exit after the first file-change tick"
+          "description": "Exit after the first matching event"
+        },
+        {
+          "name": "type",
+          "flags": "--type <types>",
+          "long": "--type",
+          "description": "Only print these event types, comma-separated (such as task.completed,task.review)",
+          "value": true,
+          "read": "list"
+        }
+      ]
+    },
+    {
+      "name": "wait",
+      "description": "Wait on push events until a task completes or enters Review",
+      "summary": "Wait until a task completes or enters Review",
+      "group": "Advanced:",
+      "usage": "[options] <taskId>",
+      "arguments": [
+        {
+          "name": "taskId",
+          "required": true
+        }
+      ],
+      "options": [
+        {
+          "name": "state",
+          "flags": "--state <state>",
+          "long": "--state",
+          "description": "Target state: complete or review (default: either)",
+          "value": true
+        },
+        {
+          "name": "timeout",
+          "flags": "--timeout <seconds>",
+          "long": "--timeout",
+          "description": "Stop waiting after this many seconds",
+          "value": true
         }
       ]
     }

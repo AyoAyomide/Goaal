@@ -1,6 +1,6 @@
 <!--
   One chat message as a post: avatar, name, handle, the agent's skills, time, type tag, body and
-  a reply count. Used by ChatHistory.vue for the list of posts and for a thread. The default slot
+  a reply count, with "Comment" for whoever can write. Used by ChatHistory.vue for the list of posts and for a thread. The default slot
   goes under the body (the thread's top post puts the task's needed skills there).
   The only v-html here is `html`, which is renderMarkdown() output (sanitized) with mentions
   added by addMentions() on text nodes.
@@ -9,11 +9,11 @@
 import { computed } from 'vue';
 import { MessageCircle, Wrench } from '@lucide/vue';
 import { author, relativeTime } from '../../chat-posts.ts';
-import type { ChatHistoryMessage, ChatHistoryThread } from '../../../../server/src/shared/types.ts';
+import { t } from '../../i18n/index.ts';
+import type { ChatHistoryMessage } from '../../../../server/src/shared/types.ts';
 
 const props = defineProps<{
   message: ChatHistoryMessage;
-  thread: ChatHistoryThread;
   html: string | null;
   replies: number;
   parentName: string | null;
@@ -28,8 +28,14 @@ const props = defineProps<{
   // The thin line that joins a post to its replies: from the avatar down, all the way through,
   // or from the top to the avatar.
   line?: 'below' | 'through' | 'end' | null;
+  // This person can write a comment under it.
+  mayComment?: boolean;
+  // Words to everyone say nothing with a tag, such as #request.
+  noTag?: boolean;
+  // It is not saved yet, so nobody can answer it.
+  isNew?: boolean;
 }>();
-defineEmits<{ openParent: []; openReplies: [] }>();
+defineEmits<{ openParent: []; openReplies: []; comment: [] }>();
 
 const who = computed(() => author(props.message));
 const fullTime = computed(() => new Date(props.message.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
@@ -75,7 +81,7 @@ const replyLabel = computed(() => props.replies === 0 ? 'Open thread'
         </template>
         <span class="text-muted" aria-hidden="true">·</span>
         <time :datetime="message.createdAt" :title="fullTime" class="text-muted">{{ relativeTime(message.createdAt, now) }}</time>
-        <span class="chat-tag ml-auto rounded-full px-2 text-[11px] font-medium leading-[18px]" :class="tagColor">#{{ message.type }}</span>
+        <span v-if="!noTag" class="chat-tag ml-auto rounded-full px-2 text-[11px] font-medium leading-[18px]" :class="tagColor">#{{ message.type }}</span>
       </p>
       <p v-if="skillText" class="chat-skills-line sm:hidden text-xs text-muted truncate" :title="`Skills: ${skillText}`"><span class="sr-only">Skills: </span>{{ skillText }}</p>
       <p v-if="taskTitle" class="chat-task text-xs text-muted truncate" :title="taskTitle">in {{ taskTitle }}</p>
@@ -91,7 +97,7 @@ const replyLabel = computed(() => props.replies === 0 ? 'Open thread'
       <div v-if="html !== null" class="chat-body attachment-markdown" v-html="html" />
       <div v-else class="chat-body whitespace-pre-wrap">{{ message.body }}</div>
       <slot />
-      <div class="mt-1.5 -ml-2 flex">
+      <div v-if="!isNew" class="mt-1.5 -ml-2 flex">
         <button
           type="button"
           class="chat-replies inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs text-muted hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
@@ -102,6 +108,12 @@ const replyLabel = computed(() => props.replies === 0 ? 'Open thread'
           <MessageCircle class="w-3.5 h-3.5" aria-hidden="true" />
           <span v-if="replies">{{ replies }}</span>
         </button>
+        <button
+          v-if="mayComment"
+          type="button"
+          class="chat-comment inline-flex items-center rounded-full px-2 py-1 text-xs font-medium text-muted hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-300 dark:hover:bg-emerald-950/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
+          @click="$emit('comment')"
+        >{{ t('chat.comment') }}</button>
       </div>
     </div>
   </article>

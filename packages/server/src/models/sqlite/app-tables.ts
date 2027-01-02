@@ -1,6 +1,8 @@
 // The apps that someone connected, such as ChatGPT or Claude, in the control database. Each has access of its own to
 // one workspace: a token that works for a short time, and one to renew it. Only hashes of them are stored.
 import type { Settings } from '../../config.ts';
+import { hashToken } from '../../helpers/@accessToken.ts';
+import { agentOf } from '../../shared/known-agents.ts';
 import type { SqlDatabase } from './database.ts';
 
 const MINUTE = 60 * 1000;
@@ -53,13 +55,23 @@ const APP_SCHEMA = `
 // An app that asks for access. `clientHash`: of the ID it gave itself. `host`: where people go back to, or '' for an
 // app on their own computer.
 export interface AskingApp { clientHash: string; name: string; host: string }
-export interface ConnectedApp { id: string; name: string; host: string; since: number; usedAt: number }
+// `workspace`: the only one that it can use.
+// `connection`: see appConnection.
+export interface ConnectedApp { id: string; connection: string; name: string; host: string; workspace: string; since: number; usedAt: number }
+// What the access of an app belongs to (connection-tables.ts). An app gets a new ID each time it connects, and what the
+// person lets it do must still count then. So this is about the name and host that the person sees.
+export const APP_CONNECTION = 'app_';
+export const appConnection = ({ name, host }: Pick<AskingApp, 'name' | 'host'>): string => {
+  const normHost = host.trim().toLowerCase();
+  const normName = agentOf({ name, host: normHost }).provider || name.trim().toLowerCase();
+  return APP_CONNECTION + hashToken(JSON.stringify([normHost, normName]));
+};
 // The hashes of a new pair.
 export interface TokenPair { access: string; renew: string }
 
 export interface AppTables {
   // Whose app has this token, and for which workspace.
-  holderOfApp(tokenHash: string, now: number): { userId: string; workspaceId: string; name: string; host: string } | undefined;
+  holderOfApp(tokenHash: string, now: number): { id: string; userId: string; workspaceId: string; name: string; host: string } | undefined;
   apps(userId: string): ConnectedApp[];
   // full: this person has too many apps.
   addCode(userId: string, workspaceId: string, codeHash: string, app: AskingApp): 'full' | null;
@@ -99,13 +111,14 @@ export function createAppTables(database: SqlDatabase, { apps: limits }: Pick<Se
     },
     apps: userId => database.transaction('write', () => {
       removeOld(userId, Date.now());
-      return database.all<ConnectedApp>('SELECT id, name, host, created_at AS since, used_at AS usedAt FROM apps WHERE user_id = ? ORDER BY created_at DESC, id', userId);
+      return database.all<Omit<ConnectedApp, 'connection'>>('SELECT id, name, host, workspace_id AS workspace, created_at AS since, used_at AS usedAt FROM apps WHERE user_id = ? ORDER BY created_at DESC, id', userId).map(app => ({ ...app, connection: appConnection(app) }));
     }),
     addCode: (userId, workspaceId, codeHash, { clientHash, name, host }) => database.transaction('write', () => {
       const now = Date.now();
       removeOld(userId, now);
-      const [{ count }] = database.all<{ count: number }>('SELECT count(*) AS count FROM apps WHERE user_id = ?', userId);
-      if (count >= limits.max) return 'full';
+      const [{ appCount }] = database.all<{ appCount: number }>('SELECT count(*) AS appCount FROM apps WHERE user_id = ?', userId);
+      const [{ codeCount }] = database.all<{ codeCount: number }>('SELECT count(*) AS codeCount FROM app_codes WHERE user_id = ? AND expires_at > ?', userId, now);
+      if (appCount + codeCount >= limits.max) return 'full';
       database.run('INSERT INTO app_codes (code_hash, user_id, workspace_id, client_hash, name, host, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)', codeHash, userId, workspaceId, clientHash, name, host, now + CODE_TIME);
       return null;
     }),
@@ -115,6 +128,9 @@ export function createAppTables(database: SqlDatabase, { apps: limits }: Pick<Se
         FROM app_codes WHERE code_hash = ? AND expires_at > ?`, codeHash, now);
       if (!code) return false;
       database.run('DELETE FROM app_codes WHERE code_hash = ?', codeHash);
+      removeOld(code.userId, now);
+      const [{ count }] = database.all<{ count: number }>('SELECT count(*) AS count FROM apps WHERE user_id = ?', code.userId);
+      if (count >= limits.max) return false;
       const id = `a${crypto.randomUUID().replaceAll('-', '')}`;
       database.run('INSERT INTO apps (id, user_id, workspace_id, client_hash, name, host, created_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, code.userId, code.workspaceId, code.clientHash, code.name, code.host, now, now);
       addPair(id, pair, now);
@@ -131,7 +147,22 @@ export function createAppTables(database: SqlDatabase, { apps: limits }: Pick<Se
         return false;
       }
       if (found.usedAt === null) database.run('UPDATE app_tokens SET used_at = ?, expires_at = ? WHERE token_hash = ?', now, now + USED_TIME, renewHash);
+      // Revoke prior access tokens when issuing a new pair so rotating tokens cannot multiply concurrent sessions.
+      database.run("DELETE FROM app_tokens WHERE app_id = ? AND kind = 'access'", found.id);
       addPair(found.id, pair, now);
+      // Bound active and used renew tokens per app so retries within RETRY_TIME cannot accumulate unbounded rows.
+      database.run(
+        `DELETE FROM app_tokens WHERE app_id = ? AND kind = 'renew' AND used_at IS NULL AND token_hash NOT IN (
+          SELECT token_hash FROM app_tokens WHERE app_id = ? AND kind = 'renew' AND used_at IS NULL ORDER BY expires_at DESC, rowid DESC LIMIT 2
+        )`,
+        found.id, found.id,
+      );
+      database.run(
+        `DELETE FROM app_tokens WHERE app_id = ? AND kind = 'renew' AND used_at IS NOT NULL AND token_hash NOT IN (
+          SELECT token_hash FROM app_tokens WHERE app_id = ? AND kind = 'renew' AND used_at IS NOT NULL ORDER BY used_at DESC, rowid DESC LIMIT 10
+        )`,
+        found.id, found.id,
+      );
       return true;
     }),
     endApps(userId, id) {
@@ -141,7 +172,22 @@ export function createAppTables(database: SqlDatabase, { apps: limits }: Pick<Se
       database.run('DELETE FROM app_codes WHERE user_id = ?', userId);
     },
     giveApps(from, to) {
-      for (const table of ['apps', 'app_codes']) database.run(`UPDATE ${table} SET user_id = ? WHERE user_id = ?`, to, from);
+      const now = Date.now();
+      removeOld(to, now);
+      removeOld(from, now);
+      database.run('DELETE FROM app_codes WHERE user_id = ?', from);
+      const [{ count }] = database.all<{ count: number }>('SELECT count(*) AS count FROM apps WHERE user_id = ?', to);
+      const room = Math.max(0, limits.max - count);
+      if (room > 0) {
+        const keep = database.all<{ id: string }>(
+          'SELECT id FROM apps WHERE user_id = ? ORDER BY used_at DESC, created_at DESC, id LIMIT ?',
+          from, room,
+        );
+        for (const { id } of keep) {
+          database.run('UPDATE apps SET user_id = ? WHERE id = ?', to, id);
+        }
+      }
+      database.run('DELETE FROM apps WHERE user_id = ?', from);
     },
   };
 }

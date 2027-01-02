@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { hashToken } from '../src/helpers/@accessToken.ts';
 import { makeCode } from '../src/shared/share-code.ts';
+import { SAMPLE_TAB_PREFIX, TEMPLATES } from '../src/shared/templates.ts';
 import type { ToolAnswer } from '../src/models/shard.ts';
 import type { Who } from '../src/models/sqlite/control-tables.ts';
 import { image, imageRecord, SITE, tokenFor } from './goal-suite.ts';
@@ -48,6 +49,16 @@ export async function newUser(server: GuestServer) {
   const user = `user_${crypto.randomUUID()}`;
   const token = await tokenFor(server, user);
   return { user, token, api: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => server.call(token, method, path, body, headers) };
+}
+// Someone lets an app use one workspace. The answer: its token.
+export async function connectApp(server: GuestServer, person: Asks, workspaceId?: string): Promise<string> {
+  const redirect_uri = 'https://chat.test/back';
+  const { client_id } = (await server.call(null, 'POST', '../oauth/register', { client_name: 'Chat', redirect_uris: [redirect_uri] })).body;
+  const verifier = crypto.randomUUID() + crypto.randomUUID();
+  const request = new URLSearchParams({ client_id, redirect_uri, response_type: 'code', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: 'https://mcp.goaal.test/mcp' });
+  const { url } = (await person.api('POST', 'apps', { request: String(request) }, workspaceId ? { 'Goaal-Workspace': workspaceId } : {})).body;
+  const grant = { grant_type: 'authorization_code', client_id, redirect_uri, code_verifier: verifier, code: new URL(url).searchParams.get('code')! };
+  return (await server.call(null, 'POST', '../oauth/token', String(new URLSearchParams(grant)), { 'Content-Type': 'application/x-www-form-urlencoded' })).body.access_token;
 }
 type Asks = { api: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; body: any }> };
 const titles = async ({ api }: Asks, workspaceId?: string) => (await api('GET', 'workspace', undefined, workspaceId ? { 'Goaal-Workspace': workspaceId } : {})).body.workspace?.tabs.map((tab: any) => tab.tree.title) ?? [];
@@ -131,6 +142,18 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.ok(!JSON.stringify(await server.database('control', 'SELECT * FROM access_tokens')).includes(sam.token));
   },
 
+  async 'a guest writes in the chat of a goal, and comments'(server) {
+    const guest = await guestOf(server);
+    await guest.save(0, goal('a'));
+    const first = await guest.api('POST', 'chats', { goalId: 'tab_a', post: { id: 'm1', body: 'Hello' } });
+    assert.equal(first.status, 200);
+    assert.equal((await guest.api('POST', 'chats', { goalId: 'tab_a', post: { id: 'm2', body: 'And more', replyTo: first.body.messageId } })).status, 200);
+    const { body } = await guest.api('GET', 'chats?goalId=tab_a');
+    assert.deepEqual([body.maxMessageLength, body.threads[0].messages.map((one: any) => [one.body, one.author.id, one.sentAs])], [10_000, [['Hello', 'user', 'm1'], ['And more', 'user', 'm2']]]);
+    // Another guest finds no such goal.
+    assert.equal((await (await guestOf(server)).api('POST', 'chats', { goalId: 'tab_a', post: { id: 'm1', body: 'Hello' } })).status, 404);
+  },
+
   async 'an app asks for access, renews it, and loses it when the guest removes it'(server) {
     const [sam, eve] = [await guestOf(server), await guestOf(server)];
     await sam.save(0, goal('a', 'Trip'));
@@ -163,6 +186,11 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
       query.set(name!, value!);
       assert.equal((await sam.api('POST', 'apps', { request: String(query) })).status, 400, name);
     }
+    // Anyone can make a link with a mistake in it, to any site. It never sends someone there by itself.
+    const wrong = new URLSearchParams(chat.query);
+    wrong.set('response_type', 'token');
+    const shown = await server.call(null, 'GET', `../oauth/authorize?${wrong}`);
+    assert.deepEqual([shown.status, shown.headers.get('location'), shown.headers.get('content-security-policy')?.includes("default-src 'none'")], [400, null, true]);
     // A stolen code is of no use without the secret of the app, and it works once.
     for (const stolen of [{ code_verifier: 'guess' }, { redirect_uri: 'https://evil.test/' }, { client_id: 'app_x' }]) assert.equal((await token({ ...chat.grant, ...stolen })).body.error, 'invalid_grant');
     const first = (await token(chat.grant)).body;
@@ -229,6 +257,15 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     // The task was given to max @claude before Claude Code had a handle of its own.
     assert.match((await run(token, 'claim_task', { taskId: 'node_y', providerHandle: 'claude', agentName: 'max' }, session)).agentId, /^claude-code:max:/);
     assert.equal((await ask(token, 'initialize', hello('mcp-test-client'))).status, 200);
+    // Someone else with the same app has a session of their own, and is not told to finish the work of the first one.
+    const claimWith = async (headers: Record<string, string>, taskId: string) => (await ask(token, 'tools/call', { name: 'claim_task', arguments: { taskId, providerHandle: 'claude-code', agentName: 'Claude Code' } }, headers)).body.result.content[0].text;
+    const second = { 'Mcp-Session-Id': (await ask(token, 'initialize', hello('claude-code'))).headers.get('mcp-session-id')! };
+    assert.notEqual(second['Mcp-Session-Id'], session['Mcp-Session-Id']);
+    const more = async (title: string) => (await run(token, 'add_task', { title, parentId: 'node_z' }, session)).added.id;
+    const [one, two] = [await more('One'), await more('Two')];
+    assert.doesNotMatch(await claimWith(second, one), /^Reminder:/);
+    assert.match(await claimWith(session, two), /^Reminder:/);
+    for (const nodeId of [one, two]) await run(token, 'delete_node', { nodeId }, session);
     // A made up session is just a name.
     assert.equal((await ask(token, 'tools/list', {}, { 'Mcp-Session-Id': 'agent.%%%' })).status, 200);
 
@@ -330,7 +367,6 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
       await guest.tool('rename_goal', { title: 'Trip 2' });
     }
     assert.equal((await server.call(null, 'DELETE', 'account')).status, 401);
-    assert.equal((await user.api('DELETE', 'account')).status, 403);
     const { status, body } = await sam.api('DELETE', 'account');
     assert.deepEqual([status, body], [200, { deleted: true }]);
     assert.ok(!await sam.isKnown());
@@ -341,6 +377,49 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.deepEqual([await titles(other), await titles(user)], [['Trip 2'], ['Signed in']]);
     assert.equal((await server.fileNames(other.workspaceId)).length, 1);
     assert.match((await server.call(null, 'OPTIONS', 'account', undefined, { Origin: SITE })).headers.get('access-control-allow-methods')!, /DELETE/);
+  },
+
+  async 'someone who signed in can delete everything too, and a token from before can not start again'(server) {
+    const [guest, other] = [await guestOf(server), await newUser(server)];
+    const user = await newUser(server);
+    await other.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('o', 'Theirs')] } });
+    await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Mine')] } });
+    const { body: { sha256 } } = await guest.api('POST', 'attachments', image());
+    await guest.save(0, { id: 'tab_a', tree: { id: 'node_a', title: 'Trip', attachments: [imageRecord(sha256)], children: [{ id: 'node_x', title: 'Pack' }] } });
+    assert.equal((await user.api('POST', 'guest/keep', { token: guest.token })).status, 200);
+    assert.deepEqual(await titles(user), ['Mine', 'Trip']);
+    assert.equal((await user.api('GET', `attachments/${sha256}`)).status, 200);
+    const { body: { workspace } } = await user.api('POST', 'workspaces', { name: 'Team' });
+    assert.equal((await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('t', 'Together')], folders: [] } }, { 'Goaal-Workspace': workspace.id })).status, 200);
+    const { token: key } = (await user.api('POST', 'agents')).body;
+    const owned = (await user.api('GET', 'account')).body.workspaces.map(({ id }: { id: string }) => `'${id}'`).join();
+    assert.equal(owned.split(',').length, 2);
+
+    // Their goaal command may use the goals, and not the account.
+    const command = await tokenFor(server, user.user, { claims: { kind: 'cli' } });
+    for (const [method, path] of [['DELETE', 'account'], ['GET', 'account'], ['POST', 'agents']] as const) assert.equal((await server.call(command, method, path)).status, 403, path);
+    assert.equal((await server.call(command, 'POST', 'guest/keep', { token: 'goaal_x' })).status, 403);
+
+    const deleted = await user.api('DELETE', 'account');
+    assert.deepEqual([deleted.status, deleted.body], [200, { deleted: true }]);
+    assert.deepEqual(await server.database('control', `SELECT id FROM workspaces WHERE id IN (${owned})`), []);
+    await server.removeGuests();
+    assert.ok((await guest.rows()).every(count => count === 0));
+    assert.deepEqual(await server.fileNames(guest.workspaceId), []);
+    assert.equal((await server.call(key, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method: 'ping' })).status, 401);
+    // The sign-in service asks again when the answer got lost.
+    assert.equal((await user.api('DELETE', 'account')).status, 200);
+    for (const again of [() => user.api('GET', 'workspace'), async () => user.api('POST', 'guest/keep', { token: (await guestOf(server)).token })]) assert.equal((await again()).status, 403);
+    assert.deepEqual(await titles(other), ['Theirs']);
+
+    const known = () => server.database('control', `SELECT users.id FROM users JOIN sign_ins ON user_id = users.id WHERE provider_subject = '${user.user}'`);
+    await server.removeGuests();
+    const [{ id }] = await known();
+    await server.database('control', `UPDATE users SET expires_at = expires_at - ${2 * DAY} WHERE id = '${id}'`);
+    await server.removeGuests();
+    assert.deepEqual(await known(), []);
+    // Someone who never used the server has nothing here.
+    assert.equal((await (await newUser(server)).api('DELETE', 'account')).status, 200);
   },
 
   async 'a guest who signs up keeps everything, in the same place'(server) {
@@ -366,6 +445,71 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     await guestOf(server);
     await server.removeGuests();
     assert.equal((await titles(user)).length, 5);
+  },
+
+  async 'the goals of a guest go to the drafts of the account, and not the sample when nobody used it'(server) {
+    const sample = (change: (tree: any) => void = () => {}) => {
+      const tree = structuredClone(TEMPLATES.webapp) as any;
+      const freshIds = (node: any): void => { node.id = `node_${crypto.randomUUID()}`; node.children?.forEach(freshIds); };
+      freshIds(tree);
+      change(tree);
+      return { id: `${SAMPLE_TAB_PREFIX}${crypto.randomUUID().slice(0, 8)}`, tree };
+    };
+    const user = await newUser(server);
+    await user.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Mine')] } });
+    const workspaces = async () => (await user.api('GET', 'account')).body.workspaces.length;
+    const join = async (first: object, then: (guest: Awaited<ReturnType<typeof guestOf>>) => Promise<unknown> = async () => {}) => {
+      const guest = await guestOf(server);
+      assert.equal((await guest.save(0, first as never)).status, 200);
+      await then(guest);
+      assert.equal((await user.api('POST', 'guest/keep', { token: guest.token })).status, 200);
+      return guest;
+    };
+    const unused = await join(sample());
+    assert.deepEqual([await workspaces(), (await unused.api('GET', 'workspace')).status], [1, 401]);
+    await server.removeGuests();
+    assert.ok(!await unused.isKnown());
+    assert.ok((await unused.rows()).every(count => count === 0));
+    // One task with another name, and an image that is not in a goal yet.
+    await join(sample(tree => { tree.children[0].children[0].title = 'Mine too'; }));
+    assert.deepEqual([await workspaces(), (await titles(user)).length], [1, 2]);
+    await join(sample(), guest => guest.api('POST', 'attachments', image()));
+    assert.deepEqual([await workspaces(), (await titles(user)).length], [1, 3]);
+    // Someone who should do a task, or a rule for agents, is a change too.
+    for (const change of [(tree: any) => { tree.children[0].assignee = 'Sam'; }, (tree: any) => { tree.rules = [{ id: 'r1', text: 'Ask first', by: 'person:user' }]; }]) {
+      const [other, guest] = [await newUser(server), await guestOf(server)];
+      await other.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Mine')] } });
+      await guest.save(0, sample(change) as never);
+      assert.equal((await other.api('POST', 'guest/keep', { token: guest.token })).status, 200);
+      assert.deepEqual([(await other.api('GET', 'account')).body.workspaces.length, (await titles(other)).length], [1, 2]);
+    }
+
+    // With an app that the guest connected, those goals become a workspace: it must not get the goals of the account. A shared
+    // goal can't move, so that becomes one too.
+    const [sharer, chatter] = [await newUser(server), await newUser(server)];
+    for (const person of [sharer, chatter]) await person.api('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('u', 'Mine')] } });
+    const [host, asker] = [await guestOf(server), await guestOf(server)];
+    const shared = sample();
+    await host.save(0, shared as never);
+    const created = await host.api('POST', 'shares', { action: 'create', tabId: shared.id, profile: { name: 'Sam', handle: 'sam' } });
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    await asker.save(0, sample() as never);
+    const access_token = await connectApp(server, asker);
+    for (const [person, before] of [[sharer, host], [chatter, asker]] as const) {
+      assert.equal((await person.api('POST', 'guest/keep', { token: before.token })).status, 200);
+      assert.equal((await person.api('GET', 'account')).body.workspaces.length, 2);
+    }
+    await server.removeGuests();
+    assert.equal((await sharer.api('GET', 'shares', undefined, { 'Goaal-Workspace': host.workspaceId })).body.shares.length, 1);
+    const answer = await server.call(access_token, 'POST', '../mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_goals', arguments: {} } }, { Accept: 'application/json, text/event-stream' });
+    assert.equal(answer.status, 200);
+    assert.deepEqual(JSON.parse(answer.body.result.content.at(-1).text).goals.map((one: any) => one.title), [TEMPLATES.webapp.title]);
+
+    // Someone new keeps it: it is all they have.
+    const [fresh, guest] = [await newUser(server), await guestOf(server)];
+    await guest.save(0, sample() as never);
+    await fresh.api('POST', 'guest/keep', { token: guest.token });
+    assert.deepEqual(await titles(fresh), [TEMPLATES.webapp.title]);
   },
 
   async 'one address can only start a few guests a day, and is not stored'(server) {

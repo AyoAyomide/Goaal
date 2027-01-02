@@ -2,19 +2,26 @@
   "name": "goaal-auth-worker",
   "version": "0.1.0",
   "private": true,
-  "description": "Goaal sign-in service on Cloudflare Workers: Firebase Auth or any OpenID Connect provider, Goaal user IDs and ES256 tokens, CLI browser login, and account deletion.",
+  "description": "Goaal sign-in service (Email + Password and Google), runnable self-hosted on Node.js or deployed on Cloudflare Workers.",
   "type": "module",
   "scripts": {
+    "start": "node scripts/build.mjs && node dist/server.js",
+    "build": "node scripts/build.mjs",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run && vitest run --config vitest.node.config.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^24.19.5",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
     "wrangler": "^4.176.2"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

@@ -8,7 +8,7 @@ use crate::command_line::Call;
 use crate::connect::{AGENTS, McpCommand, Status, agents_named, connect, disconnect, find_program, this_program};
 use crate::goal_commands::confirm;
 use crate::output::print;
-use crate::server::{saved_place, stop};
+use crate::server::{home_dir, saved_place, stop};
 use crate::{App, Error, online, runtime};
 
 /// The installer (packages/app/public/install.sh) adds this line, then a PATH line.
@@ -66,7 +66,7 @@ fn uninstall(app: &App, command: &McpCommand, is_sure: bool, delete_data: bool) 
     for result in disconnect(&AGENTS, Some(command))? {
         print(&result.line())?;
     }
-    for file in remove_path_lines(&env::home_dir().unwrap_or_default())? {
+    for file in remove_path_lines(&home_dir()?)? {
         print(&format!("Removed Goaal from PATH in {}", file.display()))?;
     }
     #[cfg(windows)]
@@ -78,8 +78,10 @@ fn uninstall(app: &App, command: &McpCommand, is_sure: bool, delete_data: bool) 
     if let Some(cache) = remove_unpacked_app() {
         print(&format!("Removed the unpacked app from {}", cache.display()))?;
     }
-    let _ = fs::remove_file(saved_place());
-    // It holds a key.
+    if let Ok(place) = saved_place() {
+        let _ = fs::remove_file(place);
+    }
+    // It holds a key or a sign-in.
     let _ = online::forget();
     if delete_data {
         if data.exists() {
@@ -122,7 +124,7 @@ fn remove_path_lines(home: &Path) -> Result<Vec<PathBuf>, Error> {
 /// Goaal 1.x unpacked its web app to `app-<build>` in a cache folder. This version doesn't.
 fn remove_unpacked_app() -> Option<PathBuf> {
     let variable = |name: &str| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let home = env::home_dir()?;
+    let home = home_dir().ok()?;
     let cache = if let Some(folder) = variable("GOAAL_CACHE_DIR") {
         folder
     } else if cfg!(target_os = "macos") {
@@ -162,16 +164,21 @@ mod windows {
         output.is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("changed"))
     }
 
-    /// A running .exe can't delete itself: move it aside, and let a short-lived cmd.exe delete it once
-    /// this program has ended.
+    /// A running .exe can't delete itself: move it aside, and let a short-lived PowerShell process
+    /// delete it once this program has ended.
     pub fn remove_program(file: &Path) -> Result<(), Error> {
         let mut aside = file.as_os_str().to_owned();
         aside.push(format!(".{}.old", std::process::id()));
         std::fs::rename(file, &aside)?;
-        let mut line = std::ffi::OsString::from("/d /c ping -n 3 127.0.0.1 >nul & del /f /q \"");
-        line.push(&aside);
-        line.push("\"");
-        Command::new("cmd.exe").raw_arg(line).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(NO_WINDOW).spawn()?;
+        let script = "Start-Sleep -Seconds 2; Remove-Item -LiteralPath $env:GOAAL_OLD -Force -ErrorAction SilentlyContinue";
+        Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("GOAAL_OLD", &aside)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(NO_WINDOW)
+            .spawn()?;
         if let Some(folder) = file.parent() {
             let _ = std::fs::remove_dir(folder);
         }

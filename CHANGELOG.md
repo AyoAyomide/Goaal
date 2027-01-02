@@ -6,6 +6,102 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.0] - 2027-01-02
+
+### Added
+
+- **Self-hosted and Cloudflare Workers sign-in with Email + Password and Google.** `packages/auth` keeps accounts itself (no Firebase or external OpenID provider needed) and runs either on Node.js as a single bundled file or on Cloudflare Workers. Configure `SMTP_…` for email and password, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for Google, or both. See `packages/auth/README.md`.
+- The sign-in service can save passwords with PBKDF2 instead of scrypt: `PASSWORD_HASH=pbkdf2` with a secret `PASSWORD_PEPPER`. It needs much less CPU, for Cloudflare Workers Free. Passwords saved before keep working.
+- For your own server: `GOAAL_AUTH_NAME` is the name under which people are saved. With it, the sign-in service can get another address and everyone keeps their goals.
+- **`goaal auth login` connects a computer in the browser.** It shows a code, and you approve it in the web app. This needs a server with `GOAAL_AUTH_URL`, the address of your sign-in service. goaal.app does not have it yet, so there the command still asks for a key.
+- `goaal auth login --key` always asks for a key. A script can still give one on stdin.
+- `goaal auth status` says how the computer is connected: `browser` or `key`.
+- **The web app has sign-in**, when the site is built with `GOAAL_SIGN_IN_URL`. goaal.app does not have it yet. You can still start without an account.
+  - Sign up with Google, or with an email and password.
+  - The goals you made without an account go along, to your drafts.
+  - If they can't go there, they become a workspace called "Guest goals".
+  - If you only have the sample goal and never used it, it does not go along. Changing it, sharing it or connecting an app counts as use.
+  - Deleting your account always asks you to sign in once more.
+  - Sign out, and delete your account.
+  - See your connected computers and apps and remove them, in the People window, on the second tab.
+  - On a small phone, the search button no longer covers the guest button.
+  - Connect ChatGPT, Claude and other apps to the goals of your account.
+- **Workspaces**, for everyone who signed in. goaal.app does not have sign-in yet.
+  - Everything starts in your drafts. Invite people there, and they see all goals in it. Or make a workspace for only some goals and people.
+  - For each connected computer and app, choose read, write or both, in your drafts and in each workspace. It counts at once, for every agent that uses it.
+  - Click the name at the top left to see all goals and folders. Each goal has a small picture of its map, and a folder shows the goals in it. The bar at the bottom goes to your drafts and your other workspaces.
+  - The row of goals at the top has the goals of one folder, or those in no folder.
+  - Put goals in folders. When you delete a folder, its goals are deleted too.
+  - Move goals between your drafts and your workspaces. Their files, chats and history go along.
+  - Invite people. You decide who may read, who may write, or both, and you can change it at any time. It counts at once, also for their agents, their apps and their `goaal` command.
+  - Writing does not include reading. Someone with only write can add goals and tasks, but not see what is there.
+  - An app like ChatGPT gets one place, your drafts or one workspace. You choose it when you allow the app.
+  - Undo brings a deleted folder and its goals back.
+  - Only the owner can delete goals and folders, and move goals out.
+- `goaal workspace`, `goaal folder` and `goaal move`. With `--workspace`, one command uses another workspace.
+- **People can write in the chat of a goal.** Type in the box at the bottom to write to everyone in the goal, or click **Comment** under a post.
+  - Type `@` to name a person or an agent. An agent that is on call finds messages that name it and comments under its posts, and sees if its own user wrote them.
+  - Everyone who can edit the goal can write. People who may only look can read the chat.
+  - A message that was not sent stays, with "Try again". It is never saved twice.
+  - In a goal that is shared by a code, others see messages to the whole goal once their Goaal is updated too.
+- For your own server: `GOAAL_MAX_MESSAGE_LENGTH` (10000) is the longest message of a person, and `GOAAL_MESSAGES_PER_MINUTE` (30) is how many one person can write in a goal.
+- **Agents can read one task, and not the whole goal.** `get_task_work` and `claim_task` give a task in full by its ID: its notes, place in the goal, rules, subtasks, files, and the tasks that its notes link to.
+- `goaal tree --outline` shows only the titles of open tasks, and `--finished` adds the finished ones. `goaal tree --task <id>` shows one branch. Without these options it is the same as before.
+- **Agents can add a whole plan in one call**, with the new tool `add_tasks` or with `tasks` in `create_goal`, and tick several checkboxes with `items` in `check_note`. ChatGPT and Gemini ask you before each call that changes something, so they ask less often now. The window where you connect them says where to change that in ChatGPT.
+- New tools for agents: `create_folder`, `rename_folder`, `put_in_folder` and `delete_folder`. `list_goals` shows the folders, and what you may do.
+- For your own server: `GOAAL_MAX_WORKSPACES` (5), `GOAAL_MAX_FOLDERS` (100), `GOAAL_MAX_PEOPLE` (50), `GOAAL_MAX_CONNECTION_LIMITS` (200), `GOAAL_INVITE_DAYS` (7) and `GOAAL_MAX_UPLOAD_LINKS` (100).
+- **Someone who signed in can delete everything on the server**, with `DELETE /api/account`, as a guest already can.
+- **Move a task under another task**, with everything under it. In the app, drag the dot on top of the task, or its wire, to another card. Click the dot on top to choose from a list. Agents use `move_task`, and in a terminal it is `goaal task move`. The task keeps its ID, notes, files, chats and rules.
+- **The installers can check that a release is from us.** They check a signature, and not only that the download is not damaged. It starts when the release key is in them, which it is not yet. Someone who builds their own programs names their own key with `GOAAL_RELEASE_KEY`.
+- For your own server: `GOAAL_ADDRESS_REQUESTS` (600) is how many requests one address can send in a minute, on Node.js. `GOAAL_SOCKET_TICKET_SECONDS` (30) is how long a page has to open its live updates.
+
+### Changed
+
+- **Agents get `get_goal_map` as a short outline**: the ID, title and state of the open tasks, who each is assigned to, and how many rules are on it. The answer says what is left out. Options give one branch (`nodeId`), the finished tasks (`finished`) or everything, as before (`detail: "full"`). The `goaal` command still gets everything.
+- You can delete your last goal.
+- The `goaal` command of someone who signed in can use the goals, but not the account: it can't delete it, connect apps or make keys.
+- **Changes show almost at once.** When an agent, another tab or someone in a shared goal changes something, an open page at goaal.app shows it within a second. Before, it could take 10 seconds, or 18 in a shared goal. A page where nothing happens also asks the server almost nothing now, which saves battery on a phone. This works in Goaal on your computer too.
+- For people who host Goaal themselves: open pages use a WebSocket at `/api/news`. Let your proxy pass it on, or turn it off with `GOAAL_SOCKETS=0`; pages then ask every few seconds, as before. A relay can tell your server about changes to shared goals: set `SERVER_URL` in the relay. `.env.example` explains the new settings.
+- For people who host Goaal themselves: `GOAAL_GUEST_MAX_FILES_MB` stays at 10 MB and `GOAAL_GUESTS_PER_ADDRESS` is tightened to 10 per day by default to prevent unauthenticated storage abuse.
+- **When an import, an export or an attachment fails, a window says why, and stays until you close it.** Before, the message was gone after two seconds. It also names the file that could not be stored.
+
+### Fixed
+
+- A computer stays connected when you stop `goaal` while it renews its sign-in.
+- `goaal wait` ends when the task or your access is gone, and sees a change that came just before it began to wait.
+- `--workspace` also works with `goaal wait` and `goaal playbook`.
+- The Stop hook holds an agent only for its own task, and only while that task is still open.
+- `goaal mcp` always ends when the agent that started it is gone.
+- **Changing the steps of a playbook keeps their files and subtasks.** Updating it on a task keeps the short IDs, and the tasks that someone added there.
+- A playbook is never in a folder, so deleting a folder never deletes one. Tasks can't be moved between the steps of an attached playbook.
+- After you import a backup, tasks still know which playbook they use.
+- A playbook fits on the screen in a workspace without goals, and you can export it there.
+- The search shows a task of a goal, also while a playbook is open.
+- Deleting a task works, also when someone else changes something while the question is open.
+- When two devices saved at the same moment, one of them did not show the new goal of the other until something else changed. The goal was saved.
+- **A finished task keeps its progress when it gets a subtask**, by a move or a new one. Its own work counts as one finished part: with one open subtask it goes from 100% to 50%, and not to 0%. Take the subtask away, and it is done again.
+- **In a shared goal, a task that one person moves keeps the changes of the others.** It is never there twice, and it is not lost when someone deletes its new parent. Everyone in the goal needs this version.
+
+`packages/auth`, which is not online yet:
+
+- No script in a page can read what keeps you signed in: it is in an `HttpOnly` cookie now. The web app and the sign-in service must be on the same site, such as app.example.com and auth.example.com.
+- Signing in with Google uses a code that works once, with PKCE, so no token of Google reaches the browser. It needs `GOOGLE_CLIENT_SECRET` too.
+- An open page asks for live updates with a ticket that works once, and no longer with its sign-in.
+- The access of a command can't approve another command or delete the account. A command that you remove while it renews its access stays removed.
+- You see which command asks before you approve it.
+- A new password signs you out everywhere.
+- Nobody gets access before their email is confirmed, and Goaal stores nothing about them until then.
+- After 10 wrong passwords, password sign-in for that address waits 15 minutes.
+- One address gets at most 3 emails an hour to reset its password, and 3 to confirm it.
+- You stay signed in while you use Goaal at least once in 7 days (up to a 90-day absolute limit). This also counts for connected computers.
+- Connecting a computer or deleting your account needs a sign-in of the last 10 minutes.
+- Two tabs that renew at once both stay signed in. An old token that is used again ends the session.
+- Deleting an account also deletes the goals on `SERVER_URL`. If the goals can't be deleted right then, Goaal tries again each hour.
+- Sign-ins that ran out are removed. Commands that ran out don't count toward the limit (`MAX_CLI_GRANTS`).
+- One address can't fill the sign-in service or slow it down for everyone.
+- A new signing key works at once, and tokens of the old one stay valid until they run out.
+- Signing up, signing in, or asking for a password reset does not show who has an account.
+
 ## [2.3.1] - 2026-12-31
 
 ### Added

@@ -1,14 +1,16 @@
-// Goaal sign-in service on Cloudflare Workers. See README.md for local runs and deploys.
+// Goaal sign-in service on Cloudflare Workers (Email + Password via SMTP and/or Sign in with Google).
+// See README.md for local runs, self-hosting on Node.js, and Cloudflare deploys.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "goaal-auth",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  // Never turn these on: the Worker is only at its own domain. Without these lines, a deploy turns them on again.
+  // Needed for password hashing (node:crypto).
+  "compatibility_flags": ["nodejs_compat"],
+  // Never turn these on: the Worker is only at its own domain.
   "workers_dev": false,
   "preview_urls": false,
-  // Only the Worker's own log lines are kept (route, status, duration). Invocation logs are
-  // off because they record request details such as headers and tokens.
+  // Only the Worker's own log lines are kept (route, status, duration).
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "durable_objects": {
     "bindings": [
@@ -19,19 +21,36 @@
     { "tag": "v1", "new_sqlite_classes": ["AuthStore"] }
   ],
   "ratelimits": [
-    // 120 requests per minute per address. namespace_id is any number unique in your account.
-    { "name": "REQUEST_LIMITER", "namespace_id": "7732", "simple": { "limit": 120, "period": 60 } }
+    { "name": "REQUEST_LIMITER", "namespace_id": "7732", "simple": { "limit": 120, "period": 60 } },
+    { "name": "START_LIMITER", "namespace_id": "7733", "simple": { "limit": 20, "period": 60 } }
   ],
   "vars": {
-    "AUTH_PROVIDER": "firebase",
     "AUTH_ISSUER": "https://auth.goaal.app",
     "AUTH_AUDIENCE": "goaal",
     "APP_URL": "https://goaal.app",
     "ALLOWED_ORIGINS": "https://goaal.app",
+    // The Goaal server (packages/server). Deleting an account deletes its goals there too.
+    "SERVER_URL": "https://api.goaal.app",
+    // Configure SMTP_* for email/password, GOOGLE_CLIENT_ID for Google, or both. Put SMTP_PASS and
+    // GOOGLE_CLIENT_SECRET in wrangler secrets, never here: this file is public.
+    "SMTP_HOST": "",
+    "SMTP_PORT": "587",
+    "SMTP_FROM": "",
+    "GOOGLE_CLIENT_ID": "",
+    // scrypt (Workers Paid) or pbkdf2 (Workers Free). pbkdf2 also needs the secret PASSWORD_PEPPER:
+    // npx wrangler secret put PASSWORD_PEPPER. Never put it here.
+    "PASSWORD_HASH": "scrypt",
     "ACCESS_TOKEN_SECONDS": "900",
-    "REFRESH_TOKEN_DAYS": "30",
+    "REFRESH_TOKEN_DAYS": "7",
+    "REFRESH_GRACE_SECONDS": "60",
+    "MAX_CLI_GRANTS": "32",
     "CLI_SESSION_SECONDS": "300",
-    "OIDC_STATE_SECONDS": "600",
+    "MAX_PASSWORD_TRIES": "10",
+    "PASSWORD_WAIT_MINUTES": "15",
+    "MAX_EMAILS_PER_HOUR": "3",
+    "CONFIRM_LINK_HOURS": "72",
+    "RESET_LINK_MINUTES": "60",
+    "RECENT_SIGN_IN_MINUTES": "10",
     "MAX_BODY_KB": "64"
   }
 }

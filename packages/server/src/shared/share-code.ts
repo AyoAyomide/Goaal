@@ -17,6 +17,47 @@ export interface ShareLink {
   key: string;
 }
 
+function isPrivateIpv4(a: number, b: number): boolean {
+  return a === 0 || a === 10 || a === 127
+    || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168);
+}
+
+function isPrivateIpLiteral(hostname: string): boolean {
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
+  if (ipv4) {
+    const [a, b, c, d] = ipv4.slice(1).map(Number) as [number, number, number, number];
+    if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+    return isPrivateIpv4(a, b);
+  }
+  if (!hostname.startsWith('[') || !hostname.endsWith(']')) return false;
+  const ip6 = hostname.slice(1, -1).toLowerCase();
+  if (ip6 === '::' || ip6 === '::1') return true;
+  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip6);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1]!, 16);
+    return isPrivateIpv4(hi >>> 8, hi & 0xff);
+  }
+  const mappedDot = /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip6);
+  if (mappedDot) return isPrivateIpv4(Number(mappedDot[1]), Number(mappedDot[2]));
+  const parts = ip6.split('::');
+  if (parts.length > 2) return true;
+  const head = parts[0] ? parts[0].split(':') : [];
+  const tail = parts[1] ? parts[1].split(':') : [];
+  const groups = parts.length === 2
+    ? [...head, ...Array<string>(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail]
+    : head;
+  if (groups.length !== 8 || groups.some(g => !/^[0-9a-f]{1,4}$/.test(g))) return true;
+  const nums = groups.map(g => parseInt(g, 16));
+  if (nums.slice(0, 7).every(n => n === 0) && (nums[7] === 0 || nums[7] === 1)) return true;
+  if (nums.slice(0, 5).every(n => n === 0) && nums[5] === 0xffff) {
+    return isPrivateIpv4(nums[6]! >>> 8, nums[6]! & 0xff);
+  }
+  const first = nums[0]!;
+  return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80;
+}
+
 // Relays must use HTTPS unless they run on this computer.
 export function relayUrl(value: unknown): string {
   let url: URL;
@@ -24,6 +65,7 @@ export function relayUrl(value: unknown): string {
   catch { throw new Error('Enter a relay address such as https://relay.example.com.'); }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw new Error('The relay must use https:// (http:// is allowed only for localhost).');
+  if (url.protocol === 'https:' && isPrivateIpLiteral(url.hostname)) throw new Error('The relay address cannot be a private or local IP address.');
   if (url.username || url.password || url.search || url.hash) throw new Error('The relay address must not include a login, query, or #.');
   return url.origin + url.pathname.replace(/\/+$/, '');
 }

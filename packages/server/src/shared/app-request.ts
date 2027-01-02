@@ -61,8 +61,9 @@ const fromText = (text: string): Uint8Array => Uint8Array.from(atob(text.replace
 export function readClient(sent: { name?: unknown; redirects?: unknown }): AppClient | null {
   const { redirects } = sent;
   if (!Array.isArray(redirects) || !redirects.length || redirects.length > MAX_ADDRESSES || !redirects.every(addressOf)) return null;
-  // Without characters that hide or turn around other text.
-  const name = typeof sent.name === 'string' ? sent.name.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').replace(/\s+/g, ' ').trim() : '';
+  // Without characters that are invisible, or that hide or turn around other text. What an app may do goes with its name, so two
+  // names must not look the same.
+  const name = typeof sent.name === 'string' ? sent.name.normalize('NFKC').replace(/[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu, '').replace(/\s+/g, ' ').trim() : '';
   return { name: [...name].slice(0, MAX_NAME).join('') || 'An app', redirects };
 }
 

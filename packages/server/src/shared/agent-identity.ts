@@ -20,7 +20,13 @@ export function parseAgentId(id: string): AgentIdentity | null {
 // it for messages written on this computer.
 export const MEMBER_PREFIX = 'member/';
 
+// The people of a workspace online have IDs of this form. Those of a goal shared by code are shorter.
+export const isPersonId = (memberId: string): boolean => /^u[0-9a-f]{32}$/.test(memberId);
+
 export const memberAuthorId = (memberId: string, agentId = ''): string => `${MEMBER_PREFIX}${memberId}/${agentId}`;
+
+// The agent behind an ID, also when it is one of another member.
+export const parseAnyAgent = (id: string): AgentIdentity | null => parseAgentId(parseMemberAuthor(id)?.agentId ?? id);
 
 export function parseMemberAuthor(id: string): { memberId: string; agentId: string } | null {
   if (!id.startsWith(MEMBER_PREFIX)) return null;

@@ -138,8 +138,13 @@ export function agentSkills(team: Team, agentId: string): { skills: Skill[]; tag
 }
 
 export const hasEnded = (entry: OnCallEntry, now: number): boolean => Date.parse(entry.endsAt) <= now;
-export const isStale = (entry: OnCallEntry, now: number): boolean =>
-  now - Date.parse(entry.lastCheckAt ?? entry.startedAt) > ON_CALL_LIMITS.staleAfterIntervals * entry.intervalMinutes * 60_000;
+const staleAt = (entry: OnCallEntry): number => Date.parse(entry.lastCheckAt ?? entry.startedAt) + ON_CALL_LIMITS.staleAfterIntervals * entry.intervalMinutes * 60_000;
+export const isStale = (entry: OnCallEntry, now: number): boolean => now > staleAt(entry);
+// After how long the next entry turns stale or ends, if nobody writes anything. Nothing else says when that happens.
+export function nextOnCallChange(team: Team, now: number): number | null {
+  const moments = team.onCall.flatMap(entry => [staleAt(entry), Date.parse(entry.endsAt)]).filter(at => at >= now);
+  return moments.length ? Math.min(...moments) - now + 1000 : null;
+}
 
 // Needed skills that no agent in the chat, and no live on-call agent of the goal, has.
 export function missingSkills(team: Team, thread: Pick<ChatThread, 'taskId' | 'status' | 'agents'>, now: number): Skill[] {

@@ -1,22 +1,24 @@
 import { z } from 'zod';
+import { MAX_TEXT } from '../shared/limits.ts';
 
-export const text = z.string().trim().min(1).max(20000);
+export const text = z.string().trim().min(1).max(MAX_TEXT);
 export const identifier = z.string().trim().min(1).max(256);
 export const timestamp = z.iso.datetime({ offset: true });
 export const statusSchema = z.enum(['ready', 'in_progress', 'blocked', 'paused', 'done', 'cancelled']);
-const strings = z.array(text);
+const MAX_CHECKPOINT_ITEMS = 200;
+const strings = z.array(text).max(MAX_CHECKPOINT_ITEMS);
 const artifact = z.object({ path: text, description: text }).strict();
 export const contextSchema = z.object({
   // dataDirectory: only for goals on a person's own computer.
   projectRoot: text.nullable(), dataDirectory: text.optional(), branch: text.nullable(),
-  baseCommit: text.nullable(), workingTreeSummary: text.nullable(), relatedFiles: z.array(artifact),
+  baseCommit: text.nullable(), workingTreeSummary: text.nullable(), relatedFiles: z.array(artifact).max(MAX_CHECKPOINT_ITEMS),
 }).strict();
 export const checkpointFields = {
   throughMessageId: identifier, summary: text, completedSteps: strings, nextStep: text.nullable(),
   blockers: strings, decisions: strings,
-  checks: z.array(z.object({ name: text, command: text.nullable(), result: z.enum(['passed', 'failed', 'not_run']), evidence: text }).strict()),
-  artifacts: z.array(artifact),
-  pendingOperations: z.array(z.object({ id: identifier, action: text, state: z.enum(['planned', 'started', 'confirmed', 'unknown']), evidence: text.nullable() }).strict()),
+  checks: z.array(z.object({ name: text, command: text.nullable(), result: z.enum(['passed', 'failed', 'not_run']), evidence: text }).strict()).max(MAX_CHECKPOINT_ITEMS),
+  artifacts: z.array(artifact).max(MAX_CHECKPOINT_ITEMS),
+  pendingOperations: z.array(z.object({ id: identifier, action: text, state: z.enum(['planned', 'started', 'confirmed', 'unknown']), evidence: text.nullable() }).strict()).max(MAX_CHECKPOINT_ITEMS),
 };
 // How a finishing agent answers the rules of its task.
 export const ruleAnswersInput = z.array(z.object({
@@ -39,6 +41,9 @@ const threadFields = {
   checkpoint: z.object({ ...checkpointFields, throughMessageId: identifier.nullable(), updatedAt: timestamp,
     // Once finished: the answer to each rule of the task (shared/task-rules.ts).
     rules: z.array(z.object({ ruleId: identifier, text, followed: z.boolean(), note: text }).strict()).optional(),
+    // The ID of whoever set the status and the next step as they are now. Missing: the owner. Only in a workspace with other
+    // people, and never shown: see person-view.ts.
+    setBy: identifier.optional(),
   }).strict(),
 };
 
@@ -78,6 +83,14 @@ export type CheckpointInput = z.infer<typeof checkpointInput>;
 type OldThread = z.infer<typeof oldDatabaseSchema>['threads'][number];
 
 export const hasChat = (thread: Pick<ChatThread, 'request'>): boolean => thread.request.messageId !== null;
+
+// People only talk here: nobody asked for work, and nobody worked. It starts when someone writes to a whole goal
+// (chat-post.ts). A chat that asks for work always has acceptance criteria.
+export const isTalk = (thread: Pick<ChatThread, 'request' | 'statusAt'>): boolean => hasChat(thread) && !thread.request.acceptanceCriteria.length && !thread.statusAt;
+export const TALK = {
+  summary: 'People talk about this goal here. Nobody asked for work.',
+  nextStep: 'Read the messages, and answer those that name you or answer your posts. Start work only when your own user asks for it.',
+};
 
 export const isTerminal = (status: ChatStatus): boolean => status === 'done' || status === 'cancelled';
 

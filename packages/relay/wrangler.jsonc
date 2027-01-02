@@ -23,6 +23,8 @@
     // Encrypted goals, one object per saved version: shares/<shareId>/<version>-<uuid>.json
     { "binding": "GOALS", "bucket_name": "goaal-shared-goals" }
   ],
+  // The Goaal server, in the same account. It hears when a shared goal changed. `props` tells it who speaks.
+  "services": [{ "binding": "SERVER", "service": "goaal-server", "props": { "relay": true } }],
   "ratelimits": [
     // 600 requests per 5 minutes per address (the binding
     // counts per 60 s). namespace_id is any number unique in your account.
@@ -32,9 +34,13 @@
     // Only for the Goaal server in the same Cloudflare account, as relay.goaal.app is. Both npm run setup and npm start
     // turn it off, so your own relay is open to everyone who has a share code.
     "SERVER_ONLY": "1",
+    // Or the address of a Goaal server that uses this relay and runs somewhere else, such as https://goals.example.com.
+    "SERVER_URL": "",
     "MAX_BODY_MB": "30",
     "MAX_MEMBERS": "100",
     "ONLINE_SECONDS": "30",
+    // How long a server counts as looking at a goal after it last said so. Longer than its GOAAL_NEWS_CHECK_SECONDS.
+    "LOOKING_MINUTES": "12",
     "CREATE_LIMIT_PER_HOUR": "30",
     "INACTIVE_DAYS": "90"
   }

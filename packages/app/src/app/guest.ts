@@ -1,16 +1,18 @@
 // Goals on Goaal's own server, for people who have nothing installed. Only the hosted site has it, and only when
 // the page names a server (see `cloudUrl` in src/local-api.ts).
 //
+// Someone can also sign in, and keep the goals that they made as a guest: see sign-in.ts and open-account.ts.
 // Nobody needs an account: startOnline() makes a guest, and its token stays in this browser. The server deletes the
 // goals of a guest that nobody used for some days. Starting and ending reload the page, so the goals of two guests are
 // never in memory together.
 import { reactive } from 'vue';
 import {
-  apiFetch, cloudUrl, forgetGuest, GUEST_KEY, inCloud, saveGuest, whenGuestEnded,
+  apiFetch, cloudUrl, forgetGuest, GUEST_KEY, isGuest, saveGuest, whenGuestEnded,
 } from '../local-api.ts';
 import { formatDate } from '../i18n/index.ts';
 
 const HOUR = 60 * 60 * 1000;
+const ASK_AGAIN_MS = 15_000;
 const hasGuest = (): boolean => { try { return Boolean(localStorage.getItem(GUEST_KEY)); } catch { return false; } };
 const NO_STORAGE = 'This browser doesn’t let Goaal save anything, so you can’t start here. Allow site data, or use another browser.';
 
@@ -22,6 +24,8 @@ export const guest = reactive({
   relay: '',
   // Where apps and agents connect to it, when it lets apps ask for access.
   mcp: '',
+  // Whether the server has workspaces. An older one does not. Null: it did not answer yet.
+  workspaces: null as boolean | null,
   // When the goals are deleted, as the server said last.
   expiresAt: '',
   // The server does not know this guest anymore.
@@ -35,12 +39,20 @@ export async function askCloud(): Promise<void> {
   if (!cloudUrl) return;
   try {
     const response = await fetch(`${cloudUrl}/api/info`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(4000) });
-    const info = await response.json() as { app?: string; guests?: boolean; guestDays?: number; relay?: string | null; mcp?: string | null };
+    const info = await response.json() as { app?: string; guests?: boolean; guestDays?: number; relay?: string | null; mcp?: string | null; workspaces?: boolean };
     guest.allowed = response.ok && info.app === 'goaal' && info.guests === true;
     guest.days = info.guestDays ?? 0;
     guest.relay = info.relay ?? '';
     guest.mcp = info.mcp ?? '';
+    if (response.ok && info.app === 'goaal') guest.workspaces = info.workspaces === true;
   } catch { /* It can't be reached: the page only says how to install Goaal. */ }
+}
+
+// Without an answer the page does not know what this server can do, such as workspaces. So it asks until there is one.
+export function askCloudUntilAnswered(): void {
+  const ask = (): void => { if (guest.workspaces === null && !document.hidden) void askCloud(); };
+  const timer = setInterval(() => { if (guest.workspaces === null) ask(); else clearInterval(timer); }, ASK_AGAIN_MS);
+  addEventListener('online', ask);
 }
 
 // Makes a guest and opens the app. If another tab did so meanwhile, it opens those goals.
@@ -101,7 +113,7 @@ export function deleteDate(style: 'short' | 'long'): string {
 
 // After the first sync, which counts as use and can move the date.
 export function followGuest(): void {
-  if (!inCloud) return;
+  if (!isGuest) return;
   void readDate();
   setInterval(readDate, HOUR);
   // Another tab started again: this page has the wrong goals then.

@@ -49,7 +49,8 @@ test('CLI works without the app, persists across processes, and validates before
   await cli('deadline', 'clear', '--tab', goal.tabId);
   await cli('goal', 'close', goal.tabId);
   const last = (await cli<ListOutput>('list')).goals[0]!;
-  await assert.rejects(cli('goal', 'close', last.tabId), /last remaining goal/);
+  await cli('goal', 'close', last.tabId);
+  assert.deepEqual((await cli<ListOutput>('list')).goals, []);
 });
 
 test('an exported goal goes to a new file, and back from the encodings of Windows', async t => {
@@ -87,7 +88,7 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
   const { cli, mcp, read } = fixture(t);
   const client = await mcp();
   const { result: { tools } } = await client.request<{ result: { tools: { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; _meta?: Record<string, unknown> }[] } }>('tools/list');
-  assert.equal(tools.length, 54);
+  assert.equal(tools.length, 65);
   assert.deepEqual(tools.find(tool => tool.name === 'add_attachment')!._meta?.['openai/fileParams'], ['file']);
   assert.ok(tools.some(tool => tool.name === 'create_attachment_upload'));
   assert.equal(tools.find(tool => tool.name === 'list_goals')!.annotations!.readOnlyHint, true);
@@ -99,7 +100,10 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
   const task = await cli<TaskOutput>('task', 'add', 'CLI task', '--tab', goal.tabId);
   const changed = (await client.call('toggle_task', { nodeId: task.added.id, completed: true })).result!;
   assert.equal((changed.structuredContent as ToggleOutput).completed, true);
-  const map = (await client.call('get_goal_map', { tabId: goal.tabId })).result!;
+  const outline = (await client.call('get_goal_map', { tabId: goal.tabId })).result!.structuredContent as { leftOut: string; tree: { finishedLeftOut?: number } };
+  assert.equal(outline.tree.finishedLeftOut, 1);
+  assert.match(outline.leftOut, /1 finished task is left out.*finished true.*detail full/);
+  const map = (await client.call('get_goal_map', { tabId: goal.tabId, detail: 'full' })).result!;
   assert.equal((map.structuredContent as { tree: GoalNode }).tree.children!.find(node => node.id === task.added.id)!.completed, true);
   const before = await read();
   const invalid = (await client.call('add_task', { title: '' })).result!;
@@ -107,6 +111,58 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
   const missing = (await client.call('rename_goal', { title: 'Nope', tabId: 'missing' })).result!;
   assert.equal(missing.isError, true);
   assert.deepEqual(await read(), before);
+});
+
+test('one call adds a whole plan or ticks several boxes, so apps that ask before each change ask once', async t => {
+  const { mcp, read } = fixture(t);
+  const client = await mcp();
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const { result } = await client.call(name, args);
+    assert.ok(!result!.isError, result!.content[0]!.text);
+    return result!.structuredContent as { tabId: string; rootId: string; parentId: string; addedTasks: { id: string; shortId: string; title: string; subtasks?: { id: string; shortId: string; title: string }[] }[]; items: { done: boolean }[] };
+  };
+  const by = 'agent:chatgpt:ChatGPT';
+  const goal = await call('create_goal', { title: 'Trip', by, tasks: [
+    { title: 'Pack', notes: '- [ ] Shoes\n- [ ] Hat\n- [ ] Map', rules: ['Only one bag'], subtasks: [{ title: 'Buy a bag' }, { title: 'Wash' }] }, { title: 'Book' },
+  ] });
+  assert.deepEqual(goal.addedTasks.map(task => [task.title, task.subtasks?.map(({ title }) => title)]), [['Pack', ['Buy a bag', 'Wash']], ['Book', undefined]]);
+  const book = goal.addedTasks[1]!;
+  const more = await call('add_tasks', { parentId: book.shortId, tasks: [{ title: 'Train', assignee: 'person:Sam' }, { title: 'Hotel', subtasks: [{ title: 'Compare' }] }] });
+  assert.equal(more.parentId, book.id);
+
+  const tree = async () => (await read()).workspace.tabs.find((tab: { id: string }) => tab.id === goal.tabId)!.tree as GoalNode;
+  const [pack, booked] = (await tree()).children!;
+  assert.deepEqual([pack!.rules!.map(({ text }) => text), pack!.children!.map(({ title }) => title)], [['Only one bag'], ['Buy a bag', 'Wash']]);
+  assert.deepEqual(booked!.children!.map(({ title, assignee }) => [title, assignee]), [['Train', 'person:Sam'], ['Hotel', undefined]]);
+  // The answer names each task as the app does.
+  for (const task of [...goal.addedTasks, ...goal.addedTasks[0]!.subtasks!, ...more.addedTasks, ...more.addedTasks[1]!.subtasks!]) assert.match(task.shortId, /^gl_[a-z]+\d+$/);
+  assert.equal(pack!.children![1]!.shortId, goal.addedTasks[0]!.subtasks![1]!.shortId);
+
+  // One that is wrong adds none of them.
+  const before = await read();
+  for (const [name, args] of [
+    ['add_tasks', { tabId: goal.tabId, tasks: [{ title: 'Fine' }, { title: 'Who wrote the rule?', rules: ['A rule'] }] }],
+    ['add_tasks', { tabId: goal.tabId, tasks: [] }],
+    ['create_goal', { title: 'Half', tasks: [{ title: 'Fine' }, { title: '' }] }],
+    ['check_note', { nodeId: pack!.id, items: [1, 9], done: true }],
+    ['check_note', { nodeId: pack!.id, item: 1, items: [2] }],
+    ['check_note', { nodeId: pack!.id }],
+  ] as const) assert.equal((await client.call(name, args)).result!.isError, true, `${name} ${JSON.stringify(args)}`);
+  assert.deepEqual(await read(), before);
+
+  assert.deepEqual((await call('check_note', { nodeId: pack!.id, items: [1, 3], done: true })).items.map(({ done }) => done), [true, false, true]);
+  assert.deepEqual((await call('check_note', { nodeId: pack!.id, items: [1, 2, 2] })).items.map(({ done }) => done), [false, true, true]);
+});
+
+test('every tool says truthfully whether it changes or deletes something', async t => {
+  const client = await fixture(t).mcp();
+  const { result: { tools } } = await client.request<{ result: { tools: { name: string; annotations: Record<string, boolean> }[] } }>('tools/list');
+  for (const { name, annotations } of tools) {
+    for (const hint of ['readOnlyHint', 'destructiveHint', 'openWorldHint']) assert.equal(typeof annotations[hint], 'boolean', `${name}: ${hint}`);
+    assert.ok(!(annotations.readOnlyHint && annotations.destructiveHint), name);
+    if (/^(list|get|search|export)_/.test(name)) assert.equal(annotations.readOnlyHint, true, name);
+    if (/^(add|create|set|claim|finish|save|move|rename|assign|toggle|check)_/.test(name)) assert.equal(annotations.readOnlyHint, false, name);
+  }
 });
 
 test('malformed imports and corrupt files cannot overwrite saved data', async t => {

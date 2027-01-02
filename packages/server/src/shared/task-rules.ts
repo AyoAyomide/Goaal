@@ -7,7 +7,7 @@
 //   - `by` is someone of this computer: the user, or an agent that wrote down what the user said
 //   - or the user agreed to it: `agreed` holds the exact text they said yes to
 // `agreed` and `unconfirmed` never leave this computer and are never taken from another one.
-import { MEMBER_PREFIX } from './agent-identity.ts';
+import { isPersonId, MEMBER_PREFIX } from './agent-identity.ts';
 import { parsePerson, personLabel } from './task-people.ts';
 import type { GoalNode, RuleAnswer, TaskRule } from './types.ts';
 
@@ -57,7 +57,7 @@ export function addRules(node: GoalNode, texts: string[], by: string): TaskRule[
 
 export function findRule(node: GoalNode, id: string): TaskRule {
   const rule = node.rules?.find(item => item.id === id);
-  if (!rule) throw new Error(`Rule not found on this task: ${id}. Call get_goal_map to see the rules and the task or goal each one is on.`);
+  if (!rule) throw new Error(`Rule not found on this task: ${id}. Call get_task_work to see the rules of a task. fromId says which task or goal above it a rule is on.`);
   return rule;
 }
 
@@ -86,7 +86,8 @@ export function agreeToRule(node: GoalNode, id: string): TaskRule {
 
 export interface PlacedRule { rule: TaskRule; node: GoalNode }
 
-// The rules of a task: those of the goal first, then of each task above it, then its own.
+// The rules of a task: those of the goal first, then of each task above it, then its own,
+// plus any rules inside playbooks attached to this task or its ancestors.
 export function rulesFor(root: GoalNode, nodeId: string): PlacedRule[] {
   const path = (node: GoalNode): GoalNode[] | null => {
     if (node.id === nodeId) return [node];
@@ -96,13 +97,26 @@ export function rulesFor(root: GoalNode, nodeId: string): PlacedRule[] {
     }
     return null;
   };
-  return (path(root) ?? []).flatMap(node => (node.rules ?? []).map(rule => ({ rule, node })));
+  const chain = path(root) ?? [];
+  const onPath = new Set(chain);
+  const placed: PlacedRule[] = [];
+  const collectSubtree = (node: GoalNode): void => {
+    for (const rule of node.rules ?? []) placed.push({ rule, node });
+    for (const child of node.children ?? []) collectSubtree(child);
+  };
+  for (const node of chain) {
+    for (const rule of node.rules ?? []) placed.push({ rule, node });
+    for (const child of node.children ?? []) {
+      if (child.playbookCopy && !onPath.has(child)) collectSubtree(child);
+    }
+  }
+  return placed;
 }
 
 // The rules as an agent gets them with a task. Nothing when there are none.
 export function rulesView(root: GoalNode, nodeId: string) {
   const placed = rulesFor(root, nodeId);
-  const view = ({ rule, node }: PlacedRule) => ({ ruleId: rule.id, text: rule.text, addedBy: ruleAuthor(rule), ...(node.id === nodeId ? {} : { from: node.title }) });
+  const view = ({ rule, node }: PlacedRule) => ({ ruleId: rule.id, text: rule.text, addedBy: ruleAuthor(rule), ...(node.id === nodeId ? {} : { from: node.title, fromId: node.shortId ?? node.id }) });
   const rules = placed.filter(item => ruleApplies(item.rule)).map(view);
   const waiting = placed.filter(item => !ruleApplies(item.rule)).map(view);
   return {
@@ -193,6 +207,9 @@ export function checkArrivedRules(tree: GoalNode, before?: GoalNode): void {
   each(tree, (rule, key) => {
     const old = known.get(key);
     if (old?.agreed !== undefined) rule.agreed = old.agreed;
-    if (!rule.by.startsWith(MEMBER_PREFIX) && !(old && !old.unconfirmed && old.by === rule.by && old.text === rule.text)) rule.unconfirmed = true;
+    if (old?.agreedBy) rule.agreedBy = old.agreedBy;
+    // Someone of this workspace online never writes through the relay, so that needs the same check.
+    const isInside = !rule.by.startsWith(MEMBER_PREFIX) || isPersonId(parsePerson(rule.by)?.memberId ?? '');
+    if (isInside && !(old && !old.unconfirmed && old.by === rule.by && old.text === rule.text)) rule.unconfirmed = true;
   });
 }

@@ -4,6 +4,7 @@
 //!
 //! preview.json in the data folder says where the server runs, and has the token that lets this
 //! program use it. The server writes that file.
+use std::fmt;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,23 +18,38 @@ use tokio::time::{sleep, timeout};
 
 use crate::Error;
 use crate::connect::find_program;
-use crate::http::{self, CLIENT};
-use crate::online::Online;
+use crate::http::{self, CLIENT, SESSION, SESSION_ID};
+use crate::online::{Online, refusal};
+use crate::output::plain;
 
 /// What this program needs from the server: COMMANDS_VERSION in packages/server/src/constants.
 pub const COMMANDS: i64 = 2;
 const INSTALL: &str = "Goaal needs its server to keep goals on this computer. Install Node.js from https://nodejs.org, then run: npm install -g goaal-server. Start it once with: goaal-server";
+const NO_HOME: &str = "Could not determine your home folder (HOME is not set).";
 /// Only one that hangs takes this long.
 const LONGEST_STATUS: Duration = Duration::from_secs(10);
+const LONGEST_BODY: Duration = Duration::from_secs(60);
 
 /// preview.json: the running server and the token that controls it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Server {
     pid: i64,
     pub port: u16,
     token: String,
     directory: String,
     started_at: Option<String>,
+}
+
+impl fmt::Debug for Server {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Server")
+            .field("pid", &self.pid)
+            .field("port", &self.port)
+            .field("token", &"[redacted]")
+            .field("directory", &self.directory)
+            .field("started_at", &self.started_at)
+            .finish()
+    }
 }
 
 /// Where the server should listen.
@@ -55,10 +71,13 @@ pub struct Started {
 }
 
 /// The data folder as the server writes it: complete, and without `.` and `..`.
-pub fn resolve_directory(directory: Option<&Path>) -> io::Result<PathBuf> {
-    let chosen = directory.map(Path::to_owned).or_else(|| env::var_os("GOAAL_DATA_DIR").filter(|directory| !directory.is_empty()).map(PathBuf::from));
+pub fn resolve_directory(directory: Option<&Path>) -> Result<PathBuf, Error> {
+    let chosen = match directory.map(Path::to_owned).or_else(|| env::var_os("GOAAL_DATA_DIR").filter(|directory| !directory.is_empty()).map(PathBuf::from)) {
+        Some(directory) => directory,
+        None => home_folder()?,
+    };
     let mut path = PathBuf::new();
-    for part in std::path::absolute(chosen.unwrap_or_else(home_folder))?.components() {
+    for part in std::path::absolute(chosen)?.components() {
         match part {
             Component::ParentDir => drop(path.pop()),
             Component::CurDir => {}
@@ -68,13 +87,40 @@ pub fn resolve_directory(directory: Option<&Path>) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-pub fn home_folder() -> PathBuf {
-    env::home_dir().unwrap_or_default().join(".goaal")
+fn home_dir_from(home: Option<PathBuf>) -> Result<PathBuf, Error> {
+    home.filter(|dir| !dir.as_os_str().is_empty()).ok_or_else(|| NO_HOME.into())
+}
+
+pub fn home_dir() -> Result<PathBuf, Error> {
+    #[cfg(unix)]
+    if env::var_os("HOME").is_some_and(|home| home.is_empty()) {
+        return Err(NO_HOME.into());
+    }
+    home_dir_from(env::home_dir())
+}
+
+pub fn home_folder() -> Result<PathBuf, Error> {
+    Ok(home_dir()?.join(".goaal"))
+}
+
+/// Creates a directory accessible only to the current user (`0o700` on Unix).
+pub fn create_private_dir(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
 }
 
 /// Where the server says how to start it.
-pub fn saved_place() -> PathBuf {
-    home_folder().join("server.json")
+pub fn saved_place() -> Result<PathBuf, Error> {
+    Ok(home_folder()?.join("server.json"))
 }
 
 /// `None` for a file that is missing, damaged, or copied from another folder.
@@ -104,10 +150,18 @@ impl Server {
     /// Its status code, and what it said.
     async fn ask(&self, action: &str, method: Method, body: String, client: &str) -> Result<(u16, String), Error> {
         let token = format!("Bearer {}", self.token);
-        let headers = [(AUTHORIZATION, token.as_str()), (CONTENT_TYPE, "application/json"), (ACCEPT, "application/json, text/event-stream"), (CLIENT, client)];
+        let headers = [
+            (AUTHORIZATION, token.as_str()),
+            (CONTENT_TYPE, "application/json"),
+            (ACCEPT, "application/json, text/event-stream"),
+            (CLIENT, client),
+            (SESSION, SESSION_ID.as_str()),
+        ];
         let answer = http::ask(self.port, method, &format!("/api/goaal/{action}"), &headers, body).await?;
         let status = answer.status().as_u16();
-        Ok((status, http::text(answer).await?))
+        let max_bytes = if matches!(action, "status" | "stop") { http::SMALL_MAX_BYTES } else { http::DEFAULT_MAX_BYTES };
+        let body = timeout(LONGEST_BODY, http::text(answer, max_bytes)).await.map_err(|_| "Goaal's server did not answer in time.")??;
+        Ok((status, body))
     }
 
     /// The server's own answer, or `None` when it is not running. Another program may have its port now,
@@ -200,7 +254,7 @@ pub async fn start(directory: &Path, port: Port) -> Result<Started, Error> {
     let answer: Json = String::from_utf8_lossy(&output.stdout).parse().unwrap_or_default();
     // What a person should know, such as a goal that an update left too big.
     for note in answer["notes"].items() {
-        eprintln!("{}", note.as_text().map(Text::to_lossy).unwrap_or_default());
+        eprintln!("{}", plain(&note.as_text().map(Text::to_lossy).unwrap_or_default()));
     }
     match find(directory).await? {
         Some((server, checked)) if is_enough(&checked) => {
@@ -222,7 +276,7 @@ fn place() -> Result<(PathBuf, Option<PathBuf>), Error> {
     if let Some(program) = find_program("goaal-server") {
         return Ok((program, None));
     }
-    let saved: Json = fs::read_to_string(saved_place()).ok().and_then(|text| text.parse().ok()).unwrap_or_default();
+    let saved: Json = saved_place().ok().and_then(|file| fs::read_to_string(file).ok()).and_then(|text| text.parse().ok()).unwrap_or_default();
     let file = |name: &str| saved[name].as_str().map(PathBuf::from).filter(|file| file.is_absolute() && file.is_file());
     match (file("node"), file("script")) {
         (Some(node), Some(script)) => Ok((node, Some(script))),
@@ -247,10 +301,22 @@ pub async fn call(place: &Place, name: &str, input: &Json, ids: Json) -> Result<
     let mut answer: Json = answer.parse().ok().filter(|_| status == 200).ok_or_else(|| format!("Goaal's server could not answer ({status})."))?;
     let notes = answer.remove("notes").unwrap_or_default();
     let result = match answer["error"].as_text() {
-        Some(error) => Err(error.to_string().into()),
+        Some(error) => {
+            let refusal = place.online.as_ref().and_then(|online| refusal(answer["code"].as_str()?, online.workspace.as_ref()));
+            Err(refusal.unwrap_or_else(|| plain(&error.to_lossy())).into())
+        }
         None => Ok(answer.remove("result").unwrap_or_default()),
     };
     Ok((result, notes))
+}
+
+/// What a server that runs already knows about the work on a task: `result` or `error`. `None` without an answer.
+/// Unlike `call`, this never starts one.
+pub async fn work_if_running(directory: &Path, task_id: &str) -> Option<Json> {
+    let server = running(directory).await.ok()??;
+    let request = object! { "name": "get_task_work", "input": object! { "taskId": task_id } }.to_string();
+    let (status, answer) = server.ask("call", Method::POST, request, "").await.ok()?;
+    answer.parse().ok().filter(|_| status == 200)
 }
 
 /// The answer to an MCP message, as one line of JSON. `client`: the agent that asks, or "".
@@ -263,7 +329,7 @@ pub async fn mcp(place: &Place, message: String, client: &str) -> Result<String,
         return Ok(answer);
     }
     let answer: Json = answer.parse().unwrap_or_default();
-    Err(answer["error"]["message"].as_str().map_or_else(|| format!("Goaal's server could not answer ({status})."), str::to_owned).into())
+    Err(answer["error"]["message"].as_str().map_or_else(|| format!("Goaal's server could not answer ({status})."), plain).into())
 }
 
 /// Windows gives a new program every handle that can be inherited. The server would hold on to the pipe
@@ -310,5 +376,22 @@ mod tests {
             bad.set(name, value);
             assert_eq!(saved(&bad.to_string()), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn rejects_missing_or_empty_home_dir() {
+        for missing in [None, Some(PathBuf::new())] {
+            let err = home_dir_from(missing).unwrap_err().to_string();
+            assert_eq!(err, NO_HOME);
+        }
+        assert_eq!(home_dir_from(Some(PathBuf::from("/Users/test"))).unwrap(), PathBuf::from("/Users/test"));
+    }
+
+    #[test]
+    fn debug_redacts_server_token() {
+        let server = Server { pid: 1, port: 4317, token: "super-secret-token".into(), directory: "/tmp/g".into(), started_at: None };
+        let shown = format!("{server:?}");
+        assert!(!shown.contains("super-secret-token"), "{shown}");
+        assert!(shown.contains("[redacted]"), "{shown}");
     }
 }

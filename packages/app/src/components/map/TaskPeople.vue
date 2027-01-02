@@ -5,9 +5,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { Check, UserPlus, X } from '@lucide/vue';
+import { canEdit } from '../../app/access.ts';
+import { nameOfMember, personText } from '../../app/people-names.ts';
 import { loadPeople, me as myself, peopleFor } from '../../app/people.ts';
 import { assignNode, findNode, findTabOf } from '../../app/store.ts';
-import { parsePerson, personLabel, readPerson, samePerson } from '../../../../server/src/shared/task-people.ts';
+import { parsePerson, readPerson, samePerson } from '../../../../server/src/shared/task-people.ts';
 import PersonAvatar from './PersonAvatar.vue';
 
 const props = defineProps<{ nodeId: string }>();
@@ -22,7 +24,7 @@ const wrong = ref('');
 const node = computed(() => findNode(props.nodeId)?.node ?? null);
 const goalId = computed(() => findTabOf(props.nodeId)?.id ?? '');
 const assignee = computed(() => node.value?.assignee);
-const title = computed(() => assignee.value ? `Assigned to ${personLabel(assignee.value)}` : 'Assign task');
+const title = computed(() => assignee.value ? `Assigned to ${personText(assignee.value)}` : 'Assign task');
 const people = computed(() => open.value ? peopleFor(goalId.value).filter(person => label(person).toLowerCase().includes(text.value.trim().toLowerCase())) : []);
 // Those listed with exactly the typed name; "Sam" never means Samantha.
 const exact = computed(() => people.value.filter(person => parsePerson(person)?.name.toLowerCase() === text.value.trim().toLowerCase()));
@@ -37,10 +39,10 @@ const workers = computed(() => (node.value?.workers ?? []).map(worker => label(w
 
 function label(person: string): string {
     const me = myself(goalId.value);
-    if (me && samePerson(person, me)) return `${personLabel(person)} (me)`;
+    if (me && samePerson(person, me)) return `${personText(person)} (me)`;
     // Tells two members' agents with one name apart.
     const member = parsePerson(person)?.memberId;
-    return member ? `${personLabel(person)} · ${member.slice(0, 8)}` : personLabel(person);
+    return member && !nameOfMember(member) ? `${personText(person)} · ${member.slice(0, 8)}` : personText(person);
 }
 
 // The menu is a native popover, so the card never cuts it off and a click elsewhere closes it.
@@ -106,6 +108,7 @@ const row = 'w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left tex
     :aria-label="title"
     aria-haspopup="dialog"
     :aria-expanded="open"
+    :disabled="!canEdit"
     @click="show"
   >
     <PersonAvatar v-if="assignee" :person="assignee" />

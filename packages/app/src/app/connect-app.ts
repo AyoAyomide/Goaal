@@ -5,13 +5,15 @@
 import { computed, reactive } from 'vue';
 import { AppRequestError, readAppRequest, returnAddress } from '../../../server/src/shared/app-request.ts';
 import type { AppRequest } from '../../../server/src/shared/app-request.ts';
-import { apiFetch } from '../local-api.ts';
+import { apiFetch, person, PLACE_HEADER } from '../local-api.ts';
 import { guest } from './guest.ts';
 
 const START = '#connect=';
 
 export const connecting = reactive({
   request: '',
+  // The only place that the app can use. Empty for Drafts.
+  place: '',
   // Which answer went back to the app.
   answered: '' as '' | 'allowed' | 'refused',
   busy: false,
@@ -20,7 +22,7 @@ export const connecting = reactive({
 
 export function showConnect(): void {
   if (!location.hash.startsWith(START)) return;
-  Object.assign(connecting, { request: location.hash.slice(START.length), answered: '', busy: false, error: '' });
+  Object.assign(connecting, { request: location.hash.slice(START.length), place: '', answered: '', busy: false, error: '' });
 }
 
 // Who asks, or why this can't work.
@@ -32,21 +34,50 @@ export const askingApp = computed<{ app?: AppRequest; problem?: string }>(() => 
   }
 });
 
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+const PROGRAMS = new Set(['cursor:', 'vscode:', 'vscode-insiders:', 'windsurf:']);
+
+function addressOf(text: unknown): URL | null {
+  if (typeof text !== 'string' || /[\s\\#]/.test(text)) return null;
+  let url: URL;
+  try { url = new URL(text); } catch { return null; }
+  if (url.username || url.password) return null;
+  return url.protocol === 'https:' || PROGRAMS.has(url.protocol) || (url.protocol === 'http:' && LOOPBACK.has(url.hostname)) ? url : null;
+}
+
+function sameDestination(returned: URL, expected: URL): boolean {
+  return returned.origin === expected.origin
+    && returned.protocol === expected.protocol
+    && returned.host === expected.host
+    && returned.pathname === expected.pathname;
+}
+
 function goBackToApp(url: string, answered: 'allowed' | 'refused'): void {
+  const target = addressOf(url);
+  if (!target) {
+    connecting.error = 'That did not work. Try again.';
+    return;
+  }
   history.replaceState(null, '', location.pathname + location.search);
   // Still seen when a program on this computer opens instead of a page.
   connecting.answered = answered;
-  location.href = url;
+  location.href = target.href;
 }
 
 export async function allowApp(): Promise<void> {
   if (connecting.busy) return;
+  const expected = addressOf(askingApp.value.app?.redirect);
+  if (!expected) {
+    connecting.error = 'That did not work. Try again.';
+    return;
+  }
   connecting.busy = true;
   connecting.error = '';
   try {
-    const response = await apiFetch('/api/apps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: connecting.request }), signal: AbortSignal.timeout(15000) });
+    const response = await apiFetch('/api/apps', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(person ? { [PLACE_HEADER]: connecting.place || person.drafts } : {}) }, body: JSON.stringify({ request: connecting.request }), signal: AbortSignal.timeout(15000) });
     const { url, error } = await response.json().catch(() => ({})) as { url?: string; error?: string };
-    if (response.ok && url) goBackToApp(url, 'allowed');
+    const target = url ? addressOf(url) : null;
+    if (response.ok && target && sameDestination(target, expected)) goBackToApp(target.href, 'allowed');
     else connecting.error = error || 'That did not work. Try again.';
   } catch {
     connecting.error = 'Could not reach Goaal. Check your connection, then try again.';

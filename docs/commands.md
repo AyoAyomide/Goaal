@@ -26,26 +26,74 @@ The same commands work with your goals online, also when you are a guest at [goa
 
 | Command | What it does |
 | --- | --- |
-| `goaal auth login` | Asks for your key, then uses your goals online. |
-| `goaal auth status` | Show which goals are used, and whether the key works. |
-| `goaal auth logout` | Forget the key, and use the goals on this computer. |
-| `goaal use local` / `goaal use cloud` | Switch. The key is kept. |
+| `goaal auth login` | Connect this computer to your account, then use your goals online. |
+| `goaal auth login --key` | The same with a key, such as for a guest. |
+| `goaal auth status` | Show which goals are used, how this computer is connected, and whether that works. |
+| `goaal auth logout` | Sign this computer out or forget the key, and use the goals on this computer. |
+| `goaal use local` / `goaal use cloud` | Switch. This computer stays connected. |
 
-- Make the key in the web app, under **More > Settings > MCP / CLI**. Agents use the same key.
-- For a server that you host, use `goaal auth login --server https://goals.example.com`.
-- A script can give the key on stdin. It is saved in `~/.goaal/online.json`, which only you can read.
+- `goaal auth login` opens a page in your browser and prints a code. Check that the page shows the same code, then approve it. With `--no-open` it only prints the address, so you can open it on another device.
+- A computer that does not use your goals online for 7 days must connect again.
+- Make a key in the web app, under **More > Settings > MCP / CLI**. Agents use the same key.
+- For a server that you host, use `goaal auth login --server https://goals.example.com`. When it has no sign-in service, goaal asks for a key.
+- A script can give a key on stdin, with or without `--key`. Then no browser is needed. The key is never an option, because other programs could read it there.
+- The sign-in or the key is saved in `~/.goaal/online.json`, which only you can read. Do not copy that file to another computer: a sign-in works on one computer only.
 - Signing in and switching copy nothing. To copy goals, use `goaal export` or `goaal goal export`, and `goaal import`.
 - `goaal mcp` follows the same choice, after you restart the agent.
 - `--data-dir` always means the goals in that folder.
 - `start`, `stop`, `config` and `events` are only for Goaal on your computer.
+
+## Workspaces
+
+Online, everything starts in **Drafts**. The people you invite there see all goals in it. A workspace is for only some goals and people,
+and can have folders. The commands use your Drafts until you choose another place. Workspaces need a sign-in: `goaal auth login`.
+
+```sh
+goaal workspace                                   # show the place in use
+goaal workspace list                              # all your workspaces, with their IDs and what you may do there
+goaal workspace create "Team"                     # make one; you are its owner
+goaal workspace rename "Team" "Crew"
+goaal workspace use "Crew"                        # work there from now on
+goaal workspace use drafts                        # go back to Drafts
+goaal list --workspace "Crew"                     # use it for one command only
+goaal workspace delete "Crew"                     # delete it with all its goals; it asks for the name first
+goaal folder create "Clients"                     # make a folder in the workspace in use
+goaal folder list
+goaal folder put gl_kfm "Clients"                 # put a goal in a folder
+goaal folder out gl_kfm                           # take it out again
+goaal folder rename "Clients" "Customers"
+goaal folder delete "Customers"                   # delete the folder and the goals in it (--yes to skip the question)
+goaal move gl_kfm --to "Crew"                     # move a goal from the place in use to a workspace
+goaal move gl_kfm gl_abc --to "Crew" --folder "Clients"
+goaal move gl_kfm --workspace "Crew" --to drafts  # move it back
+```
+
+- Name a workspace or a folder by its ID or its exact name. When two have the same name, use the ID.
+- `--workspace` works with every command for goals online, and wins over `goaal workspace use`.
+- Nothing brings a deleted workspace back. A script must give its exact name: `goaal workspace delete ws_1 --confirm "Crew"`.
+- People in a workspace can have the read permission, the write permission or both. Write does not include read. Only the owner can
+  delete goals, folders and the workspace, and move goals out.
+- Drafts of someone who invited you have their name, such as `"Kim's Drafts"`. `drafts` always means your own.
+- A computer can have less than you have. Set that in the app, under **People > Computers and apps**. It counts for everything that
+  uses `goaal` there, also for you. It stays when the computer connects again. A computer that you gave another name counts as
+  a new one, and two with the same name share their access.
+- `goaal mcp` takes the workspace in use when it starts, and stays there. Restart the agent after you choose another one. To keep an
+  agent in one workspace, let it start `goaal --workspace <ID> mcp`.
+- When you can't use the chosen workspace anymore, the commands stop with an error. They never go to Drafts by themselves.
+- The choice is saved in `~/.goaal/online.json`. `goaal auth logout`, or a sign-in with another account, forgets it.
+  The command says so when you are in Drafts again.
+- Stop sharing a goal before you move it.
 
 ## Goals and tasks
 
 ```sh
 goaal goal create "Move to a new home"            # start a goal (--template blank, webapp, skill or fitness)
 goaal goal rename "Move to Leeds" --tab gl_kfm    # rename a goal
-goaal list                                        # goals and their IDs
+goaal list                                        # goals and their IDs, and for goals online their place and folders
 goaal tree gl_kfm                                 # the tasks in a goal, with their IDs
+goaal tree gl_kfm --outline                       # only the titles of open tasks (--finished adds the finished ones)
+goaal tree --task gl_kfm2                         # only one task and everything under it
+goaal task work gl_kfm2                           # one task in full: notes, rules, subtasks, progress and next step
 goaal search passport                             # find tasks in any goal by words or ID
 goaal search passport --limit 5                   # show at most 5 results (default 50)
 goaal task rule add gl_kfm "Ask before paying"    # a rule agents must follow in the whole goal
@@ -63,6 +111,8 @@ goaal task note set gl_kfm2 "New notes"           # replace all its notes ("" cl
 cat notes.md | goaal task note set gl_kfm2 -      # read the new notes from stdin
 goaal task collapse gl_kfm2                       # hide the tasks under it on the map (--expand to show)
 goaal task rename gl_kfm2 "Find a flat"
+goaal task move gl_kfm5 gl_kfm2                   # put a task under another task, with everything under it
+goaal task move gl_kfm5 gl_kfm --position 1       # put it first at the top level of the goal
 goaal task delete gl_kfm2                         # deletes the task and everything under it
 goaal deadline set 2027-03-01T17:00:00Z --tab gl_kfm
 goaal deadline clear --tab gl_kfm                 # remove the deadline

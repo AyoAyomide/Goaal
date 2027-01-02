@@ -32,6 +32,7 @@ export interface NoteArgs {
     checkbox?: unknown;
     done?: unknown;
     item?: unknown;
+    items?: unknown[];
 }
 
 // Rewrites the checkbox lines of the notes, leaving every other line and all code blocks alone.
@@ -109,10 +110,16 @@ export function editNotes(node: GoalNode, name: string, args: NoteArgs): NoteChe
     } else if (name === 'add_note') {
         notes = append(notes, args);
     } else if (name === 'check_note') {
+        if ((args.item === undefined) === (args.items === undefined)) throw new Error('Pass item for one checkbox, or items for several.');
         const checks = noteChecks(notes);
-        const check = checks[Number(args.item) - 1];
-        if (!check) throw new Error(`Checkbox ${args.item} not found. This task has ${checks.length} checkbox(es).`);
-        notes = setCheck(notes, check.item, typeof args.done === 'boolean' ? args.done : !check.done);
+        const targets = new Set<number>();
+        for (const raw of args.items ?? [args.item]) {
+            const num = Number(raw);
+            const check = Number.isInteger(num) ? checks[num - 1] : undefined;
+            if (!check) throw new Error(`Checkbox ${raw} not found. This task has ${checks.length} checkbox(es).`);
+            targets.add(check.item);
+        }
+        notes = setChecks(notes, (check) => (targets.has(check.item) ? (typeof args.done === 'boolean' ? args.done : !check.done) : check.done));
     } else {
         throw new Error(`Unknown notes action: ${name}`);
     }

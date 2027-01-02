@@ -14,6 +14,8 @@ function withCors(response: Response, request: Request, allowedOrigins: string[]
   const headers = new Headers(response.headers);
   headers.append('Vary', 'Origin');
   headers.set('Access-Control-Allow-Origin', origin);
+  // For the cookie with the refresh token.
+  headers.set('Access-Control-Allow-Credentials', 'true');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 

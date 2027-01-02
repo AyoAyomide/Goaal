@@ -79,6 +79,34 @@ export const chatTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     assert.equal((await sam.tool('get_task_work', { taskId })).workingNow, 'zoe');
   },
 
+  async 'task mutations refresh active claims, and an agent finishes cleanly after expiry or without IDs'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    const claimed = await sam.tool('claim_task', { taskId, ...max });
+    await expire(sam, claimed.claim.id);
+    assert.equal((await work(sam, goalId))[0].active, false);
+    // Piggyback renewal on an existing task mutation revives the claim with zero extra renew_claim calls.
+    await sam.tool('set_notes', { nodeId: taskId, notes: '- [ ] Step 1' });
+    assert.equal((await work(sam, goalId))[0].active, true);
+    await sam.tool('check_note', { nodeId: taskId, item: 1, done: true });
+    // Even after idle expiry (when nobody else took the task), the same agent can finish without repeating IDs.
+    await expire(sam, claimed.claim.id);
+    const saved = await sam.tool('save_progress', { taskId, summary: 'Halfway', nextStep: 'Wrap up' });
+    assert.equal(saved.workingNow, 'max');
+    const finished = await sam.tool('finish_task', { taskId, summary: 'Done' });
+    assert.equal(finished.task.state, 'complete');
+
+    // Finishing an unclaimed task directly still works and enforces open subtasks/rules.
+    const { added: second } = await sam.tool('add_task', { tabId: goalId, title: 'Direct finish' });
+    await sam.tool('add_rules', { nodeId: second.id, rules: ['Run tests'], by: 'person:user' });
+    await assert.rejects(sam.tool('finish_task', { taskId: second.id, summary: 'Tried without rules' }), /rule/i);
+    const direct = await sam.tool('finish_task', {
+      taskId: second.id, summary: 'Verified',
+      rules: [{ ruleId: (await sam.tool('get_task_work', { taskId: second.id })).rules[0].ruleId, followed: true, note: 'Tests passed' }],
+    });
+    assert.equal(direct.task.state, 'complete');
+  },
+
   async 'an agent on call finds its work, its mentions and nothing twice'(newPerson) {
     const sam = await newPerson();
     const { goalId, taskId } = await withTask(sam);
@@ -94,5 +122,98 @@ export const chatTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     assert.deepEqual(onCall.map((entry: { name: string; skills: string[] }) => [entry.name, entry.skills]), [['max', ['writing']]]);
     assert.equal((await history(sam, `goalId=${goalId}`)).onCall.length, 1);
     assert.deepEqual((await sam.tool('goaal_chat_on_call', { action: 'leave', agentId })).left, [goalId]);
+  },
+
+  async 'on-call inbox reports recentlyCompleted tasks finished by other agents'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    const { added: second } = await sam.tool('add_task', { tabId: goalId, title: 'Upstream work' });
+    const { agentId: watcher } = await sam.tool('goaal_chat_on_call', { action: 'start', goalId, ...max, skills: ['code'], hours: 1 });
+    // Another agent finishes the upstream task; the watching agent sees it in recentlyCompleted.
+    await sam.tool('claim_task', { taskId: second.id, ...zoe });
+    await sam.tool('finish_task', { taskId: second.id, summary: 'Done upstream' });
+    const found = await sam.tool('goaal_chat_inbox', { agentId: watcher, goalId });
+    assert.equal(found.recentlyCompleted.length, 1);
+    assert.deepEqual([found.recentlyCompleted[0].taskId, found.recentlyCompleted[0].state, found.recentlyCompleted[0].by], [second.id, 'complete', 'zoe (codex)']);
+    // Tasks finished by the watching agent itself are not echoed back to it.
+    await sam.tool('claim_task', { taskId, ...max });
+    await sam.tool('finish_task', { taskId, summary: 'Done by max' });
+    const next = await sam.tool('goaal_chat_inbox', { agentId: watcher, goalId });
+    assert.equal((next.recentlyCompleted ?? []).some((item: { taskId: string }) => item.taskId === taskId), false);
+  },
+
+  async 'a person writes to the whole goal and under a post, and each message is saved once'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    const write = (id: string, body: unknown, more: object = {}) => sam.api('POST', 'chats', { goalId, post: { id, body, ...more } });
+    assert.equal((await history(sam, `goalId=${goalId}`)).maxMessageLength, 10_000);
+
+    // The first message starts the chat of the goal. The page sends it again when the answer got lost.
+    const [first, again] = await Promise.all([write('m1', ' Hello **all** '), write('m1', 'Hello **all**')]);
+    assert.deepEqual([first.status, again.body], [200, first.body]);
+    await write('m2', 'Second');
+    const { threads: [talk, ...rest] } = await history(sam, `goalId=${goalId}`);
+    assert.deepEqual([rest.length, talk.taskId, talk.title], [0, 'node_a', 'Goal a']);
+    assert.deepEqual(talk.messages.map((one: any) => [one.body, one.author, one.replyTo]), [['Hello **all**', { kind: 'user', id: 'user' }, null], ['Second', { kind: 'user', id: 'user' }, null]]);
+    assert.equal((await write('m1', 'Other words')).status, 409);
+
+    // A comment stays in the chat of its post, also in the chat of one task.
+    const started = await startChat(sam, taskId);
+    const { body: { messageId } } = await write('m3', 'I will help', { replyTo: started.thread.request.messageId });
+    assert.partialDeepStrictEqual((await thread(sam, taskId)).thread.messages.at(-1), { id: messageId, type: 'answer', body: 'I will help' });
+    assert.deepEqual([(await write('m4', 'Hi', { replyTo: 'msg_gone' })).status, (await write('m5', '  ')).status, (await write('m6', 7)).status, (await write('../m', 'Hi')).status], [404, 400, 400, 400]);
+    assert.equal((await sam.api('POST', 'chats', { goalId: 'tab_gone', post: { id: 'm7', body: 'Hi' } })).status, 404);
+
+    // Too long, and too many.
+    assert.equal((await write('long', 'é'.repeat(10_000))).status, 200);
+    assert.deepEqual([(await write('longer', 'x'.repeat(10_001))).status, (await write('longest', 'x'.repeat(200_000))).status], [413, 413]);
+    const many = [];
+    for (let index = 0; index < 28; index++) many.push((await write(`n${index}`, `Number ${index}`)).status);
+    assert.deepEqual([many.filter(status => status === 200).length, many.at(-1)], [26, 429]);
+    assert.equal((await write('m2', 'Second')).status, 200, 'what is saved already is not one more');
+  },
+
+  async 'talk in the chat of a goal is not work, until the user asks for it'(newPerson) {
+    const sam = await newPerson();
+    const { goalId } = await withTask(sam);
+    await sam.api('POST', 'chats', { goalId, post: { id: 'm1', body: 'Good morning' } });
+    assert.deepEqual(await work(sam, goalId), []);
+    assert.equal((await sam.tool('get_task_work', { taskId: 'node_a' })).status, 'not_started');
+    assert.deepEqual((await sam.tool('goaal_chat_list_threads', { status: 'ready' })).threads, []);
+    assert.equal((await sam.tool('goaal_chat_list_threads')).threads[0].onlyTalk, true);
+    const { agentId } = await sam.tool('goaal_chat_on_call', { action: 'start', goalId, ...max, hours: 1 });
+    assert.equal((await sam.tool('goaal_chat_inbox', { agentId })).nothingNew, true);
+    const { revision, claimable } = await thread(sam, 'node_a');
+    assert.equal(claimable, false);
+    await assert.rejects(sam.tool('goaal_chat_claim_task', { taskId: 'node_a', expectedRevision: revision, ...max }), /only talk/);
+    const claimed = await sam.tool('claim_task', { taskId: 'node_a', ...max });
+    assert.equal(claimed.chat.latest[0].preview, 'Good morning');
+    assert.deepEqual((await work(sam, goalId)).map((one: any) => one.status), ['in_progress']);
+    await sam.tool('hand_off_task', { taskId: 'node_a', agentId: claimed.agentId, claimId: claimed.claim.id, summary: 'Half', nextStep: 'The rest' });
+    assert.equal((await sam.tool('goaal_chat_list_threads', { status: 'ready' })).threads.length, 1);
+    // A message to work that began without a chat does not change that work.
+    const other = await withTask(sam, 'b');
+    const began = await sam.tool('claim_task', { taskId: 'node_b', ...max });
+    assert.equal((await sam.api('POST', 'chats', { goalId: other.goalId, post: { id: 'm2', body: 'How is it going?' } })).status, 200);
+    assert.ok((await sam.tool('renew_claim', { taskId: 'node_b', agentId: began.agentId, claimId: began.claim.id })).claim.expiresAt);
+  },
+
+  async 'an agent finds what its user wrote to it, and answers in the same thread'(newPerson) {
+    const sam = await newPerson();
+    const { goalId, taskId } = await withTask(sam);
+    await startChat(sam, taskId);
+    const { agentId } = await sam.tool('goaal_chat_on_call', { action: 'start', goalId, ...max, hours: 1 });
+    const joined = (await sam.tool('goaal_chat_join', { taskId, ...max })).agentId;
+    const { message } = await post(sam, taskId, joined, 'r1', 'Blue or green?');
+    const write = (id: string, body: string, replyTo: string | null = null) => sam.api('POST', 'chats', { goalId, post: { id, body, replyTo } });
+    const { body: { messageId: comment } } = await write('m1', 'Green, please', message.id);
+    const { body: { messageId: named } } = await write('m2', 'Hi @max');
+    await write('m3', 'Nothing for an agent');
+    const { mentions, note } = await sam.tool('goaal_chat_inbox', { agentId });
+    assert.deepEqual(mentions.map((one: any) => [one.messageId, one.taskId, one.writer, one.underYourPost]).sort(), [[comment, taskId, 'your user', true], [named, 'node_a', 'your user', undefined]].sort());
+    assert.match(note, /replyTo/);
+    assert.deepEqual((await thread(sam, taskId, { agentId: joined })).pendingReplies, [{ id: comment, type: 'answer', mentioned: false, underYourPost: true }]);
+    await post(sam, taskId, joined, 'r2', 'Green it is', { type: 'answer', replyTo: comment });
+    assert.equal((await thread(sam, taskId, { agentId: joined })).pendingReplyCount, 0);
   },
 };

@@ -8,6 +8,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { Download, Plus, Trash2, Upload } from '@lucide/vue';
 import { ATTACHMENT_ACCEPT, attachmentAddedBy, attachmentLabel, attachmentLoaded, downloadAttachment, EMPTY_ATTACHMENTS_NOTE, UNLOADED_ATTACHMENT_NOTE, validAttachments } from '../../app/attachments-view.ts';
+import { canEdit } from '../../app/access.ts';
 import { attachFiles, clearAttachRequest, findNode, removeAttachment, state } from '../../app/store.ts';
 import type { Attachment } from '../../../../server/src/shared/types.ts';
 import AttachmentPreview from './AttachmentPreview.vue';
@@ -50,7 +51,7 @@ async function onChange(): Promise<void> {
   await attachFiles(props.nodeId, files);
 }
 
-const hasFiles = (event: DragEvent): boolean => !!event.dataTransfer?.types.includes('Files');
+const hasFiles = (event: DragEvent): boolean => canEdit.value && !!event.dataTransfer?.types.includes('Files');
 
 function onDragEnter(event: DragEvent): void {
   if (!hasFiles(event)) return;
@@ -109,17 +110,17 @@ function onDrop(event: DragEvent): void {
           <button v-if="row.loaded" type="button" class="attachment-action" title="Save" :aria-label="`Download ${row.file.name}`" @click="downloadAttachment(row.file)">
             <Download class="size-3.5" aria-hidden="true" />
           </button>
-          <button type="button" class="attachment-action attachment-remove" title="Remove" :aria-label="`Remove ${row.file.name}`" @click="removeAttachment(nodeId, row.file.id)">
+          <button v-if="canEdit" type="button" class="attachment-action attachment-remove" title="Remove" :aria-label="`Remove ${row.file.name}`" @click="removeAttachment(nodeId, row.file.id)">
             <Trash2 class="size-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
-      <button type="button" class="attachment-add" :disabled="attaching" :aria-label="addLabel" @click="pickFiles">
+      <button v-if="canEdit" type="button" class="attachment-add" :disabled="attaching" :aria-label="addLabel" @click="pickFiles">
         <Plus class="size-5" :class="{ 'animate-pulse': attaching }" aria-hidden="true" />
         <span>{{ dragging ? 'Drop to attach' : attaching ? 'Attaching…' : 'Add files' }}</span>
       </button>
     </div>
-    <button v-else type="button" class="attachment-add attachment-empty" :disabled="attaching" :aria-label="addLabel" @click="pickFiles">
+    <button v-else-if="canEdit" type="button" class="attachment-add attachment-empty" :disabled="attaching" :aria-label="addLabel" @click="pickFiles">
       <Upload class="size-6" :class="{ 'animate-pulse': attaching }" aria-hidden="true" />
       <span>{{ dragging ? 'Drop to attach' : attaching ? 'Attaching…' : 'Drop files here, or click to choose' }}</span>
       <span class="attachment-meta">{{ EMPTY_ATTACHMENTS_NOTE }}</span>

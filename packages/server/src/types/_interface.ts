@@ -1,6 +1,8 @@
 // Types shared by the routes, their middleware and services.
 import type { Next } from 'hono';
 import type { Agents } from '../models/agents.ts';
+import type { MessageLimits } from '../config.ts';
+import type { NewPost } from '../models/chat-post.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import type { GoalRepository } from '../models/goal-rules.ts';
 import type { HistoryPage } from '../models/chat-history.ts';
@@ -17,7 +19,7 @@ export interface GoalEnv {
 }
 
 // The same, for the chat routes.
-export interface ChatEnv extends GoalEnv { chats: ChatRepository; agents: Agents }
+export interface ChatEnv extends GoalEnv { chats: ChatRepository; agents: Agents; messages: MessageLimits }
 
 // The same, for the routes of shared goals.
 export interface ShareEnv extends ChatEnv { readonly shares: Shares }
@@ -42,6 +44,7 @@ export interface Locals {
   goalId: string;
   version: string | undefined;
   historyPage: HistoryPage;
+  post: NewPost;
   taskId: string;
   bytes: Uint8Array<ArrayBuffer>;
   onError: OnError;

@@ -7,11 +7,12 @@ import { measure, setTaskState, settleReview, usesReview } from '../shared/task-
 import type { TaskState } from '../shared/task-state.ts';
 import { agentSessionId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
 import type { AgentIdentity } from '../shared/agent-identity.ts';
-import { calledNames } from '../shared/known-agents.ts';
+import { calledNames, mayHaveHandle } from '../shared/known-agents.ts';
+import type { GroupedAgent } from '../shared/known-agents.ts';
 import { answerRules } from '../shared/task-rules.ts';
 import type { AnswerInput } from '../shared/task-rules.ts';
 import { isAssignedTo, parsePerson, personLabel, personRef, recordWorker } from '../shared/task-people.ts';
-import { hasChat, isTerminal } from './chat-schema.ts';
+import { hasChat, isTalk, isTerminal } from './chat-schema.ts';
 import type { ChatContext, ChatMessage, ChatThread, CheckpointInput } from './chat-schema.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import { agentSkills, rememberSkills, setTaskNeeds, splitSkills, taskNeeds } from './chat-team.ts';
@@ -20,7 +21,7 @@ import { CLAIMED, RECOVERED, statusChangeId, statusView } from './chat-shared.ts
 import type { SharedChats } from './chat-shared.ts';
 import type { GoalNode, RuleAnswer, Workspace } from '../shared/types.ts';
 
-export const CLAIM_SECONDS = 120;
+export const CLAIM_SECONDS = 900;
 
 // The tools that errors point to: those the agent is using.
 export interface ToolNames { read: string; claim: string; resume: string }
@@ -79,12 +80,14 @@ export async function saveTask(repository: ChatRepository, taskId: string, { wor
   } catch (error) { return { taskNotSaved: (error as Error).message }; }
 }
 
+export const SENT_BACK_BY_USER = 'The user sent this back: ';
+
 // Makes a finished chat ready again, with what the user wants changed as its next step.
 export function reopen(thread: ChatThread, userId: string, reason: string, time: string): ChatMessage | undefined {
   thread.status = 'ready';
   thread.statusAt = time;
   delete thread.checkpoint.rules;
-  thread.checkpoint.nextStep = `The user sent this back: ${reason}`;
+  thread.checkpoint.nextStep = SENT_BACK_BY_USER + reason;
   return note(thread, { author: { kind: 'user', id: userId }, type: 'decision', body: `ready: ${reason}`, clientRequestId: statusChangeId() }, time);
 }
 
@@ -116,12 +119,39 @@ export function note(thread: ChatThread, message: NewMessage, time: string): Cha
   return hasChat(thread) ? append(thread, { ...message, replyTo: thread.request.messageId }, time) : undefined;
 }
 
-export function requireOwner(repository: ChatRepository, thread: ChatThread, args: { agentId?: string; leaseId?: string }, tools: ToolNames): NonNullable<ChatThread['lease']> {
-  if (thread.status !== 'in_progress' || !thread.lease || thread.lease.agentId !== args.agentId ||
-      thread.lease.id !== args.leaseId || Date.parse(thread.lease.expiresAt) <= repository.now()) {
+export function requireOwner(repository: ChatRepository, thread: ChatThread, args: { agentId?: string; leaseId?: string }, tools: ToolNames, { allowExpired = false } = {}): NonNullable<ChatThread['lease']> {
+  // The claim of another person's agent is never yours, whatever IDs you pass.
+  const isOthers = Boolean(thread.lease && parseMemberAuthor(thread.lease.agentId));
+  const expired = !allowExpired && (!thread.lease || Date.parse(thread.lease.expiresAt) <= repository.now());
+  if (thread.status !== 'in_progress' || !thread.lease || isOthers || thread.lease.agentId !== args.agentId ||
+      thread.lease.id !== args.leaseId || expired) {
     throw new Error(`You need a current lease for this task: your claim ended, or was never made. Call ${tools.read}, then ${tools.claim}, before you continue.`);
   }
   return thread.lease;
+}
+
+// Piggybacks a claim renewal onto an existing task mutation so active agents don't flip to "stopped"
+// without adding extra requests. No-op when the task has no in-progress claim for this agent. It also brings back a claim
+// that ended, but not for `isCommand`: the goaal command without a known agent, which anyone can type in a terminal.
+export async function touchActiveClaim(repository: ChatRepository, taskId: string, { agent, isCommand = false }: { agent?: GroupedAgent; isCommand?: boolean } = {}): Promise<void> {
+  const { workspace } = await repository.workspace.read();
+  const task = findTask(workspace, taskId);
+  if (!task.exists) return;
+  const existing = (await repository.readGoal(task.goalId)).find(item => item.taskId === task.node.id);
+  if (!existing || existing.status !== 'in_progress' || !existing.lease || parseMemberAuthor(existing.lease.agentId)) return;
+  const owner = parseAgentId(existing.lease.agentId);
+  if (agent && (!owner || !mayHaveHandle(owner.provider, agent))) return;
+  await repository.change(task.goalId, async threads => {
+    const thread = threads.find(item => item.taskId === task.node.id);
+    if (!thread || thread.status !== 'in_progress' || !thread.lease || parseMemberAuthor(thread.lease.agentId)) return;
+    const current = parseAgentId(thread.lease.agentId);
+    if (agent && (!current || !mayHaveHandle(current.provider, agent))) return;
+    const now = repository.now();
+    if (isCommand && !agent && Date.parse(thread.lease.expiresAt) <= now) return;
+    const time = new Date(now).toISOString();
+    thread.lease.heartbeatAt = time;
+    thread.lease.expiresAt = new Date(now + CLAIM_SECONDS * 1000).toISOString();
+  });
 }
 
 // Agents and tools speak for an agent that joined or claimed this chat.
@@ -168,6 +198,8 @@ export interface WorkArgs {
   agentId?: string;
   skills?: string[];
   leaseId?: string;
+  // Claiming only: the connection that claims, if it is known.
+  session?: string;
   userId?: string;
   reason?: string;
   checkpoint?: CheckpointInput;
@@ -186,6 +218,11 @@ export interface WorkPlace { thread: ChatThread; team: Team; shared: SharedChats
 
 export interface WorkResult { message?: ChatMessage; agentId?: string; reopened?: boolean }
 
+// The ID of a claim also says which connection made it. Two sessions of one app look the same otherwise.
+const leasePrefix = (session: string): string => `lease_${session}_`;
+const newLeaseId = (session?: string): string => `${session ? leasePrefix(session) : 'lease_'}${randomUUID()}`;
+export const isClaimOf = (session: string, leaseId: string): boolean => leaseId.startsWith(leasePrefix(session));
+
 // Changes one task's work record. Runs under the goal's chat lock.
 export async function changeWork(repository: ChatRepository, { thread, team, shared }: WorkPlace, action: WorkAction, args: WorkArgs, tools: ToolNames): Promise<WorkResult> {
   const now = repository.now();
@@ -195,6 +232,10 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
   if (action === 'claim') {
     const task = findTask((await repository.workspace.read()).workspace, thread.taskId);
     const other = statusView(thread, shared);
+    // Without a chat, claim_task asked already whether the user agrees.
+    if (!hasChat(thread)) other.needsUserOk = false;
+    // Nor does it ask there when people only talk. That of another member waits as paused.
+    if (isTalk(thread) && !other.needsUserOk) thread.status = 'ready';
     const current = claimStatus(repository, thread, task, other.open);
     if (!task.exists) throw new Error('The linked task was deleted. Chat history is preserved, but this task cannot be claimed.');
     if (other.needsUserOk) throw new Error(`This task cannot be claimed yet. ${needsOk(tools)}`);
@@ -218,7 +259,7 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
     if (!thread.agents.some(agent => agent.id === agentId)) thread.agents.push({ id: agentId, joinedAt: time });
     if (said) rememberSkills(team, { id: agentId, provider: args.providerHandle!, name: args.agentName!, ...said }, time);
     thread.status = 'in_progress';
-    thread.lease = { id: `lease_${randomUUID()}`, agentId, heartbeatAt: time, expiresAt: new Date(now + CLAIM_SECONDS * 1000).toISOString() };
+    thread.lease = { id: newLeaseId(args.session), agentId, heartbeatAt: time, expiresAt: new Date(now + CLAIM_SECONDS * 1000).toISOString() };
     thread.statusAt = time;
     message = note(thread, { author: { kind: 'agent', id: agentId }, type: 'progress', body: current.leaseExpired ? RECOVERED : CLAIMED }, time);
   } else if (action === 'pause' || action === 'resume' || action === 'cancel') {
@@ -229,7 +270,8 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
       return { message, reopened: true };
     }
     if (isTerminal(thread.status)) throw new Error(`Cannot change a ${thread.status} task.`);
-    if (action === 'resume' && !['blocked', 'paused'].includes(thread.status) && statusView(thread, shared).open) throw new Error('Only paused or blocked tasks can be returned to ready. Use claim to start ready work.');
+    const waitsForOk = statusView(thread, shared).needsUserOk && !(thread.lease && Date.parse(thread.lease.expiresAt) > now);
+    if (action === 'resume' && !['blocked', 'paused'].includes(thread.status) && statusView(thread, shared).open && !waitsForOk) throw new Error('Only paused or blocked tasks can be returned to ready. Use claim to start ready work.');
     thread.status = action === 'pause' ? 'paused' : action === 'cancel' ? 'cancelled' : 'ready';
     thread.statusAt = time;
     thread.lease = null;
@@ -239,7 +281,7 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
     if (thread.status !== 'ready') team.onCall = team.onCall.filter(entry => entry.taskId !== thread.taskId);
     if (thread.status === 'ready') thread.checkpoint.blockers = [];
   } else {
-    requireOwner(repository, thread, args, tools);
+    const lease = requireOwner(repository, thread, args, tools, { allowExpired: true });
     const checkpoint = args.checkpoint!;
     const finishing = action === 'finish';
     if (finishing) {
@@ -280,6 +322,10 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
       thread.status = finishing ? 'done' : args.status!;
       thread.statusAt = time;
       thread.lease = null;
+    } else {
+      // Saving progress keeps the claim fresh without requiring a separate renew_claim call.
+      lease.heartbeatAt = time;
+      lease.expiresAt = new Date(now + CLAIM_SECONDS * 1000).toISOString();
     }
   }
   thread.revision++;

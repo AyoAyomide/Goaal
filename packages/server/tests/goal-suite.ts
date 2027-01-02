@@ -49,7 +49,7 @@ export async function request(fetch: (request: Request) => Promise<Response>, ur
   }));
   if (response.headers.get('content-type')?.startsWith('image/')) return { status: response.status, body: new Uint8Array(await response.arrayBuffer()), headers: response.headers };
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : null, headers: response.headers };
+  return { status: response.status, body: response.headers.get('content-type')?.startsWith('text/html') ? text : text ? JSON.parse(text) : null, headers: response.headers };
 }
 
 export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> = {
@@ -146,7 +146,7 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     const { tabId } = await sam.tool('create_goal', { title: 'Trip', deadline: '2030-05-01T10:00:00Z' });
     const { added: pack } = await sam.tool('add_task', { tabId, title: 'Pack', notes: '- [x] Hat\n- [ ] Shoes', assignee: 'person:Zoë' });
     const { added: shoes } = await sam.tool('add_task', { parentId: pack.id, title: 'Shoes', completed: true });
-    const { tree } = await sam.tool('get_goal_map', { tabId });
+    const { tree } = await sam.tool('get_goal_map', { tabId, detail: 'full' });
     await sam.tool('add_note', { tabId, nodeId: tree.id, text: `See [shoes](#${tree.children[0].children[0].shortId})` });
     const [picture, plan] = [image(), '\uFEFF# Plan\r\n'];
     await sam.tool('add_attachment', { targetId: shoes.id, name: 'a.png', encoding: 'base64', content: base64(picture) });
@@ -178,7 +178,7 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
   },
 };
 
-export interface TokenOptions { issuer?: string; audience?: string; expires?: number; key?: string }
+export interface TokenOptions { issuer?: string; audience?: string; expires?: number; key?: string; claims?: Record<string, unknown> }
 export interface SignInServer {
   // Private keys, as JSON: the one that the server trusts, and another.
   keys: { trusted: string; other: string };
@@ -187,9 +187,9 @@ export interface SignInServer {
   sql(user: string, text: string): Promise<any[]>;
 }
 
-export async function tokenFor({ keys }: SignInServer, user: string, { issuer = SIGN_IN_SETTINGS.GOAAL_AUTH_ISSUER, audience = SIGN_IN_SETTINGS.GOAAL_AUTH_AUDIENCE, expires = 3600, key = keys.trusted }: TokenOptions = {}): Promise<string> {
+export async function tokenFor({ keys }: SignInServer, user: string, { issuer = SIGN_IN_SETTINGS.GOAAL_AUTH_ISSUER, audience = SIGN_IN_SETTINGS.GOAAL_AUTH_AUDIENCE, expires = 3600, key = keys.trusted, claims = {} }: TokenOptions = {}): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({}).setProtectedHeader({ alg: 'ES256', kid: 'test' }).setSubject(user).setIssuer(issuer).setAudience(audience)
+  return new SignJWT(claims).setProtectedHeader({ alg: 'ES256', kid: 'test' }).setSubject(user).setIssuer(issuer).setAudience(audience)
     .setIssuedAt(now - 60).setExpirationTime(now + expires).sign(await importJWK(JSON.parse(key), 'ES256'));
 }
 

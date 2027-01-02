@@ -1,5 +1,7 @@
 /* Goaal Brand Tokens — single source of truth for typography, color surfaces,
-   accents, geometry, dot-grid canvas, and motion across goaal.app and the web app. */
+   accents, geometry, dot-grid canvas, and motion across goaal.app and the web app.
+   Brand rule: NEVER add decorative pill/eyebrow tags above headlines (e.g. "OPEN SOURCE",
+   "CONNECTED VIA MCP", "RULES & HUMAN REVIEW"). Keep visuals open and uncluttered. */
 
 @font-face {
   font-family: 'Plus Jakarta Sans';

@@ -1,15 +1,19 @@
-// Test helpers: HTTP calls against the Worker, an in-memory Firebase Auth Emulator
-// (matching Identity Toolkit v1 REST endpoints), and an in-memory OpenID Connect provider
-// with Discovery, PKCE S256 verification, and ES256 signed id_tokens.
-import { SELF } from 'cloudflare:test';
-import { pkceChallenge, randomToken } from '../src/helpers/@crypto.ts';
-import { generateSigningKeyPair, signJwt, type StoredSigningKey } from '../src/helpers/@jwt.ts';
+// Test helpers: HTTP calls against the auth service, Google ID token helper, and MockGoaalServer.
+import { createExecutionContext, env, SELF } from 'cloudflare:test';
+import worker from '../src/index.ts';
+import type { Env } from '../src/types/_interface.ts';
+import { sha256, toBase64Url } from '../src/helpers/@crypto.ts';
+import { signJwt, verifyJwt, type StoredSigningKey } from '../src/helpers/@jwt.ts';
+
+export const GOOGLE_CLIENT = 'goaal.apps.googleusercontent.com';
 
 export interface CallOptions {
   method?: string;
   token?: string;
   origin?: string;
   ip?: string;
+  cookie?: string;
+  vars?: Partial<Env>;
 }
 
 export async function api(path: string, body?: Record<string, unknown>, options: CallOptions = {}) {
@@ -19,274 +23,89 @@ export async function api(path: string, body?: Record<string, unknown>, options:
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.origin) headers.origin = options.origin;
+  if (options.cookie) headers.cookie = options.cookie;
 
-  const response = await SELF.fetch(`https://auth.test${path}`, {
+  const init = {
     method: options.method ?? (body !== undefined ? 'POST' : 'GET'),
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  };
+  const response = options.vars
+    ? await worker.fetch(new Request(`https://auth.test${path}`, init), { ...env as unknown as Env, ...options.vars }, createExecutionContext())
+    : await SELF.fetch(`https://auth.test${path}`, init);
   const text = await response.text();
   let json: any;
   try { json = JSON.parse(text); } catch { json = text; }
-  return { status: response.status, headers: response.headers, body: json };
+  const cookie = response.headers.getSetCookie()[0] ?? '';
+  // What only the browser itself can see of an answer.
+  return { status: response.status, headers: response.headers, body: json, cookie, refreshToken: /^__Host-goaal-refresh-ws_[\w-]+=([^;]+);/.exec(cookie)?.[1] ?? '' };
 }
 
-// --- In-memory Firebase Auth Emulator (Identity Toolkit v1 REST protocol) ---
-
-interface FakeFirebaseUser {
-  localId: string;
-  email: string;
-  password: string;
-  displayName?: string;
-  emailVerified: boolean;
-  idToken: string;
+export const APP = 'https://app.test';
+const sessionIn = (refreshToken: string): string => refreshToken.slice('grt_'.length).split('.')[0]!;
+// As whoever has this token would: a browser with its cookie, and the goaal command in the body.
+export function withToken(path: string, refreshToken: string) {
+  const sessionId = sessionIn(refreshToken);
+  return sessionId.startsWith('ws_')
+    ? api(path, { sessionId }, { origin: APP, cookie: `other=1; __Host-goaal-refresh-${sessionId}=${refreshToken}` })
+    : api(path, { refreshToken });
+}
+export async function refresh(refreshToken: string) {
+  const answer = await withToken('/v1/token/refresh', refreshToken);
+  return { ...answer, refreshToken: answer.refreshToken || (answer.body.data?.refreshToken as string) };
 }
 
-export class MockFirebaseEmulator {
-  usersByEmail = new Map<string, FakeFirebaseUser>();
-  usersByToken = new Map<string, FakeFirebaseUser>();
-  oobVerifyCodes = new Map<string, string>(); // oobCode -> email
-  oobResetCodes = new Map<string, string>(); // oobCode -> email
+export interface SentMail { to: string; message: string; link: string; code: string; mode: string }
 
-  private json(status: number, data: unknown): Response {
-    return new Response(JSON.stringify(data), {
-      status,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
+export function parseMail(to: string, message: string): SentMail {
+  const text = atob(/text\/plain[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/.exec(message)![1]!.replace(/\s/g, ''));
+  const link = new URL(/https:\S+/.exec(text)![0]);
+  const params = new URLSearchParams(link.hash.replace(/^#/, ''));
+  return { to, message, link: link.href, code: params.get('oobCode')!, mode: params.get('mode')! };
+}
 
-  private error(code: string): Response {
-    return this.json(400, { error: { code: 400, message: code } });
-  }
+export async function googleToken(claims: Record<string, unknown>, key: StoredSigningKey, nonce = 'secret'): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const hash = [...new Uint8Array(await sha256(nonce))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  return signJwt(
+    { iss: 'https://accounts.google.com', aud: GOOGLE_CLIENT, sub: crypto.randomUUID(), email_verified: true, name: 'Gus', nonce: hash, iat: now, exp: now + 3600, ...claims },
+    key.privateJwk,
+    key.kid,
+  );
+}
+
+// Stand-in for Google's token endpoint. Each code works once, for the page that asked for it.
+const codes = new Map<string, { idToken: string; challenge: string; redirectUri: string }>();
+const digest = async (text: string): Promise<string> => toBase64Url(await sha256(text));
+export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+export async function googleAnswers(init?: RequestInit): Promise<Response> {
+  const sent = new URLSearchParams(String(init?.body));
+  if (sent.get('client_id') !== GOOGLE_CLIENT || sent.get('client_secret') !== 'google-secret') return Response.json({ error: 'invalid_client' }, { status: 401 });
+  const found = codes.get(sent.get('code') ?? '');
+  codes.delete(sent.get('code') ?? '');
+  const isRight = found && sent.get('grant_type') === 'authorization_code' && found.redirectUri === sent.get('redirect_uri') && found.challenge === await digest(sent.get('code_verifier') ?? '');
+  return isRight ? Response.json({ id_token: found.idToken, access_token: 'unused' }) : Response.json({ error: 'invalid_grant' }, { status: 400 });
+}
+export const VERIFIER = 'v'.repeat(64);
+export const GOOGLE_PAGE = `${APP}/auth/google`;
+export async function googleCode(idToken: string): Promise<string> {
+  const code = crypto.randomUUID();
+  codes.set(code, { idToken, challenge: await digest(VERIFIER), redirectUri: GOOGLE_PAGE });
+  return code;
+}
+export const googleSignIn = async (idToken: string, nonce?: string) =>
+  api('/v1/signin/google', { code: await googleCode(idToken), codeVerifier: VERIFIER, nonce, redirectUri: GOOGLE_PAGE });
+
+// Stand-in for packages/server handling DELETE /api/account with ES256 JWKS verification.
+export class MockGoaalServer {
+  isDown = false;
+  deleted: unknown[] = [];
 
   async handle(url: URL, init?: RequestInit): Promise<Response> {
-    const endpoint = url.pathname.split('/').pop() ?? '';
-    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, any> : {};
-
-    if (endpoint === 'accounts:signUp') {
-      const email = String(body.email ?? '').toLowerCase();
-      if (this.usersByEmail.has(email)) return this.error('EMAIL_EXISTS');
-      const user: FakeFirebaseUser = {
-        localId: `fb_${randomToken(8)}`,
-        email,
-        password: String(body.password ?? ''),
-        displayName: body.displayName,
-        emailVerified: false,
-        idToken: `fb_tok_${randomToken(16)}`,
-      };
-      this.usersByEmail.set(email, user);
-      this.usersByToken.set(user.idToken, user);
-      return this.json(200, {
-        localId: user.localId,
-        email: user.email,
-        idToken: user.idToken,
-        displayName: user.displayName,
-      });
-    }
-
-    if (endpoint === 'accounts:signInWithPassword') {
-      const email = String(body.email ?? '').toLowerCase();
-      const user = this.usersByEmail.get(email);
-      if (!user || user.password !== String(body.password ?? '')) {
-        return this.error('INVALID_LOGIN_CREDENTIALS');
-      }
-      return this.json(200, {
-        localId: user.localId,
-        email: user.email,
-        displayName: user.displayName,
-        idToken: user.idToken,
-      });
-    }
-
-    if (endpoint === 'accounts:signInWithIdp') {
-      const params = new URLSearchParams(String(body.postBody ?? ''));
-      const googleToken = params.get('id_token') ?? '';
-      if (!googleToken.startsWith('google_')) return this.error('INVALID_ID_TOKEN');
-      const email = `${googleToken.slice('google_'.length)}@gmail.com`;
-      let user = this.usersByEmail.get(email);
-      if (!user) {
-        user = {
-          localId: `fb_g_${randomToken(8)}`,
-          email,
-          password: '',
-          displayName: 'Google User',
-          emailVerified: true,
-          idToken: `fb_tok_${randomToken(16)}`,
-        };
-        this.usersByEmail.set(email, user);
-        this.usersByToken.set(user.idToken, user);
-      }
-      return this.json(200, {
-        localId: user.localId,
-        email: user.email,
-        emailVerified: true,
-        displayName: user.displayName,
-        idToken: user.idToken,
-      });
-    }
-
-    if (endpoint === 'accounts:lookup') {
-      const user = this.usersByToken.get(String(body.idToken ?? ''));
-      if (!user) return this.error('INVALID_ID_TOKEN');
-      return this.json(200, {
-        users: [{
-          localId: user.localId,
-          email: user.email,
-          emailVerified: user.emailVerified,
-          displayName: user.displayName,
-        }],
-      });
-    }
-
-    if (endpoint === 'accounts:sendOobCode') {
-      if (body.requestType === 'VERIFY_EMAIL') {
-        const user = this.usersByToken.get(String(body.idToken ?? ''));
-        if (!user) return this.error('INVALID_ID_TOKEN');
-        const code = `verify_${randomToken(8)}`;
-        this.oobVerifyCodes.set(code, user.email);
-        return this.json(200, { email: user.email, oobCode: code });
-      }
-      if (body.requestType === 'PASSWORD_RESET') {
-        const email = String(body.email ?? '').toLowerCase();
-        const user = this.usersByEmail.get(email);
-        if (!user) return this.error('EMAIL_NOT_FOUND');
-        const code = `reset_${randomToken(8)}`;
-        this.oobResetCodes.set(code, user.email);
-        return this.json(200, { email: user.email, oobCode: code });
-      }
-    }
-
-    if (endpoint === 'accounts:update') {
-      const code = String(body.oobCode ?? '');
-      const email = this.oobVerifyCodes.get(code);
-      if (!email) return this.error('INVALID_OOB_CODE');
-      this.oobVerifyCodes.delete(code);
-      const user = this.usersByEmail.get(email);
-      if (!user) return this.error('EMAIL_NOT_FOUND');
-      user.emailVerified = true;
-      return this.json(200, { email: user.email, emailVerified: true });
-    }
-
-    if (endpoint === 'accounts:resetPassword') {
-      const code = String(body.oobCode ?? '');
-      const email = this.oobResetCodes.get(code);
-      if (!email) return this.error('INVALID_OOB_CODE');
-      this.oobResetCodes.delete(code);
-      const user = this.usersByEmail.get(email);
-      if (!user) return this.error('EMAIL_NOT_FOUND');
-      user.password = String(body.newPassword ?? '');
-      return this.json(200, { email: user.email });
-    }
-
-    if (endpoint === 'accounts:delete') {
-      const user = this.usersByToken.get(String(body.idToken ?? ''));
-      if (!user) return this.error('INVALID_ID_TOKEN');
-      this.usersByToken.delete(user.idToken);
-      this.usersByEmail.delete(user.email);
-      return this.json(200, {});
-    }
-
-    return this.json(404, { error: { code: 404, message: 'UNKNOWN_ENDPOINT' } });
-  }
-}
-
-// --- In-memory OpenID Connect Provider (Discovery + PKCE S256 + JWKS + signed id_token) ---
-
-interface PendingOidcCode {
-  subject: string;
-  email: string;
-  name: string;
-  nonce: string;
-  codeChallenge: string;
-  clientId: string;
-  redirectUri: string;
-}
-
-export class MockOidcProvider {
-  readonly issuer = 'https://oidc.test';
-  private keyPair?: StoredSigningKey;
-  private codes = new Map<string, PendingOidcCode>();
-
-  private async keys(): Promise<StoredSigningKey> {
-    if (!this.keyPair) this.keyPair = await generateSigningKeyPair();
-    return this.keyPair;
-  }
-
-  // Simulates the user approving sign-in at authorization_endpoint and receiving a code.
-  authorize(authorizeUrl: string, user: { subject: string; email: string; name?: string }): { code: string; state: string } {
-    const url = new URL(authorizeUrl);
-    const code = `oidc_code_${randomToken(12)}`;
-    this.codes.set(code, {
-      subject: user.subject,
-      email: user.email,
-      name: user.name ?? 'OIDC User',
-      nonce: url.searchParams.get('nonce') ?? '',
-      codeChallenge: url.searchParams.get('code_challenge') ?? '',
-      clientId: url.searchParams.get('client_id') ?? '',
-      redirectUri: url.searchParams.get('redirect_uri') ?? '',
-    });
-    return { code, state: url.searchParams.get('state') ?? '' };
-  }
-
-  async handle(url: URL, init?: RequestInit): Promise<Response> {
-    if (url.pathname === '/.well-known/openid-configuration') {
-      return new Response(JSON.stringify({
-        issuer: this.issuer,
-        authorization_endpoint: `${this.issuer}/authorize`,
-        token_endpoint: `${this.issuer}/token`,
-        jwks_uri: `${this.issuer}/jwks`,
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-
-    if (url.pathname === '/jwks') {
-      const k = await this.keys();
-      return new Response(JSON.stringify({ keys: [k.publicJwk] }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    if (url.pathname === '/token') {
-      const form = new URLSearchParams(String(init?.body ?? ''));
-      const code = form.get('code') ?? '';
-      const verifier = form.get('code_verifier') ?? '';
-      const pending = this.codes.get(code);
-      if (!pending) {
-        return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
-      }
-      this.codes.delete(code);
-
-      const expectedChallenge = await pkceChallenge(verifier);
-      if (expectedChallenge !== pending.codeChallenge) {
-        return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
-      }
-
-      const k = await this.keys();
-      const now = Math.floor(Date.now() / 1000);
-      const idToken = await signJwt(
-        {
-          iss: this.issuer,
-          aud: pending.clientId,
-          sub: pending.subject,
-          email: pending.email,
-          email_verified: true,
-          name: pending.name,
-          nonce: pending.nonce,
-          iat: now,
-          exp: now + 300,
-        },
-        k.privateJwk,
-        k.kid,
-      );
-
-      return new Response(JSON.stringify({
-        access_token: `oidc_at_${randomToken(8)}`,
-        id_token: idToken,
-        token_type: 'Bearer',
-        expires_in: 300,
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-
-    return new Response('not found', { status: 404 });
+    if (this.isDown || init?.method !== 'DELETE' || url.pathname !== '/api/account') return new Response('{}', { status: 503 });
+    const token = new Headers(init.headers).get('authorization')!.replace('Bearer ', '');
+    const { keys } = (await api('/.well-known/jwks.json')).body;
+    this.deleted.push((await verifyJwt(token, keys, { issuer: 'https://auth.test', audience: 'goaal' })).payload.sub);
+    return new Response('{}');
   }
 }

@@ -6,19 +6,44 @@ import type { Users } from '../access/signed-in.ts';
 import type { Settings } from '../config.ts';
 import { createGateway } from '../models/gateway.ts';
 import type { Gateway } from '../models/gateway.ts';
+import { CLOSED } from '../models/news.ts';
 import { createShard } from '../models/shard.ts';
-import type { LocalShard } from '../models/shard.ts';
-import { createControlTables, hasWorkspace, keyOf, usesShard } from '../models/sqlite/control-tables.ts';
+import type { LocalShard, SocketShard } from '../models/shard.ts';
+import { createControlTables, createUserKeyResolver, hasWorkspace, usesShard } from '../models/sqlite/control-tables.ts';
 import type { ControlTables, Who } from '../models/sqlite/control-tables.ts';
 import { openDatabase } from '../models/sqlite/database.ts';
 import type { SqlDatabase } from '../models/sqlite/database.ts';
 import type { FileContents } from '../models/workspace-files.ts';
 import { backupDatabase, backupGoals, oldestBackup } from './backups.ts';
 import { createFileFolder } from './file-folder.ts';
+import { createTabs } from './tabs.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
-// The same as USER_LIMITER in wrangler.jsonc.
+// The same as USER_LIMITER and APP_LIMITER in wrangler.jsonc.
 export const REQUESTS_A_MINUTE = 300;
+export const APP_ADDRESS_REQUESTS_A_MINUTE = 6000;
+const MAX_LIMITER_KEYS = 50_000;
+
+function createMinuteLimiter(maxKeys = MAX_LIMITER_KEYS) {
+  let minute = 0;
+  let counts = new Map<string, number>();
+  return (key: string, limit: number): boolean => {
+    const now = Math.floor(Date.now() / 60_000);
+    if (now !== minute) [minute, counts] = [now, new Map()];
+    const prev = counts.get(key);
+    if (prev !== undefined) {
+      counts.delete(key);
+      counts.set(key, prev + 1);
+      return prev + 1 <= limit;
+    }
+    if (counts.size >= maxKeys) {
+      const oldest = counts.keys().next().value;
+      if (oldest !== undefined) counts.delete(oldest);
+    }
+    counts.set(key, 1);
+    return 1 <= limit;
+  };
+}
 
 export const missingDatabase = (path: string): Error => new Error(`Missing database: ${path}. Restore it from the backups folder first.`);
 
@@ -84,9 +109,22 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
     }
   }
 
+  // Kept when a database is opened again, and asked for its shard each time.
+  // While a database is missing, such as when a backup is put back, a page that leaves must not stop the server.
+  const tabs = createTabs({
+    heard(tab, text) {
+      if (closed) return;
+      try { openShard(tab.info.shardId).tables.heard(tab, text); } catch { tab.close(CLOSED.ended, 'connect again'); }
+    },
+    closed(info) {
+      if (closed) return;
+      try { openShard(info.shardId).tables.closed(info); } catch { /* The next request says why. */ }
+    },
+  });
   const control = (): Open<ControlTables> => open('control', () => readdirSync(folder).some(name => /^shard_\d+\.db$/.test(name)), database => createControlTables(database, settings));
-  const openShard = (shardId: string): Open<LocalShard> => open(shardId, () => usesShard(control().database, shardId), database => {
+  const openShard = (shardId: string): Open<LocalShard & SocketShard> => open(shardId, () => usesShard(control().database, shardId), database => {
     const shard = createShard(database, settings, contents, {
+      tabs,
       // A full disk must not stop the save itself.
       beforeSave: () => Promise.all([['control', control().database] as const, [shardId, database] as const].map(([name, one]) => backupDatabase(folder, name, one, settings.backupDays)))
         .then(() => {}, error => console.error('Could not make the daily backup:', (error as Error).message)),
@@ -123,7 +161,11 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
   }
 
   const shard = (shardId: string): LocalShard => openShard(shardId).tables;
-  const gateway = createGateway({ control: () => control().tables, shard });
+  const gateway = createGateway({
+    control: () => control().tables, shard,
+    listen: (shardId, access, until) => shard(shardId).listen(access, shardId, until),
+    hasShard: shardId => usesShard(control().database, shardId),
+  });
   async function removeGuests(): Promise<void> {
     while (!closed && await gateway.removeGuests()) { /* There are more. */ }
   }
@@ -146,6 +188,7 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
     },
     close() {
       closed = true;
+      tabs.closeAll();
       clearInterval(daily);
       for (const timer of waiting.values()) clearTimeout(timer);
       for (const { database } of opened.values()) database.close();
@@ -154,25 +197,27 @@ export function openDatabases(directory: string, settings: Settings): OpenDataba
   };
 }
 
-export interface NodeUsers extends Gateway, Pick<Users, 'mayAsk'> { close(): void }
+export interface NodeUsers extends Gateway, Pick<Users, 'mayAsk' | 'mayTry'> { close(): void }
 
 export function createUsers(directory: string, settings: Settings): NodeUsers {
-  const { gateway, tidyDaily, close } = openDatabases(directory, settings);
+  const { gateway, control, tidyDaily, close } = openDatabases(directory, settings);
   tidyDaily();
 
-  let minute = 0;
-  let asked = new Map<string, number>();
+  const askLimiter = createMinuteLimiter();
+  const tryGeneralLimiter = createMinuteLimiter();
+  const tryAppLimiter = createMinuteLimiter();
+  const keyFor = createUserKeyResolver(() => control());
 
   return {
     close,
     ...gateway,
-    mayAsk(who: Who) {
-      const now = Math.floor(Date.now() / 60_000);
-      if (now !== minute) [minute, asked] = [now, new Map()];
-      const key = keyOf(who);
-      const count = (asked.get(key) ?? 0) + 1;
-      asked.set(key, count);
-      return count <= REQUESTS_A_MINUTE;
+    async mayAsk(who: Who) {
+      return askLimiter(await keyFor(who), REQUESTS_A_MINUTE);
+    },
+    mayTry(address: string, forApps: boolean) {
+      return forApps
+        ? tryAppLimiter(address, APP_ADDRESS_REQUESTS_A_MINUTE)
+        : tryGeneralLimiter(address, settings.addressRequests);
     },
   };
 }

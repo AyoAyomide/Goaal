@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use goaal_base::{Json, Object, Text, object};
 
 use crate::command_line::Call;
-use crate::events::listen_events;
+use crate::events::{WaitState, listen_events, wait_for_task};
 use crate::output::{print, print_json};
 use crate::server::{Port, Started, start, status, stop};
 use crate::{App, Error, runtime};
@@ -40,7 +40,21 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
             print_json(&state)?;
         }
         "stop" => print_json(&runtime()?.block_on(stop(directory))?)?,
-        "events" => runtime()?.block_on(listen_events(directory, is_on(&call.options, "once")))?,
+        "events" => {
+            let types: Vec<String> =
+                call.options.get("type").map(|list| list.items().iter().filter_map(Json::as_str).map(str::to_owned).collect()).unwrap_or_default();
+            runtime()?.block_on(listen_events(directory, is_on(&call.options, "once"), &types))?;
+        }
+        "wait" => {
+            let task = call.args.first().and_then(Json::as_str).unwrap_or_default();
+            let wanted = WaitState::parse(call.options.get("state").and_then(Json::as_str))?;
+            let timeout_secs = match call.options.get("timeout").and_then(Json::as_str) {
+                None => None,
+                Some(raw) => Some(raw.trim().parse::<u64>().map_err(|_| "Timeout must be a number of seconds.")?),
+            };
+            let result = runtime()?.block_on(wait_for_task(&app.place, task, wanted, timeout_secs))?;
+            print_json(&result)?;
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -79,8 +93,7 @@ fn launch(app: &App, call: &Call) -> Result<(), Error> {
     if app.place.online.is_some() {
         print("It shows the goals on this computer. The other commands work with your goals online. To change that: goaal use local")?;
     }
-    let is_off = |options: &Object| options.get("open").is_some_and(|open| !open.is_truthy());
-    if is_off(&call.options) || is_off(&call.global) {
+    if !may_open(call) {
         return Ok(());
     }
     if open_in_browser(&url).is_err() {
@@ -89,8 +102,13 @@ fn launch(app: &App, call: &Call) -> Result<(), Error> {
     Ok(())
 }
 
-/// Opens the web app in the browser.
-fn open_in_browser(url: &str) -> Result<(), Error> {
+/// False with `--no-open`, which can stand before or after the command.
+pub fn may_open(call: &Call) -> bool {
+    [&call.options, &call.global].iter().all(|options| options.get("open").is_none_or(Json::is_truthy))
+}
+
+/// Opens a page in the browser.
+pub fn open_in_browser(url: &str) -> Result<(), Error> {
     let (program, args): (&str, &[&str]) = match env::consts::OS {
         "macos" => ("open", &[]),
         "windows" => ("rundll32.exe", &["url.dll,FileProtocolHandler"]),

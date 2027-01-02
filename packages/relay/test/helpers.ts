@@ -19,12 +19,18 @@ export const payload = (text = 'secret'): { iv: string; data: string } => ({ iv:
 
 export interface Reply { status: number; body: { code: number; success: boolean; data: Record<string, any> } }
 
-export async function call(action: string, body: unknown, { proof, hostToken, ip }: { proof?: string | null; hostToken?: string; ip?: string } = {}): Promise<Reply> {
+export async function call(
+  action: string,
+  body: unknown,
+  { proof, hostToken, memberToken, ip }: { proof?: string | null; hostToken?: string; memberToken?: string; ip?: string } = {},
+): Promise<Reply> {
   const response = await SELF.fetch(`https://relay.test/v2/share/${action}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json', 'cf-connecting-ip': ip ?? randomIp(),
-      ...(proof ? { Authorization: `Goaal ${proof}` } : {}), ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      ...(proof ? { Authorization: `Goaal ${proof}` } : {}),
+      ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      ...(memberToken ? { 'x-member-token': memberToken } : {}),
     },
     body: JSON.stringify(body),
   });
@@ -44,9 +50,17 @@ export async function newShare() {
 
 export interface Socket { ws: WebSocket; messages: any[]; closed: Promise<{ code: number; reason: string }>; next(type: string): Promise<any> }
 
-export async function connect(shareId: string, proof: string, memberId: string): Promise<{ status: number; socket?: Socket }> {
+export async function connect(
+  shareId: string,
+  proof: string,
+  memberId: string,
+  { hostToken, memberToken }: { hostToken?: string; memberToken?: string } = {},
+): Promise<{ status: number; socket?: Socket }> {
+  const protocols = ['goaal-v1', `goaal-auth.${proof}`, `goaal-member.${memberId}`];
+  if (hostToken) protocols.push(`goaal-host.${hostToken}`);
+  if (memberToken) protocols.push(`goaal-member-token.${memberToken}`);
   const response = await SELF.fetch(`https://relay.test/v2/share/socket/${shareId}`, {
-    headers: { Upgrade: 'websocket', 'cf-connecting-ip': randomIp(), 'Sec-WebSocket-Protocol': `goaal-v1, goaal-auth.${proof}, goaal-member.${memberId}` },
+    headers: { Upgrade: 'websocket', 'cf-connecting-ip': randomIp(), 'Sec-WebSocket-Protocol': protocols.join(', ') },
   });
   if (!response.webSocket) return { status: response.status };
   const ws = response.webSocket;

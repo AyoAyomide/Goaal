@@ -1,42 +1,43 @@
-import type { RouteContext } from '../../types/_interface.ts';
-import {
-  EMAIL_PATTERN,
-  MAX_EMAIL_LENGTH,
-  MAX_PASSWORD_LENGTH,
-  MIN_PASSWORD_LENGTH,
-} from '../../constants/index.ts';
+import type { Locals, RouteContext } from '../../types/_interface.ts';
+import { hashToken, randomToken } from '../../helpers/@crypto.ts';
+import { logger } from '../../helpers/@logger.ts';
+import { hashPassword } from '../../helpers/@password.ts';
 import Echo from '../../helpers/@response.ts';
 import { authStoreOf } from '../../models/account/index.ts';
-import { firebaseSendEmailVerification, firebaseSignUp } from '../../models/providers/index.ts';
+import { goaalSendConfirm, goaalSendReset } from '../../models/providers/index.ts';
+import { EMAIL_KIND } from '../../types/_enums.ts';
 
+// Signs nobody in: that requires confirming the email address first.
+// Always returns { checkEmail: true, emailToken } with constant hashing time so nobody can enumerate accounts.
 export default class PasswordSignUp {
   constructor(private readonly c: RouteContext) {}
 
   async execute(): Promise<Response> {
-    const { email, password, displayName, sendVerification } = this.c.body;
-    if (typeof email !== 'string' || email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email.trim())) {
-      return Echo.Error(400, 'valid email is required');
-    }
-    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
-      return Echo.Error(400, `password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`);
-    }
-    const cleanName = typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 80) : undefined;
+    const { config, email, password, displayName } = this.c.locals as Required<Locals>;
+    const store = authStoreOf(this.c.env);
+    const hash = await hashPassword(password, config.passwords);
+    const emailToken = randomToken();
+    const emailTokenHash = await hashToken(emailToken);
+    const againExpiresAt = Date.now() + config.resetLinkMs;
 
-    const created = await firebaseSignUp(this.c.locals.config, email.trim(), password, cleanName);
-    if (created.status !== 200 || !created.data) {
-      return Echo.Error(created.status, created.errors ?? 'sign-up failed');
+    if (await store.hasAccount(email)) {
+      await store.saveResetAgainCode(emailTokenHash, email, againExpiresAt);
+      if (await store.mayEmail(EMAIL_KIND.reset, email)) {
+        this.c.ctx.waitUntil(goaalSendReset(config, store, email));
+      }
+    } else if (await store.mayEmail(EMAIL_KIND.confirm, email)) {
+      const signUpId = await store.signUpHere(email, hash, displayName, Date.now() + config.confirmLinkMs);
+      if (signUpId) {
+        await store.saveSignUpCode(emailTokenHash, 'again', signUpId, againExpiresAt);
+        this.c.ctx.waitUntil(goaalSendConfirm(config, store, signUpId).then(sent => {
+          if (sent.status !== 200) logger.error({ route: 'signup', error: `email not sent: ${sent.errors}` });
+        }));
+      } else {
+        await store.saveResetAgainCode(emailTokenHash, email, againExpiresAt);
+      }
+    } else {
+      await store.saveAgainCode(emailTokenHash, email, againExpiresAt);
     }
-
-    if (sendVerification !== false) {
-      await firebaseSendEmailVerification(this.c.locals.config, created.data.firebaseIdToken);
-    }
-
-    const signedIn = await authStoreOf(this.c.env).signInWithIdentity(created.data.identity);
-    if (signedIn.status !== 200 || !signedIn.data) return Echo.Result(signedIn);
-
-    return Echo.Passed({
-      ...signedIn.data,
-      firebaseIdToken: created.data.firebaseIdToken,
-    });
+    return Echo.Passed({ checkEmail: true, emailToken });
   }
 }

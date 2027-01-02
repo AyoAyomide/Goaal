@@ -1,6 +1,6 @@
 <!-- App shell: imports every top-level component and binds the global keyboard shortcuts. -->
 <script setup lang="ts">
-import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, watchEffect } from 'vue';
+import { defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, watchEffect } from 'vue';
 import AppHeader from './components/shell/AppHeader.vue';
 import AppToast from './components/shell/AppToast.vue';
 import GoalClash from './components/shell/GoalClash.vue';
@@ -9,7 +9,13 @@ import StartPage from './components/shell/StartPage.vue';
 import { chat, closeChat } from './app/chat.ts';
 import { card } from './app/start-page.ts';
 import { pwaBadge } from './app/pwa.ts';
-import { closeAllNodeDetails, redo, state, undo } from './app/store.ts';
+import { closeAllNodeDetails, hasMap, hideOverview, redo, state, undo } from './app/store.ts';
+import { access, canEdit, canOnlyAdd } from './app/access.ts';
+import { refused } from './app/refused.ts';
+import AppNotice from './components/shell/AppNotice.vue';
+import EmptyPlace from './components/shell/EmptyPlace.vue';
+import PlaceOverview from './components/shell/PlaceOverview.vue';
+import { isOverviewShown } from './app/overview.ts';
 import { openSearch, taskSearch } from './app/task-search.ts';
 
 // Dialogs and the chat panel are not needed for the first paint, so their code loads in
@@ -17,22 +23,33 @@ import { openSearch, taskSearch } from './app/task-search.ts';
 // so it can still animate out when it closes.
 const AppConfirm = defineAsyncComponent(() => import('./components/shell/AppConfirm.vue'));
 const TemplatesDialog = defineAsyncComponent(() => import('./components/dialogs/TemplatesDialog.vue'));
+const PlaybooksDialog = defineAsyncComponent(() => import('./components/dialogs/PlaybooksDialog.vue'));
 const DeadlineDialog = defineAsyncComponent(() => import('./components/dialogs/DeadlineDialog.vue'));
+const MoveDialog = defineAsyncComponent(() => import('./components/dialogs/MoveDialog.vue'));
 const AgentDialog = defineAsyncComponent(() => import('./components/dialogs/AgentDialog.vue'));
 const ManualDialog = defineAsyncComponent(() => import('./components/dialogs/ManualDialog.vue'));
 const SettingsDialog = defineAsyncComponent(() => import('./components/dialogs/SettingsDialog.vue'));
 const GoalHistoryDialog = defineAsyncComponent(() => import('./components/dialogs/GoalHistoryDialog.vue'));
 const GuestDialog = defineAsyncComponent(() => import('./components/dialogs/GuestDialog.vue'));
+const AccountDialog = defineAsyncComponent(() => import('./components/dialogs/AccountDialog.vue'));
+const WorkspaceDialog = defineAsyncComponent(() => import('./components/dialogs/WorkspaceDialog.vue'));
+const FolderDialog = defineAsyncComponent(() => import('./components/dialogs/FolderDialog.vue'));
+const MoveGoalDialog = defineAsyncComponent(() => import('./components/dialogs/MoveGoalDialog.vue'));
+const PeopleDialog = defineAsyncComponent(() => import('./components/dialogs/PeopleDialog.vue'));
+const RefusedDialog = defineAsyncComponent(() => import('./components/dialogs/RefusedDialog.vue'));
+const AddOnly = defineAsyncComponent(() => import('./components/shell/AddOnly.vue'));
 const ShareDialog = defineAsyncComponent(() => import('./components/sharing/ShareDialog.vue'));
 const JoinDialog = defineAsyncComponent(() => import('./components/sharing/JoinDialog.vue'));
 const ChatHistory = defineAsyncComponent(() => import('./components/chat/ChatHistory.vue'));
 const SearchDialog = defineAsyncComponent(() => import('./components/shell/SearchDialog.vue'));
 
-const opened = reactive({ idle: false, confirm: false, chat: false, search: false, dialogs: new Set<string>() });
+const opened = reactive({ idle: false, confirm: false, chat: false, search: false, folder: false, refused: false, dialogs: new Set<string>() });
 watchEffect(() => {
     if (state.ui.confirm) opened.confirm = true;
     if (chat.open) opened.chat = true;
     if (taskSearch.open) opened.search = true;
+    if (state.ui.folderDialog) opened.folder = true;
+    if (refused.list.length) opened.refused = true;
     if (state.ui.dialog) opened.dialogs.add(state.ui.dialog);
 });
 // Once the page is idle, mount the rest too (hidden), so later dialogs open at once and
@@ -56,7 +73,7 @@ function onUndoKey(event: KeyboardEvent): boolean {
     const key = event.key.toLowerCase();
     const redoing = (key === 'z' && event.shiftKey) || (key === 'y' && event.ctrlKey);
     if (!redoing && key !== 'z') return false;
-    if (card.value || state.ui.dialog || state.ui.confirm) return false;
+    if (card.value || state.ui.dialog || state.ui.folderDialog || state.ui.confirm) return false;
     if (document.querySelector('.p-dialog, [role="dialog"][aria-modal="true"]')) return false;
     const field = event.target instanceof Element ? event.target.closest('input:not([type="checkbox"]), textarea, [contenteditable]') : null;
     if (field && !field.closest('[data-node-details]')) return false;
@@ -76,6 +93,14 @@ function onKeydown(event: KeyboardEvent): void {
     if (state.ui.dialog || state.ui.confirm || state.ui.editingTabId) return;
     if (document.querySelector('.p-dialog, [role="dialog"][aria-modal="true"]')) return;
     if (chat.open) return closeChat();
+    if (isOverviewShown.value) {
+        // An open menu closes first.
+        if (event.defaultPrevented || !hasMap.value || document.querySelector('.p-menu-overlay')) return;
+        hideOverview();
+        // The button is hidden while the overview is open.
+        void nextTick(() => document.getElementById('btn-places')?.focus());
+        return;
+    }
     if (state.ui.openDetailIds.length) closeAllNodeDetails();
 }
 
@@ -93,11 +118,23 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 <template>
   <!-- Behind the start page the app is out of reach for the keyboard and screen readers. -->
   <div class="contents" :inert="Boolean(card)">
-    <GoalMap />
+    <!-- The overview covers the map, which keeps its place and zoom. -->
+    <div class="contents" :inert="isOverviewShown">
+      <main v-if="canOnlyAdd && !access.gone" class="fixed inset-0 overflow-y-auto bg-canvas px-4 pb-10 pt-36">
+        <AddOnly v-if="!isOverviewShown" class="mx-auto" />
+      </main>
+      <main v-else-if="state.ui.ready && !hasMap" class="fixed inset-0 flex items-center justify-center overflow-y-auto bg-canvas px-6 pb-10 pt-36">
+        <EmptyPlace v-if="!isOverviewShown" />
+      </main>
+      <GoalMap v-else />
+    </div>
+    <PlaceOverview />
     <AppHeader />
     <ChatHistory v-if="opened.idle || opened.chat" />
     <TemplatesDialog v-if="shown('templates')" />
+    <PlaybooksDialog v-if="shown('playbooks')" />
     <DeadlineDialog v-if="shown('deadline')" />
+    <MoveDialog v-if="shown('move')" />
     <AgentDialog v-if="shown('agent')" />
     <!-- The offline status stays in the page while the agent console is closed (tests read it). -->
     <span v-if="state.ui.dialog !== 'agent'" id="pwa-status-badge" hidden :title="pwaBadge.title">{{ pwaBadge.text }}</span>
@@ -105,11 +142,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
     <SettingsDialog v-if="shown('settings')" />
     <GoalHistoryDialog v-if="state.ui.dialog === 'history'" />
     <GuestDialog v-if="state.ui.dialog === 'guest' || opened.dialogs.has('guest')" />
+    <AccountDialog v-if="state.ui.dialog === 'account' || opened.dialogs.has('account')" />
     <ShareDialog v-if="shown('share')" />
     <JoinDialog v-if="shown('join')" />
     <SearchDialog v-if="opened.idle || opened.search" />
+    <WorkspaceDialog v-if="state.ui.dialog === 'workspace' || opened.dialogs.has('workspace')" />
+    <MoveGoalDialog v-if="state.ui.dialog === 'move-goal' || opened.dialogs.has('move-goal')" />
+    <PeopleDialog v-if="state.ui.dialog === 'people' || opened.dialogs.has('people')" />
+    <FolderDialog v-if="state.ui.folderDialog || opened.folder" />
+    <RefusedDialog v-if="refused.list.length || opened.refused" />
     <AppConfirm v-if="opened.idle || opened.confirm" />
-    <GoalClash />
+    <GoalClash v-if="canEdit" />
+    <AppNotice />
     <AppToast />
   </div>
   <StartPage />

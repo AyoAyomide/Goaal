@@ -130,7 +130,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y osslsigncode
           echo "$WINDOWS_CERTIFICATE_PFX" | base64 --decode > "$RUNNER_TEMP/certificate.pfx"
           osslsigncode sign -pkcs12 "$RUNNER_TEMP/certificate.pfx" -pass "$WINDOWS_CERTIFICATE_PASSWORD" \
-            -n Goaal -i https://github.com/AyoAyomide/Goaal -t http://timestamp.digicert.com \
+            -n Goaal -i https://github.com/AyoAyomide/Goaal -t https://timestamp.digicert.com \
             -in release/goaal-windows-x64.exe -out release/goaal-windows-x64.signed.exe
           mv release/goaal-windows-x64.signed.exe release/goaal-windows-x64.exe
           rm "$RUNNER_TEMP/certificate.pfx"
@@ -180,6 +180,16 @@ jobs:
       - name: Write SHA256SUMS
         shell: bash
         run: node -e "const fs=require('fs'),c=require('crypto');fs.writeFileSync('release/SHA256SUMS',fs.readdirSync('release').filter(f=>f.startsWith('goaal')).map(f=>c.createHash('sha256').update(fs.readFileSync('release/'+f)).digest('hex')+'  '+f).join('\n')+'\n')"
+      # The installers must check a signature on each system. This key is only for this run; the real one is never on GitHub.
+      - name: Sign SHA256SUMS with a key for this test
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/installers"
+          cp packages/app/public/install.sh packages/app/public/install.ps1 "$RUNNER_TEMP/installers/"
+          export GOAAL_INSTALLERS="$RUNNER_TEMP/installers" GOAAL_RELEASE_KEY_FILE="$RUNNER_TEMP/release-key.pem" GOAAL_RELEASE_PASSPHRASE="only for this test"
+          node scripts/sign-release.ts new-key
+          node scripts/sign-release.ts release
+          echo "GOAAL_RELEASE_KEY=$(sed -n "s/^RELEASE_KEY='\(.*\)'$/\1/p" "$GOAAL_INSTALLERS/install.sh")" >> "$GITHUB_ENV"
       - name: Smoke-test the binary
         shell: bash
         run: |
@@ -215,3 +225,9 @@ jobs:
           & $goaal uninstall --yes
           Start-Sleep -Seconds 5
           if (Test-Path $goaal) { throw 'goaal.exe was not removed' }
+          # The same programs, with another list than the one that was signed.
+          Add-Content release/SHA256SUMS '# changed'
+          $refused = ''
+          try { ./packages/app/public/install.ps1 } catch { $refused = "$_" }
+          if ($refused -notmatch 'not from Goaal') { throw "install.ps1 took a changed SHA256SUMS: $refused" }
+          if (Test-Path $goaal) { throw 'install.ps1 installed a program that was not signed' }

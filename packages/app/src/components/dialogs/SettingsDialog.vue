@@ -3,7 +3,8 @@
 import { computed, ref } from 'vue';
 import Dialog from 'primevue/dialog';
 import { ChevronRight, Download, Settings, Upload } from '@lucide/vue';
-import { activeTab, closeDialog, exportWorkspaceFile, importWorkspaceFile, isDark, openDialog, state, toggleHideGridDots, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
+import { activeTab, closeDialog, exportWorkspaceFile, hasGoal, importWorkspaceFile, isDark, openDialog, state, toggleHideGridDots, toggleReviewStep, toggleTheme, toggleWheelZoom } from '../../app/store.ts';
+import { canEdit, isOwner } from '../../app/access.ts';
 import { usesReview } from '../../../../server/src/shared/task-state.ts';
 import { LOCALE_OPTIONS, locale, setLocale, t, type Locale } from '../../i18n/index.ts';
 
@@ -83,19 +84,20 @@ const box = 'w-4 h-4 shrink-0 accent-emerald-600';
         {{ t('settings.zoomWithWheel') }}
         <input type="checkbox" :class="box" :checked="state.ui.wheelZoom" @change="toggleWheelZoom">
       </label>
-      <label :class="row" title="For this goal: finished work waits in Review until you complete it">
+      <label v-if="hasGoal" :class="row" title="For this goal: finished work waits in Review until you complete it">
         {{ t('settings.allowReview') }}
-        <input id="review-step" type="checkbox" :class="box" :checked="usesReview(activeTab.tree)" @change="onReviewStep">
+        <input id="review-step" type="checkbox" :class="box" :checked="usesReview(activeTab.tree)" :disabled="!canEdit" @change="onReviewStep">
       </label>
       <button id="btn-agent-bridge" type="button" :class="row" title="Open the console for agents and commands" @click="openDialog('agent')">
         {{ t('settings.mcpCli') }}
         <ChevronRight class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
       </button>
-      <button id="btn-export-workspace" type="button" :class="row" title="Save all your goals to a JSON file" @click="exportWorkspaceFile()">
+      <button v-if="hasGoal" id="btn-export-workspace" type="button" :class="row" title="Save all your goals to a JSON file" @click="exportWorkspaceFile()">
         {{ t('settings.exportWorkspace') }}
         <Download class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
       </button>
-      <button id="btn-import-workspace" type="button" :class="row" title="Replace all your goals with those in a JSON file" @click="importInput?.click()">
+      <!-- It replaces all goals, so it also deletes some. -->
+      <button v-if="canEdit && isOwner" id="btn-import-workspace" type="button" :class="row" title="Replace all your goals with those in a JSON file" @click="importInput?.click()">
         {{ t('settings.importWorkspace') }}
         <Upload class="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
       </button>

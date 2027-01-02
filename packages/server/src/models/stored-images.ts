@@ -8,6 +8,8 @@ export interface ImageBytes {
   save(bytes: Uint8Array): Promise<string>;
   // An image that is not there is an error with the code ENOENT.
   read(sha256: string): Promise<Uint8Array>;
+  // Optional metadata + leading bytes for HEAD requests without buffering the full file.
+  head?(sha256: string): Promise<{ size: number; prefix: Uint8Array } | null>;
 }
 
 // What the routes and tools use.

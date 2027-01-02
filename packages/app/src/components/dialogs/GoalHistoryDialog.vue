@@ -4,6 +4,7 @@ import Dialog from 'primevue/dialog';
 import Button from 'primevue/button';
 import { CheckCircle2, Circle, Eye, History, RotateCcw } from '@lucide/vue';
 import { activeTab, closeDialog, flushGoalChanges, requestConfirm, restoreGoal } from '../../app/store.ts';
+import { canEdit } from '../../app/access.ts';
 import { activeShare } from '../../app/sharing.ts';
 import { APP_OFFLINE, isConnectionProblem } from '../../app/connection-problem.ts';
 import { goalChanges, loadHistory, treeRows } from '../../app/goal-history.ts';
@@ -52,7 +53,7 @@ async function load(id: string, version?: GoalVersion): Promise<void> {
     }
 }
 
-watch(() => activeTab.value.id, id => void load(id), { immediate: true });
+watch(() => activeTab.value.id, id => { if (id) void load(id); else closeDialog(); }, { immediate: true });
 
 function confirmRestore(): void {
     const id = activeTab.value.id;
@@ -172,7 +173,7 @@ function confirmRestore(): void {
     <template #footer>
       <div class="w-full flex flex-wrap justify-between items-center gap-3">
         <span class="text-xs text-muted">Only the newest versions are kept</span>
-        <Button v-if="!error && versions.length" label="Restore version" size="small" :loading="saving" :disabled="!changes.length || saving" @click="confirmRestore">
+        <Button v-if="canEdit && !error && versions.length" label="Restore version" size="small" :loading="saving" :disabled="!changes.length || saving" @click="confirmRestore">
           <template #icon><RotateCcw class="w-4 h-4" aria-hidden="true" /></template>
         </Button>
       </div>

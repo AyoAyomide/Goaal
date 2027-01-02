@@ -3,10 +3,10 @@
 // There is one key at a time, and the server only shows it when it is made.
 // Apps such as ChatGPT and Claude need no key: they ask for access themselves (connect-app.ts), and each has its own.
 import { computed, reactive } from 'vue';
-import { apiFetch, cloudUrl } from '../local-api.ts';
+import { apiFetch, cloudUrl, person, signInUrl } from '../local-api.ts';
 import { guest } from './guest.ts';
 
-export interface ConnectedApp { id: string; name: string; host: string; since: string; usedAt: string }
+export interface ConnectedApp { id: string; /** What its access belongs to. An older server leaves it out. */ connection?: string; name: string; host: string; since: string; usedAt: string; /** The only place that it can use. An older server leaves it out. */ workspace?: string }
 
 export const agentAccess = reactive({
   // Since when agents have access, or ''.
@@ -21,8 +21,10 @@ export const agentAccess = reactive({
 
 export const agentAddress = computed(() => guest.mcp || `${cloudUrl}/mcp`);
 export const claudeCommand = (key: string): string => `claude mcp add --scope user --transport http goaal ${agentAddress.value} --header "Authorization: Bearer ${key}"`;
-// The command asks for the key itself, so that it is not in the history of the terminal.
-export const loginCommand = `goaal auth login${cloudUrl === 'https://api.goaal.app' ? '' : ` --server ${cloudUrl}`}`;
+// Someone who signed in needs no key: the command opens the browser, where they approve it (connect-computer.ts).
+// For a guest it asks for the key itself, so that it is not in the history of the terminal. Without a sign-in service it
+// always does that, and a goaal from before sign-in doesn't know --key.
+export const loginCommand = `goaal auth login${signInUrl && !person ? ' --key' : ''}${cloudUrl === 'https://api.goaal.app' ? '' : ` --server ${cloudUrl}`}`;
 export const agentSettings = (key: string): string => JSON.stringify({ mcpServers: { goaal: { type: 'http', url: agentAddress.value, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
 
 async function ask<T>(method: string, done: (answer: T) => void, path = '/api/agents'): Promise<void> {
@@ -47,4 +49,4 @@ export const makeAccess = (): Promise<void> => ask<{ token: string }>('POST', ({
 export const endAccess = (): Promise<void> => ask('DELETE', () => { agentAccess.key = ''; agentAccess.since = ''; });
 // Without an app: all of them.
 export const removeApps = (app?: ConnectedApp): Promise<void> =>
-  ask('DELETE', () => { agentAccess.apps = app ? agentAccess.apps.filter(({ id }) => id !== app.id) : []; }, app ? `/api/apps/${app.id}` : '/api/apps');
+  ask('DELETE', () => { agentAccess.apps = app ? agentAccess.apps.filter(({ id }) => id !== app.id) : []; }, app ? `/api/apps/${encodeURIComponent(app.id)}` : '/api/apps');

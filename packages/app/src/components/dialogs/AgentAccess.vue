@@ -5,15 +5,18 @@ import Button from 'primevue/button';
 import { agentAccess, agentAddress, agentSettings, claudeCommand, endAccess, loginCommand, makeAccess, readAccess, removeApps } from '../../app/agent-access.ts';
 import type { ConnectedApp } from '../../app/agent-access.ts';
 import { guest } from '../../app/guest.ts';
+import { hasPlaces, placeNameOf } from '../../app/places.ts';
 import { copyInvite } from '../../app/sharing.ts';
 import { requestConfirm } from '../../app/store.ts';
+import { person } from '../../local-api.ts';
+import { t } from '../../i18n/index.ts';
 
 const date = (time: string): string => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 const since = computed(() => agentAccess.since && date(agentAccess.since));
 const texts = computed(() => [
     { id: 'agent-claude', label: 'Claude Code', text: claudeCommand(agentAccess.key) },
     { id: 'agent-settings', label: 'Other MCP agents', text: agentSettings(agentAccess.key) },
-    { id: 'agent-login', label: 'Goaal CLI (run, then paste the key)', text: loginCommand },
+    ...(person ? [] : [{ id: 'agent-login', label: 'Goaal CLI (run, then paste the key)', text: loginCommand }]),
     { id: 'agent-key', label: 'Access key', text: agentAccess.key },
 ]);
 
@@ -31,6 +34,14 @@ onMounted(() => void readAccess());
 
 <template>
   <div class="space-y-3 text-xs text-muted leading-relaxed">
+    <template v-if="person">
+      <h3 class="font-semibold text-ink"><code class="font-mono">goaal</code> CLI</h3>
+      <p>{{ t('account.command') }}</p>
+      <div class="flex items-center gap-2">
+        <code id="agent-login" class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap font-mono bg-subtle px-1.5 py-1 rounded">{{ loginCommand }}</code>
+        <Button type="button" size="small" severity="secondary" label="Copy" class="!text-[11px] !rounded-lg" @click="copyInvite(loginCommand, 'Copied')" />
+      </div>
+    </template>
     <template v-if="guest.mcp">
       <h3 class="font-semibold text-ink">Chat apps (Claude, ChatGPT, Gemini)</h3>
       <p>Add this URL as a custom MCP connector:</p>
@@ -38,19 +49,22 @@ onMounted(() => void readAccess());
         <code id="agent-address" class="flex-1 min-w-0 overflow-x-auto font-mono bg-subtle px-1.5 py-1 rounded">{{ agentAddress }}</code>
         <Button type="button" size="small" severity="secondary" label="Copy" class="!text-[11px] !rounded-lg" @click="copyInvite(agentAddress, 'Copied')" />
       </div>
+      <p id="agent-approvals">{{ t('connect.approvals') }}</p>
       <ul v-if="agentAccess.apps.length" id="connected-apps" class="divide-y divide-line rounded-xl border border-line">
         <li v-for="app in agentAccess.apps" :key="app.id" class="flex items-center justify-between gap-2 px-3 py-2">
           <div class="min-w-0">
             <p class="font-medium text-ink break-words">{{ app.name }} <span class="font-normal text-muted break-all">{{ app.host || 'on a computer' }}</span></p>
             <p class="text-[11px]">Connected {{ date(app.since) }}, last used {{ date(app.usedAt) }}</p>
+            <p v-if="hasPlaces && app.workspace" class="break-words text-[11px]">{{ t('connect.appPlace', { name: placeNameOf(app.workspace) ?? t('places.unknown') }) }}</p>
           </div>
           <Button type="button" size="small" severity="danger" text label="Remove" :aria-label="`Remove ${app.name}`" :disabled="agentAccess.busy" @click="remove(app)" />
         </li>
       </ul>
       <Button v-if="agentAccess.apps.length > 1" id="apps-remove-all" type="button" size="small" severity="danger" text label="Remove all" :disabled="agentAccess.busy" @click="remove()" />
-      <h3 class="pt-1 font-semibold text-ink">Other agents &amp; <code class="font-mono">goaal</code> CLI</h3>
+      <h3 class="pt-1 font-semibold text-ink">Other agents<template v-if="!person"> &amp; <code class="font-mono">goaal</code> CLI</template></h3>
       <p>Use an access key below.</p>
     </template>
+    <p v-else-if="person">Connect agents to <code id="agent-address" class="font-mono bg-subtle px-1.5 py-0.5 rounded">{{ agentAddress }}</code> with a key.</p>
     <p v-else>Connect agents or the <code class="font-mono">goaal</code> CLI to <code id="agent-address" class="font-mono bg-subtle px-1.5 py-0.5 rounded">{{ agentAddress }}</code> with a key.</p>
     <template v-if="agentAccess.key">
       <div v-for="item in texts" :key="item.id">

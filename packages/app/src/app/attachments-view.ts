@@ -19,7 +19,9 @@ import {
   storedFile,
   validAttachments,
 } from '../../../server/src/shared/attachments.ts';
-import { parsePerson, personLabel } from '../../../server/src/shared/task-people.ts';
+import { parsePerson } from '../../../server/src/shared/task-people.ts';
+import { names, personText } from './people-names.ts';
+import { t } from '../i18n/index.ts';
 import type { Attachment, GoalNode, Workspace } from '../../../server/src/shared/types.ts';
 
 export { ATTACHMENT_ACCEPT, MAX_ATTACHMENTS, attachmentLoaded, validAttachments, isStoredFile, isStoredFile as isStoredImage, imagePath };
@@ -40,9 +42,13 @@ function kindLabel(file: Attachment): string {
 // "python · 1.2 KB", "video · 4.5 MB", "PDF · 320.0 KB", "ZIP · 2.1 MB"
 export const attachmentLabel = (file: Attachment): string => `${kindLabel(file)} · ${formatBytes(file.size)}`;
 
+const OUTSIDE = 'member/unknown/';
 export function attachmentAddedBy(file: Attachment): string | null {
   if (!file.addedBy) return null;
-  return parsePerson(file.addedBy) ? personLabel(file.addedBy) : file.addedBy;
+  // From someone who has the goal by a code. Only their own word says who they are.
+  const by = file.addedBy.startsWith(OUTSIDE) ? file.addedBy.slice(OUTSIDE.length) : file.addedBy;
+  const name = parsePerson(by) ? personText(by) : by;
+  return by !== file.addedBy && names.me ? t('people.outside', { name }) : name;
 }
 
 // Online, a stored file needs the guest's token, which <img>/<video>/<audio>/<iframe> and links can't send.
@@ -119,7 +125,7 @@ export async function readAttachment(file: File): Promise<Attachment> {
     if (content.includes('\0')) throw new Error('Scripts and Markdown must be valid UTF-8 text, without binary data.');
     if (bytes.length <= MAX_TEXT_BYTES) return createAttachment({ name: file.name, content, encoding: 'utf8' }, maxFileBytes);
   }
-  const sha256 = await uploadFile(bytes);
+  const sha256 = await uploadFile(file.name, bytes);
   return createStoredAttachment({ name: file.name, bytes, sha256 }, maxFileBytes);
 }
 
@@ -130,7 +136,7 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 // Binary and large files are saved as their own files before the task records them.
-async function uploadFile(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+async function uploadFile(name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   let response;
   try {
     response = await apiFetch('/api/attachments', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes, signal: AbortSignal.timeout(60000) });
@@ -138,7 +144,7 @@ async function uploadFile(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
     throw new Error('Files are saved to Goaal storage. Reconnect, then try again.');
   }
   const result: { error?: string; sha256: string } = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || `File upload failed (${response.status}).`);
+  if (!response.ok) throw new Error(`${name} could not be stored. ${result.error || `The server answered ${response.status}.`}`);
   return result.sha256;
 }
 
@@ -156,7 +162,7 @@ export async function storeImages(trees: GoalNode[]): Promise<string[]> {
     const kept = await Promise.all(node.attachments!.map(async attachment => {
       if (!isStoredFile(attachment)) {
         if (attachment.encoding !== 'base64' && attachment.size <= MAX_TEXT_BYTES) return attachment;
-        return storedFile(attachment, await uploadFile(attachmentBytes(attachment, Math.max(attachment.size, 100 * 1024 * 1024))));
+        return storedFile(attachment, await uploadFile(attachment.name, attachmentBytes(attachment, Math.max(attachment.size, 100 * 1024 * 1024))));
       }
       const response = await apiFetch(imagePath(attachment.sha256), { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(30000) });
       if (response.status === 404) { missing.push(attachment.name); return null; }

@@ -1,5 +1,6 @@
 // The routes for shared goals. They are the same with and without sign-in.
 import Echo from '../helpers/@response.ts';
+import { privateLogger } from '../helpers/@logger.ts';
 import RefusedError from '../errors/refusedError.ts';
 import type { Handler, ShareEnv } from '../types/_interface.ts';
 import routeMD from './middleware/index.ts';
@@ -30,8 +31,21 @@ const shareActions = new Map<unknown, Handler<ShareEnv>>([
   ['dismiss', c => new ShareDismiss(c).execute()],
 ]);
 
-// Sharing says what went wrong, such as a code that is not valid.
-const explain = onError(error => Echo.Error(error instanceof RefusedError ? error.status : 400, (error as Error).message));
+const isUserError = (error: unknown): error is Error =>
+  error instanceof Error
+  && Object.getPrototypeOf(error) === Error.prototype
+  && !('code' in error)
+  && !('errno' in error)
+  && !('syscall' in error)
+  && !('cause' in error);
+
+// Sharing says what went wrong for expected validation errors, and masks unexpected runtime failures.
+const explain = onError(error => {
+  if (error instanceof RefusedError) return Echo.Error(error.status, error.message, error.code);
+  if (isUserError(error)) return Echo.Error(400, error.message);
+  privateLogger.error('Goaal share route failed', error);
+  return Echo.Error(500, 'Could not complete share request.');
+});
 
 export function addShareRoutes(route: Routes<ShareEnv>): void {
   route.get(routePath.shares, explain, ...routeMD.shareStatusMD, c => new ShareStatus(c).execute());

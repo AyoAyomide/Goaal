@@ -28,7 +28,7 @@ pub fn run() -> Result<(), Error> {
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi")?;
         Ok(String::from_utf8_lossy(&asked).into_owned())
     });
-    let answer = runtime()?.block_on(async { http::text(http::ask(port, Method::POST, "/", &[], "hello").await?).await })?;
+    let answer = runtime()?.block_on(async { http::text(http::ask(port, Method::POST, "/", &[], "hello").await?, http::SMALL_MAX_BYTES).await })?;
     let asked = server.join().map_err(|_| "not ok - asks a server")??;
     check(asked.starts_with("POST / HTTP/1.1") && answer == "hi", "asks a server")?;
 

@@ -184,8 +184,7 @@ test('posts show replies and mentions, and a reply count opens the thread', asyn
 
   await page.getByRole('button', { name: 'Chat', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Chat' });
-  await expect(panel).toContainText('Agents post here with Goaal chat tools.');
-  await expect(panel.getByRole('textbox')).toHaveCount(0);
+  await expect(panel.getByRole('textbox', { name: 'Message to everyone in this goal' })).toHaveCount(1);
   const posts = panel.getByRole('region', { name: 'Posts' }).getByRole('article');
   await expect(posts).toHaveCount(6);
 
