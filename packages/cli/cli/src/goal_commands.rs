@@ -344,12 +344,18 @@ pub fn run(app: &App, call: &Call) -> Result<bool, Error> {
 }
 
 fn tree(app: &App, call: &Call) -> Result<(), Error> {
-    let id = call.args[0].as_str().filter(|id| !id.is_empty()).map(Json::from).or_else(|| call.options.get("tab").cloned());
-    let map = app.call("get_goal_map", &object! { "tabId"?: id })?;
+    let given = Given(&call.options);
+    let (outline, finished) = (given.is_on("outline"), given.is_on("finished"));
+    if finished && !outline {
+        return Err("Use --finished together with --outline. Without --outline, finished tasks are always shown.".into());
+    }
+    let id = call.args[0].as_str().filter(|id| !id.is_empty()).map(Json::from).or_else(|| given.get("tab").cloned());
+    let map = app.call("get_goal_map", &object! { "tabId"?: id, "nodeId"?: given.filled("task"), "detail"?: outline.then_some("outline"), "finished"?: finished.then_some(true) })?;
     let mut people = Vec::new();
     each(&map["tree"], "", &mut |task, _| people.extend(task.get("assignee").filter(|assignee| assignee.is_truthy()).cloned()));
     let mut labels = if people.is_empty() { Vec::new() } else { app.call("person_labels", &object! { "people": people })?.items().to_vec() }.into_iter();
     let mut lines = String::new();
+    let mut hidden = 0.0;
     let mut line = |text: String| {
         lines.push_str(&text);
         lines.push('\n');
@@ -363,6 +369,18 @@ fn tree(app: &App, call: &Call) -> Result<(), Error> {
         };
         let assignee = task.get("assignee").filter(|assignee| assignee.is_truthy()).and_then(|_| labels.next());
         let assignee = assignee.map(|label| format!(" → {}", shown(&label))).unwrap_or_default();
+        if outline {
+            let count = |name: &str| task[name].as_number().unwrap_or_default();
+            hidden += count("finishedLeftOut");
+            let marks = [("rules", "rule", "rules"), ("rulesToAgree", "rule not agreed yet", "rules not agreed yet"), ("finishedLeftOut", "finished task left out", "finished tasks left out")]
+                .into_iter()
+                .filter(|(name, ..)| count(name) > 0.0)
+                .map(|(name, one, many)| format!("{} {}", count(name), if count(name) == 1.0 { one } else { many }))
+                .collect::<Vec<_>>();
+            let marks = if marks.is_empty() { String::new() } else { format!(" ({})", marks.join(", ")) };
+            line(format!("{indent}{mark} {} [{}]{assignee}{marks}", shown(&task["title"]), shown(&task["taskId"])));
+            return;
+        }
         line(format!("{indent}{mark} {} ({}%) [{}]{assignee}", shown(&task["title"]), task["progress"], shown(&task["shortId"])));
         for rule in task["rules"].items() {
             let agreed = if rule["needsAgreement"].is_truthy() { " (not agreed yet)" } else { "" };
@@ -372,6 +390,12 @@ fn tree(app: &App, call: &Call) -> Result<(), Error> {
             line(if Text::from(note).trim().is_empty() { String::new() } else { format!("{indent}    {}", plain(note)) });
         }
     });
+    if outline {
+        lines.push_str("\nNotes, files and the text of rules are left out. Read one task in full: goaal task work <id>\n");
+        if hidden > 0.0 {
+            lines.push_str("Finished tasks are left out too. Show them with --finished.\n");
+        }
+    }
     Ok(write(&lines)?)
 }
 

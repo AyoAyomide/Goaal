@@ -454,7 +454,7 @@
  },
  {
   "tool": "agree_to_rules",
-  "error": "Rule not found on this task: rule_unknown. Call get_goal_map to see the rules and the task or goal each one is on."
+  "error": "Rule not found on this task: rule_unknown. Call get_task_work to see the rules of a task. fromId says which task or goal above it a rule is on."
  },
  {
   "tool": "toggle_task",
@@ -1268,5 +1268,171 @@
     }
    ]
   }
+ },
+ {
+  "tool": "toggle_task",
+  "result": {
+   "tabId": "tab_<uuid 25>",
+   "nodeId": "node_<uuid 27>",
+   "shortId": "<goal 5>1",
+   "completed": true,
+   "goalProgress": 33
+  }
+ },
+ {
+  "tool": "add_rules",
+  "result": {
+   "tabId": "tab_<uuid 25>",
+   "nodeId": "node_<uuid 26>",
+   "shortId": "<goal 5>",
+   "title": "Plan",
+   "rules": [
+    {
+     "id": "<rule 4>",
+     "text": "Ask first",
+     "by": "person:Sam"
+    }
+   ]
+  }
+ },
+ {
+  "tool": "get_goal_map",
+  "result": {
+   "tabId": "tab_<uuid 25>",
+   "leftOut": "This is a short outline, without notes, checkboxes, files and the text of rules. To read one task in full, call get_task_work with its ID. 2 finished tasks are left out: finishedLeftOut says where. Pass finished true to list them. Pass detail full for everything at once, which can be very long.",
+   "tree": {
+    "taskId": "<goal 5>",
+    "title": "Plan",
+    "state": "open",
+    "progress": 33,
+    "completedLeaves": 1,
+    "totalLeaves": 3,
+    "rules": 1,
+    "finishedLeftOut": 2,
+    "children": [
+     {
+      "taskId": "<goal 5>3",
+      "title": "Second",
+      "state": "open"
+     },
+     {
+      "taskId": "<goal 5>4",
+      "title": "Third",
+      "state": "open"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "tool": "get_goal_map",
+  "result": {
+   "tabId": "tab_<uuid 25>",
+   "leftOut": "This is a short outline, without notes, checkboxes, files and the text of rules. To read one task in full, call get_task_work with its ID. Pass detail full for everything at once, which can be very long.",
+   "tree": {
+    "taskId": "<goal 5>",
+    "title": "Plan",
+    "state": "open",
+    "progress": 33,
+    "completedLeaves": 1,
+    "totalLeaves": 3,
+    "rules": 1,
+    "children": [
+     {
+      "taskId": "<goal 5>1",
+      "title": "First",
+      "state": "complete",
+      "children": [
+       {
+        "taskId": "<goal 5>2",
+        "title": "Part",
+        "state": "complete"
+       }
+      ]
+     },
+     {
+      "taskId": "<goal 5>3",
+      "title": "Second",
+      "state": "open"
+     },
+     {
+      "taskId": "<goal 5>4",
+      "title": "Third",
+      "state": "open"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "tool": "get_goal_map",
+  "result": {
+   "tabId": "tab_<uuid 25>",
+   "path": [
+    {
+     "taskId": "<goal 5>",
+     "title": "Plan",
+     "rules": 1
+    }
+   ],
+   "tree": {
+    "id": "node_<uuid 27>",
+    "title": "First",
+    "completed": true,
+    "collapsed": false,
+    "deadline": null,
+    "children": [
+     {
+      "id": "node_<uuid 28>",
+      "title": "Part",
+      "completed": true,
+      "collapsed": false,
+      "deadline": null,
+      "children": [],
+      "shortId": "<goal 5>2",
+      "state": "complete",
+      "progress": 100,
+      "completedLeaves": 1,
+      "totalLeaves": 1
+     }
+    ],
+    "shortId": "<goal 5>1",
+    "state": "complete",
+    "progress": 100,
+    "completedLeaves": 1,
+    "totalLeaves": 1
+   }
+  }
+ },
+ {
+  "tool": "get_goal_map",
+  "result": {
+   "tabId": "tab_<uuid 25>",
+   "path": [
+    {
+     "taskId": "<goal 5>",
+     "title": "Plan",
+     "rules": 1
+    }
+   ],
+   "leftOut": "This is a short outline, without notes, checkboxes, files and the text of rules. To read one task in full, call get_task_work with its ID. 1 finished task is left out: finishedLeftOut says where. Pass finished true to list them. Pass detail full for everything at once, which can be very long.",
+   "tree": {
+    "taskId": "<goal 5>1",
+    "title": "First",
+    "state": "complete",
+    "progress": 100,
+    "completedLeaves": 1,
+    "totalLeaves": 1,
+    "finishedLeftOut": 1
+   }
+  }
+ },
+ {
+  "tool": "get_goal_map",
+  "error": "Task not found: node_gone. Call search_tasks or get_goal_map (goaal search or goaal tree in the CLI) to find task IDs."
+ },
+ {
+  "tool": "get_goal_map",
+  "error": "[\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      \"outline\",\n      \"full\"\n    ],\n    \"path\": [\n      \"detail\"\n    ],\n    \"message\": \"Invalid option: expected one of \\\"outline\\\"|\\\"full\\\"\"\n  }\n]"
  }
 ]

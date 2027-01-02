@@ -9,9 +9,11 @@ Goaal is a goal board that the user and their AI agents share. Use the Goaal con
 
 ## Look first
 
-1. Call `list_goals`. Open the goal it is about with `get_goal_map`.
-2. To find one task, use `search_tasks` with its words or its ID, such as `gl_abc12`.
-3. Only create a goal when none fits.
+1. If you have a task ID, such as `gl_abc12`, call `get_task_work` with it. That gives the full task: its notes, rules, subtasks and linked tasks. You need nothing else to start.
+2. Otherwise call `list_goals`, then `get_goal_map` for a short outline of the open tasks. Then read one task with `get_task_work`. Do not read a whole goal to find one task.
+3. To find a task by its words, use `search_tasks`.
+4. The outline leaves out notes and finished tasks, and says how to get them. Before you replace notes with `set_notes`, read all of them with `get_task_work`.
+5. Only create a goal when none fits.
 
 ## Plan
 

@@ -36,6 +36,8 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   - Undo brings a deleted folder and its goals back.
   - Only the owner can delete goals and folders, and move goals out.
 - `goaal workspace`, `goaal folder` and `goaal move`. With `--workspace`, one command uses another workspace.
+- **Agents can read one task, and not the whole goal.** `get_task_work` and `claim_task` give a task in full by its ID: its notes, place in the goal, rules, subtasks, files, and the tasks that its notes link to.
+- `goaal tree --outline` shows only the titles of open tasks, and `--finished` adds the finished ones. `goaal tree --task <id>` shows one branch. Without these options it is the same as before.
 - **Agents can add a whole plan in one call**, with the new tool `add_tasks` or with `tasks` in `create_goal`, and tick several checkboxes with `items` in `check_note`. ChatGPT and Gemini ask you before each call that changes something, so they ask less often now. The window where you connect them says where to change that in ChatGPT.
 - New tools for agents: `create_folder`, `rename_folder`, `put_in_folder` and `delete_folder`. `list_goals` shows the folders, and what you may do.
 - For your own server: `GOAAL_MAX_WORKSPACES` (5), `GOAAL_MAX_FOLDERS` (100), `GOAAL_MAX_PEOPLE` (50), `GOAAL_MAX_CONNECTION_LIMITS` (200), `GOAAL_INVITE_DAYS` (7) and `GOAAL_MAX_UPLOAD_LINKS` (100).
@@ -46,6 +48,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Agents get `get_goal_map` as a short outline**: the ID, title and state of the open tasks, who each is assigned to, and how many rules are on it. The answer says what is left out. Options give one branch (`nodeId`), the finished tasks (`finished`) or everything, as before (`detail: "full"`). The `goaal` command still gets everything.
 - You can delete your last goal.
 - The `goaal` command of someone who signed in can use the goals, but not the account: it can't delete it, connect apps or make keys.
 - **Changes show almost at once.** When an agent, another tab or someone in a shared goal changes something, an open page at goaal.app shows it within a second. Before, it could take 10 seconds, or 18 in a shared goal. A page where nothing happens also asks the server almost nothing now, which saves battery on a phone. This works in Goaal on your computer too.

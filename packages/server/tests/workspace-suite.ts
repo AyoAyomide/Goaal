@@ -135,6 +135,17 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     assert.deepEqual((await ben!.api('GET', `workspaces/${id}/people`)).body.invites, []);
   },
 
+  async 'a link in a note to a task in another place shows nothing of that task'(server) {
+    const { owner, people: [ben] } = await teamOf(server, LOOK);
+    await owner.account('PUT', 'workspace', { revision: 0, workspace: { tabs: [goal('d', 'My drafts', [{ id: 'node_draft', title: 'Private salary' }])] } });
+    await owner.save(goals => { goals.tabs.push(goal('a', 'Plan', [{ id: 'node_x', title: 'Ask', notes: 'See [this](#node_draft) and [that](#node_y).' }, { id: 'node_y', title: 'That' }])); });
+    for (const who of [owner, ben!]) {
+      const { result } = await who.call('get_task_work', { taskId: 'node_x' });
+      assert.deepEqual(result.linkedTasks.map((task: any) => task.title ?? [task.taskId, task.notFound]), [['node_draft', 'It was deleted, or you may not read it.'], 'That']);
+      assert.ok(!/salary|My drafts/.test(JSON.stringify(result)));
+    }
+  },
+
   async 'reading, writing, both: every way in follows what the owner says, from the next request'(server) {
     const { id, owner, people: [person], set } = await teamOf(server, BOTH);
     const ben = person!;
@@ -154,7 +165,8 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
 
     await set(ben.id, LOOK);
     assert.equal(await access(), 'read');
-    assert.match((await mcp('get_goal_map')).content.at(-1).text, /Hidden note/);
+    assert.match((await mcp('get_goal_map', { detail: 'full' })).content.at(-1).text, /Hidden note/);
+    assert.match((await mcp('get_task_work', { taskId: 'node_x' })).content.at(-1).text, /Hidden note/);
     assert.equal((await command_('list_goals')).result.workspace.access, 'read');
     assert.deepEqual(refusal(await ben.save(goals => { goals.tabs[0].tree.title = 'Mine'; })), [403, 'no-write']);
     assert.match((await mcp('rename_goal', { title: 'Mine' })).content[0].text, /not change/);

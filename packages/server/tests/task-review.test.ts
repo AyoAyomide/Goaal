@@ -17,13 +17,13 @@ async function computer(t: TestContext, name = 'one', review = true) {
   const chat = <T = State>(tool: string, args: Record<string, unknown> = {}) => one.tool<T>(`goaal_chat_${tool}`, args);
   const { tabId } = await goal<{ tabId: string }>('create_goal', { title: `Goal of ${name}` });
   if (review) await goal('set_review_step', { tabId, on: true });
-  const map = async () => await goal<{ note?: string; tree: GoalSummary }>('get_goal_map', { tabId });
+  const map = async () => await goal<{ note?: string; tree: GoalSummary }>('get_goal_map', { tabId, detail: 'full' });
   return {
     ...one, tabId, goal, chat, map,
     advance: (minutes: number) => one.wait(minutes * 60),
     add: async (title: string, args: Record<string, unknown> = {}) => (await goal<{ added: GoalNode }>('add_task', { tabId, title, ...args })).added.id,
     task: async (id: string, goalId = tabId): Promise<GoalSummary> => {
-      const { tree } = await goal<{ tree: GoalSummary }>('get_goal_map', { tabId: goalId });
+      const { tree } = await goal<{ tree: GoalSummary }>('get_goal_map', { tabId: goalId, detail: 'full' });
       const find = (node: GoalSummary): GoalSummary | undefined => node.id === id ? node : node.children.map(find).find(Boolean);
       return find(tree)!;
     },

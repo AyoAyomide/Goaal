@@ -7,6 +7,7 @@ import type { GoalRepository } from '../models/goal-rules.ts';
 import { dropSampleGoal, TEMPLATES } from '../shared/templates.ts';
 import { moveTask } from '../shared/move-task.ts';
 import { relinkCopies } from '../shared/task-links.ts';
+import { outlineOf, pathTo } from '../shared/task-outline.ts';
 import { resolveIdArgs, resolveNodeId } from '../shared/short-ids.ts';
 import { attachPlaybook, buildPlaybookFromTask, isInsideAttachedPlaybook, isPlaybookTab, isStepDone, keptPlaybookMarks, playbookFingerprint, playbookOwner, playbookTabs, regularTabs, removeAttachedPlaybook } from '../shared/playbooks.ts';
 import { editNotes, MAX_NOTES_LENGTH, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../shared/task-notes.ts';
@@ -62,7 +63,11 @@ const definition = <Shape extends z.ZodRawShape>(description: string, shape: Sha
 
 export const GOAL_TOOLS = {
   list_goals: definition('List every goal with its ID (tabId), deadline and progress, and the folders. workspace says which place this is (Drafts, or a workspace) and what you may do in it. Call this first.', {}, true),
-  get_goal_map: definition('Read one goal and its whole task tree: titles, short IDs, notes, state (open, review or complete) and progress. reviewStep: true means finished work waits in Review for the user.', { tabId }, true),
+  get_goal_map: definition('See the tasks of one goal as a short outline: ID, title, state (open, review or complete), who each is assigned to, and how many rules are on it (rules). Notes and finished tasks are left out, and leftOut says how to get them. To read one task in full, call get_task_work with its ID: do not read the whole goal for that. reviewStep: true means finished work waits in Review for the user.', {
+    tabId, nodeId: nodeRef.optional().describe('Show only this task and everything under it.'),
+    finished: z.boolean().optional().describe('For the outline: also list finished tasks.'),
+    detail: z.enum(['outline', 'full']).optional().describe('outline is the default for agents. full gives everything, with all notes, rules and finished tasks. In a big goal that is very long, so use it only when you need every note, and with nodeId if you can.'),
+  }, true),
   search_tasks: definition('Find tasks in every goal by words in their title or notes, or by short ID (gl_kfm12). Ignores case. Best matches first: the exact ID, then titles, then notes. Pass assignee to list the tasks of one person or agent, or state to list those in Review.', {
     query: z.string().trim().min(1).max(500).optional().describe('Words to find, or a short ID such as gl_kfm12. @max finds tasks assigned to max. Needed unless you pass assignee or state.'),
     assignee: person.optional().describe(`Only tasks assigned to this person or agent. ${PERSON_FORMAT}`),
@@ -89,15 +94,15 @@ export const GOAL_TOOLS = {
     tabId, nodeId: nodeRef.optional().describe('The task the rules are for. Leave out for the whole goal.'), rules, by: rulesBy,
   }),
   change_rule: definition('Change the text of a rule, or remove it with text null. Only when your user asks for exactly that, never because a rule is in your way.', {
-    tabId, nodeId: nodeRef.describe('The task or goal root the rule is on, from get_goal_map.'), ruleId: ruleIdInput, text: z.string().trim().min(1).max(MAX_RULE_LENGTH).nullable(), by: rulesBy,
+    tabId, nodeId: nodeRef.describe('The task or goal root the rule is on, from get_task_work: fromId of the rule, or the task itself without one.'), ruleId: ruleIdInput, text: z.string().trim().min(1).max(MAX_RULE_LENGTH).nullable(), by: rulesBy,
   }),
   agree_to_rules: definition('Record that your user agrees to rules from another member or an imported file (rulesToAgree). Show them the exact text first, and call this only after they say yes.', {
-    tabId, nodeId: nodeRef.describe('The task or goal root the rules are on, from get_goal_map.'), ruleIds: z.array(ruleIdInput).min(1).max(MAX_RULES),
+    tabId, nodeId: nodeRef.describe('The task or goal root the rules are on, from get_task_work: fromId of the rule, or the task itself without one.'), ruleIds: z.array(ruleIdInput).min(1).max(MAX_RULES),
   }),
   assign_task: definition('Say who should do a task: one person or agent, or nobody. Assign or reassign only when your user asks. Only the assigned agent can claim the task, so leave tasks assigned to someone else alone. Subtasks are not assigned with it, and it starts no work by itself.', {
     tabId, nodeId: nodeRef, assignee: person.nullable().describe(`${PERSON_FORMAT} To name another member of a shared goal, copy the full text from get_goal_map. Pass null for nobody.`),
   }),
-  set_notes: definition("Replace a task's notes (plain text or Markdown). Ticked checkboxes count toward progress. Pass an empty string to clear.", { tabId, nodeId: nodeRef, notes }),
+  set_notes: definition("Replace all notes of a task (plain text or Markdown). What you leave out is lost, so first read its full notes with get_task_work, and keep what should stay. To only add something, use add_note. Ticked checkboxes count toward progress. Pass an empty string to clear.", { tabId, nodeId: nodeRef, notes }),
   add_note: definition('Add a paragraph of text or Markdown to the end of a task\'s notes, or a step to tick off with checkbox: true.', {
     tabId, nodeId: nodeRef, text: z.string().trim().min(1).max(2000), checkbox: z.boolean().default(false), done: z.boolean().default(false),
   }),
@@ -450,9 +455,16 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayD
 
   const tab = selectGoal(workspace, args);
   if (name === 'get_goal_map') {
+    const top = args.nodeId ? find(tab.tree, args.nodeId)?.node : tab.tree;
+    if (!top) throw new Error(`Task not found: ${args.nodeId}. ${FIND_TASK_HINT}`);
+    const about = { tabId: tab.id, ...(usesReview(tab.tree) ? { note: REVIEW_NOTE } : {}), ...(args.nodeId ? { path: pathTo(tab.tree, top.id) } : {}) };
+    // Without detail it is everything: installed goaal commands print the notes from it. mcp.ts asks for the outline.
+    if (args.detail === 'outline') {
+      return { ...about, ...outlineOf(tab.tree, top, { finished: args.finished, readTask: 'To read one task in full, call get_task_work with its ID.' }) };
+    }
     const standings = new Map<string, TaskStanding>();
     measure(tab.tree, usesReview(tab.tree), (node, standing) => standings.set(node.id, standing));
-    return { tabId: tab.id, ...(usesReview(tab.tree) ? { note: REVIEW_NOTE } : {}), tree: summary(tab.tree, standings) };
+    return { ...about, tree: summary(top, standings) };
   }
   if (name === 'set_review_step') {
     // The schema requires on.
@@ -572,7 +584,7 @@ function execute(workspace: Workspace, name: GoalToolName, input: GoalArgs, mayD
 
 export type GoalToolResult = ReturnType<typeof execute> | GoalFile | { version: number; exportedAt: string; workspace: Workspace };
 
-export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: 'get_goal_map', input?: unknown, maxFileBytes?: number): Promise<{ tabId: string; tree: GoalSummary }>;
+export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: 'get_goal_map', input?: { tabId?: string; nodeId?: string; detail?: 'full' }, maxFileBytes?: number): Promise<{ tabId: string; tree: GoalSummary }>;
 export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: string, input?: unknown, maxFileBytes?: number): Promise<GoalToolResult>;
 export async function callGoalTool(repository: Pick<GoalRepository, 'read' | 'update' | 'attachments' | 'mayDelete'>, name: string, input: unknown = {}, maxFileBytes?: number): Promise<GoalToolResult> {
   if (!isGoalToolName(name)) throw new Error(`Unknown tool: ${name}`);

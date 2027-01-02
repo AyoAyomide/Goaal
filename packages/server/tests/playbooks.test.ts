@@ -208,7 +208,7 @@ test('playbooks merge independent step ticks when shared, hold imported/shared r
   const importedPlaybooks = await fresh.tool<{ playbooks: { title: string }[] }>('list_playbooks');
   assert.deepEqual(importedPlaybooks.playbooks.map(p => p.title), ['QA Checklist']);
   const importedGoals = await fresh.tool<{ goals: { tabId: string; title: string }[] }>('list_goals');
-  const importedMap = await fresh.tool<{ tree: { children: { id: string }[] } }>('get_goal_map', { tabId: importedGoals.goals[0]!.tabId });
+  const importedMap = await fresh.tool<{ tree: { children: { id: string }[] } }>('get_goal_map', { tabId: importedGoals.goals[0]!.tabId, detail: 'full' });
   const importedWork = await fresh.tool<{ rules?: unknown[]; rulesToAgree?: { text: string }[] }>('get_task_work', { taskId: importedMap.tree.children[0]!.id });
   assert.equal(importedWork.rules, undefined);
   assert.equal(importedWork.rulesToAgree?.[0]?.text, 'Keep triangles under 50k');

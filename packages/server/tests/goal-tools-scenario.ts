@@ -96,5 +96,13 @@ export async function runScenario(call: CallTool): Promise<Step[]> {
   await step('export_workspace');
   const plan = await step('create_goal', { title: 'Plan', tasks: [{ title: 'First', subtasks: [{ title: 'Part' }] }] });
   await step('add_tasks', { tabId: plan.tabId, tasks: [{ title: 'Second', notes: '- [ ] One\n- [ ] Two' }, { title: 'Third' }] });
+  await step('toggle_task', { nodeId: plan.addedTasks[0].id, completed: true });
+  await step('add_rules', { tabId: plan.tabId, rules: ['Ask first'], by: 'person:Sam' });
+  await step('get_goal_map', { tabId: plan.tabId, detail: 'outline' });
+  await step('get_goal_map', { tabId: plan.tabId, detail: 'outline', finished: true });
+  await step('get_goal_map', { nodeId: plan.addedTasks[0].id });
+  await step('get_goal_map', { nodeId: plan.addedTasks[0].id, detail: 'outline' });
+  await step('get_goal_map', { nodeId: 'node_gone', detail: 'outline' });
+  await step('get_goal_map', { tabId: plan.tabId, detail: 'short' });
   return steps;
 }

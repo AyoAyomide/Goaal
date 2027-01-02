@@ -146,7 +146,7 @@ export const goalTests: Record<string, (newPerson: NewPerson) => Promise<void>> 
     const { tabId } = await sam.tool('create_goal', { title: 'Trip', deadline: '2030-05-01T10:00:00Z' });
     const { added: pack } = await sam.tool('add_task', { tabId, title: 'Pack', notes: '- [x] Hat\n- [ ] Shoes', assignee: 'person:Zoë' });
     const { added: shoes } = await sam.tool('add_task', { parentId: pack.id, title: 'Shoes', completed: true });
-    const { tree } = await sam.tool('get_goal_map', { tabId });
+    const { tree } = await sam.tool('get_goal_map', { tabId, detail: 'full' });
     await sam.tool('add_note', { tabId, nodeId: tree.id, text: `See [shoes](#${tree.children[0].children[0].shortId})` });
     const [picture, plan] = [image(), '\uFEFF# Plan\r\n'];
     await sam.tool('add_attachment', { targetId: shoes.id, name: 'a.png', encoding: 'base64', content: base64(picture) });

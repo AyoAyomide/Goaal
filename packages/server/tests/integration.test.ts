@@ -100,7 +100,10 @@ test('real MCP handshake, tools/list, tools/call, errors, and CLI share one file
   const task = await cli<TaskOutput>('task', 'add', 'CLI task', '--tab', goal.tabId);
   const changed = (await client.call('toggle_task', { nodeId: task.added.id, completed: true })).result!;
   assert.equal((changed.structuredContent as ToggleOutput).completed, true);
-  const map = (await client.call('get_goal_map', { tabId: goal.tabId })).result!;
+  const outline = (await client.call('get_goal_map', { tabId: goal.tabId })).result!.structuredContent as { leftOut: string; tree: { finishedLeftOut?: number } };
+  assert.equal(outline.tree.finishedLeftOut, 1);
+  assert.match(outline.leftOut, /1 finished task is left out.*finished true.*detail full/);
+  const map = (await client.call('get_goal_map', { tabId: goal.tabId, detail: 'full' })).result!;
   assert.equal((map.structuredContent as { tree: GoalNode }).tree.children!.find(node => node.id === task.added.id)!.completed, true);
   const before = await read();
   const invalid = (await client.call('add_task', { title: '' })).result!;

@@ -12,6 +12,7 @@ import { measure, usesReview } from '../shared/task-state.ts';
 import { personLabel } from '../shared/task-people.ts';
 import { rulesView } from '../shared/task-rules.ts';
 import { checklistStats } from '../shared/task-notes.ts';
+import { taskInFull } from '../shared/task-outline.ts';
 import type { GoalNode } from '../shared/types.ts';
 import { brokenRulesAccepted, checkpointFields, contextSchema, hasChat, identifier, ruleAnswersInput, text } from '../models/chat-schema.ts';
 import type { ChatThread, CheckpointInput } from '../models/chat-schema.ts';
@@ -47,8 +48,8 @@ const definition = <Shape extends z.ZodRawShape>(description: string, shape: Sha
 });
 
 export const WORK_TOOLS = {
-  get_task_work: definition('See the work on one task: who it is assigned to, who is working on it now, its rules, status, last progress and next step. Works with or without a chat.', taskId, true),
-  claim_task: definition(`Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, the rules you must follow, the last progress and the next step. Stays active for ${Math.round(CLAIM_SECONDS / 60)} minutes and extends as you update the task. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.`, {
+  get_task_work: definition('Read one task in full by its ID, without reading the whole goal: its notes, where it is in the goal (path, with the deadline of the goal), all rules that count for it, its subtasks, the tasks that its notes link to, and its files. Also who it is assigned to, who is working on it now, its status, last progress and next step. Works with or without a chat.', taskId, true),
+  claim_task: definition(`Start or continue a task, so that no other agent works on it. Needs no chat. Returns your agentId and claim.id, and the same as get_task_work: the full notes, the rules you must follow, the subtasks, the linked tasks, the last progress and the next step. Stays active for ${Math.round(CLAIM_SECONDS / 60)} minutes and extends as you update the task. A task assigned to someone else is refused. Claiming does not assign the task to you. Only start work your user asked for or assigned to you.`, {
     ...taskId,
     providerHandle: z.string().regex(PROVIDER_PATTERN, 'Use lowercase letters, digits and dashes, such as claude-code.').describe('The app you run in, in lowercase: claude-code, codex, chatgpt. If Goaal knows your app from the connection, it uses that handle.'),
     agentName: z.string().regex(AGENT_NAME_PATTERN, 'Use up to 40 letters, digits, spaces, dots, dashes or underscores, such as max.').describe('Your own name, if your user gave you one, such as max. Otherwise the name of your app, such as Claude Code.'),
@@ -150,17 +151,13 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
   if (!isWorkToolName(name)) throw new Error(`Unknown task tool: ${name}`);
   const args = WORK_TOOLS[name].schema.parse(input) as unknown as Args;
   if ([args.userId, args.agentId].some(id => id?.startsWith(MEMBER_PREFIX))) throw new Error(`IDs that start with ${MEMBER_PREFIX} belong to other members of a shared goal. Use your own.`);
-  const look = async (): Promise<FoundTask> => {
-    const { workspace } = await repository.workspace.read();
-    const task = findTask(workspace, withTaskHint(() => resolveNodeId(workspace ?? { tabs: [] }, args.taskId)));
-    if (!task.exists) throw new Error(`Task not found: ${args.taskId}. Call search_tasks or get_goal_map to find task IDs.`);
-    return task;
-  };
-  const task = await look();
+  const workspace = (await repository.workspace.read()).workspace ?? { tabs: [] };
+  const task = findTask(workspace, withTaskHint(() => resolveNodeId(workspace, args.taskId)));
+  if (!task.exists) throw new Error(`Task not found: ${args.taskId}. Call search_tasks or get_goal_map to find task IDs.`);
   const { node, goalId, root } = task;
   if (name === 'get_task_work') {
     const thread = (await repository.readGoal(goalId)).find(item => item.taskId === node.id);
-    return workView(repository, task, thread, await repository.readGoalTeam(goalId), await repository.readGoalShared(goalId));
+    return { ...workView(repository, task, thread, await repository.readGoalTeam(goalId), await repository.readGoalShared(goalId)), ...taskInFull(workspace, root, node) };
   }
 
   const action = name === 'set_work_status' ? STATUS_ACTIONS[args.status!] : ACTIONS[name];
@@ -241,7 +238,7 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
       ...(done.agentId ? { agentId: done.agentId } : {}),
       ...(lease ? { claim: { id: lease.id, expiresAt: lease.expiresAt } } : {}),
       ...workView(repository, task, thread, team, shared),
-      ...(action === 'claim' ? { notes: node.notes ?? '' } : {}),
+      ...(action === 'claim' ? taskInFull(workspace, root, node) : {}),
     };
   });
   if (!done) return result;

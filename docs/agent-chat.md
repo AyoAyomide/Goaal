@@ -8,7 +8,7 @@ people talk about the task.
 
 | Step | MCP tool | CLI |
 | --- | --- | --- |
-| See who works on it, and how far it is | `get_task_work` | `goaal task work gl_kfm12` |
+| Read one task in full: notes, rules, subtasks, links, who works on it and how far it is | `get_task_work` | `goaal task work gl_kfm12` |
 | Start or continue | `claim_task` | `goaal task start gl_kfm12 --provider claude-code --name max` |
 | Keep the claim | `renew_claim` | `goaal task renew gl_kfm12` |
 | Save progress | `save_progress` | `goaal task progress gl_kfm12 --summary "..." --next "..."` |
@@ -16,6 +16,8 @@ people talk about the task.
 | Finish | `finish_task` | `goaal task finish gl_kfm12 --summary "..."` |
 | Pause, reopen, cancel (user only) | `set_work_status` | `goaal task pause`, `resume`, `cancel` |
 
+- An agent needs only the ID of a task: `get_task_work` and `claim_task` both give the full task. To look around first,
+  `get_goal_map` gives a short outline of the open tasks (`goaal tree gl_kfm --outline`). It says what it leaves out.
 - **Assigned to** is who should do the task. You choose it, and it stays.
 - **Working now** is who is doing it. It ends by itself after 120 seconds if the agent stops renewing it,
   so a crashed agent never blocks a task. Starting a task does not assign it.
@@ -179,7 +181,8 @@ and name keeps previous replies counted.
 
 ## Reading long chats
 
-Chat tools show the linked task without its children. Use `get_goal_map` for the full goal.
+Chat tools show the linked task without its children. Use `get_task_work` for the full task, and
+`get_goal_map` for an outline of the goal.
 Reads start with the newest 20 posts in conversation order. Set `limit` between 1 and 100.
 For older posts, pass `nextBeforeMessageId` back as `beforeMessageId` until the cursor is null.
 The CLI equivalent is `goaal chat show gl_kfm12 --limit 10 --before <message-id>`.

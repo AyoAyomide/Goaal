@@ -91,6 +91,9 @@ goaal goal create "Move to a new home"            # start a goal (--template bla
 goaal goal rename "Move to Leeds" --tab gl_kfm    # rename a goal
 goaal list                                        # goals and their IDs, and for goals online their place and folders
 goaal tree gl_kfm                                 # the tasks in a goal, with their IDs
+goaal tree gl_kfm --outline                       # only the titles of open tasks (--finished adds the finished ones)
+goaal tree --task gl_kfm2                         # only one task and everything under it
+goaal task work gl_kfm2                           # one task in full: notes, rules, subtasks, progress and next step
 goaal search passport                             # find tasks in any goal by words or ID
 goaal search passport --limit 5                   # show at most 5 results (default 50)
 goaal task rule add gl_kfm "Ask before paying"    # a rule agents must follow in the whole goal

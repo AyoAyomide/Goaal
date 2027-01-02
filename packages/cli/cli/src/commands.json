@@ -204,6 +204,25 @@
           "long": "--tab",
           "description": "Goal ID from list, or any task ID in it (gl_kfm12)",
           "value": true
+        },
+        {
+          "name": "task",
+          "flags": "--task <id>",
+          "long": "--task",
+          "description": "Only this task and everything under it",
+          "value": true
+        },
+        {
+          "name": "outline",
+          "flags": "--outline",
+          "long": "--outline",
+          "description": "Only the titles of open tasks: no notes and no finished tasks"
+        },
+        {
+          "name": "finished",
+          "flags": "--finished",
+          "long": "--finished",
+          "description": "With --outline: show finished tasks too"
         }
       ]
     },
@@ -965,7 +984,7 @@
         },
         {
           "name": "work",
-          "description": "See who works on a task, its last progress and its next step",
+          "description": "Read one task in full: its notes, rules, subtasks, progress and next step",
           "usage": "[options] <taskId>",
           "arguments": [
             {

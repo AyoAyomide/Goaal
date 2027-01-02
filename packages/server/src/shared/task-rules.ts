@@ -57,7 +57,7 @@ export function addRules(node: GoalNode, texts: string[], by: string): TaskRule[
 
 export function findRule(node: GoalNode, id: string): TaskRule {
   const rule = node.rules?.find(item => item.id === id);
-  if (!rule) throw new Error(`Rule not found on this task: ${id}. Call get_goal_map to see the rules and the task or goal each one is on.`);
+  if (!rule) throw new Error(`Rule not found on this task: ${id}. Call get_task_work to see the rules of a task. fromId says which task or goal above it a rule is on.`);
   return rule;
 }
 
@@ -116,7 +116,7 @@ export function rulesFor(root: GoalNode, nodeId: string): PlacedRule[] {
 // The rules as an agent gets them with a task. Nothing when there are none.
 export function rulesView(root: GoalNode, nodeId: string) {
   const placed = rulesFor(root, nodeId);
-  const view = ({ rule, node }: PlacedRule) => ({ ruleId: rule.id, text: rule.text, addedBy: ruleAuthor(rule), ...(node.id === nodeId ? {} : { from: node.title }) });
+  const view = ({ rule, node }: PlacedRule) => ({ ruleId: rule.id, text: rule.text, addedBy: ruleAuthor(rule), ...(node.id === nodeId ? {} : { from: node.title, fromId: node.shortId ?? node.id }) });
   const rules = placed.filter(item => ruleApplies(item.rule)).map(view);
   const waiting = placed.filter(item => !ruleApplies(item.rule)).map(view);
   return {

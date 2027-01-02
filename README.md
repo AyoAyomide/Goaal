@@ -107,9 +107,10 @@ Your goals live in `~/.goaal/`, with a copy from each of the last seven days you
 
 Goaal is an MCP server. Add it with `goaal connect`, or run `goaal mcp` over stdio.
 
-- Start with `list_goals`, then `get_goal_map` to see a goal's tasks and IDs.
+- With a task ID, call `get_task_work`. It gives that task in full: notes, rules, subtasks and linked tasks.
+- Without one, start with `list_goals`, then `get_goal_map`. It gives a short outline of the open tasks, and says what it leaves out. Pass `nodeId` for one branch, `finished: true` for finished tasks, or `detail: "full"` for everything.
 - Use `search_tasks` to find a task in any goal by its words or ID.
-- Use `add_task`, `toggle_task` and `set_notes` to update work as you go.
+- Use `add_task`, `toggle_task` and `set_notes` to update work as you go. `set_notes` replaces all notes, so read them first.
 - To do a task, call `claim_task`, then `save_progress`, and `finish_task` or `hand_off_task`. It does not need a chat. Follow its rules and answer each one when you finish.
 - If the goal has a review step, move finished work to Review with `set_task_state`. The user completes it.
 - A new goal starts empty. AI assistants keep tasks short (a clear title, then only the notes a task needs) unless you ask for another format.

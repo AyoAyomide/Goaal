@@ -73,7 +73,7 @@ test('two people share one goal: edits merge both ways and the host sees who joi
   assert.deepEqual(await titles(ada, goal.tabId), ['Ada task', 'Ben task', 'Write plan']);
   assert.deepEqual(await titles(ben, joined.tabId), ['Ada task', 'Ben task', 'Write plan']);
   for (const member of [ada, ben]) {
-    const { tree } = await member.tool<{ tree: { children: { title: string; shortId: string }[] } }>('get_goal_map', { tabId: `${root.shortId}3` });
+    const { tree } = await member.tool<{ tree: { children: { title: string; shortId: string }[] } }>('get_goal_map', { tabId: `${root.shortId}3`, detail: 'full' });
     const ids = Object.fromEntries(tree.children.map(node => [node.title, node.shortId]));
     assert.deepEqual(ids, { 'Write plan': `${root.shortId}1`, 'Ada task': `${root.shortId}2`, 'Ben task': `${root.shortId}3` }, 'the first to sync keeps its number');
   }

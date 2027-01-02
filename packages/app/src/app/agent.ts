@@ -6,9 +6,11 @@ import { searchTasks } from '../../../server/src/shared/search.ts';
 import { moveTask } from '../../../server/src/shared/move-task.ts';
 import { relinkCopies } from '../../../server/src/shared/task-links.ts';
 import { isShortId, resolveIdArgs, resolveTabId } from '../../../server/src/shared/short-ids.ts';
+import { outlineOf, pathTo } from '../../../server/src/shared/task-outline.ts';
+import type { OutlineTask, PathStep } from '../../../server/src/shared/task-outline.ts';
 import { editNotes, noteChecks, NOTES_FORMAT, TITLE_FORMAT } from '../../../server/src/shared/task-notes.ts';
 import { PERSON_FORMAT, personLabel, readPerson, recordWorker } from '../../../server/src/shared/task-people.ts';
-import { ruleApplies, ruleAuthor } from '../../../server/src/shared/task-rules.ts';
+import { ruleApplies, ruleAuthor, rulesView } from '../../../server/src/shared/task-rules.ts';
 import { keepOwnWork, markSubtree, reviewAfterEdit, setReviewStep, setTaskState, settleEmptied, STATE_LABELS, TASK_STATES, usesReview, workLeft } from '../../../server/src/shared/task-state.ts';
 import type { TaskState } from '../../../server/src/shared/task-state.ts';
 import type { TaskWorker } from '../../../server/src/shared/types.ts';
@@ -63,6 +65,8 @@ export interface ToolArgs {
     y?: number;
     data?: ImportPayload;
     mode?: string;
+    detail?: string;
+    finished?: boolean;
 }
 
 interface CountdownSummary {
@@ -105,7 +109,8 @@ interface ListGoalsResult {
         countdown: CountdownSummary | null;
     }[];
 }
-interface GoalMapResult { tabId: string; tree: TreeSummary }
+interface GoalMapResult { tabId: string; path?: PathStep[]; tree: TreeSummary }
+interface GoalOutlineResult { tabId: string; path?: PathStep[]; leftOut: string; tree: OutlineTask }
 interface SwitchGoalResult { activeTabId: string; title: string }
 interface RenameGoalResult { tabId: string; title: string }
 interface CloseGoalResult { closedTabId?: string; activeTabId?: string }
@@ -171,11 +176,14 @@ export const MCP_TOOLS = [
     },
     {
         name: 'get_goal_map',
-        description: 'Retrieve the full 2D task hierarchy, deadline, countdown, and progress metrics for a goal tab.',
+        description: 'See the tasks of a goal as a short outline: ID, title, state, who each is assigned to, and how many rules are on it. Notes and finished tasks are left out, and leftOut says how to get them. To read one task in full, pass its ID as nodeId with detail full.',
         inputSchema: {
             type: 'object',
             properties: {
-                tabId: { type: 'string', description: 'Optional goal tab ID; defaults to active tab.' }
+                tabId: { type: 'string', description: 'Optional goal tab ID; defaults to active tab.' },
+                nodeId: { type: 'string', description: 'Show only this task and everything under it.' },
+                finished: { type: 'boolean', description: 'For the outline: also list finished tasks.' },
+                detail: { type: 'string', enum: ['outline', 'full'], description: 'outline is the default for agents. full gives everything, with all notes, rules and finished tasks. In a big goal that is very long, so pass nodeId too if you can.' }
             }
         }
     },
@@ -343,7 +351,7 @@ export const MCP_TOOLS = [
     },
     {
         name: 'set_notes',
-        description: `Replace a task's notes. ${NOTES_FORMAT}`,
+        description: `Replace all notes of a task. What you leave out is lost, so first read its full notes: get_goal_map with its ID as nodeId and with detail full. ${NOTES_FORMAT}`,
         inputSchema: {
             type: 'object',
             required: ['nodeId', 'notes'],
@@ -443,6 +451,7 @@ function serializeTreeSummary(node: AppNode): TreeSummary {
 
 export function executeMCPTool(toolName: 'search_tasks', input: ToolArgs): { query: string; results: ReturnType<typeof searchTasks> };
 export function executeMCPTool(toolName: 'list_goals', input?: ToolArgs): ListGoalsResult;
+export function executeMCPTool(toolName: 'get_goal_map', input: ToolArgs & { detail: 'outline' }): GoalOutlineResult;
 export function executeMCPTool(toolName: 'get_goal_map', input?: ToolArgs): GoalMapResult;
 export function executeMCPTool(toolName: 'create_goal', input?: ToolArgs): CreateGoalResult;
 export function executeMCPTool(toolName: 'switch_goal', input?: ToolArgs): SwitchGoalResult;
@@ -507,13 +516,19 @@ export function executeMCPTool(toolName: string | undefined, input: ToolArgs = {
         case 'get_goal_map': {
             const tab = args.tabId
                 ? workspace.tabs.find((t) => t.id === args.tabId)
-                : getActiveTab();
+                : (args.nodeId && workspace.tabs.find((t) => findNodeAndParent(t.tree, args.nodeId))) || getActiveTab();
             if (!tab) throw new Error(`Goal tab not found: ${args.tabId}. ${LIST_GOALS_HINT}`);
+            if (args.detail !== undefined && args.detail !== 'outline' && args.detail !== 'full') throw new Error('detail must be outline or full.');
             computeProgress(tab.tree);
-            return {
-                tabId: tab.id,
-                tree: serializeTreeSummary(tab.tree)
-            };
+            const top = args.nodeId ? findNodeAndParent(tab.tree, args.nodeId)?.node : tab.tree;
+            if (!top) throw new Error(`Task not found: ${args.nodeId}. ${GOAL_MAP_HINT}`);
+            const about = { tabId: tab.id, ...(args.nodeId ? { path: pathTo(tab.tree, top.id) } : {}) };
+            // Without detail it is everything, as on the server. handleMCPRequest asks for the outline.
+            if (args.detail === 'outline') {
+                return { ...about, ...outlineOf(tab.tree, top, { finished: args.finished, readTask: 'To read one task in full, call get_goal_map with its ID as nodeId and with detail full.' }) };
+            }
+            // One task in full comes with all rules that count for it, also those from above it.
+            return { ...about, ...(args.nodeId ? rulesView(tab.tree, top.id) : {}), tree: serializeTreeSummary(top) };
         }
         case 'create_goal': {
             // Only the owner deletes goals.
@@ -834,7 +849,8 @@ export function handleMCPRequest(rpcPayload: RpcRequest | null | undefined) {
 
         if (rpcPayload.method === 'tools/call') {
             const params: NonNullable<RpcRequest['params']> = rpcPayload.params || {};
-            const data = executeMCPTool(params.name, params.arguments || {});
+            const input = params.arguments || {};
+            const data = executeMCPTool(params.name, params.name === 'get_goal_map' ? { ...input, detail: input.detail ?? 'outline' } : input);
             return {
                 jsonrpc: '2.0',
                 id,
