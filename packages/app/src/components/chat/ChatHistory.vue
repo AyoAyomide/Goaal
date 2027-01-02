@@ -2,7 +2,8 @@
   The chat of the active goal (opened by #btn-chat on the map): the posts of its task chats,
   newest first, like a social feed. A post's reply count opens its thread: the post on top and
   its replies under it, oldest first. A long chat shows its newest posts, with a button for older
-  ones and a search field. Read-only: agents post through the goaal_chat_* tools.
+  ones and a search field. Whoever can edit the goal writes in the box at the bottom (ChatBox.vue): to the whole
+  goal, or in a thread under its post. Agents post through the goaal_chat_* tools.
   Not modal, so the map and goal tabs stay usable beside it; on phones it fills the screen.
   Escape is handled in App.vue.
   Agents that stated skills show them after their handle. A line under the header names the
@@ -17,10 +18,17 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import { ArrowLeft, BellRing, TriangleAlert, X } from '@lucide/vue';
-import { chat, closeChat, openThread, searchPosts, showOlder } from '../../app/chat.ts';
+import { canEdit } from '../../app/access.ts';
+import { chat, closeChat, openThread, outbox, searchPosts, showOlder } from '../../app/chat.ts';
+import type { OutgoingPost } from '../../app/chat.ts';
+import { sendAgain, takeBack } from '../../app/chat-write.ts';
+import { names as peopleNames } from '../../app/people-names.ts';
+import { t } from '../../i18n/index.ts';
 import { activeTab } from '../../app/store.ts';
 import { addMentions, agentNames, author, memberName, newestFirst, onCallDetail, orList, replyCounts, replyThread, skillsOf } from '../../chat-posts.ts';
 import type { ChatHistoryMessage, ChatHistoryThread } from '../../../../server/src/shared/types.ts';
+import ChatSending from './ChatSending.vue';
+import ChatBox from './ChatBox.vue';
 import ChatPost from './ChatPost.vue';
 import '../../styles/attachments.css';
 
@@ -62,8 +70,10 @@ const threadPosts = computed(() => openChat.value && chat.postId ? replyThread(o
 
 // Per chat: agent names (for mentions), reply counts, and messages by ID (for "Replying to").
 interface ChatInfo { names: string[]; replies: Map<string, number>; byId: Map<string, ChatHistoryMessage> }
+// Anyone here can be named, in every chat.
+const everyone = computed(() => [...new Set([...(chat.threads ?? []).flatMap(agentNames), ...(chat.onCall ?? []).map(entry => entry.name), ...Object.values(peopleNames.byId)])].filter(Boolean));
 const info = computed(() => new Map<string, ChatInfo>((chat.threads ?? []).map(thread => [thread.id, {
-  names: agentNames(thread),
+  names: everyone.value,
   replies: replyCounts(thread),
   byId: new Map(thread.messages.map(message => [message.id, message])),
 }])));
@@ -122,6 +132,50 @@ function line(index: number): 'below' | 'through' | 'end' | null {
   const nextIsReply = list[index + 1]?.reply ?? false;
   if (!list[index].reply) return nextIsReply ? 'below' : null;
   return nextIsReply ? 'through' : 'end';
+}
+
+// Only whoever can change the goal writes here. An older server takes no messages.
+const mayWrite = computed(() => canEdit.value && chat.maxLength !== null);
+const box = ref<{ focus(): void } | null>(null);
+const under = computed(() => {
+  const post = openChat.value && threadPosts.value[0]?.message;
+  if (!post) return undefined;
+  const { kind, name, from } = author(post);
+  return kind === 'user' && !from ? t('chat.underYours') : t('chat.under', { name });
+});
+// A person's own words need no tag when they go to everyone, or answer a post.
+const hasNoTag = (message: ChatHistoryMessage, thread: ChatHistoryThread): boolean =>
+  message.author.kind === 'user' && (message.type === 'answer' || (message.type === 'request' && thread.taskId === activeTab.value.tree.id));
+
+// What this person wrote, and is not in the chat yet: the newest first in the list, and the oldest first in a thread.
+const sending = computed(() => {
+  const known = new Set((chat.threads ?? []).flatMap(thread => thread.messages.flatMap(message => [message.id, message.sentAs])));
+  const here = new Set(threadPosts.value.map(({ message }) => message.id));
+  const waiting = outbox.filter(post => post.goalId === chat.goalId && !known.has(post.id) && !(post.messageId && known.has(post.messageId)));
+  return openChat.value ? waiting.filter(post => post.replyTo && here.has(post.replyTo)) : [...waiting].reverse();
+});
+const asMessage = ({ id, replyTo, body, createdAt }: OutgoingPost): ChatHistoryMessage => ({ id, author: { kind: 'user', id: 'user' }, type: replyTo ? 'answer' : 'request', createdAt, replyTo, body });
+const outgoingHtml = ({ body }: OutgoingPost): string | null => renderMarkdown.value && addMentions(renderMarkdown.value(body), everyone.value);
+async function onSent(): Promise<void> {
+  // Nobody finds what they just wrote among the results of a search.
+  if (!openChat.value && chat.search) { searchText.value = ''; searchPosts(''); }
+  await nextTick();
+  if (scroller.value) scroller.value.scrollTop = openChat.value ? scroller.value.scrollHeight : 0;
+}
+async function editAgain(post: OutgoingPost): Promise<void> {
+  // A comment goes back to the box of its own thread.
+  if (post.replyTo !== chat.postId) { isWriting = true; open(post.replyTo!, post.replyTo!, post.replyTo!); }
+  takeBack(post);
+  await nextTick();
+  box.value?.focus();
+}
+
+// "Comment" opens the thread with the box ready.
+let isWriting = false;
+function comment(postId: string): void {
+  if (postId === chat.postId) { box.value?.focus(); return; }
+  isWriting = true;
+  open(postId, postId, postId);
 }
 
 // The post a thread was opened from, to return to on Back, and where the list was.
@@ -189,7 +243,9 @@ watch(
     if (postId !== previousId) {
       if (!postId) return;
       list.scrollTop = 0;
-      (backButton.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true });
+      if (isWriting && box.value) box.value.focus();
+      else (backButton.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true });
+      isWriting = false;
       if (chat.focusId) showPost(chat.focusId);
     } else if (!postId) {
       // Older posts go below what is being read.
@@ -265,18 +321,17 @@ watch(
     >
       <p v-if="!chat.threads" class="p-6 text-sm text-center text-muted"><template v-if="!chat.error">Loading posts…</template></p>
 
-      <p v-else-if="!posts.length && chat.search" role="status" class="p-6 text-sm text-center text-muted">No posts have all of these words.</p>
+      <p v-else-if="!posts.length && !sending.length && chat.search" role="status" class="p-6 text-sm text-center text-muted">No posts have all of these words.</p>
 
-      <div v-else-if="!posts.length" class="p-6 text-center">
+      <div v-else-if="!posts.length && !sending.length" class="p-6 text-center">
         <p class="text-sm font-medium">No posts yet</p>
-        <p class="mt-1 text-xs text-muted">When an AI assistant works on this goal through a Goaal chat, its posts appear here.</p>
+        <p class="mt-1 text-xs text-muted">{{ t(mayWrite ? 'chat.emptyWrite' : 'chat.empty') }}</p>
       </div>
 
       <ol v-else-if="openChat" class="chat-list chat-thread">
         <li v-for="({ message, reply }, index) in threadPosts" :key="message.id">
           <ChatPost
             :message="message"
-            :thread="openChat"
             :html="html(message, openChat)"
             :replies="replies(message, openChat)"
             :parent-name="parentName(message, openChat)"
@@ -286,6 +341,9 @@ watch(
             :reply="reply"
             :line="line(index)"
             :highlighted="highlightId === message.id"
+            :may-comment="mayWrite"
+            :no-tag="hasNoTag(message, openChat)"
+            @comment="comment(message.id)"
             @open-parent="openParent(message, openChat)"
             @open-replies="index === 0 ? showPost(message.id) : open(message.id, message.id, message.id)"
           >
@@ -302,19 +360,31 @@ watch(
             </div>
           </ChatPost>
         </li>
+        <li v-for="post in sending" :key="post.id">
+          <ChatPost :message="asMessage(post)" :html="outgoingHtml(post)" :replies="0" :parent-name="null" :now="now" reply no-tag is-new>
+            <ChatSending :post="post" @again="sendAgain(post)" @edit="editAgain(post)" />
+          </ChatPost>
+        </li>
       </ol>
 
       <ol v-else class="chat-list divide-y divide-line">
+        <li v-for="post in sending" :key="post.id">
+          <ChatPost :message="asMessage(post)" :html="outgoingHtml(post)" :replies="0" :parent-name="null" :now="now" no-tag is-new>
+            <ChatSending :post="post" @again="sendAgain(post)" @edit="editAgain(post)" />
+          </ChatPost>
+        </li>
         <li v-for="{ message, thread } in posts" :key="message.id">
           <ChatPost
             :message="message"
-            :thread="thread"
             :html="html(message, thread)"
             :replies="replies(message, thread)"
             :parent-name="parentName(message, thread)"
             :skills="skills(message, thread)"
             :task-title="severalChats ? thread.title : null"
             :now="now"
+            :may-comment="mayWrite"
+            :no-tag="hasNoTag(message, thread)"
+            @comment="comment(message.id)"
             @open-parent="openParent(message, thread)"
             @open-replies="open(message.id, message.id, message.id)"
           />
@@ -326,7 +396,8 @@ watch(
       </div>
     </div>
 
-    <p class="px-4 py-2 text-[11px] text-center text-muted border-t border-line">Agents post here with Goaal chat tools.</p>
+    <ChatBox v-if="mayWrite && chat.goalId && chat.threads" ref="box" :goal-id="chat.goalId" :post-id="openChat ? chat.postId : null" :under="under" :max-length="chat.maxLength!" @sent="onSent()" />
+    <p v-else-if="chat.threads && !canEdit" class="px-4 py-2 text-xs text-center text-muted border-t border-line">{{ t('chat.look') }}</p>
   </section>
 </template>
 

@@ -157,6 +157,8 @@ export interface ChatHistoryMessage {
   replies?: number;
   // Set when another member of a shared goal wrote it.
   member?: ChatMember;
+  // For your own messages: the ID that the page gave it, so that it knows that the message arrived.
+  sentAs?: string;
 }
 
 // A member of a shared goal, by the name they chose. Null: they set none.
@@ -242,4 +244,6 @@ export interface ChatHistory {
   onCall?: ChatOnCall[];
   // After this, an agent on call that says nothing turns stale, or its time ends.
   lookAgainMs?: number | null;
+  // People can write here, and how many characters at most. Older servers do not send it.
+  maxMessageLength?: number;
 }

@@ -15,7 +15,7 @@ export function createEnv(goals: OwnGoals): Env {
   let queue: Promise<unknown> = Promise.resolve();
   return {
     repository, chats, agents,
-    maxFileBytes: goals.maxFileBytes,
+    maxFileBytes: goals.maxFileBytes, messages: goals.messages,
     get shares() { return shares ??= openShares(goals); },
     settings: createSettings(repository.directory),
     version: VERSION,

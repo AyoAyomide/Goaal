@@ -560,7 +560,7 @@ test('L1-L3: URL normalization, safe curlExample, share error masking, maxFileBy
     share: async () => { throw new TypeError('fetch failed: internal-host:8787'); },
     stop: async () => { throw new Error('This goal is not shared.'); },
   } as unknown as ShareEnv['shares'];
-  const shareEnv = bindings<ShareEnv>({ repository: repo, chats: makeEmptyChats(repo), agents: {} as ShareEnv['agents'], shares: brokenShares, inOrder: fn => fn() }, { trusted: true });
+  const shareEnv = bindings<ShareEnv>({ repository: repo, chats: makeEmptyChats(repo), agents: {} as ShareEnv['agents'], messages: { maxLength: 100, perMinute: 10 }, shares: brokenShares, inOrder: fn => fn() }, { trusted: true });
   t.mock.method(console, 'error', () => {});
   const r1 = await shareRouter.fetch(new Request('http://goaal.test/api/shares'), shareEnv);
   assert.equal(r1.status, 500);

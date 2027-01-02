@@ -3,7 +3,7 @@
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readSettings } from '../config.ts';
-import type { Kept, Settings } from '../config.ts';
+import type { Kept, MessageLimits, Settings } from '../config.ts';
 import type { Agents } from '../models/agents.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import { errorCode, exists, writeAtomic } from '../models/files.ts';
@@ -30,6 +30,7 @@ export interface OwnRepository extends GoalRepository { directory: string }
 export interface OwnGoals {
   directory: string;
   maxFileBytes: number;
+  messages: MessageLimits;
   repository: OwnRepository;
   chats: ChatRepository;
   agents: Agents;
@@ -154,7 +155,7 @@ export function createOwnGoals(folder?: string, { settings = readSettings({}), s
     attachments: forward(place => place.repository.attachments, 'save', 'read', 'inline', 'inlineWorkspace'),
   };
   return {
-    directory, maxFileBytes: settings.maxFileBytes, repository, open,
+    directory, maxFileBytes: settings.maxFileBytes, messages: settings.messages, repository, open,
     agents: forward((place): Agents => place.agents, 'note', 'list'),
     close() {
       closed = true;

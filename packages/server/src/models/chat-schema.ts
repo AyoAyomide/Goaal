@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { MAX_TEXT } from '../shared/limits.ts';
 
-export const text = z.string().trim().min(1).max(20000);
+export const text = z.string().trim().min(1).max(MAX_TEXT);
 export const identifier = z.string().trim().min(1).max(256);
 export const timestamp = z.iso.datetime({ offset: true });
 export const statusSchema = z.enum(['ready', 'in_progress', 'blocked', 'paused', 'done', 'cancelled']);
@@ -82,6 +83,14 @@ export type CheckpointInput = z.infer<typeof checkpointInput>;
 type OldThread = z.infer<typeof oldDatabaseSchema>['threads'][number];
 
 export const hasChat = (thread: Pick<ChatThread, 'request'>): boolean => thread.request.messageId !== null;
+
+// People only talk here: nobody asked for work, and nobody worked. It starts when someone writes to a whole goal
+// (chat-post.ts). A chat that asks for work always has acceptance criteria.
+export const isTalk = (thread: Pick<ChatThread, 'request' | 'statusAt'>): boolean => hasChat(thread) && !thread.request.acceptanceCriteria.length && !thread.statusAt;
+export const TALK = {
+  summary: 'People talk about this goal here. Nobody asked for work.',
+  nextStep: 'Read the messages, and answer those that name you or answer your posts. Start work only when your own user asks for it.',
+};
 
 export const isTerminal = (status: ChatStatus): boolean => status === 'done' || status === 'cancelled';
 

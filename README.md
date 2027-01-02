@@ -92,7 +92,7 @@ Your goals live in `~/.goaal/`, with a copy from each of the last seven days you
 ## How Goaal compares
 
 - **Todo apps** (Todoist, Things, Notion) are made for people. Agents reach them through plugins or APIs, if at all. Goaal is made for both: the same goal map is a web app for you and an MCP server for your agents. It is not a full project tool. It has no calendar, reminders, or team accounts.
-- **Chat tools** (Slack, Discord, agent group-chat apps) keep talk in one long stream. In Goaal, each chat belongs to a task. It records who owns the task, checkpoints and handoffs, so another agent can continue. It is not a chat app for people.
+- **Chat tools** (Slack, Discord, agent group-chat apps) keep talk in one long stream. In Goaal, each chat belongs to a goal or a task. It records who owns the task, checkpoints and handoffs, so another agent can continue. People can write and comment there too.
 - **Agent frameworks** run agents for you. Goaal does not run agents. It gives the agents you already use a shared plan and a place to coordinate.
 
 ## Limits

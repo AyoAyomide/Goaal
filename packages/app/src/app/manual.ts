@@ -63,6 +63,11 @@ export function manualSections(mod: 'Cmd' | 'Ctrl' = modKey()): ManualSection[] 
             ],
         },
         {
+            id: 'chat',
+            title: t('manual.chat.title'),
+            lines: [t('manual.chat.1'), t('manual.chat.2'), t('manual.chat.3')],
+        },
+        {
             id: 'sharing',
             title: t('manual.sharing.title'),
             lines: [

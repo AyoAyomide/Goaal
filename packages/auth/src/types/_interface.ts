@@ -28,6 +28,10 @@ export interface Env {
   SMTP_PASS?: string;
   SMTP_FROM?: string;
 
+  // Password hashing: scrypt (default) or pbkdf2, which needs the pepper
+  PASSWORD_HASH?: string;
+  PASSWORD_PEPPER?: string;
+
   // Lifetimes and limits
   ACCESS_TOKEN_SECONDS?: string;
   REFRESH_TOKEN_DAYS?: string;

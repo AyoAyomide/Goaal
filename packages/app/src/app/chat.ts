@@ -1,12 +1,14 @@
 // The chat of the active goal: the posts of its task chats, read from GET /api/chats while the
-// panel is open. Read-only: agents post through the goaal_chat_* tools.
+// panel is open. People write with chat-write.ts, and agents with the goaal_chat_* tools.
 //
 // State (`chat`, reactive): open, goalId (whose chats are loaded), threads (null until the first
 //   answer), postId (the post whose thread is open; null shows every post), focusId (a post to
 //   mark in that thread), error, onCall (agents watching the goal; empty from older servers).
 //   Only part of a long chat is loaded: `limit` newest posts, those with all words of `search` if
 //   it is set, and the open thread. found: the IDs of the posts for the list (null from older
-//   servers, which send every post and can't search). more: there are older posts.
+//   servers, which send every post and can't search). more: there are older posts. maxLength: the
+//   longest message a person can write (null from older servers, where only agents write).
+// `outbox`: messages of this person that are not in `threads` yet. askNow() asks for the chat at once.
 // Actions: toggleChat(), closeChat(), openThread(postId | null, focusId?), showOlder(),
 //   searchPosts(text).
 import { APP_OFFLINE } from './connection-problem.ts';
@@ -32,9 +34,23 @@ export interface ChatState {
   search: string;
   found: Set<string> | null;
   more: boolean;
+  maxLength: number | null;
 }
 
-const empty = () => ({ threads: null, postId: null, focusId: null, error: null, onCall: [], limit: PAGE, search: '', found: null, more: false });
+export interface OutgoingPost {
+  id: string;
+  goalId: string;
+  replyTo: string | null;
+  body: string;
+  createdAt: string;
+  state: 'sending' | 'saved' | 'failed';
+  error: string;
+  // Once it is saved.
+  messageId: string | null;
+}
+export const outbox = reactive<OutgoingPost[]>([]);
+
+const empty = () => ({ threads: null, postId: null, focusId: null, error: null, onCall: [], limit: PAGE, search: '', found: null, more: false, maxLength: null });
 export const chat = reactive<ChatState>({ open: false, goalId: null, ...empty() });
 
 export function toggleChat(): void { chat.open = !chat.open; }
@@ -53,6 +69,7 @@ let shown = '';
 // Ends the wait between two polls.
 let wake = (): void => {};
 watch(query, () => wake());
+export const askNow = (): void => wake();
 
 async function fetchHistory(goalId: string, asked: string): Promise<ChatHistory> {
   let response: Response;
@@ -67,6 +84,7 @@ async function fetchHistory(goalId: string, asked: string): Promise<ChatHistory>
 async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
   while (isCurrent()) {
     const asked = query();
+    const saved = outbox.filter(post => post.goalId === goalId && post.state === 'saved');
     const known = newsOf.chats(goalId);
     // When an agent on call changes by the clock alone, so that no news comes.
     let lookAgainAt = Infinity;
@@ -79,10 +97,17 @@ async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
       if (history.lookAgainMs) lookAgainAt = Date.now() + history.lookAgainMs;
       // Last checks move on without a new revision, so this is read every time.
       chat.onCall = Array.isArray(history.onCall) ? history.onCall : [];
+      chat.maxLength = history.maxMessageLength ?? null;
       if (`${history.revision} ${asked}` !== shown) {
         shown = `${history.revision} ${asked}`;
         Object.assign(chat, { threads: history.threads, found: history.found ? new Set(history.found) : null, more: history.more ?? false });
       }
+      // The answer of the server can get lost after it saved a message.
+      const arrived = new Set(history.threads.flatMap(thread => thread.messages.map(message => message.sentAs)));
+      for (const post of outbox.filter(({ id, state }) => state === 'failed' && arrived.has(id))) outbox.splice(outbox.indexOf(post), 1);
+      // This answer has what was saved before it was asked for. What was saved since then needs another one.
+      for (const post of saved) outbox.splice(outbox.indexOf(post), 1);
+      if (outbox.some(post => post.goalId === goalId && post.state === 'saved')) continue;
     } catch (error) {
       if (!isCurrent()) return;
       chat.error = (error as Error).message;
@@ -95,7 +120,7 @@ async function follow(goalId: string, isCurrent: () => boolean): Promise<void> {
   }
 }
 
-whenGoalsHidden(() => Object.assign(chat, { open: false, goalId: null, ...empty() }));
+whenGoalsHidden(() => { Object.assign(chat, { open: false, goalId: null, ...empty() }); outbox.length = 0; });
 
 watch(() => chat.open ? activeTab.value.id : null, (goalId, _previous, onCleanup) => {
   if (!goalId) return;

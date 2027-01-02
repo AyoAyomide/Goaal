@@ -12,7 +12,7 @@ import type { GroupedAgent } from '../shared/known-agents.ts';
 import { answerRules } from '../shared/task-rules.ts';
 import type { AnswerInput } from '../shared/task-rules.ts';
 import { isAssignedTo, parsePerson, personLabel, personRef, recordWorker } from '../shared/task-people.ts';
-import { hasChat, isTerminal } from './chat-schema.ts';
+import { hasChat, isTalk, isTerminal } from './chat-schema.ts';
 import type { ChatContext, ChatMessage, ChatThread, CheckpointInput } from './chat-schema.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import { agentSkills, rememberSkills, setTaskNeeds, splitSkills, taskNeeds } from './chat-team.ts';
@@ -234,6 +234,8 @@ export async function changeWork(repository: ChatRepository, { thread, team, sha
     const other = statusView(thread, shared);
     // Without a chat, claim_task asked already whether the user agrees.
     if (!hasChat(thread)) other.needsUserOk = false;
+    // Nor does it ask there when people only talk. That of another member waits as paused.
+    if (isTalk(thread) && !other.needsUserOk) thread.status = 'ready';
     const current = claimStatus(repository, thread, task, other.open);
     if (!task.exists) throw new Error('The linked task was deleted. Chat history is preserved, but this task cannot be claimed.');
     if (other.needsUserOk) throw new Error(`This task cannot be claimed yet. ${needsOk(tools)}`);

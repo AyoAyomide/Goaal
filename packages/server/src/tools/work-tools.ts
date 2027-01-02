@@ -14,12 +14,12 @@ import { rulesView } from '../shared/task-rules.ts';
 import { checklistStats } from '../shared/task-notes.ts';
 import { taskInFull } from '../shared/task-outline.ts';
 import type { GoalNode } from '../shared/types.ts';
-import { brokenRulesAccepted, checkpointFields, contextSchema, hasChat, identifier, ruleAnswersInput, text } from '../models/chat-schema.ts';
+import { brokenRulesAccepted, checkpointFields, contextSchema, hasChat, identifier, isTalk, ruleAnswersInput, text } from '../models/chat-schema.ts';
 import type { ChatThread, CheckpointInput } from '../models/chat-schema.ts';
 import type { ChatRepository } from '../models/chat-repository.ts';
 import { needsInput, ON_CALL_LIMITS, skillsInput, taskNeeds } from '../models/chat-team.ts';
 import type { Team } from '../models/chat-team.ts';
-import { statusView } from '../models/chat-shared.ts';
+import { isOnlyTalk, statusView } from '../models/chat-shared.ts';
 import type { SharedChats } from '../models/chat-shared.ts';
 import { changeWork, CLAIM_SECONDS, findTask, finishWork, requireOwner } from '../models/task-work.ts';
 import type { TaskLookup, ToolNames, WorkAction, WorkArgs, WorkResult } from '../models/task-work.ts';
@@ -126,7 +126,7 @@ function workView(repository: ChatRepository, task: FoundTask, thread: ChatThrea
     ...(playbooks ? { playbooks } : {}),
     assignedTo: node.assignee ? personLabel(node.assignee) : null,
     workingNow: active,
-    status: view?.status ?? thread?.status ?? 'not_started',
+    status: thread && isOnlyTalk(thread, shared) ? 'not_started' : view?.status ?? thread?.status ?? 'not_started',
     ...(lease && !active ? { claimExpired: true } : {}),
     ...(view?.needsUserOk ? { needsUserOk: true } : {}),
     ...(thread ? { progress: thread.checkpoint } : {}),
@@ -165,7 +165,7 @@ export async function callWorkTool(repository: ChatRepository, name: string, inp
   const checkSharedStart = async (): Promise<void> => {
     if (state !== 'open') throw new Error(state === 'review' ? 'This task is in Review and waits for the user.' : 'This task is already complete. If your user wants more work on it, they need to reopen it first.');
     const isShared = await repository.mayHoldOthersTasks({ id: goalId, tree: root });
-    const known = (await repository.readGoal(goalId)).some(item => item.taskId === node.id) && !(await repository.readGoalShared(goalId)).asks?.includes(node.id);
+    const known = (await repository.readGoal(goalId)).some(item => item.taskId === node.id && !isTalk(item)) && !(await repository.readGoalShared(goalId)).asks?.includes(node.id);
     if (isShared && !known && !args.userAgreed) throw new Error('Other people can change this goal, and one of them may have added this task. Ask your own user first. If they agree, call claim_task again with userAgreed true.');
   };
   if (action === 'claim') await checkSharedStart();

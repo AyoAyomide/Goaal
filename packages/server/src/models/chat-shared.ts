@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { isPersonId, memberAuthorId, parseAgentId, parseMemberAuthor } from '../shared/agent-identity.ts';
 import { cleanName } from '../shared/member-profile.ts';
 import { isSafeId } from '../shared/short-ids.ts';
-import { hasChat, identifier, isTerminal, messageSchema, statusSchema, text, timestamp } from './chat-schema.ts';
+import { hasChat, identifier, isTalk, isTerminal, TALK, messageSchema, statusSchema, text, timestamp } from './chat-schema.ts';
 import type { ChatMessage, ChatStatus, ChatThread } from './chat-schema.ts';
 
 // The most chat text sent with one goal. Older messages stay on the computers that have them.
@@ -52,7 +52,7 @@ export const wireMessageSchema = z.object({
 });
 export const wireChatSchema = z.object({
   taskId: identifier.refine(isSafeId), title: text, createdAt: timestamp,
-  request: z.object({ messageId: identifier, acceptanceCriteria: z.array(text).min(1), constraints: z.array(text) }),
+  request: z.object({ messageId: identifier, acceptanceCriteria: z.array(text), constraints: z.array(text) }),
   status: sharedStatus, trimmed: z.boolean().optional(),
 });
 export type WireMessage = z.infer<typeof wireMessageSchema>;
@@ -126,7 +126,14 @@ export interface StatusView {
   open: boolean;
 }
 
+// Whether people only talk here, also on the computers of other members.
+export function isOnlyTalk(thread: ChatThread, shared: SharedChats): boolean {
+  const theirs = shared.tasks.find(task => task.taskId === thread.taskId)?.status;
+  return isTalk(thread) && !(theirs && time(theirs.at) > time(thread.createdAt));
+}
+
 export function statusView(thread: ChatThread, shared: SharedChats): StatusView {
+  if (isOnlyTalk(thread, shared)) return { status: 'ready', by: null, needsUserOk: false, open: true };
   const theirs = shared.tasks.find(task => task.taskId === thread.taskId)?.status;
   const wins = theirs && time(theirs.at) >= localStatusTime(thread);
   const status = wins ? theirs.value : thread.status;
@@ -292,8 +299,10 @@ export function mergeWire(threads: ChatThread[], shared: SharedChats, wire: Wire
         request: asked,
         context: { projectRoot: null, dataDirectory, branch: null, baseCommit: null, workingTreeSummary: null, relatedFiles: [] },
         checkpoint: {
-          throughMessageId: request.id, summary: 'Another member of this shared goal started this chat. No work was done on this computer.', completedSteps: [],
-          nextStep: 'Ask the user here before starting. If they agree, resume the task, then claim it.', blockers: [], decisions: [], checks: [], artifacts: [], pendingOperations: [],
+          throughMessageId: request.id, completedSteps: [], ...(asked.acceptanceCriteria.length ? {
+            summary: 'Another member of this shared goal started this chat. No work was done on this computer.',
+            nextStep: 'Ask the user here before starting. If they agree, resume the task, then claim it.',
+          } : TALK), blockers: [], decisions: [], checks: [], artifacts: [], pendingOperations: [],
           updatedAt: new Date(now).toISOString(),
         },
       };

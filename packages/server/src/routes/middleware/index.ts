@@ -1,7 +1,7 @@
 // Each route's middleware chain, in order. Validation happens here; the service only performs
 // the action.
 import type { GoalEnv, Middleware } from '../../types/_interface.ts';
-import { MAX_SHARE_BODY, MAX_SMALL_BODY } from '../../constants/index.ts';
+import { MAX_POST_BODY, MAX_SHARE_BODY } from '../../constants/index.ts';
 import sameOriginMD from './header/sameOriginMD.ts';
 import requireJsonMD from './header/requireJsonMD.ts';
 import requireBytesMD from './header/requireBytesMD.ts';
@@ -10,7 +10,7 @@ import readChatsQueryMD from './header/readChatsQueryMD.ts';
 import parseJsonBodyMD from './body/parseJsonBodyMD.ts';
 import readImageMD from './body/readImageMD.ts';
 import validateWorkspaceBodyMD from './body/validateWorkspaceBodyMD.ts';
-import validateSendBackBodyMD from './body/validateSendBackBodyMD.ts';
+import validateChatBodyMD from './body/validateChatBodyMD.ts';
 
 const none: Middleware<GoalEnv>[] = [];
 
@@ -22,7 +22,7 @@ const routeMD = {
   chatHistoryMD: [readChatsQueryMD],
   taskWorkMD: [readChatsQueryMD],
   seenAgentsMD: none,
-  taskSendBackMD: [sameOriginMD, requireJsonMD, parseJsonBodyMD(MAX_SMALL_BODY), validateSendBackBodyMD],
+  chatChangeMD: [sameOriginMD, requireJsonMD, parseJsonBodyMD(MAX_POST_BODY, 'This message is too long.'), validateChatBodyMD],
   attachmentReadMD: none,
   attachmentSaveMD: [sameOriginMD, requireBytesMD, readImageMD] as Middleware<GoalEnv>[],
   shareStatusMD: none,

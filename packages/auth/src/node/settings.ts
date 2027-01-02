@@ -1,6 +1,7 @@
 // Validates Node.js startup settings before binding the port. See .env.example.
 import { isIP } from 'node:net';
-import { serviceConfig } from '../constants/config.ts';
+import { MIN_PEPPER_LENGTH, serviceConfig } from '../constants/config.ts';
+import { PASSWORD_HASH } from '../types/_enums.ts';
 import type { Env } from '../types/_interface.ts';
 
 export const DEFAULT_PORT = 4319;
@@ -36,6 +37,13 @@ export function problemsOf(settings: Record<string, string | undefined>): string
   const hasPass = Boolean(settings.SMTP_PASS);
   if (hasUser !== hasPass) {
     problems.push('Set both SMTP_USER and SMTP_PASS, or leave both empty');
+  }
+  const passwordHash = settings.PASSWORD_HASH?.trim().toLowerCase();
+  if (passwordHash && !Object.hasOwn(PASSWORD_HASH, passwordHash)) {
+    problems.push('PASSWORD_HASH must be scrypt, pbkdf2, or empty');
+  }
+  if (config.needsPepper || (settings.PASSWORD_PEPPER?.trim() && !config.passwords.pepper)) {
+    problems.push(`PASSWORD_PEPPER must be a random secret of at least ${MIN_PEPPER_LENGTH} characters. Make one with: openssl rand -base64 32`);
   }
   const host = settings.AUTH_HOST?.trim() || '127.0.0.1';
   if (host !== '127.0.0.1' && host !== '0.0.0.0') {

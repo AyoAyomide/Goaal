@@ -5,7 +5,7 @@
   "name": "goaal-auth",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  // Needed for scrypt password hashing.
+  // Needed for password hashing (node:crypto).
   "compatibility_flags": ["nodejs_compat"],
   // Never turn these on: the Worker is only at its own domain.
   "workers_dev": false,
@@ -37,6 +37,9 @@
     "SMTP_PORT": "587",
     "SMTP_FROM": "",
     "GOOGLE_CLIENT_ID": "",
+    // scrypt (Workers Paid) or pbkdf2 (Workers Free). pbkdf2 also needs the secret PASSWORD_PEPPER:
+    // npx wrangler secret put PASSWORD_PEPPER. Never put it here.
+    "PASSWORD_HASH": "scrypt",
     "ACCESS_TOKEN_SECONDS": "900",
     "REFRESH_TOKEN_DAYS": "7",
     "REFRESH_GRACE_SECONDS": "60",

@@ -351,7 +351,7 @@ it('caps scrypt queue and maps PasswordBusyError to 503 with Retry-After', async
   expect((await res.json() as any).data.errors).toBe('too busy, try again shortly');
 
   // 4 active + 16 queued = 20 allowed; 21st concurrent scrypt rejects immediately with PasswordBusyError.
-  const results = await Promise.allSettled(Array.from({ length: 22 }, (_, i) => hashPassword(`Pass${i}!1234`)));
+  const results = await Promise.allSettled(Array.from({ length: 22 }, (_, i) => hashPassword(`Pass${i}!1234`, { algorithm: 'scrypt', pepper: undefined })));
   const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
   expect(rejected.length).toBeGreaterThanOrEqual(2);
   expect(rejected.every(r => r.reason instanceof PasswordBusyError)).toBe(true);

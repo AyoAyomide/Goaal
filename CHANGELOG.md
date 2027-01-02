@@ -6,9 +6,12 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.0] - 2027-01-02
+
 ### Added
 
 - **Self-hosted and Cloudflare Workers sign-in with Email + Password and Google.** `packages/auth` keeps accounts itself (no Firebase or external OpenID provider needed) and runs either on Node.js as a single bundled file or on Cloudflare Workers. Configure `SMTP_…` for email and password, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for Google, or both. See `packages/auth/README.md`.
+- The sign-in service can save passwords with PBKDF2 instead of scrypt: `PASSWORD_HASH=pbkdf2` with a secret `PASSWORD_PEPPER`. It needs much less CPU, for Cloudflare Workers Free. Passwords saved before keep working.
 - For your own server: `GOAAL_AUTH_NAME` is the name under which people are saved. With it, the sign-in service can get another address and everyone keeps their goals.
 - **`goaal auth login` connects a computer in the browser.** It shows a code, and you approve it in the web app. This needs a server with `GOAAL_AUTH_URL`, the address of your sign-in service. goaal.app does not have it yet, so there the command still asks for a key.
 - `goaal auth login --key` always asks for a key. A script can still give one on stdin.
@@ -36,6 +39,12 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
   - Undo brings a deleted folder and its goals back.
   - Only the owner can delete goals and folders, and move goals out.
 - `goaal workspace`, `goaal folder` and `goaal move`. With `--workspace`, one command uses another workspace.
+- **People can write in the chat of a goal.** Type in the box at the bottom to write to everyone in the goal, or click **Comment** under a post.
+  - Type `@` to name a person or an agent. An agent that is on call finds messages that name it and comments under its posts, and sees if its own user wrote them.
+  - Everyone who can edit the goal can write. People who may only look can read the chat.
+  - A message that was not sent stays, with "Try again". It is never saved twice.
+  - In a goal that is shared by a code, others see messages to the whole goal once their Goaal is updated too.
+- For your own server: `GOAAL_MAX_MESSAGE_LENGTH` (10000) is the longest message of a person, and `GOAAL_MESSAGES_PER_MINUTE` (30) is how many one person can write in a goal.
 - **Agents can read one task, and not the whole goal.** `get_task_work` and `claim_task` give a task in full by its ID: its notes, place in the goal, rules, subtasks, files, and the tasks that its notes link to.
 - `goaal tree --outline` shows only the titles of open tasks, and `--finished` adds the finished ones. `goaal tree --task <id>` shows one branch. Without these options it is the same as before.
 - **Agents can add a whole plan in one call**, with the new tool `add_tasks` or with `tasks` in `create_goal`, and tick several checkboxes with `items` in `check_note`. ChatGPT and Gemini ask you before each call that changes something, so they ask less often now. The window where you connect them says where to change that in ChatGPT.
@@ -53,7 +62,7 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - The `goaal` command of someone who signed in can use the goals, but not the account: it can't delete it, connect apps or make keys.
 - **Changes show almost at once.** When an agent, another tab or someone in a shared goal changes something, an open page at goaal.app shows it within a second. Before, it could take 10 seconds, or 18 in a shared goal. A page where nothing happens also asks the server almost nothing now, which saves battery on a phone. This works in Goaal on your computer too.
 - For people who host Goaal themselves: open pages use a WebSocket at `/api/news`. Let your proxy pass it on, or turn it off with `GOAAL_SOCKETS=0`; pages then ask every few seconds, as before. A relay can tell your server about changes to shared goals: set `SERVER_URL` in the relay. `.env.example` explains the new settings.
-- **Guests can store 100 MB of files online**, instead of 10 MB. For people who host Goaal themselves: `GOAAL_GUEST_MAX_FILES_MB` is 100 by default now.
+- For people who host Goaal themselves: `GOAAL_GUEST_MAX_FILES_MB` stays at 10 MB and `GOAAL_GUESTS_PER_ADDRESS` is tightened to 10 per day by default to prevent unauthenticated storage abuse.
 - **When an import, an export or an attachment fails, a window says why, and stays until you close it.** Before, the message was gone after two seconds. It also names the file that could not be stored.
 
 ### Fixed
@@ -78,28 +87,20 @@ and Goaal uses [Semantic Versioning](https://semver.org/).
 - No script in a page can read what keeps you signed in: it is in an `HttpOnly` cookie now. The web app and the sign-in service must be on the same site, such as app.example.com and auth.example.com.
 - Signing in with Google uses a code that works once, with PKCE, so no token of Google reaches the browser. It needs `GOOGLE_CLIENT_SECRET` too.
 - An open page asks for live updates with a ticket that works once, and no longer with its sign-in.
-- Nobody can link another person's sign-in to their own account, or start a sign-in that someone else finishes.
-- The access of a command can't link a sign-in, approve another command or delete the account. A command that you remove while it renews its access stays removed.
+- The access of a command can't approve another command or delete the account. A command that you remove while it renews its access stays removed.
 - You see which command asks before you approve it.
-- All linked sign-ins are shown, also two of the same service, and each can be removed.
 - A new password signs you out everywhere.
 - Nobody gets access before their email is confirmed, and Goaal stores nothing about them until then.
-- Only a sign-in with a confirmed email can be linked to an account.
-- A sign-in that Firebase did not finish signs nobody in.
-- New accounts only start with the service in `AUTH_PROVIDER`.
-- Every sign-in service, also an OpenID one, must say that the email is confirmed.
 - After 10 wrong passwords, password sign-in for that address waits 15 minutes.
 - One address gets at most 3 emails an hour to reset its password, and 3 to confirm it.
-- You stay signed in while you use Goaal at least once in 7 days. This also counts for connected computers.
-- Connecting a computer or linking a sign-in needs a sign-in of the last 10 minutes.
-- Removing a sign-in also stops a computer that it approved and that has not connected yet.
+- You stay signed in while you use Goaal at least once in 7 days (up to a 90-day absolute limit). This also counts for connected computers.
+- Connecting a computer or deleting your account needs a sign-in of the last 10 minutes.
 - Two tabs that renew at once both stay signed in. An old token that is used again ends the session.
-- Deleting an account also deletes the goals and the Firebase account. If the goals can't be deleted right then, Goaal tries again each hour.
+- Deleting an account also deletes the goals on `SERVER_URL`. If the goals can't be deleted right then, Goaal tries again each hour.
 - Sign-ins that ran out are removed. Commands that ran out don't count toward the limit (`MAX_CLI_GRANTS`).
 - One address can't fill the sign-in service or slow it down for everyone.
-- OpenID services that want the client secret in the header work.
 - A new signing key works at once, and tokens of the old one stay valid until they run out.
-- Signing up or asking for a password reset does not show who has an account.
+- Signing up, signing in, or asking for a password reset does not show who has an account.
 
 ## [2.3.1] - 2026-12-31
 

@@ -185,3 +185,35 @@ test('a hostile member cannot pass as you, reach other goals or break the chats'
   assert.equal((await ada.chat('resume_task', { taskId, expectedRevision: seen.revision, userId: 'ada', reason: 'No' })).claimable, true);
   await assert.rejects(ada.chat('append_message', { taskId, authorKind: 'user', authorId: 'member/x/', clientRequestId: 'a', body: 'x' }), /belong to other members/);
 });
+
+test('what people write to a goal that is shared by code reaches the others, and asks nobody for work', async t => {
+  const { ada, ben, tabId, benTab } = await pair(t);
+  const write = (who: Computer, goalId: string, id: string, body: string, replyTo: string | null = null) => who.api<{ messageId: string }>('POST', 'chats', { goalId, post: { id, body, replyTo } });
+  const talk = async (who: Computer, goalId: string) => {
+    const { threads } = (await who.api<{ threads: any[] }>('GET', `chats?goalId=${goalId}`)).body;
+    const root = (await who.api<{ workspace: { tabs: { id: string; tree: GoalNode }[] } }>('GET', 'workspace')).body.workspace.tabs.find(tab => tab.id === goalId)!.tree.id;
+    return threads.find(thread => thread.taskId === root);
+  };
+  const { body: { messageId } } = await write(ada, tabId, 'm1', 'Hi @rex and Ben');
+  await ada.sync();
+  await ben.sync();
+  const seen = await talk(ben, benTab);
+  assert.partialDeepStrictEqual(seen, { status: 'ready', messages: [{ id: messageId, body: 'Hi @rex and Ben', member: { name: 'Ada' } }] });
+  assert.equal(seen.needsUserOk, undefined);
+  assert.deepEqual((await ben.api<{ work: { taskId: string }[] }>('GET', `work?goalId=${benTab}`)).body.work.filter(item => item.taskId === seen.taskId), []);
+  // Words of someone outside never wake an agent, and an agent asks before it starts.
+  const { agentId } = await ben.tool<{ agentId: string }>('goaal_chat_on_call', { action: 'start', goalId: benTab, providerHandle: 'claude', agentName: 'rex', hours: 1 });
+  assert.equal((await ben.tool<{ mentions?: unknown[] }>('goaal_chat_inbox', { agentId })).mentions, undefined);
+  await assert.rejects(ben.tool('claim_task', { taskId: seen.taskId, providerHandle: 'claude', agentName: 'rex' }), /Ask your own user first/);
+
+  assert.equal((await write(ben, benTab, 'm1', 'Hello Ada', messageId)).status, 200);
+  await ben.sync();
+  await ada.sync();
+  assert.deepEqual((await talk(ada, tabId)).messages.map((message: any) => [message.body, message.replyTo, message.member?.name]), [['Hi @rex and Ben', null, undefined], ['Hello Ada', messageId, 'Ben']]);
+
+  // Once Ben agrees, his agent can start, and Ada sees it.
+  assert.ok((await ben.tool<{ claim: { id: string } }>('claim_task', { taskId: seen.taskId, providerHandle: 'claude', agentName: 'rex', userAgreed: true })).claim.id);
+  await ben.sync();
+  await ada.sync();
+  assert.equal((await talk(ada, tabId)).status, 'in_progress');
+});

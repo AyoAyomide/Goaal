@@ -275,8 +275,8 @@ Every answer about goals has the header `Goaal-Access`: `owner`, `read write`, `
 | `GET /api/goal-history?goalId&version?` | The earlier versions of a goal, or one of them |
 | `POST /api/attachments` | Stores an image, sent as `application/octet-stream`: `{ sha256, size }` |
 | `GET /api/attachments/<sha256>` | The image. 404: this workspace does not have it |
-| `GET /api/chats?goalId&limit?&post?&search?` | The agent chats of a goal, or part of them |
-| `POST /api/chats` | `{ reopened }`: the user sent a task back from Review |
+| `GET /api/chats?goalId&limit?&post?&search?` | The chats of a goal, or part of them, and `maxMessageLength` |
+| `POST /api/chats` | `{ goalId, post: { id, body, replyTo? } }`: a person writes to the whole goal, or comments under a post. The same `id` is saved once. Or `{ goalId, sendBack }`: the user sent a task back from Review |
 | `GET /api/work?goalId` | `{ work }`: who works on the goal's tasks now |
 | `GET /api/shares` | The shared goals: `{ relay, shares, notices, defaultName }` |
 | `POST /api/shares` | `{ action }`: `create`, `join`, `members`, `remove`, `profile`, `chats`, `stop`, `leave` or `dismiss` |
@@ -285,7 +285,7 @@ Every answer about goals has the header `Goaal-Access`: `owner`, `read write`, `
 has an image that is not stored. 429: too many requests. 503: the sign-in could not be checked, or the goals are being moved.
 
 A goal can be 1.5 MB, and so can the saved progress of one task, because Cloudflare stores at most 2 MB in one value.
-A goal can hold 64 MB of chat messages. A user can make 300 requests a minute.
+A goal can hold 64 MB of chat messages. A message of a person can have 10,000 characters (`GOAAL_MAX_MESSAGE_LENGTH`), and one person can write 30 a minute in a goal (`GOAAL_MESSAGES_PER_MINUTE`). A user can make 300 requests a minute.
 Goals are not end-to-end encrypted: whoever runs the server can read them.
 
 ## Workspaces

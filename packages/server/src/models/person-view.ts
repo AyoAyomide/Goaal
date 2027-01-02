@@ -22,7 +22,7 @@ import type { Attachment, GoalNode, Tab, TaskRule, TaskWorker, Workspace } from 
 import type { ChatContext, ChatMessage, ChatThread } from './chat-schema.ts';
 import RefusedError from '../errors/refusedError.ts';
 import { validWorkspace } from './goal-rules.ts';
-import { isTerminal } from './chat-schema.ts';
+import { isTalk, isTerminal } from './chat-schema.ts';
 import type { ChatRepository } from './chat-repository.ts';
 import type { SharedChats } from './chat-shared.ts';
 import { tidyTeam } from './chat-team.ts';
@@ -308,7 +308,7 @@ export function viewChats(chats: ChatRepository, workspace: GoalRepository, view
 
   // What another person began, sent back, handed on or let go on must not start your agents. You agree to it when you resume it.
   // Without a chat, claim_task asks for your agreement. These are threads as they were saved.
-  const asksOf = (threads: ChatThread[]): string[] => threads.filter(thread => !isTerminal(thread.status) && setBy(thread) !== me).map(thread => thread.taskId);
+  const asksOf = (threads: ChatThread[]): string[] => threads.filter(thread => !isTerminal(thread.status) && !isTalk(thread) && setBy(thread) !== me).map(thread => thread.taskId);
   const sharedSeen = (shared: SharedChats, asks: string[]): SharedChats => ({
     ...shared, asks,
     members: [...shared.members.filter(({ id }) => !isPersonId(id)), ...Object.entries(names).filter(([id]) => id !== me).map(([id, name]) => ({ id, name: name || null, kind: 'person' as const }))],

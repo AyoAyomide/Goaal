@@ -15,7 +15,7 @@ export default class PasswordSignUp {
   async execute(): Promise<Response> {
     const { config, email, password, displayName } = this.c.locals as Required<Locals>;
     const store = authStoreOf(this.c.env);
-    const hash = await hashPassword(password);
+    const hash = await hashPassword(password, config.passwords);
     const emailToken = randomToken();
     const emailTokenHash = await hashToken(emailToken);
     const againExpiresAt = Date.now() + config.resetLinkMs;

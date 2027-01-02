@@ -45,6 +45,7 @@ export class FakeServer {
   hasWorkspaces = true;
   max = 5;
   guest: FakeGoal[] | null = null;
+  chats: object[] = [];
 
   constructor() { for (const id of [SAM, KIM]) this.drafts(id); }
 
@@ -202,7 +203,7 @@ export class FakeServer {
       return { json: { revision: place.revision, workspace: place.workspace }, access };
     }
     if (path === '/api/shares') return role === 'owner' ? { json: { shares: [], notices: [], canShareChats: true }, access } : refuse('owner-only');
-    if (path === '/api/chats') return { json: { revision: 1, threads: [], onCall: [] }, access };
+    if (path === '/api/chats') return { json: { revision: 1, threads: this.chats, onCall: [], maxMessageLength: 10_000 }, access };
     if (path === '/api/work') return { json: { work: [] }, access };
     return { status: 404, json: {}, access };
   }

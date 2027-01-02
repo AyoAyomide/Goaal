@@ -8,6 +8,6 @@ export default class PasswordSignIn {
 
   async execute(): Promise<Response> {
     const { config, email, password } = this.c.locals as Required<Locals>;
-    return browserTokens(config, await goaalSignIn(authStoreOf(this.c.env), email, password));
+    return browserTokens(config, await goaalSignIn(config, authStoreOf(this.c.env), email, password));
   }
 }

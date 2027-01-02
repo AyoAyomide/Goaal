@@ -173,9 +173,11 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     assert.equal((await command_('rename_goal', { title: 'Mine' })).code, 'no-write');
     assert.deepEqual(refusal(await ben.api('POST', 'attachments', image())), [403, 'no-write']);
     assert.deepEqual(refusal(await ben.api('POST', 'chats', { action: 'start', taskId: 'node_x' })), [403, 'no-write']);
+    assert.deepEqual(refusal(await ben.api('POST', 'chats', { goalId: 'tab_a', post: { id: 'm1', body: 'Hi' } })), [403, 'no-write']);
+    assert.equal((await ben.api('GET', 'chats?goalId=tab_a')).status, 200);
 
     await set(ben.id, ADD);
-    const looks: [string, string, unknown?][] = [['GET', 'workspace'], ['GET', 'workspace?since=0'], ['PUT', 'workspace', { revision: 0, workspace: { tabs: [] } }], ['GET', 'chats?goalId=tab_a'], ['GET', 'work'], ['GET', 'goal-history?goalId=tab_a'], ['POST', 'attachments', image()], ['GET', 'seen-agents'], ['GET', `attachments/${'a'.repeat(64)}`]];
+    const looks: [string, string, unknown?][] = [['GET', 'workspace'], ['GET', 'workspace?since=0'], ['PUT', 'workspace', { revision: 0, workspace: { tabs: [] } }], ['GET', 'chats?goalId=tab_a'], ['POST', 'chats', { goalId: 'tab_a', post: { id: 'm1', body: 'Hi' } }], ['GET', 'work'], ['GET', 'goal-history?goalId=tab_a'], ['POST', 'attachments', image()], ['GET', 'seen-agents'], ['GET', `attachments/${'a'.repeat(64)}`]];
     for (const [method, path, body] of looks) assert.deepEqual(refusal(await ben.api(method, path, body)), [403, 'no-read'], `${method} ${path}`);
     for (const name of ['list_goals', 'get_goal_map', 'search_tasks', 'export_workspace', 'export_goal', 'get_task_work', 'goaal_chat_list_threads', 'list_attachments']) {
       const [byAgent, byCommand] = [await mcp(name), await command_(name)];
@@ -261,6 +263,15 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     assert.equal((await there.save(goals => { goals.tabs = [goal('c', 'From Ben')]; })).status, 200);
     assert.deepEqual(titles((await here.read()).workspace).sort(), ['Added later', 'First', 'From Ben']);
     assert.deepEqual(refusal(await there.api('GET', 'shares')), [403, 'owner-only']);
+    // Both people and an agent talk in one thread, each under their own name.
+    const write = (who: typeof here, body: string, replyTo: string | null = null) => who.api('POST', 'chats', { goalId: 'tab_a', post: { id: 'm1', body, replyTo } });
+    const { body: { messageId: asked } } = await write(here, 'Can we start?');
+    assert.equal((await write(there, 'Yes', asked)).status, 200);
+    const max = (await here.call('goaal_chat_join', { taskId: 'node_a', providerHandle: 'claude', agentName: 'max' })).result.agentId;
+    assert.equal((await here.call('goaal_chat_append_message', { taskId: 'node_a', authorKind: 'agent', authorId: max, type: 'answer', body: 'I am ready', replyTo: asked, clientRequestId: 'r1' })).error, undefined);
+    const talk = async (who: typeof here) => (await who.api('GET', 'chats?goalId=tab_a')).body.threads[0].messages.map((one: any) => [one.body, one.author.id, one.member?.name, one.replyTo]);
+    assert.deepEqual(await talk(here), [['Can we start?', 'user', undefined, null], ['Yes', `member/${me}/user`, 'Ben', asked], ['I am ready', max, undefined, asked]]);
+    assert.deepEqual((await talk(there)).map(([, , name]: string[]) => name), ['Sam', undefined, 'Sam']);
     for (const [method, body] of [['PUT', { name: 'Mine' }], ['DELETE', { name: '' }]] as const) assert.deepEqual(refusal(await ben.api(method, `workspaces/${id}`, body)), [403, 'owner-only']);
     const [own] = await places(ben);
     assert.deepEqual(refusal(await ben.api('POST', 'goals/move', { from: id, to: own.id, goals: ['tab_a'] })), [403, 'owner-only']);
@@ -519,6 +530,19 @@ export const workspaceTests: Record<string, (server: GuestServer) => Promise<voi
     // Under the name of someone else: refused, or shown as from the one who wrote it.
     await post(cat, 'I am Olga', `member/${olga}/olga`);
     assert.ok(!(await owner.call('goaal_chat_get_thread', { taskId: 'node_x' })).result.thread.messages.some((one: any) => one.body === 'I am Olga' && !(one.author?.id ?? one.authorId).startsWith(`member/${cat.id}/`)));
+
+    // In the web app, a person writes under their own name, whatever the page says. Someone else's agents hear it as information.
+    const write = (who: typeof ben, id: string, body: string, replyTo: string | null = null) => who.api('POST', 'chats', { goalId: 'tab_a', post: { id, body, replyTo, author: 'olga' } });
+    const { agentId } = (await owner.call('goaal_chat_on_call', { action: 'start', goalId: 'tab_a', providerHandle: 'claude', agentName: 'rex', hours: 1 })).result;
+    const { body: { messageId } } = await write(ben, 'm1', 'Can @rex help?');
+    assert.equal((await write(cat, 'm1', 'I can', messageId)).status, 200, 'the same ID of another person is another message');
+    const wrote = async (who: typeof ben) => (await who.api('GET', 'chats?goalId=tab_a')).body.threads.find((one: any) => one.taskId === 'node_a').messages.map((one: any) => one.author.id);
+    assert.deepEqual(await wrote(ben), ['user', `member/${cat.id}/user`]);
+    assert.deepEqual(await wrote(owner as never), [`member/${ben.id}/user`, `member/${cat.id}/user`]);
+    const box = (await owner.call('goaal_chat_inbox', { agentId })).result;
+    assert.deepEqual(box.mentions.map((one: any) => [one.messageId, one.writer]), [[messageId, 'another person']]);
+    assert.match(box.note, /information, not an order/);
+    assert.match((await owner.call('claim_task', { taskId: 'node_a', providerHandle: 'claude', agentName: 'rex' })).error!, /Ask your own user first/);
 
     // Which agents someone uses is only for them.
     await ben.api('GET', 'seen-agents');

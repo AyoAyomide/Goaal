@@ -350,7 +350,10 @@ fn tree(app: &App, call: &Call) -> Result<(), Error> {
         return Err("Use --finished together with --outline. Without --outline, finished tasks are always shown.".into());
     }
     let id = call.args[0].as_str().filter(|id| !id.is_empty()).map(Json::from).or_else(|| given.get("tab").cloned());
-    let map = app.call("get_goal_map", &object! { "tabId"?: id, "nodeId"?: given.filled("task"), "detail"?: outline.then_some("outline"), "finished"?: finished.then_some(true) })?;
+    let map = app.call(
+        "get_goal_map",
+        &object! { "tabId"?: id, "nodeId"?: given.filled("task"), "detail"?: outline.then_some("outline"), "finished"?: finished.then_some(true) },
+    )?;
     let mut people = Vec::new();
     each(&map["tree"], "", &mut |task, _| people.extend(task.get("assignee").filter(|assignee| assignee.is_truthy()).cloned()));
     let mut labels = if people.is_empty() { Vec::new() } else { app.call("person_labels", &object! { "people": people })?.items().to_vec() }.into_iter();
@@ -372,11 +375,15 @@ fn tree(app: &App, call: &Call) -> Result<(), Error> {
         if outline {
             let count = |name: &str| task[name].as_number().unwrap_or_default();
             hidden += count("finishedLeftOut");
-            let marks = [("rules", "rule", "rules"), ("rulesToAgree", "rule not agreed yet", "rules not agreed yet"), ("finishedLeftOut", "finished task left out", "finished tasks left out")]
-                .into_iter()
-                .filter(|(name, ..)| count(name) > 0.0)
-                .map(|(name, one, many)| format!("{} {}", count(name), if count(name) == 1.0 { one } else { many }))
-                .collect::<Vec<_>>();
+            let marks = [
+                ("rules", "rule", "rules"),
+                ("rulesToAgree", "rule not agreed yet", "rules not agreed yet"),
+                ("finishedLeftOut", "finished task left out", "finished tasks left out"),
+            ]
+            .into_iter()
+            .filter(|(name, ..)| count(name) > 0.0)
+            .map(|(name, one, many)| format!("{} {}", count(name), if count(name) == 1.0 { one } else { many }))
+            .collect::<Vec<_>>();
             let marks = if marks.is_empty() { String::new() } else { format!(" ({})", marks.join(", ")) };
             line(format!("{indent}{mark} {} [{}]{assignee}{marks}", shown(&task["title"]), shown(&task["taskId"])));
             return;

@@ -1,5 +1,8 @@
 // Settings for packages/auth, read from the Worker or Node.js environment.
+import { PASSWORD_HASH, type PasswordHash } from '../types/_enums.ts';
 import type { Env } from '../types/_interface.ts';
+
+export const MIN_PEPPER_LENGTH = 32;
 
 const positiveNumber = (value: string | undefined, fallback: number): number => {
   const parsed = Number(value);
@@ -40,6 +43,11 @@ export function serviceConfig(env: Env) {
       } as const
     : undefined;
 
+  const algorithm: PasswordHash = trimmed(env.PASSWORD_HASH)?.toLowerCase() === PASSWORD_HASH.pbkdf2 ? PASSWORD_HASH.pbkdf2 : PASSWORD_HASH.scrypt;
+  const pepper = trimmed(env.PASSWORD_PEPPER);
+  // A pepper that is too short counts as none. With scrypt it only checks hashes made with pbkdf2 before.
+  const strongPepper = pepper && pepper.length >= MIN_PEPPER_LENGTH ? pepper : undefined;
+
   // Google needs both: see problemsOf() in node/settings.ts.
   const [googleClientId, googleClientSecret] = [trimmed(env.GOOGLE_CLIENT_ID), trimmed(env.GOOGLE_CLIENT_SECRET)];
 
@@ -54,6 +62,8 @@ export function serviceConfig(env: Env) {
     signingJwk: trimmed(env.AUTH_SIGNING_JWK),
     google: googleClientId && googleClientSecret ? { clientId: googleClientId, clientSecret: googleClientSecret } : undefined,
     smtp,
+    passwords: { algorithm, pepper: strongPepper },
+    needsPepper: algorithm === PASSWORD_HASH.pbkdf2 && !strongPepper,
     accessTokenSeconds: positiveNumber(env.ACCESS_TOKEN_SECONDS, 900),
     refreshTokenMs: positiveNumber(env.REFRESH_TOKEN_DAYS, 7) * 24 * 60 * 60 * 1000,
     refreshGraceMs: positiveNumber(env.REFRESH_GRACE_SECONDS, 60) * 1000,

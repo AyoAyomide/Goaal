@@ -164,7 +164,7 @@ function readOnly({ repository, chats, shares, agents, changes }: Place, rights:
   return { repository: workspace, chats: { ...chats, workspace, change: refuse }, shares, agents, changes };
 }
 
-export function createShard(database: SqlDatabase, { limits, guests, kept, agents: agentLimits, maxBodyBytes, relay, shareSync, maxShareBytes, uploadLinks, news: newsLimits }: Settings, contents: FileContents, copies: Hooks & { tabs?: Tabs } = {}): LocalShard & SocketShard {
+export function createShard(database: SqlDatabase, { limits, guests, kept, agents: agentLimits, maxBodyBytes, relay, shareSync, maxShareBytes, uploadLinks, messages, news: newsLimits }: Settings, contents: FileContents, copies: Hooks & { tabs?: Tabs } = {}): LocalShard & SocketShard {
   const tables = createShardTables(database, kept);
   const history = createHistory(tables.history, contents, copies.oldestBackup);
   const uploadTickets = createUploadTicketStore(uploadLinks);
@@ -369,7 +369,7 @@ export function createShard(database: SqlDatabase, { limits, guests, kept, agent
         if (isForAgents(path)) return await answerAgent(access, request, who);
         const refusal = refusalFor(access, request, path);
         if (refusal) throw refusal;
-        return await withShares(access, request.method === 'GET', async ({ repository, chats, shares, agents }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, agents, maxFileBytes: limits.maxFileBytes, inOrder: action => action() }, { trusted: true })));
+        return await withShares(access, request.method === 'GET', async ({ repository, chats, shares, agents }) => routes.fetch(request, bindings<ShareEnv>({ repository, chats, shares, agents, messages, maxFileBytes: limits.maxFileBytes, inOrder: action => action() }, { trusted: true })));
       } catch (error) {
         // On Cloudflare, an error loses its status on the way out of the shard.
         if (error instanceof RefusedError) return Echo.Error(error.status, error.message, error.code);

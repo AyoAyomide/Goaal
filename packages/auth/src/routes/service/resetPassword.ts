@@ -20,6 +20,6 @@ export default class ResetPassword {
       return Echo.Passed({ sent: true });
     }
 
-    return Echo.Result(await goaalConfirmReset(store, oobCode, password));
+    return Echo.Result(await goaalConfirmReset(config, store, oobCode, password));
   }
 }

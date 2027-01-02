@@ -9,7 +9,9 @@
 //   GET  chats                   ?goalId&limit&post&search -> the agent chats of a goal: all messages, or
 //                                  the newest `limit`, with `post` and its replies, or those with all
 //                                  the words of `search`
-//   POST chats                   { goalId, sendBack } -> { reopened }: a task went back from Review
+//   POST chats                   { goalId, post: { id, body, replyTo? } } -> { messageId }: what a person wrote, to the
+//                                  whole goal or under a post. The same `id` again is saved once
+//                                { goalId, sendBack } -> { reopened }: a task went back from Review
 //   GET  work                    ?goalId -> { work, lookAgainMs }: who works on the goal's tasks now
 //   GET  seen-agents             { agents }: the AI agents that used these goals, with the group of each
 //   POST attachments             image bytes -> { sha256, size }

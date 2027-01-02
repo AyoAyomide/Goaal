@@ -3,8 +3,9 @@
 import { parseAnyAgent, parseMemberAuthor } from '../shared/agent-identity.ts';
 import type { ChatHistory, GoalNode, TaskWorkState } from '../shared/types.ts';
 import { hasChat } from './chat-schema.ts';
+import { isOwn } from './chat-post.ts';
 import type { ChatRepository } from './chat-repository.ts';
-import { emptyShared, memberOf, startedByMember, statusView } from './chat-shared.ts';
+import { emptyShared, isOnlyTalk, memberOf, startedByMember, statusView } from './chat-shared.ts';
 import { chatAgents, emptyTeam, missingSkills, nextOnCallChange, onCallView, taskNeeds, teamRevision } from './chat-team.ts';
 import type { GoalRepository } from './goal-rules.ts';
 import type { MessagePage } from './sqlite/chat-tables.ts';
@@ -17,6 +18,7 @@ export async function goalWork(chats: ChatRepository, goalId: string): Promise<{
   const now = chats.now();
   const ends = threads.map(({ lease }) => lease ? Date.parse(lease.expiresAt) - now : 0).filter(ms => ms > 0);
   const work = threads.flatMap((thread): TaskWorkState[] => {
+    if (isOnlyTalk(thread, shared)) return [];
     const status = hasChat(thread) ? statusView(thread, shared).status : thread.status;
     const { rules } = thread.checkpoint;
     if (status === 'done' && rules?.length) return [{ taskId: thread.taskId, status, agent: null, active: false, rules }];
@@ -53,9 +55,9 @@ export async function readChatHistory(chats: ChatRepository, repository: GoalRep
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
       .map(thread => ({
         id: thread.id, taskId: thread.taskId, title: thread.title, status: statusView(thread, shared).status, updatedAt: thread.updatedAt,
-        messages: thread.messages.map(({ id, author, type, createdAt, replyTo, body }) => {
+        messages: thread.messages.map(({ id, clientRequestId, author, type, createdAt, replyTo, body }) => {
           const from = parseMemberAuthor(author.id);
-          return { id, author, type, createdAt, replyTo: replyTo ?? null, body, replies: saved!.replies.get(id) ?? 0, ...(from ? { member: memberOf(shared, from.memberId) } : {}) };
+          return { id, author, type, createdAt, replyTo: replyTo ?? null, body, replies: saved!.replies.get(id) ?? 0, ...(from ? { member: memberOf(shared, from.memberId) } : {}), ...(isOwn(author) ? { sentAs: clientRequestId } : {}) };
         }),
         needs: taskNeeds(team, thread.taskId)?.needs ?? [],
         missingSkills: missingSkills(team, thread, now),

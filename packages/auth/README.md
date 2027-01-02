@@ -33,7 +33,27 @@ cd packages/auth
 npm run deploy
 ```
 
-> Note: scrypt password hashing uses ~150 ms CPU per sign-in/sign-up, which requires a Cloudflare Workers paid plan (or use Google-only on the free tier).
+### Password hashing on Workers Free and Paid
+
+| `PASSWORD_HASH` | CPU for each sign-in or sign-up | Use it on |
+|---|---|---|
+| `scrypt` (default) | about 150 ms | Node.js and Workers Paid |
+| `pbkdf2` | about 12 ms (measured on an Apple M1 Max) | Workers Free |
+
+Workers Free allows 10 ms of CPU for each request, and lets a Worker go over it only now and then. So `pbkdf2` is close to the limit: watch the CPU time of your Worker in the Cloudflare dashboard. Google sign-in needs no password hashing.
+
+`pbkdf2` needs `PASSWORD_PEPPER`, a random secret of at least 32 characters:
+
+```bash
+openssl rand -base64 32                    # copy the result
+npx wrangler secret put PASSWORD_PEPPER    # paste it here
+```
+
+Then set `"PASSWORD_HASH": "pbkdf2"` in `wrangler.jsonc`. Without a pepper that is long enough, a Worker turns email sign-in off (`503`), and Node.js does not start.
+
+- Keep a copy of the pepper outside the database. If it is lost or changed, everyone with a `pbkdf2` password must reset it.
+- You can change `PASSWORD_HASH` at any time. Each saved hash says how it was made, so old passwords keep working. Keep `PASSWORD_PEPPER` set for as long as there are `pbkdf2` passwords, also with `scrypt`.
+- On Workers Free, people whose password was saved with `scrypt` still need the CPU of `scrypt` to sign in, until they reset their password.
 
 ## Connecting `packages/server` and `packages/app`
 
@@ -59,9 +79,9 @@ The web app and this service must be on the **same site**: `app.example.com` and
 
 - **Browser sessions:** The refresh token is only in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie, one for each session. No script can read it, and it is never in an answer. The web app keeps the session's ID and the short-lived access token. Refreshing and signing out need the cookie, the ID and an allowed `Origin`. The `goaal` command has no browser, so it gets its refresh token in the answer, and a token of a browser session doesn't work there.
 - **Google:** Authorization code flow with PKCE (`S256`), `state` and `nonce`. Google sends the browser back with a code that works once. This service exchanges it with the client secret, so no token of Google reaches the browser.
-- **Email confirmation:** `/v1/signup` never signs anyone in and always returns `{ checkEmail: true }` with constant scrypt timing so accounts cannot be enumerated. Pending sign-ups expire automatically after `CONFIRM_LINK_HOURS`.
+- **Email confirmation:** `/v1/signup` never signs anyone in and always returns `{ checkEmail: true }` with constant hashing time so accounts cannot be enumerated. Pending sign-ups expire automatically after `CONFIRM_LINK_HOURS`.
 - **Unified accounts:** One email address maps to one Goaal account across password and Google. Google automatically joins an existing password account only when Google hosts the mail for that address (Gmail or Google Workspace); otherwise `/v1/signin/google` returns `409` so the user signs in with their password.
-- **Passwords:** Hashed with OWASP-recommended `scrypt` (`N=16384, r=8, p=5`) with bounded concurrency. Failed attempts lock out per-email after `MAX_PASSWORD_TRIES`.
+- **Passwords:** Hashed with OWASP-recommended `scrypt` (`N=16384, r=8, p=5`), or with `PBKDF2-HMAC-SHA256` (100,000 iterations) over `HMAC-SHA256(PASSWORD_PEPPER, password)`, with bounded concurrency. 100,000 iterations is below what OWASP recommends, so the pepper is what protects a stolen database. For an unknown email, sign-in does the same work with the algorithm in `PASSWORD_HASH`. While accounts have both kinds of hashes, the response time can show which kind an account has. Failed attempts lock out per-email after `MAX_PASSWORD_TRIES`.
 - **Refresh tokens:** Single-use HMAC-signed rotating tokens with a short grace window (`REFRESH_GRACE_SECONDS`); reuse outside the grace window terminates the session.
 - **SMTP:** Requires TLS or STARTTLS by default (`SMTP_SECURITY=none` is opt-in for local tests only).
 - **Account deletion:** Requires a recent sign-in (`RECENT_SIGN_IN_MINUTES`), revokes all sessions/grants immediately, and deletes goals on `SERVER_URL` (retrying hourly via alarm if the server is temporarily unreachable).

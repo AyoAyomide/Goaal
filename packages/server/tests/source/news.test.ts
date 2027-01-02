@@ -107,6 +107,20 @@ test('an open page hears about each change, whoever made it, and never about its
   assert.ok(work.chats.tab_a > 0);
   assert.doesNotMatch(JSON.stringify(phone.said), /secret|a ring|\bmax\b/i);
   assert.equal((await call(sam, 'GET', 'work?goalId=tab_a')).body.work[0].active, true);
+
+  // What a person writes in the chat, and a comment under it.
+  await delay(80);
+  let replyTo: string | null = null;
+  for (const body of ['A secret message', 'A secret comment']) {
+    const wrote: { status: number; body: any } = await call(sam, 'POST', 'chats', { goalId: 'tab_a', post: { id: replyTo ? 'p2' : 'p1', body, replyTo } });
+    assert.equal(wrote.status, 200);
+    replyTo = wrote.body.messageId;
+    const at = Date.now();
+    assert.ok((await phone.next()).chats.tab_a > 0);
+    assert.ok(Date.now() - at < 1000);
+    await delay(80);
+  }
+  assert.doesNotMatch(JSON.stringify(phone.said), /secret/i);
 });
 
 test('quick changes become few messages, and the last one has everything', async t => {

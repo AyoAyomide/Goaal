@@ -150,6 +150,10 @@ it('validates startup settings for email and Google', () => {
   expect(said({ SMTP_HOST: 'mail.example.com', SMTP_FROM: 'Goaal' })).toMatch(/SMTP_FROM/);
   expect(said({ SMTP_HOST: 'mail.example.com', SMTP_FROM: 'a@b.co', SMTP_USER: 'me' })).toMatch(/SMTP_USER and SMTP_PASS/);
   expect(said({ SMTP_HOST: 'mail.example.com', SMTP_FROM: 'a@b.co', SMTP_SECURITY: 'bogus' })).toMatch(/SMTP_SECURITY/);
+  expect(said({ PASSWORD_HASH: 'bcrypt' })).toBe('PASSWORD_HASH must be scrypt, pbkdf2, or empty');
+  for (const pepper of ['', 'p'.repeat(31), ` ${'p'.repeat(31)} `]) expect(said({ PASSWORD_HASH: 'pbkdf2', PASSWORD_PEPPER: pepper })).toMatch(/^PASSWORD_PEPPER must be a random secret of at least 32 characters/);
+  expect(said({ PASSWORD_PEPPER: 'short' })).toMatch(/^PASSWORD_PEPPER/);
+  expect([said({ PASSWORD_HASH: ' PBKDF2 ', PASSWORD_PEPPER: 'p'.repeat(32) }), said({ PASSWORD_HASH: 'scrypt' })]).toEqual(['', '']);
   expect(said({ ALLOWED_ORIGINS: 'https://app.example.com/' })).toMatch(/ALLOWED_ORIGINS/);
   expect(said({ AUTH_HOST: 'localhost', AUTH_PORT: '99999', ADDRESS_HEADER: 'a b' }).split('\n')).toHaveLength(3);
   expect(said({ TRUSTED_PROXIES: 'not-an-ip' })).toMatch(/TRUSTED_PROXIES/);

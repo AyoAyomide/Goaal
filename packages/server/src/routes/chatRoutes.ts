@@ -6,6 +6,7 @@ import { routePath } from './path.ts';
 import { failWith, wrongMethod } from './router.ts';
 import type { Routes } from './router.ts';
 import ChatHistory from './service/chatHistory.ts';
+import ChatPost from './service/chatPost.ts';
 import SeenAgents from './service/seenAgents.ts';
 import TaskSendBack from './service/taskSendBack.ts';
 import TaskWork from './service/taskWork.ts';
@@ -15,7 +16,7 @@ export function addChatRoutes(route: Routes<ChatEnv>, { logger }: { logger: Logg
 
   route.get(routePath.chats, failed('Could not read the chats.'), ...routeMD.chatHistoryMD, c => new ChatHistory(c).execute());
 
-  route.post(routePath.chats, failed('Could not reopen the chat.'), ...routeMD.taskSendBackMD, c => new TaskSendBack(c).execute());
+  route.post(routePath.chats, failed('Could not change the chat.'), ...routeMD.chatChangeMD, c => (c.var.post ? new ChatPost(c) : new TaskSendBack(c)).execute());
 
   route.all(routePath.chats, wrongMethod('Use GET or POST.'));
 

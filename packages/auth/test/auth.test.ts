@@ -19,6 +19,7 @@ vi.mock('../src/models/mail/smtp.ts', () => ({
 
 const PASSWORD = 'Password123!';
 const NEW = 'NewPassword456!';
+const SCRYPT = { algorithm: 'scrypt', pepper: undefined } as const;
 
 let server: MockGoaalServer;
 let googleKey: StoredSigningKey;
@@ -147,12 +148,12 @@ describe('Email & password flows', () => {
   });
 
   it('hashes passwords with scrypt and NFKC normalization', async () => {
-    const [one, two] = [await hashPassword('caf\u00e9 caf\u00e9'), await hashPassword('caf\u00e9 caf\u00e9')];
+    const [one, two] = [await hashPassword('caf\u00e9 caf\u00e9', SCRYPT), await hashPassword('caf\u00e9 caf\u00e9', SCRYPT)];
     expect(one).toMatch(/^scrypt\$16384\$8\$5\$[\w-]{22}\$[\w-]{43}$/);
     expect(one).not.toBe(two);
-    expect(await isPassword('cafe\u0301 cafe\u0301', one)).toBe(true);
-    expect(await isPassword('cafe cafe', one)).toBe(false);
-    expect(await isPassword('', undefined)).toBe(false);
+    expect(await isPassword('cafe\u0301 cafe\u0301', one, SCRYPT)).toBe(true);
+    expect(await isPassword('cafe cafe', one, SCRYPT)).toBe(false);
+    expect(await isPassword('', undefined, SCRYPT)).toBe(false);
   });
 });
 

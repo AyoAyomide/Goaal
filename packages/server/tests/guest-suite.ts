@@ -142,6 +142,18 @@ export const guestTests: Record<string, (server: GuestServer) => Promise<void>> 
     assert.ok(!JSON.stringify(await server.database('control', 'SELECT * FROM access_tokens')).includes(sam.token));
   },
 
+  async 'a guest writes in the chat of a goal, and comments'(server) {
+    const guest = await guestOf(server);
+    await guest.save(0, goal('a'));
+    const first = await guest.api('POST', 'chats', { goalId: 'tab_a', post: { id: 'm1', body: 'Hello' } });
+    assert.equal(first.status, 200);
+    assert.equal((await guest.api('POST', 'chats', { goalId: 'tab_a', post: { id: 'm2', body: 'And more', replyTo: first.body.messageId } })).status, 200);
+    const { body } = await guest.api('GET', 'chats?goalId=tab_a');
+    assert.deepEqual([body.maxMessageLength, body.threads[0].messages.map((one: any) => [one.body, one.author.id, one.sentAs])], [10_000, [['Hello', 'user', 'm1'], ['And more', 'user', 'm2']]]);
+    // Another guest finds no such goal.
+    assert.equal((await (await guestOf(server)).api('POST', 'chats', { goalId: 'tab_a', post: { id: 'm1', body: 'Hello' } })).status, 404);
+  },
+
   async 'an app asks for access, renews it, and loses it when the guest removes it'(server) {
     const [sam, eve] = [await guestOf(server), await guestOf(server)];
     await sam.save(0, goal('a', 'Trip'));

@@ -7,7 +7,7 @@ export default class ChatHistory {
   constructor(c: RouteContext<ChatEnv>) { this.c = c; }
 
   async execute(): Promise<Response> {
-    const { env: { chats, repository }, var: { goalId, historyPage } } = this.c;
-    return Echo.Passed(await readChatHistory(chats, repository, goalId, historyPage));
+    const { env: { chats, repository, messages }, var: { goalId, historyPage } } = this.c;
+    return Echo.Passed({ ...await readChatHistory(chats, repository, goalId, historyPage), maxMessageLength: messages.maxLength });
   }
 }
