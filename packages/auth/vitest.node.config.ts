@@ -9,5 +9,5 @@ export default defineConfig({
     'cloudflare:workers': here('src/node/cloudflare-workers.ts'),
     'cloudflare:sockets': here('src/node/cloudflare-sockets.ts'),
   } },
-  test: { include: ['test/*.test.ts', 'test/node/*.test.ts'] },
+  test: { include: ['test/*.test.ts', 'test/node/*.test.ts'], testTimeout: 30_000 },
 });

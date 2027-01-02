@@ -162,7 +162,7 @@ pub async fn text(mut answer: Response<Incoming>, max_bytes: usize) -> Result<St
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write as _;
+    use std::io::{Read as _, Write as _};
     use std::net::TcpListener;
     use std::thread;
 
@@ -200,7 +200,10 @@ mod tests {
         let server = thread::spawn(move || {
             for stream in listener.incoming().take(2).flatten() {
                 let mut stream = stream;
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request);
                 let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789");
+                let _ = stream.flush();
             }
         });
         let rt = crate::runtime().unwrap();
